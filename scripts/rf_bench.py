@@ -144,6 +144,21 @@ def check_command(command: str, allow_destructive: bool = False) -> str:
 # --------------------------------------------------------------------------
 
 PROMPT = b"ch> "
+PROMPT_TOKEN = b"ch>"
+
+
+def _at_prompt(buf: bytes) -> bool:
+    """True when the buffer ends at a fresh console prompt.
+
+    Requires the prompt to be the WHOLE final line, not merely a suffix. A
+    reply line that happens to end in the prompt characters would otherwise
+    terminate the read early and truncate the real reply -- the same class of
+    corruption as breaking out on an empty read.
+    """
+    tail = buf.rstrip()
+    if not tail.endswith(PROMPT_TOKEN):
+        return False
+    return tail.rsplit(b"\n", 1)[-1].strip() == PROMPT_TOKEN
 
 
 class TinySASession:
@@ -225,16 +240,21 @@ class TinySASession:
         except Exception:
             pass
 
+        # Read until the prompt, or the deadline. Do NOT break merely because a
+        # read came back empty: serial.read() returns b"" whenever its timeout
+        # expires mid-reply, and bailing there truncates the reply AND leaves
+        # the remainder in the OS buffer, where it is prepended to the next
+        # command's reply -- corrupting two measurements at once. Measured
+        # against a fragmenting transport, the old logic returned 2 bytes of a
+        # version banner. (Gemini review of #974; test_fragmented_reply_*)
         deadline = time.time() + read_time
         buf = bytearray()
         while time.time() < deadline:
             chunk = self._ser.read(512)
             if chunk:
                 buf.extend(chunk)
-                if buf.rstrip().endswith(PROMPT.strip()):
+                if _at_prompt(buf):
                     break
-            elif buf:
-                break
 
         # Redact AT CAPTURE, before the text enters the record. Redacting the
         # serialized JSON later does not work: quoting breaks the line-anchored
@@ -535,6 +555,14 @@ def cmd_peak(args, sess: TinySASession, record: dict) -> int:
     sess.send(f"rbw {args.rbw}")
     # Clear then re-arm, so the hold starts empty at these settings rather than
     # carrying peaks accumulated under a different span.
+    #
+    # ⚠ [hypothesis: untested] That `calc off` then `calc maxh` actually RESETS
+    # the accumulation is conventional analyser behaviour but is NOT verified on
+    # this firmware. If `maxh` resumed an existing buffer instead, every run
+    # after the first would silently report the highest peak ever seen at that
+    # frequency, and the logged `calc` readback would still just say MAXH.
+    # To verify: hold a strong signal, note the peak, remove the signal, run
+    # this sequence, and confirm the peak falls to the noise floor.
     sess.send("calc off")
     sess.send("calc maxh")
 

@@ -75,6 +75,32 @@ class FakeSerial:
         pass
 
 
+class DribblingFakeSerial(FakeSerial):
+    """A transport that delivers a reply in fragments, with gaps.
+
+    Real serial I/O does this: `read()` returns whatever has arrived and an
+    EMPTY bytes object when its timeout expires mid-reply. The plain FakeSerial
+    hands over the whole reply at once and therefore cannot exercise the read
+    loop's termination logic at all -- which is how a truncation bug survived
+    24 passing tests.
+    """
+
+    def __init__(self, *a, gap_every: int = 3, **kw):
+        super().__init__(*a, **kw)
+        self.gap_every = gap_every
+        self._reads = 0
+
+    def read(self, n=1):
+        self._reads += 1
+        if not self._pending:
+            return b""
+        # Periodically return empty to simulate a pause mid-transmission.
+        if self.gap_every and self._reads % self.gap_every == 0:
+            return b""
+        out, self._pending = self._pending[:1], self._pending[1:]
+        return out
+
+
 def make_session(**kw) -> rf_bench.TinySASession:
     sess = rf_bench.TinySASession("COM_FAKE", transport=FakeSerial(), **kw)
     return sess.open()
@@ -286,6 +312,68 @@ class TestHeldConnection(unittest.TestCase):
         sess = make_session()
         self.assertIs(sess._ser.dsrdtr, None)  # injected transport, not configured
         # The real path sets dsrdtr/rtscts False before open(); see open().
+
+    def test_fragmented_reply_is_not_truncated(self):
+        """A reply arriving in pieces, with pauses, must arrive whole.
+
+        `serial.read()` returns b"" when its timeout expires mid-reply. Breaking
+        out of the read loop on that is silent data corruption: the remainder
+        stays in the OS buffer and is prepended to the NEXT command's reply,
+        wrecking two measurements at once.
+
+        Found by Gemini review of #974. This test fails against the pre-fix loop.
+        """
+        sess = rf_bench.TinySASession(
+            "COM_FAKE", transport=DribblingFakeSerial()).open()
+        reply = sess.send("version", read_time=5.0)
+        self.assertIn("Build Time", reply)
+        self.assertIn("tinySA_v1.4-221-g43dc76f", reply)
+
+    def test_fragmented_marker_parses(self):
+        """The peak read must survive fragmentation too -- it is the measurement."""
+        sess = rf_bench.TinySASession(
+            "COM_FAKE", transport=DribblingFakeSerial()).open()
+        raw = sess.send("marker 1 peak", read_time=5.0)
+        got = rf_bench.parse_marker(raw)
+        self.assertEqual(got["freq_hz"], 910528460)
+        self.assertAlmostEqual(got["value_dbm"], 15.1, places=3)
+
+    def test_no_reply_content_left_behind_after_a_fragmented_read(self):
+        """No unconsumed reply CONTENT may remain to contaminate the next command.
+
+        Trailing whitespace is acceptable: the loop stops as soon as the prompt
+        token is seen, which can leave the space after 'ch>' unread, and
+        _drain() discards it before the next send. What must never remain is
+        actual reply text -- that is what gets prepended to the next command's
+        answer and corrupts two measurements at once.
+        """
+        transport = DribblingFakeSerial()
+        sess = rf_bench.TinySASession("COM_FAKE", transport=transport).open()
+        sess.send("version", read_time=5.0)
+        self.assertEqual(
+            transport._pending.strip(), b"",
+            "unread reply content remains -- it will corrupt the next reply")
+
+    def test_prompt_must_be_the_whole_final_line(self):
+        """A data line ending in the prompt characters must not end the read.
+
+        Gemini review of #974: matching a bare suffix would let a reply
+        containing 'ch>' terminate the read early and truncate the real answer.
+        """
+        self.assertTrue(rf_bench._at_prompt(b"1 145 910528460 1.51e+01\nch> "))
+        self.assertTrue(rf_bench._at_prompt(b"ch>"))
+        # Suffix-only matches must NOT count as a prompt:
+        self.assertFalse(rf_bench._at_prompt(b"state changed to ch>"))
+        self.assertFalse(rf_bench._at_prompt(b"foo\nsomething ch>"))
+        self.assertFalse(rf_bench._at_prompt(b"1 145 910528460 1.51e+01"))
+
+    def test_reply_containing_prompt_chars_is_not_truncated(self):
+        sess = rf_bench.TinySASession(
+            "COM_FAKE",
+            transport=FakeSerial({"info": "state changed to ch>\nreal answer 42"})
+        ).open()
+        reply = sess.send("info", read_time=3.0)
+        self.assertIn("real answer 42", reply)
 
     def test_every_exchange_is_recorded(self):
         sess = make_session()
