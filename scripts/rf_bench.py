@@ -55,6 +55,12 @@ from log_redact import redact_text  # noqa: E402
 ALLOW_QUERY = {
     "version", "info", "deviceid", "vbat", "status", "threads",
     "marker", "data", "trace", "frequencies", "capture",
+    # `help` prints the firmware's own command surface and changes nothing.
+    # Added after the allowlist correctly refused it while establishing what
+    # this instrument can actually do -- the answer to "what commands exist"
+    # must come from the instrument, not from a wiki that did not match this
+    # build, and not from guessing (which cost real bench time this session).
+    "help",
 }
 
 # Measurement setup. Changes volatile instrument state only.
@@ -85,6 +91,10 @@ REQUIRE_READBACK = ALLOW_OFFSET | {"sweep", "rbw", "calc"}
 
 class CommandRefused(RuntimeError):
     """Raised when a command is not permitted by policy."""
+
+
+class InstrumentStateError(RuntimeError):
+    """Raised when the instrument did not apply the state we asked for."""
 
 
 class IdentityMismatch(RuntimeError):
@@ -311,6 +321,68 @@ class TinySASession:
         return parse_marker(raw)
 
 
+    # -- state enforcement -------------------------------------------------
+    #
+    # These exist because a measurement was taken against an instrument that
+    # had silently clamped itself to its LOW input range (350 MHz max) and was
+    # IGNORING every 910 MHz sweep command. The readings were noise at the
+    # wrong frequency, which is indistinguishable from a dead RF chain -- two
+    # rounds of connector re-seating were spent before anyone read the state
+    # back. Setting a value is not knowing it took.
+
+    def configure(self, start_hz: int, stop_hz: int, points: int = 290,
+                  rbw: str = "100", ext_gain: str | None = "-39.5",
+                  high_input: bool = True) -> str:
+        """Configure the sweep and PROVE it applied. Raises if it did not.
+
+        `ext_gain` cannot be read back on this firmware (the bare command
+        returns usage text only), and switching input mode may clear it, so it
+        is always re-sent rather than assumed to be carried over.
+        """
+        if high_input:
+            self.send("mode high input", read_time=3.0)
+            time.sleep(2.0)
+        self.send(f"sweep {int(start_hz)} {int(stop_hz)} {int(points)}")
+        self.send(f"rbw {rbw}")
+        if ext_gain is not None:
+            self.send(f"ext_gain {ext_gain}")
+        time.sleep(1.0)
+        readback = _clean_reply(self.send("sweep", read_time=2.5), "sweep").strip()
+        if f"{int(start_hz)} {int(stop_hz)}" not in readback:
+            raise InstrumentStateError(
+                f"sweep did not apply: readback {readback!r}, expected "
+                f"{int(start_hz)} {int(stop_hz)}. The instrument is NOT on the "
+                f"requested frequency -- refusing to measure."
+            )
+        return readback
+
+    def arm_hold(self):
+        """Clear MAX HOLD and re-arm it, so accumulation starts empty."""
+        self.send("calc off")
+        self.send("calc maxh")
+        time.sleep(0.6)
+
+    def passive_baseline(self, seconds: float = 30.0, samples: int = 3) -> dict:
+        """Watch with NOTHING commanded. Establishes what the air already holds.
+
+        A bench with other radios on it is normal and must not have to be
+        dismantled to take a measurement. But whatever is already arriving has
+        to be MEASURED, not assumed absent -- otherwise another node's traffic
+        gets attributed to the board under test.
+        """
+        self.arm_hold()
+        seen = []
+        for _ in range(max(1, samples)):
+            time.sleep(max(1.0, seconds / max(1, samples)))
+            try:
+                seen.append(self.peak()["value_dbm"])
+            except ValueError:
+                continue
+        return {"samples": seen,
+                "max_dbm": max(seen) if seen else None,
+                "quiet": (max(seen) < -55.0) if seen else None}
+
+
 def _clean_reply(text: str, echoed_command: str) -> str:
     """Strip the echoed command and the trailing prompt from a console reply."""
     out = text.replace("\r", "")
@@ -343,6 +415,67 @@ def parse_marker(raw: str) -> dict:
 # --------------------------------------------------------------------------
 # Chain resolution -- rf_components in hardware-devices.yaml
 # --------------------------------------------------------------------------
+
+def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
+                  baseline_dbm: float | None = None) -> dict:
+    """Measure a burst source by GATING each reading to one commanded burst.
+
+    WHY THIS SHAPE
+    --------------
+    The obvious method -- arm MAX HOLD, let it run over a window, read the peak
+    -- captures every burst in that window regardless of who sent it. On a mesh
+    bench that means another node's traffic is silently attributed to the board
+    under test. It produced a reading frozen at -16.80 dBm across three
+    different tx settings, which is the signature of measuring someone else's
+    radio, and it led to a request that the operator physically unplug boards.
+    That request was wrong: a bench has other radios on it, and the measurement
+    has to tolerate that.
+
+    Here each cycle is: clear the hold -> fire ONE burst -> read. The commanded
+    burst is present in EVERY cycle; ambient traffic is present in only some.
+    The MEDIAN therefore converges on the commanded signal and rejects the rest,
+    with no need for a sterile bench.
+
+    Reports median as the figure of merit. `max` is retained for continuity but
+    is NOT the answer -- a running maximum inflates with sample count and one
+    stray event carries the whole level.
+    """
+    vals, rejected = [], []
+    for _ in range(cycles):
+        sess.arm_hold()
+        fire()
+        time.sleep(settle)
+        try:
+            m = sess.peak()
+        except ValueError:
+            continue
+        v = m["value_dbm"]
+        # A cycle at or below the ambient floor caught nothing of ours.
+        if baseline_dbm is not None and v <= baseline_dbm + 1.0:
+            rejected.append(v)
+            continue
+        vals.append(v)
+
+    if not vals:
+        return {"median_dbm": None, "n": 0, "rejected": rejected,
+                "note": "no cycle rose above the measured ambient baseline"}
+
+    ordered = sorted(vals)
+    median = ordered[len(ordered) // 2]
+    spread = ordered[-1] - ordered[0]
+    return {
+        "median_dbm": median,          # <- the figure of merit
+        "max_dbm": ordered[-1],        # retained for continuity, not the answer
+        "min_dbm": ordered[0],
+        "spread_db": spread,
+        "n": len(vals),
+        "rejected_at_or_below_baseline": rejected,
+        "values": vals,
+        # A wide spread means cycles disagreed -- ambient traffic is landing in
+        # some of them. The median still holds, but say so rather than hide it.
+        "contested": spread > 3.0,
+    }
+
 
 def load_registry(repo_root: str | None = None) -> dict:
     """Load hardware-devices.yaml.

@@ -385,3 +385,157 @@ class TestHeldConnection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# --------------------------------------------------------------------------
+# Instrument state enforcement + contamination rejection
+#
+# These cover the two failures that cost the most bench time:
+#   * a sweep command silently ignored (instrument clamped to LOW range),
+#     producing noise that looked exactly like a dead RF chain;
+#   * another radio's traffic captured by a windowed MAX HOLD and attributed
+#     to the board under test, which led to asking the operator to unplug
+#     hardware rather than fixing the method.
+# --------------------------------------------------------------------------
+
+class TestInstrumentState(unittest.TestCase):
+
+    def test_configure_raises_when_sweep_is_ignored(self):
+        """A clamped instrument must REFUSE to measure, not return noise."""
+        # Instrument reports 350 MHz zero-span no matter what we ask for.
+        sess = rf_bench.TinySASession(
+            "COM_FAKE",
+            transport=FakeSerial({"sweep": "350000000 350000000 290"})).open()
+        with self.assertRaises(rf_bench.InstrumentStateError) as ctx:
+            sess.configure(909525000, 911525000, 290)
+        self.assertIn("did not apply", str(ctx.exception))
+
+    def test_configure_accepts_when_readback_matches(self):
+        sess = rf_bench.TinySASession(
+            "COM_FAKE",
+            transport=FakeSerial({"sweep": "909525000 911525000 290"})).open()
+        got = sess.configure(909525000, 911525000, 290)
+        self.assertIn("909525000 911525000", got)
+
+    def test_configure_always_resends_ext_gain(self):
+        """ext_gain cannot be read back, so it must never be assumed carried."""
+        sess = rf_bench.TinySASession(
+            "COM_FAKE",
+            transport=FakeSerial({"sweep": "909525000 911525000 290"})).open()
+        sess.configure(909525000, 911525000, 290, ext_gain="-39.5")
+        self.assertIn("ext_gain -39.5", sess._ser.written)
+
+
+class TestGatedMeasure(unittest.TestCase):
+
+    def _sess(self, readings):
+        """A session whose successive peak() calls return `readings`."""
+        sess = rf_bench.TinySASession("COM_FAKE", transport=FakeSerial()).open()
+        seq = list(readings)
+        sess.peak = lambda marker=1: {"marker": 1, "index": 145,
+                                      "freq_hz": 910525000,
+                                      "value_dbm": seq.pop(0)}
+        return sess
+
+    def test_median_rejects_a_minority_of_foreign_bursts(self):
+        """Another radio landing in some cycles must NOT move the answer.
+
+        This is the -16.80 failure: a windowed max captured a foreign signal
+        and reported it as the board's output across every tx level.
+        """
+        # Ours is +13.1; a much stronger foreign burst lands in 3 of 12 cycles.
+        readings = [13.1, 13.1, -16.8, 13.1, 13.1, -16.8,
+                    13.1, 13.1, 13.1, -16.8, 13.1, 13.1]
+        got = rf_bench.gated_measure(self._sess(readings), fire=lambda: None,
+                                     cycles=12, settle=0)
+        self.assertAlmostEqual(got["median_dbm"], 13.1, places=3)
+        self.assertNotAlmostEqual(got["median_dbm"], -16.8, places=3)
+
+    def test_max_would_have_been_wrong_where_median_is_right(self):
+        """Demonstrates why max is not the figure of merit."""
+        readings = [13.1] * 11 + [26.1]       # one stray high event
+        got = rf_bench.gated_measure(self._sess(readings), fire=lambda: None,
+                                     cycles=12, settle=0)
+        self.assertAlmostEqual(got["median_dbm"], 13.1, places=3)
+        self.assertAlmostEqual(got["max_dbm"], 26.1, places=3)   # max is fooled
+
+    def test_cycles_at_ambient_floor_are_rejected_not_averaged(self):
+        readings = [-46.8, 13.1, -46.8, 13.1, 13.1, 13.1]
+        got = rf_bench.gated_measure(self._sess(readings), fire=lambda: None,
+                                     cycles=6, settle=0, baseline_dbm=-46.8)
+        self.assertEqual(got["n"], 4)
+        self.assertEqual(len(got["rejected_at_or_below_baseline"]), 2)
+        self.assertAlmostEqual(got["median_dbm"], 13.1, places=3)
+
+    def test_no_signal_above_baseline_reports_honestly(self):
+        """If nothing rose above ambient, say so -- do not invent a number."""
+        got = rf_bench.gated_measure(self._sess([-46.8] * 6), fire=lambda: None,
+                                     cycles=6, settle=0, baseline_dbm=-46.8)
+        self.assertIsNone(got["median_dbm"])
+        self.assertEqual(got["n"], 0)
+        self.assertIn("ambient", got["note"])
+
+    def test_contested_flag_set_when_cycles_disagree(self):
+        readings = [13.1, 13.1, 22.0, 13.1, 19.0, 13.1]
+        got = rf_bench.gated_measure(self._sess(readings), fire=lambda: None,
+                                     cycles=6, settle=0)
+        self.assertTrue(got["contested"])
+
+    def test_each_cycle_rearms_the_hold(self):
+        """Per-cycle clearing is what makes a reading attributable at all."""
+        sess = self._sess([13.1] * 4)
+        rf_bench.gated_measure(sess, fire=lambda: None, cycles=4, settle=0)
+        self.assertEqual(sess._ser.written.count("calc maxh"), 4)
+
+    def test_fire_is_called_once_per_cycle(self):
+        calls = []
+        rf_bench.gated_measure(self._sess([13.1] * 5),
+                               fire=lambda: calls.append(1), cycles=5, settle=0)
+        self.assertEqual(len(calls), 5)
+
+
+class TestPassiveBaseline(unittest.TestCase):
+
+    def test_busy_bench_is_reported_not_assumed_quiet(self):
+        sess = rf_bench.TinySASession("COM_FAKE", transport=FakeSerial()).open()
+        seq = [-46.8, -43.8, -46.8]
+        sess.peak = lambda marker=1: {"marker": 1, "index": 140,
+                                      "freq_hz": 910493858,
+                                      "value_dbm": seq.pop(0)}
+        got = sess.passive_baseline(seconds=0.03, samples=3)
+        self.assertAlmostEqual(got["max_dbm"], -43.8, places=3)
+        self.assertFalse(got["quiet"])
+
+    def test_quiet_bench_reports_quiet(self):
+        sess = rf_bench.TinySASession("COM_FAKE", transport=FakeSerial()).open()
+        seq = [-68.8, -70.1, -69.4]
+        sess.peak = lambda marker=1: {"marker": 1, "index": 3,
+                                      "freq_hz": 909600000,
+                                      "value_dbm": seq.pop(0)}
+        got = sess.passive_baseline(seconds=0.03, samples=3)
+        self.assertTrue(got["quiet"])
+
+
+class TestHelpAllowed(unittest.TestCase):
+    """`help` is read-only and is how the command surface gets established.
+
+    It was refused by the allowlist while investigating the instrument's
+    amplitude resolution. Read-only introspection belongs in ALLOW_QUERY --
+    but ONLY that: this must not become a hole through which anything else
+    passes.
+    """
+
+    def test_help_is_allowed(self):
+        self.assertEqual(rf_bench.classify("help"), "allowed")
+        self.assertEqual(rf_bench.check_command("help"), "help")
+
+    def test_help_did_not_widen_the_allowlist(self):
+        """Adding help must not have loosened anything else."""
+        for cmd in ("correction 0", "caloutput 30", "selftest", "touchcal", "zero 1"):
+            with self.assertRaises(rf_bench.CommandRefused, msg=cmd):
+                rf_bench.check_command(cmd, allow_destructive=True)
+        for cmd in ("clearconfig 1234", "reset"):
+            with self.assertRaises(rf_bench.CommandRefused, msg=cmd):
+                rf_bench.check_command(cmd, allow_destructive=False)
+        for cmd in ("helpme", "help_destroy", "obliterate"):
+            self.assertEqual(rf_bench.classify(cmd), "unknown", cmd)
