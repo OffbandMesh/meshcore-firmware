@@ -54,6 +54,9 @@ Each of these is real, each cost bench time, and **none announced itself as an e
 | **`max` as the statistic** | Inflates with sample count, never settles, one stray event carries a whole level | **median** of N gated cycles |
 | **Stop-when-flat convergence rule** | Exits exactly when no rare high burst has landed, so it is biased LOW; its "spread" is unequal sample sizes | **fixed N**, always reported |
 | **Instrument state assumed** | tinySA silently clamps to its LOW range (350 MHz max) and IGNORES 910 MHz sweeps, returning noise **indistinguishable from a dead RF chain** | **read the sweep back and refuse to measure if it did not apply** |
+| **Trigger still armed when the floor is sampled** | The "noise floor" reads back as the *signal* — clearing MAX HOLD does **not** reset the trigger, so with nothing new crossing it the trace keeps holding the last burst. One T096 run read a floor of **+27.3** this way | `trigger auto` **before** clearing, every time — `arm_hold()` alone is not enough |
+| **Wrong DTR polarity for the board class** | Either the board reboots mid-sweep (Espressif native USB) or it is silent and looks like dead hardware (nRF52 TinyUSB). Both are silent failures | take it from `serial_class` in the registry; **refuse to run** if it is absent rather than defaulting — see §8 |
+| **Upper-median at even N** | `sorted(v)[len(v)//2]` is the *upper* of the two middles, which leans toward the stray-high captures the gating exists to reject | true median, and an **odd** cycle count so the question cannot arise |
 | **Single-sample noise floor** | Floor 50 dB too high; every threshold derived from it is wrong | median of 4 |
 | **Ambient traffic attributed to the board** | A level frozen at one value across different tx settings | gated cycles plus median — see §4 |
 
@@ -98,13 +101,17 @@ The internal amplitude representation is 1/16 dB, which is why `ext_gain -40.2` 
 
 ---
 
-## 7. Validation — do this before trusting a new setup
+## 7. Validation — and the limits of ours
 
 Measure a board with a **known prior value** taken by an independent method.
 
-Ours: `rc32-bench-1` at tx 16 read **+13.30** on this method against **+13.10** measured earlier a different way — 0.2 dB apart, inside one quantisation step, 10/10 capture.
+**What we actually have is weaker than that, and it should not be described as external validation.** Our check was `rc32-bench-1` at tx 16: **+13.30** on this method against **+13.10** measured earlier — 0.2 dB apart, inside one quantisation step. But the earlier figure came from *our own previous method*, on *our own chain*, at the one level where the old wide-span approach still worked. It is a self-consistency check, not an independent one.
 
-Without that check, a self-consistent method can be self-consistently wrong. That is exactly what happened for most of a session.
+Nothing here has been reproduced on another bench, by another operator, or against a calibrated source. Tracked as [#1009](https://github.com/OffbandMesh/meshcore-firmware/issues/1009), which does **not** close on silence.
+
+**What we can claim:** run-to-run repeatability of **≤0.5 dB**, measured — two complete 15-level passes on ST-P deviated by at most one quantisation step, 11 of 15 levels identical.
+
+Without a genuinely independent check, a self-consistent method can be self-consistently wrong. That is exactly what happened for most of a session.
 
 ---
 
@@ -121,10 +128,26 @@ Opposite requirements. Hold **one** connection for the whole run rather than ope
 
 ---
 
-## 9. Implementation
+## 9. Implementation — run it with this, not a copy of it
 
-`scripts/rf_bench.py` — `configure()` (state readback, raises on mismatch), `passive_baseline()`, `gated_measure()`.
+```bash
+python scripts/rf_sweep.py --board ST-P --levels 5-12,16-22 --sa-port COM5 \
+  --topology "<radio> -> pigtail -> 40dB pad -> SMA cable -> tinySA HIGH"
+```
 
-43 tests in `scripts/test_rf_bench.py`, including one that proves `max` returns a stray value where the median returns the true one.
+**Do not copy this script to make a per-board variant.** That is how this epic accumulated three drifting runners that lost the raw captures for four of six boards ([#1011](https://github.com/OffbandMesh/meshcore-firmware/issues/1011)). Everything that varies is already a flag.
 
-Results: #963. Device fault found with this method: #984.
+| File | Role |
+|---|---|
+| `scripts/rf_sweep.py` | the runner — level specs, per-level durable output, run orchestration |
+| `scripts/rf_bench.py` | the instrument — `configure()` (readback, raises on mismatch), `gated_measure()`, chain resolution, redaction |
+| `scripts/radio_session.py` | the held serial session — `for_serial_class()` **raises rather than defaulting** on DTR polarity |
+
+- `--board` resolves **usb_serial and serial_class** from `hardware-devices.yaml`. Never VID:PID — one Espressif PID covers S3/C3/C6/H2 alike ([#503](https://github.com/OffbandMesh/meshcore-firmware/issues/503)).
+- Output is **JSONL, appended and fsync'd per level**, with a header record carrying the settings actually used. A kill at any point leaves every finished level on disk **with its raw per-cycle values**. Results land in `docs/measurements/`.
+- `--run-offset N` when appending another pass to an existing file, so two passes cannot both be called "run 2".
+- `--deadline` is a runaway guard, not a schedule. Default 150 min; a 15-level 2-run sweep at 11 cycles takes ~75.
+
+74 tests across `scripts/test_rf_bench.py` and `scripts/test_rf_sweep.py`, including one that proves `max` returns a stray value where the median returns the true one, and one that kills a writer process outright and asserts the completed levels survive.
+
+Results: [#963](https://github.com/OffbandMesh/meshcore-firmware/issues/963), and `docs/rf-tx-power-results.md`. Device fault found with this method: [#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984).
