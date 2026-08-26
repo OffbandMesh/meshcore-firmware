@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-08-26
+**Last updated:** 2026-08-26 (T096 design-range sweep added)
 
 ---
 
@@ -60,23 +60,51 @@ tx     RC52     RC32     RCC6   RAK4631    T096
 
 **`set tx` behaviour is not uniform.** The four converging boards track their setting 1:1 above tx 19. T096 does not respond at all — 1.5 dB of range across both runs for 6 dB of commanded change.
 
+**T096's control range is tx 5–12, not 16–22.** Its FEM is linear below ~12 and saturated above ~16 — see its note below. The table above therefore shows T096 entirely in compression.
+
 **A flat 17→18 step appears on four of five boards** (RC52, RC32, RAK4631, T096 — RCC6 steps one quantisation unit). Reproduced across two independent runs on T096. No mechanism established.
 
 ---
 
 ## Per-board notes
 
-### T096 — measured outside its operating range
+### T096 — the useful range is tx 5–12, and the variant's design-point comment is wrong
 
-⚠ **The sweep above does not cover this board's design point.**
+The table above (tx 16–22) sits **entirely inside FEM compression**. This board ships at `LORA_TX_POWER=9` and was found at tx 10, so that sweep never covered where it actually runs. Measured separately, two runs:
 
-Its variant sets `LORA_TX_POWER=9`, commented *"9dBm + ~13dB KCT8103L gain = ~22dBm output"*, and `MAX_LORA_TX_POWER=22` commented *"Max SX1262 output → ~28dBm at antenna"*.
+```
+tx    run1     run2   delta
+ 5   +14.80   +14.80   0.00
+ 6   +15.30   +15.30   0.00
+ 7   +17.80   +17.30  -0.50
+ 8   +18.80   +18.80   0.00
+ 9   +19.30   +19.30   0.00   <- variant design point
+10   +21.30   +21.30   0.00   <- as-found setting
+11   +21.30   +21.30   0.00
+12   +22.30   +22.30   0.00
+```
 
-Our +27.30 matches that ~28 dBm prediction — the only figure in this table corroborated by an independent documented expectation.
+7 of 8 levels identical, one differing by a single quantisation step. 160 captures, 0 stale.
 
-But it implies **~13 dB of FEM gain at 9 dBm drive and only ~6 dB at 22 dBm** — the FEM is compressing hard, which is why the curve is flat. **tx 16–22 is entirely inside compression.** The board ships at tx 9 and was found at tx 10.
+**The knee is bracketed between tx 12 and 16:**
 
-**Not yet measured: tx 5–12**, the range this board actually runs in and where the control still does something.
+| range | output gain | per dB commanded |
+|---|---|---|
+| tx 5 → 12 | **+7.5 dB** for 7 | ~1:1 — FEM linear, control works |
+| tx 16 → 22 | **+1.0 dB** for 6 | saturated — control does nothing |
+
+**⚠ The variant's design-point comment does not hold.** [`variants/heltec_t096/platformio.ini:24`](../variants/heltec_t096/platformio.ini) states *"9dBm + ~13dB KCT8103L gain = ~22dBm output"*. Measured at tx 9: **+19.30 dBm**, implying **+10.3 dB** of FEM gain, not ~13.
+
+**2.7 dB short — outside both the ±0.6 dB chain error and the 0.5 dB repeatability, and reproduced across two runs.**
+
+The same comment's top-end claim (`MAX_LORA_TX_POWER=22 → ~28dBm`) matched our +27.30 well. So the "~13 dB" gain figure reads as a typical-case datasheet number rather than one measured on this hardware.
+
+**Practical consequences:**
+
+- FEM gain in the linear region is **~+10.3 dB**, steady across tx 7–12 in both runs.
+- At its as-found **tx 10** the board delivers **+21.30 dBm**.
+- The setting that actually yields ~22 dBm *while still linear* is **tx 12**, not tx 9.
+- Above tx 12 you gain almost nothing and drive the FEM into compression.
 
 ### RAK4631
 
@@ -126,5 +154,4 @@ An earlier swept-measurement setup produced these, all wrong:
 ## Open
 
 - **[#1009](https://github.com/OffbandMesh/meshcore-firmware/issues/1009)** — independent validation. Nothing here is confirmed off this bench.
-- **T096 at tx 5–12** — its actual operating range, unmeasured.
 - EIRP — everything here is *conducted*. Antenna gain is not included.
