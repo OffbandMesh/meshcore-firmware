@@ -319,7 +319,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--runs", type=int, default=DEFAULTS["runs"],
                    help="Independent repeats. One run does not bound repeatability.")
     p.add_argument("--settle", type=float, default=DEFAULTS["settle"])
-    p.add_argument("--deadline", type=float, default=60.0, help="Minutes.")
+    p.add_argument("--deadline", type=float, default=150.0,
+                   help="Minutes. Default is generous ON PURPOSE: a 15-level "
+                        "2-run sweep at 11 cycles takes ~75 min, and a 60-minute "
+                        "default truncated one at tx 18. The deadline is a "
+                        "runaway guard, not a schedule.")
+    p.add_argument("--run-offset", type=int, default=0,
+                   help="Number runs from N+1 instead of 1. Use when appending "
+                        "another pass to an existing file so run numbers stay "
+                        "unique -- two different passes both called 'run 2' are "
+                        "indistinguishable once written.")
     p.add_argument("--fire", default="advert.zerohop",
                    help="CLI command that emits ONE burst.")
     p.add_argument("--out", default=None, help="JSONL path. Default docs/measurements/.")
@@ -387,7 +396,7 @@ def main(argv=None) -> int:
 
     completed = 0
     try:
-        for run_index in range(1, args.runs + 1):
+        for run_index in range(args.run_offset + 1, args.run_offset + args.runs + 1):
             if time.time() > deadline_at:
                 writer.write({"kind": "deadline", "run": run_index, "at_level": None})
                 break
