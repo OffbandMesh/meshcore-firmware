@@ -416,8 +416,23 @@ def parse_marker(raw: str) -> dict:
 # Chain resolution -- rf_components in hardware-devices.yaml
 # --------------------------------------------------------------------------
 
+def _true_median(ordered: list[float]) -> float:
+    """Median that does not lean.
+
+    `ordered[len(ordered)//2]` is the UPPER of the two middles at even N. For a
+    burst measurement whose contamination mode is stray HIGH captures from other
+    radios, that leans toward the contaminant. Averaging the two middles removes
+    the lean; an odd sample count avoids the question entirely.
+    """
+    n = len(ordered)
+    if n % 2:
+        return ordered[n // 2]
+    return (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0
+
+
 def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
-                  baseline_dbm: float | None = None) -> dict:
+                  baseline_dbm: float | None = None,
+                  trigger_dbm: float | None = None) -> dict:
     """Measure a burst source by GATING each reading to one commanded burst.
 
     WHY THIS SHAPE
@@ -439,10 +454,48 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
     Reports median as the figure of merit. `max` is retained for continuity but
     is NOT the answer -- a running maximum inflates with sample count and one
     stray event carries the whole level.
+
+    TRIGGERING (trigger_dbm)
+    ------------------------
+    Free-running, the analyser is between sweeps when most bursts fire --
+    measured 0/10 captured free-running against 10/10 triggered. Passing
+    `trigger_dbm` arms a level trigger so the burst itself defines the capture
+    instant.
+
+    Derive that level from the SIGNAL, not the floor: a trigger placed just
+    above the noise fires on noise, spends the capture, and misses the real
+    burst. That produced spreads of 44-65 dB on RAK4631. Midway between the
+    measured floor and the measured signal is the working rule.
+
+    A triggered cycle that never fires returns the PREVIOUSLY HELD trace, which
+    is indistinguishable from data. Each cycle therefore reads a post-clear
+    baseline first and discards any reading identical to it as `stale`.
+
+    MEDIAN, NOT UPPER-MEDIAN
+    ------------------------
+    `sorted(v)[len(v)//2]` takes the upper of the two middles at even N, which
+    leans toward exactly the stray-high captures the gating exists to reject.
+    True median here; prefer an odd `cycles` so the question does not arise.
     """
-    vals, rejected = [], []
+    vals, rejected, stale = [], [], 0
     for _ in range(cycles):
-        sess.arm_hold()
+        base = None
+        if trigger_dbm is not None:
+            # Release the trigger before clearing. arm_hold() clears the MAX
+            # HOLD calc but NOT the trigger state -- still armed in `normal`,
+            # nothing new crosses it and the trace keeps HOLDING the last
+            # burst, so the "baseline" read below would be the signal.
+            sess.send("trigger auto")
+            sess.arm_hold()
+            time.sleep(0.8)
+            try:
+                base = sess.peak()["value_dbm"]
+            except ValueError:
+                base = None
+            sess.send(f"trigger {trigger_dbm}")
+            sess.send("trigger normal")
+        else:
+            sess.arm_hold()
         fire()
         time.sleep(settle)
         try:
@@ -450,6 +503,10 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         except ValueError:
             continue
         v = m["value_dbm"]
+        # Never triggered: the held trace is unchanged from the baseline.
+        if base is not None and abs(v - base) < 0.01:
+            stale += 1
+            continue
         # A cycle at or below the ambient floor caught nothing of ours.
         if baseline_dbm is not None and v <= baseline_dbm + 1.0:
             rejected.append(v)
@@ -457,11 +514,13 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         vals.append(v)
 
     if not vals:
-        return {"median_dbm": None, "n": 0, "rejected": rejected,
-                "note": "no cycle rose above the measured ambient baseline"}
+        return {"median_dbm": None, "n": 0, "rejected": rejected, "stale": stale,
+                "note": "no cycle rose above the measured ambient baseline"
+                        if not stale else
+                        f"no cycle triggered ({stale}/{cycles} returned the held trace)"}
 
     ordered = sorted(vals)
-    median = ordered[len(ordered) // 2]
+    median = _true_median(ordered)
     spread = ordered[-1] - ordered[0]
     return {
         "median_dbm": median,          # <- the figure of merit
@@ -470,6 +529,7 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         "spread_db": spread,
         "n": len(vals),
         "rejected_at_or_below_baseline": rejected,
+        "stale": stale,
         "values": vals,
         # A wide spread means cycles disagreed -- ambient traffic is landing in
         # some of them. The median still holds, but say so rather than hide it.

@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Tests for rf_sweep.py (#1011).
+
+Each test names the failure it prevents. Several correspond to something that
+actually went wrong on the bench during epic #898 -- those say so.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import rf_bench
+import rf_sweep
+from radio_session import UnknownSerialClass, extract_reply, for_serial_class
+
+
+# ==========================================================================
+# Level specs
+# ==========================================================================
+
+class TestParseLevels(unittest.TestCase):
+
+    def test_single_range(self):
+        self.assertEqual(rf_sweep.parse_levels("5-9"), [5, 6, 7, 8, 9])
+
+    def test_disjoint_ranges_preserve_the_gap(self):
+        """The gap is the point: 13-15 is skipped to bracket a knee without
+        spending bench time inside it. A parser that filled it in would double
+        the run and silently change the experiment."""
+        self.assertEqual(
+            rf_sweep.parse_levels("5-8,16-18"), [5, 6, 7, 8, 16, 17, 18])
+
+    def test_bare_values_and_mixed(self):
+        self.assertEqual(rf_sweep.parse_levels("16,18,20-22"),
+                         [16, 18, 20, 21, 22])
+
+    def test_duplicates_collapse_but_order_is_kept(self):
+        self.assertEqual(rf_sweep.parse_levels("10-12,11,5"), [10, 11, 12, 5])
+
+    def test_backwards_range_is_an_error_not_an_empty_sweep(self):
+        """'22-16' silently producing zero levels would look like a finished
+        run that measured nothing."""
+        with self.assertRaises(ValueError):
+            rf_sweep.parse_levels("22-16")
+
+    def test_empty_spec_raises(self):
+        with self.assertRaises(ValueError):
+            rf_sweep.parse_levels(" , ")
+
+
+# ==========================================================================
+# Serial class -> DTR polarity
+# ==========================================================================
+
+class TestSerialClass(unittest.TestCase):
+
+    def test_espressif_native_usb_deasserts_dtr(self):
+        """Asserting DTR reboots these boards -- measured on rc32-bench-1,
+        uptime 119440 ms -> 13187 ms across two calls."""
+        self.assertEqual(for_serial_class("espressif-native-usb"), (False, False))
+
+    def test_nrf52_tinyusb_asserts_dtr(self):
+        """Opposite requirement: the CDC gates output on DTR and the board is
+        completely silent without it."""
+        self.assertEqual(for_serial_class("nrf52-tinyusb"), (True, False))
+
+    def test_the_two_classes_disagree(self):
+        """If these ever converge, the whole field is pointless."""
+        self.assertNotEqual(for_serial_class("espressif-native-usb"),
+                            for_serial_class("nrf52-tinyusb"))
+
+    def test_missing_class_raises_rather_than_defaulting(self):
+        """Both wrong answers are SILENT -- a reboot mid-measurement, or
+        silence that reads as a dead RF chain. Guessing is worse than stopping."""
+        with self.assertRaises(UnknownSerialClass):
+            for_serial_class(None)
+        with self.assertRaises(UnknownSerialClass):
+            for_serial_class("")
+
+    def test_unknown_class_raises(self):
+        with self.assertRaises(UnknownSerialClass):
+            for_serial_class("esp32s3")   # an MCU name, not a serial class
+
+
+# ==========================================================================
+# Board resolution
+# ==========================================================================
+
+REGISTRY = {
+    "devices": {
+        "good-esp": {"usb_serial": "AA:BB:CC:DD:EE:FF",
+                     "serial_class": "espressif-native-usb",
+                     "vid_pid": ["303A:1001"]},
+        "good-nrf": {"usb_serial": "0011223344556677",
+                     "serial_class": "nrf52-tinyusb"},
+        "no-class": {"usb_serial": "DEADBEEF"},
+        "no-serial": {"serial_class": "nrf52-tinyusb",
+                      "vid_pid": ["239A:8029"]},
+    }
+}
+
+
+class TestResolveBoard(unittest.TestCase):
+
+    def test_resolves_serial_and_polarity(self):
+        got = rf_sweep.resolve_board(REGISTRY, "good-nrf")
+        self.assertEqual(got["usb_serial"], "0011223344556677")
+        self.assertTrue(got["dtr"])
+
+    def test_unknown_board_lists_the_known_ones(self):
+        with self.assertRaises(KeyError) as ctx:
+            rf_sweep.resolve_board(REGISTRY, "nope")
+        self.assertIn("good-esp", str(ctx.exception))
+
+    def test_board_without_serial_class_is_refused(self):
+        with self.assertRaises(UnknownSerialClass):
+            rf_sweep.resolve_board(REGISTRY, "no-class")
+
+    def test_board_without_serial_does_not_fall_back_to_vid_pid(self):
+        """#503: VID:PID is a CLASS. One Espressif PID covers S3/C3/C6/H2, and
+        falling back to it would match a sibling board and measure the wrong
+        radio."""
+        with self.assertRaises(ValueError) as ctx:
+            rf_sweep.resolve_board(REGISTRY, "no-serial")
+        self.assertIn("VID:PID", str(ctx.exception))
+
+    def test_serial_matching_ignores_punctuation(self):
+        """The same device reports 'AA:BB:CC' in one mode and 'AABBCC' in
+        another; both must match its registry entry."""
+        self.assertEqual(rf_sweep.norm_serial("aa:bb:cc"),
+                         rf_sweep.norm_serial("AABBCC"))
+
+
+# ==========================================================================
+# Durability -- the defect that motivated this issue
+# ==========================================================================
+
+class TestJsonlDurability(unittest.TestCase):
+
+    def test_each_record_is_readable_before_the_next_is_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.jsonl")
+            with rf_sweep.JsonlWriter(path) as w:
+                w.write({"kind": "header", "board": "x"})
+                # A separate reader sees it NOW, mid-run, without the writer
+                # closing. The old per-run json.dump made this impossible.
+                with open(path, encoding="utf-8") as fh:
+                    self.assertEqual(len(fh.readlines()), 1)
+                w.write({"kind": "level", "tx": 5})
+                with open(path, encoding="utf-8") as fh:
+                    self.assertEqual(len(fh.readlines()), 2)
+
+    def test_a_killed_process_leaves_completed_levels_on_disk(self):
+        """THE regression test for #1011. An ST-P sweep was killed after 5
+        clean levels and produced nothing, because results were dumped once at
+        the end. Kill the writer process outright and the finished levels must
+        still be there."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.jsonl").replace("\\", "\\\\")
+            script = (
+                "import sys, time\n"
+                f"sys.path.insert(0, r'{os.path.dirname(os.path.abspath(__file__))}')\n"
+                "import rf_sweep\n"
+                f"w = rf_sweep.JsonlWriter('{path}')\n"
+                "for tx in range(3):\n"
+                "    w.write({'kind': 'level', 'tx': tx})\n"
+                "sys.stdout.write('ready'); sys.stdout.flush()\n"
+                "time.sleep(60)\n"
+            )
+            proc = subprocess.Popen([sys.executable, "-c", script],
+                                    stdout=subprocess.PIPE)
+            try:
+                # wait for it to say it has written, then kill it dead
+                assert proc.stdout.read(5) == b"ready"
+                proc.kill()
+                proc.wait(timeout=10)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+            with open(path.replace("\\\\", "\\"), encoding="utf-8") as fh:
+                rows = [json.loads(l) for l in fh if l.strip()]
+            self.assertEqual([r["tx"] for r in rows], [0, 1, 2],
+                             "levels written before the kill were lost")
+
+    def test_records_are_redacted_on_the_way_out(self):
+        """Measurement artifacts capture raw device output; a credential must
+        not land on disk.
+
+        The input here is the format the firmware ACTUALLY emits (`wifi.ssid=`
+        with a separator), not an invented one -- redaction is line-anchored on
+        real device strings, so a test written against a made-up shape passes
+        or fails for reasons unrelated to the guarantee."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.jsonl")
+            with rf_sweep.JsonlWriter(path) as w:
+                w.write({"kind": "header",
+                         "radio": "wifi.ssid=MySecretNetwork",
+                         "nested": {"line": "SSID=AlsoSecret"}})
+            body = open(path, encoding="utf-8").read()
+            self.assertNotIn("MySecretNetwork", body)
+            self.assertNotIn("AlsoSecret", body)
+            self.assertIn("<redacted:ssid>", body)
+
+    def test_header_records_the_settings_actually_used(self):
+        """A result that does not carry its own settings is not comparable to
+        another result, which is how four boards ended up on four statistics."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.jsonl")
+            with rf_sweep.JsonlWriter(path) as w:
+                w.write({"kind": "header", "instrument": {"rbw_khz": "100",
+                         "ext_gain": "-40.2", "sweep_readback": "910525000 910525000 290"},
+                         "cycles": 11, "levels": [5, 6]})
+            rec = json.loads(open(path, encoding="utf-8").readline())
+            for field in ("rbw_khz", "ext_gain", "sweep_readback"):
+                self.assertIn(field, rec["instrument"])
+            self.assertIn("cycles", rec)
+
+
+# ==========================================================================
+# Median estimator
+# ==========================================================================
+
+class TestTrueMedian(unittest.TestCase):
+
+    def test_odd_n_is_the_middle(self):
+        self.assertEqual(rf_bench._true_median([1.0, 2.0, 3.0]), 2.0)
+
+    def test_even_n_does_not_lean_high(self):
+        """sorted(v)[len(v)//2] returns 3.0 here -- the UPPER middle. For a
+        measurement whose contamination is stray HIGH captures from other
+        radios, that leans toward the contaminant."""
+        vals = [1.0, 2.0, 3.0, 4.0]
+        self.assertEqual(rf_bench._true_median(vals), 2.5)
+        self.assertEqual(sorted(vals)[len(vals) // 2], 3.0)
+
+    def test_default_cycle_count_is_odd(self):
+        """Odd N removes the upper/lower ambiguity entirely."""
+        self.assertEqual(rf_sweep.DEFAULTS["cycles"] % 2, 1)
+
+
+# ==========================================================================
+# Instrument state
+# ==========================================================================
+
+class FakeSA:
+    """Minimal stand-in. Records commands; returns scripted peaks."""
+
+    def __init__(self, peaks, base=-60.0):
+        self.peaks = list(peaks)
+        self.base = base
+        self.sent = []
+        self._armed = 0
+
+    def send(self, cmd, read_time=1.5):
+        self.sent.append(cmd)
+        return ""
+
+    def arm_hold(self):
+        self._armed += 1
+        self.sent.append("__arm__")
+
+    def peak(self, marker=1):
+        if self.peaks:
+            return {"value_dbm": self.peaks.pop(0)}
+        return {"value_dbm": self.base}
+
+
+class TestGatedMeasureTrigger(unittest.TestCase):
+
+    def test_trigger_is_released_before_the_baseline_read(self):
+        """arm_hold() clears MAX HOLD but NOT the trigger. Still armed, nothing
+        new crosses it and the trace keeps HOLDING the last burst -- so the
+        'baseline' would read the signal. A T096 run read a floor of +27.3 that
+        way and had to be thrown out."""
+        sa = FakeSA([-60.0, 10.0] * 3)
+        rf_bench.gated_measure(sa, lambda: None, cycles=3, settle=0,
+                               trigger_dbm=-20.0)
+        first_arm = sa.sent.index("__arm__")
+        self.assertIn("trigger auto", sa.sent[:first_arm],
+                      "trigger was not released before clearing the hold")
+
+    def test_untriggered_cycles_are_counted_stale_not_used(self):
+        """A cycle that never triggers returns the PREVIOUSLY HELD trace, which
+        is indistinguishable from data unless compared to the baseline."""
+        # every cycle: baseline -60, then an identical -60 => never triggered
+        sa = FakeSA([-60.0] * 12, base=-60.0)
+        out = rf_bench.gated_measure(sa, lambda: None, cycles=3, settle=0,
+                                     trigger_dbm=-20.0)
+        self.assertEqual(out["n"], 0)
+        self.assertEqual(out["stale"], 3)
+        self.assertIn("no cycle triggered", out["note"])
+
+    def test_without_trigger_the_old_behavior_is_unchanged(self):
+        """Existing callers must not change shape."""
+        sa = FakeSA([10.0, 11.0, 12.0])
+        out = rf_bench.gated_measure(sa, lambda: None, cycles=3, settle=0)
+        self.assertEqual(out["n"], 3)
+        self.assertEqual(out["stale"], 0)
+        self.assertNotIn("trigger auto", sa.sent)
+
+
+# ==========================================================================
+# Reply parsing
+# ==========================================================================
+
+class TestExtractReply(unittest.TestCase):
+
+    def test_reply_is_found_among_async_chatter(self):
+        """This firmware interleaves DEBUG/GPS/WTEL lines with replies, so the
+        reply is NOT 'the last line'."""
+        text = ("get tx\r\n"
+                "  -> > 10\r\n"
+                "[12910] DEBUG: RadioLibWrapper: noise_floor = -98\n"
+                "[15054] [GPS] detected=0 active=0\n")
+        self.assertEqual(extract_reply(text), "10")
+
+    def test_no_reply_returns_empty_not_a_wrong_value(self):
+        self.assertEqual(extract_reply("[123] DEBUG: nothing here\n"), "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
