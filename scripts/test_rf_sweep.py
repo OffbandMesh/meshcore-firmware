@@ -242,6 +242,32 @@ class TestTrueMedian(unittest.TestCase):
         self.assertEqual(rf_sweep.DEFAULTS["cycles"] % 2, 1)
 
 
+class TestRunNumbering(unittest.TestCase):
+
+    def _runs(self, argv):
+        a = rf_sweep.build_parser().parse_args(argv)
+        return list(range(a.run_offset + 1, a.run_offset + a.runs + 1))
+
+    BASE = ["--board", "X", "--levels", "5", "--sa-port", "COM1",
+            "--topology", "t"]
+
+    def test_default_numbering_starts_at_one(self):
+        self.assertEqual(self._runs(self.BASE + ["--runs", "2"]), [1, 2])
+
+    def test_offset_continues_an_existing_file(self):
+        """Appending a second pass without this writes another 'run 2', and two
+        different passes sharing a run number are indistinguishable once on
+        disk."""
+        self.assertEqual(
+            self._runs(self.BASE + ["--runs", "1", "--run-offset", "2"]), [3])
+
+    def test_default_deadline_exceeds_a_full_two_run_sweep(self):
+        """A 15-level, 2-run sweep at 11 cycles takes ~75 min. A 60-minute
+        default truncated one at tx 18, losing 5 levels of run 2."""
+        a = rf_sweep.build_parser().parse_args(self.BASE)
+        self.assertGreaterEqual(a.deadline, 90.0)
+
+
 # ==========================================================================
 # Instrument state
 # ==========================================================================
