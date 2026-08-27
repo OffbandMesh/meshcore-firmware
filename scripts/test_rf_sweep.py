@@ -100,6 +100,12 @@ REGISTRY = {
         "no-class": {"usb_serial": "DEADBEEF"},
         "no-serial": {"serial_class": "nrf52-tinyusb",
                       "vid_pid": ["239A:8029"]},
+        # older entries recorded the serial only under discriminators
+        "disc-only": {"serial_class": "nrf52-tinyusb",
+                      "vid_pid": ["239A:8029"],
+                      "discriminators": {"windows":
+                                         {"usb_serial": "89ABCDEF01234567",
+                                          "runtime_deviceid_instance": "0&00000000"}}},
     }
 }
 
@@ -127,6 +133,19 @@ class TestResolveBoard(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             rf_sweep.resolve_board(REGISTRY, "no-serial")
         self.assertIn("VID:PID", str(ctx.exception))
+
+    def test_serial_recorded_only_under_discriminators_is_found(self):
+        """Reading just the top-level field refused wismesh1w-repeater, whose
+        serial lives under discriminators.windows. The operator then probed by
+        hand and landed on a DIFFERENT board sharing the 239A:8029 class --
+        exactly the confusion #503 exists to prevent."""
+        got = rf_sweep.resolve_board(REGISTRY, "disc-only")
+        self.assertEqual(got["usb_serial"], "89ABCDEF01234567")
+
+    def test_top_level_serial_wins_over_discriminators(self):
+        self.assertEqual(
+            rf_sweep.resolve_board(REGISTRY, "good-nrf")["usb_serial"],
+            "0011223344556677")
 
     def test_serial_matching_ignores_punctuation(self):
         """The same device reports 'AA:BB:CC' in one mode and 'AABBCC' in
