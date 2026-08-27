@@ -242,6 +242,48 @@ class TestTrueMedian(unittest.TestCase):
         self.assertEqual(rf_sweep.DEFAULTS["cycles"] % 2, 1)
 
 
+class TestRadioMatchesInstrument(unittest.TestCase):
+    """In zero span the analyser sees ONE frequency. A radio somewhere else
+    reads the noise floor at every level, which looks like dead hardware --
+    this epic filed a fault against a healthy board over that class of error."""
+
+    CARRIER = 910_525_000
+
+    def test_parses_a_real_reply(self):
+        self.assertEqual(
+            rf_sweep.parse_radio_params("910.525,62.5,7,5"),
+            {"freq_mhz": 910.525, "bw_khz": 62.5, "sf": 7, "cr": 5})
+
+    def test_matching_radio_passes(self):
+        got = rf_sweep.check_radio_matches("910.525,62.5,7,5", self.CARRIER, "100")
+        self.assertEqual(got["freq_mhz"], 910.525)
+
+    def test_wrong_frequency_is_refused(self):
+        with self.assertRaises(rf_sweep.SweepAborted) as ctx:
+            rf_sweep.check_radio_matches("906.875,62.5,7,5", self.CARRIER, "100")
+        self.assertIn("906.875", str(ctx.exception))
+
+    def test_two_megahertz_off_is_refused(self):
+        """The exact mismatch that produced a session of phantom results."""
+        with self.assertRaises(rf_sweep.SweepAborted):
+            rf_sweep.check_radio_matches("908.525,62.5,7,5", self.CARRIER, "100")
+
+    def test_rbw_narrower_than_bandwidth_is_refused(self):
+        """A narrow filter sees part of the chirp and UNDER-reads, silently."""
+        with self.assertRaises(rf_sweep.SweepAborted) as ctx:
+            rf_sweep.check_radio_matches("910.525,62.5,7,5", self.CARRIER, "30")
+        self.assertIn("under-read", str(ctx.exception))
+
+    def test_rbw_equal_to_bandwidth_is_refused(self):
+        with self.assertRaises(rf_sweep.SweepAborted):
+            rf_sweep.check_radio_matches("910.525,62.5,7,5", self.CARRIER, "62.5")
+
+    def test_unparseable_reply_raises_rather_than_passing(self):
+        """Silence or chatter must not read as 'radio is fine'."""
+        with self.assertRaises(ValueError):
+            rf_sweep.check_radio_matches("", self.CARRIER, "100")
+
+
 class TestRunNumbering(unittest.TestCase):
 
     def _runs(self, argv):
