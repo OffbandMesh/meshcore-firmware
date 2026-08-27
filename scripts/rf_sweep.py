@@ -111,7 +111,15 @@ def resolve_board(registry: dict, name: str) -> dict:
             f"{', '.join(sorted(devices))}"
         )
     entry = devices[name] or {}
+    # The serial lives in one of two places. Older entries recorded it under
+    # discriminators.windows.usb_serial and never got a top-level field, so
+    # reading only the top level refuses boards that ARE identifiable -- it
+    # refused wismesh1w-repeater, and the fallback probe then landed on a
+    # different board that happened to share the 239A:8029 class.
     serial = entry.get("usb_serial")
+    if not serial:
+        serial = (((entry.get("discriminators") or {}).get("windows") or {})
+                  .get("usb_serial"))
     if not serial:
         raise ValueError(
             f"'{name}' has no usb_serial recorded. Identity is the USB serial; "
