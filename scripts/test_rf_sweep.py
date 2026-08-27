@@ -261,6 +261,41 @@ class TestTrueMedian(unittest.TestCase):
         self.assertEqual(rf_sweep.DEFAULTS["cycles"] % 2, 1)
 
 
+class TestRegistryLocation(unittest.TestCase):
+    """#1012/#1013 moved the registry to ONE per-host file outside every
+    checkout. rf_bench used to hunt for a checkout-local copy, which both
+    broke when the file moved and would happily load a stale copy left inside
+    a clone -- the exact bug the move was made to remove."""
+
+    def test_resolution_is_delegated_not_duplicated(self):
+        import offband_state
+        self.assertTrue(str(offband_state.registry_path())
+                        .endswith("hardware-devices.yaml"))
+
+    def test_honours_the_state_dir_override(self):
+        import importlib, offband_state
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("OFFBAND_STATE_DIR")
+            os.environ["OFFBAND_STATE_DIR"] = d
+            try:
+                importlib.reload(offband_state)
+                self.assertEqual(str(offband_state.registry_path()),
+                                 os.path.join(d, "hardware-devices.yaml"))
+            finally:
+                if old is None:
+                    os.environ.pop("OFFBAND_STATE_DIR", None)
+                else:
+                    os.environ["OFFBAND_STATE_DIR"] = old
+                importlib.reload(offband_state)
+
+    def test_rf_bench_does_not_look_inside_a_checkout(self):
+        """Guards the regression directly: no clone-root hunt in load_registry."""
+        import inspect
+        src = inspect.getsource(rf_bench.load_registry)
+        self.assertIn("registry_path", src)
+        self.assertNotIn("_registry_clone_root", src)
+
+
 class TestRadioMatchesInstrument(unittest.TestCase):
     """In zero span the analyser sees ONE frequency. A radio somewhere else
     reads the noise floor at every level, which looks like dead hardware --
@@ -393,6 +428,61 @@ class TestGatedMeasureTrigger(unittest.TestCase):
 # ==========================================================================
 # Reply parsing
 # ==========================================================================
+
+class TestSendAcknowledgement(unittest.TestCase):
+    """SAFELANE 11.9 -- no silent failures. fire() used to DISCARD the radio's
+    reply, so a send the firmware never performed was scored as a stale cycle.
+    That made 'never attempted to transmit' indistinguishable from
+    'transmitted and was not heard' -- different faults, same number."""
+
+    def test_unacknowledged_sends_are_counted_separately_from_stale(self):
+        sa = FakeSA([-60.0, 10.0] * 5)
+        out = rf_bench.gated_measure(sa, lambda: "ERROR: unknown command",
+                                     cycles=3, settle=0, expect_ack="OK")
+        self.assertEqual(out["send_failed"], 3)
+        self.assertEqual(out["stale"], 0, "a failed send is NOT a stale cycle")
+        self.assertEqual(out["n"], 0)
+
+    def test_the_note_names_it_a_firmware_fault_not_an_rf_result(self):
+        sa = FakeSA([-60.0] * 10)
+        out = rf_bench.gated_measure(sa, lambda: "", cycles=2, settle=0,
+                                     expect_ack="OK")
+        self.assertIn("NEVER CONFIRMED A SEND", out["note"])
+        self.assertNotIn("baseline", out["note"])
+
+    def test_bad_replies_are_captured_for_diagnosis(self):
+        sa = FakeSA([-60.0] * 10)
+        out = rf_bench.gated_measure(sa, lambda: "ERR 5", cycles=2, settle=0,
+                                     expect_ack="OK")
+        self.assertTrue(any("ERR 5" in b for b in out["bad_acks"]))
+
+    def test_acknowledged_sends_measure_normally(self):
+        sa = FakeSA([10.0, 11.0, 12.0])
+        out = rf_bench.gated_measure(sa, lambda: "OK - zerohop advert sent",
+                                     cycles=3, settle=0, expect_ack="OK")
+        self.assertEqual(out["n"], 3)
+        self.assertEqual(out["send_failed"], 0)
+
+    def test_a_partly_failing_level_still_reports_the_good_cycles(self):
+        seq = ["OK", "", "OK"]
+        sa = FakeSA([10.0, 11.0, 12.0])
+        out = rf_bench.gated_measure(sa, lambda: seq.pop(0), cycles=3,
+                                     settle=0, expect_ack="OK")
+        self.assertEqual(out["send_failed"], 1)
+        self.assertEqual(out["n"], 2)
+
+    def test_no_expectation_preserves_old_behaviour(self):
+        sa = FakeSA([10.0, 11.0])
+        out = rf_bench.gated_measure(sa, lambda: None, cycles=2, settle=0)
+        self.assertEqual(out["send_failed"], 0)
+        self.assertEqual(out["n"], 2)
+
+    def test_runner_default_expectation_matches_the_real_reply(self):
+        """CommonCLI answers 'OK - zerohop advert sent'."""
+        a = rf_sweep.build_parser().parse_args(
+            ["--board", "X", "--levels", "5", "--sa-port", "C", "--topology", "t"])
+        self.assertIn(a.fire_expect, "OK - zerohop advert sent")
+
 
 class TestExtractReply(unittest.TestCase):
 

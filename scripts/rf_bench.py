@@ -432,7 +432,8 @@ def _true_median(ordered: list[float]) -> float:
 
 def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
                   baseline_dbm: float | None = None,
-                  trigger_dbm: float | None = None) -> dict:
+                  trigger_dbm: float | None = None,
+                  expect_ack: str | None = None) -> dict:
     """Measure a burst source by GATING each reading to one commanded burst.
 
     WHY THIS SHAPE
@@ -476,8 +477,16 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
     `sorted(v)[len(v)//2]` takes the upper of the two middles at even N, which
     leans toward exactly the stray-high captures the gating exists to reject.
     True median here; prefer an odd `cycles` so the question does not arise.
+
+    ACK CHECKING (expect_ack)
+    ------------------------
+    `fire()` returns the radio's reply. If the burst command was NOT
+    acknowledged, the cycle is VOID -- not stale, not a low reading. Folding an
+    unacknowledged send into `stale` makes a radio that never attempted to
+    transmit indistinguishable from one that transmitted and was not heard, and
+    those have completely different causes. Counted separately and reported.
     """
-    vals, rejected, stale = [], [], 0
+    vals, rejected, stale, send_failed, bad_acks = [], [], 0, 0, []
     for _ in range(cycles):
         base = None
         if trigger_dbm is not None:
@@ -496,7 +505,18 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
             sess.send("trigger normal")
         else:
             sess.arm_hold()
-        fire()
+        ack = fire()
+        if expect_ack is not None:
+            text = "" if ack is None else str(ack)
+            if expect_ack not in text:
+                # The radio did not confirm it sent. This cycle measured
+                # nothing and must NOT be scored as stale -- a transmit that
+                # was never attempted is a different fault from one that was
+                # not heard.
+                send_failed += 1
+                if len(bad_acks) < 3:
+                    bad_acks.append(text[:120])
+                continue
         time.sleep(settle)
         try:
             m = sess.peak()
@@ -514,10 +534,16 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         vals.append(v)
 
     if not vals:
+        if send_failed:
+            note = (f"THE RADIO NEVER CONFIRMED A SEND ({send_failed}/{cycles} "
+                    f"unacknowledged). This is a command/firmware fault, NOT an "
+                    f"RF measurement. Replies seen: {bad_acks}")
+        elif stale:
+            note = f"no cycle triggered ({stale}/{cycles} returned the held trace)"
+        else:
+            note = "no cycle rose above the measured ambient baseline"
         return {"median_dbm": None, "n": 0, "rejected": rejected, "stale": stale,
-                "note": "no cycle rose above the measured ambient baseline"
-                        if not stale else
-                        f"no cycle triggered ({stale}/{cycles} returned the held trace)"}
+                "send_failed": send_failed, "bad_acks": bad_acks, "note": note}
 
     ordered = sorted(vals)
     median = _true_median(ordered)
@@ -530,6 +556,8 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         "n": len(vals),
         "rejected_at_or_below_baseline": rejected,
         "stale": stale,
+        "send_failed": send_failed,
+        "bad_acks": bad_acks,
         "values": vals,
         # A wide spread means cycles disagreed -- ambient traffic is landing in
         # some of them. The median still holds, but say so rather than hide it.
@@ -538,18 +566,26 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
 
 
 def load_registry(repo_root: str | None = None) -> dict:
-    """Load hardware-devices.yaml.
+    """Load hardware-devices.yaml from the ONE per-host location.
 
-    The registry is gitignored and therefore exists ONLY in the primary clone,
-    not in worktrees -- and all work happens in worktrees. companion_harness
-    already solves this by resolving the git common dir; reuse it rather than
-    keep a second copy of that logic which could drift out of agreement.
+    Path resolution belongs to `offband_state` (#1012/#1013) and is not
+    duplicated here: the registry is a single per-host file OUTSIDE every
+    checkout, and a second copy of the lookup is how a stale checkout-local
+    registry silently shadows the real one.
+
+    This used to hunt for "the clone that has hardware-devices.yaml" via the
+    git common dir. That hunt was a workaround for the registry being
+    checkout-local, and it broke the moment the file moved -- it went looking
+    in the primary clone and reported the registry missing.
+
+    `repo_root` is retained only so tests can point at a fixture directory.
     """
     import yaml
-    if repo_root is None:
-        from companion_harness import _registry_clone_root
-        repo_root = _registry_clone_root()
-    path = os.path.join(repo_root, "hardware-devices.yaml")
+    if repo_root is not None:
+        path = os.path.join(repo_root, "hardware-devices.yaml")
+    else:
+        from offband_state import registry_path
+        path = str(registry_path())
     with open(path, encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 

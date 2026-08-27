@@ -42,7 +42,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import rf_bench  # noqa: E402
-from radio_session import RadioSession, for_serial_class  # noqa: E402
+from radio_session import (RadioSession, extract_reply,  # noqa: E402
+                            for_serial_class)
 
 DEFAULTS = {
     "carrier_hz": 910_525_000,
@@ -297,7 +298,7 @@ def probe_signal(sa, radio, fire, tx: int, floor: float,
 
 
 def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
-              deadline_at, fire) -> dict:
+              deadline_at, fire, expect_ack) -> dict:
     results = {}
     prev = None
     for tx in levels:
@@ -313,7 +314,7 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
                           "tx": tx, "readback": got})
             continue
         m = rf_bench.gated_measure(sa, fire, cycles=cycles, settle=settle,
-                                   trigger_dbm=trigger)
+                                   trigger_dbm=trigger, expect_ack=expect_ack)
         rec = {
             "kind": "level", "run": run_index, "tx": tx,
             "median_dbm": m.get("median_dbm"),
@@ -323,11 +324,26 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
                         else round(m["median_dbm"] - prev, 2)),
             "spread_db": m.get("spread_db"),
             "n": m.get("n"), "stale": m.get("stale"),
+            "send_failed": m.get("send_failed"), "bad_acks": m.get("bad_acks"),
+            "note": m.get("note"),
             "contested": m.get("contested"),
             "values": m.get("values"),          # raw captures, always kept
             "ts": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         }
         writer.write(rec)                        # durable BEFORE the next level
+
+        # A level where the radio never confirmed a send is not an RF result at
+        # all. Say so loudly instead of letting it read as "weak board".
+        if m.get("send_failed"):
+            print(f"     !! {m['send_failed']}/{cycles} sends UNACKNOWLEDGED "
+                  f"-- replies: {m.get('bad_acks')}", flush=True)
+            if not m.get("n"):
+                raise SweepAborted(
+                    f"at tx {tx} the radio acknowledged NONE of {cycles} sends "
+                    f"(replies: {m.get('bad_acks')}). That is a command or "
+                    "firmware fault, not a measurement -- every level below "
+                    "would be meaningless. Fix the send path before sweeping."
+                )
         if m.get("median_dbm") is not None:
             prev = m["median_dbm"]
             results[tx] = rec
@@ -387,6 +403,14 @@ def build_parser() -> argparse.ArgumentParser:
                         "indistinguishable once written.")
     p.add_argument("--fire", default="advert.zerohop",
                    help="CLI command that emits ONE burst.")
+    p.add_argument("--fire-expect", default="OK",
+                   help="Substring the radio's reply MUST contain for the send "
+                        "to count. `advert.zerohop` answers 'OK - zerohop "
+                        "advert sent'. Pass '' to disable, but understand what "
+                        "you are giving up: without this, a send the firmware "
+                        "never performed is scored as a missed capture, and a "
+                        "radio that never transmitted looks exactly like one "
+                        "that transmitted and was not heard.")
     p.add_argument("--out", default=None, help="JSONL path. Default docs/measurements/.")
     p.add_argument("--restore-tx", default=None,
                    help="Level to restore at exit. Default: the as-found level.")
@@ -439,7 +463,14 @@ def main(argv=None) -> int:
         return 3
 
     def fire():
-        radio.send(args.fire, 1.0)
+        """Fire ONE burst and RETURN the radio's reply.
+
+        The reply is not decoration. Discarding it -- which this did until
+        #1011 -- means an unacknowledged send is scored as a stale cycle, so a
+        radio that never attempted to transmit looks identical to one that
+        transmitted and was not heard. Those are different faults.
+        """
+        return extract_reply(radio.send(args.fire, 1.5))
 
     writer = JsonlWriter(out_path)
     writer.write({
@@ -481,7 +512,7 @@ def main(argv=None) -> int:
             print(f"floor {floor:+.1f} (samples {floor_samples})  "
                   f"signal {sig:+.1f}  trigger {trigger:+.1f}", flush=True)
             run_sweep(sa, radio, levels, args.cycles, args.settle, trigger,
-                      writer, run_index, deadline_at, fire)
+                      writer, run_index, deadline_at, fire, args.fire_expect)
             completed += 1
     except SweepAborted as exc:
         writer.write({"kind": "aborted", "reason": str(exc)})
