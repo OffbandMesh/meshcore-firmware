@@ -271,28 +271,46 @@ def floor_median(sa, samples: int = 4, dwell: float = 2.2) -> tuple[float, list]
 
 
 def probe_signal(sa, radio, fire, tx: int, floor: float,
-                 settle: float, tries: int = 4) -> float:
-    """Measure the signal at one level, to derive the trigger from it."""
+                 settle: float, tries: int = 4,
+                 expect_ack: str | None = None) -> float:
+    """Measure the signal at one level, to derive the trigger from it.
+
+    The ack check belongs HERE too, not only in gated_measure. This is where a
+    dead-looking board aborts the run, so "no signal" and "the radio never
+    acknowledged the send" must be told apart at exactly this point -- reporting
+    the first when it was the second is how a firmware fault gets recorded as an
+    RF fault.
+    """
     sa.send(f"trigger {round(floor + 7, 1)}")
     sa.send("trigger normal")
     radio.send(f"set tx {tx}", 3.0)
-    seen = []
+    seen, acks, failed = [], [], 0
     for _ in range(tries):
         sa.arm_hold()
-        fire()
+        ack = fire()
+        if expect_ack is not None and expect_ack not in ("" if ack is None else str(ack)):
+            failed += 1
+            acks.append(("" if ack is None else str(ack))[:120])
+            continue
         time.sleep(settle)
         try:
             seen.append(sa.peak()["value_dbm"])
         except ValueError:
             pass
+    if failed:
+        raise SweepAborted(
+            f"the radio did not acknowledge {failed}/{tries} probe sends at "
+            f"tx {tx} (replies: {acks}). This is a command or firmware fault, "
+            "NOT evidence about the RF path -- do not read it as a dead radio."
+        )
     if not seen:
         raise SweepAborted(f"no signal at tx {tx} (floor {floor:+.1f})")
     sig = rf_bench._true_median(sorted(seen))
     if sig <= floor + 6:
         raise SweepAborted(
             f"probe at tx {tx} found nothing above the floor "
-            f"(floor {floor:+.1f}, probe {seen}). Check the RF path before "
-            "trusting any level below."
+            f"(floor {floor:+.1f}, probe {seen}). Sends WERE acknowledged, so "
+            "the firmware attempted every transmit. Check the RF path."
         )
     return sig
 
@@ -503,7 +521,8 @@ def main(argv=None) -> int:
                 break
             print(f"--- run {run_index} of {args.runs} ---", flush=True)
             floor, floor_samples = floor_median(sa)
-            sig = probe_signal(sa, radio, fire, levels[-1], floor, args.settle)
+            sig = probe_signal(sa, radio, fire, levels[-1], floor, args.settle,
+                               expect_ack=args.fire_expect)
             trigger = round((floor + sig) / 2.0, 1)
             writer.write({"kind": "run_start", "run": run_index,
                           "floor_dbm": floor, "floor_samples": floor_samples,
