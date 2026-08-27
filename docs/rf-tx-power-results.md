@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-08-26 (ST-P added -- a second working FEM board; run provenance and raw-capture contract recorded)
+**Last updated:** 2026-08-26 (HV4.3 added -- the V4.2/V4.3 FEM difference does not appear in TX; corrected the "T096-specific" reading of the design-point shortfall)
 
 ---
 
@@ -27,20 +27,23 @@ The pigtail loss is an **estimate and cannot be measured** on this setup — the
 
 ## Results
 
-Conducted dBm at the antenna port. `SF7 / BW 62.5 kHz / CR 4:5 @ 910.525 MHz`, median of gated single-burst captures per level — 10 per level for the first five boards, 11 for ST-P (odd, so the median is unambiguous; see "Adding a result").
+Conducted dBm at the antenna port. `SF7 / BW 62.5 kHz / CR 4:5 @ 910.525 MHz`, median of gated single-burst captures per level — 10 per level for the first five boards, 11 for ST-P and HV4.3 (odd, so the median is unambiguous; see "Adding a result").
 
 ```
-tx     RC52     RC32     RCC6   RAK4631    T096     ST-P
-16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30
-17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30
-18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30
-19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30
-20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30
-21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30
-22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30
+                      no FEM                          with FEM
+tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3
+16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30   +26.30
+17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30   +27.30
+18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30   +27.30
+19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30   +27.30
+20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30   +27.30
+21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30   +27.30
+22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30   +27.30
 ```
 
-**Which run each column is.** T096 and ST-P were each measured twice; the columns above are **T096 run 2** and **ST-P run 3**, not an average or a best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one — otherwise a later reader cannot tell a real difference from a run-to-run step.
+*RC52 has a FEM but performs as though it does not — see [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858).*
+
+**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3** and **HV4.3 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step.
 
 | Board | Silicon | FEM | Peak | At tx 22 | Tracks `set tx`? |
 |---|---|---|---|---|---|
@@ -49,7 +52,8 @@ tx     RC52     RC32     RCC6   RAK4631    T096     ST-P
 | **RCC6** | ESP32-C6 | none | +20.30 | −1.70 | yes, 1:1 from tx 19 |
 | **RAK4631** | nRF52840 | none | +20.30 | −1.70 | partly — hot early, flat 17–19 |
 | **T096** | nRF52840 | KCT8103L | **+27.30** | **+5.30** | **no — saturated throughout** |
-| **ST-P** | ESP32-S3 | GC1109 | **+27.30** | **+5.30** | **no — saturated throughout** |
+| **ST-P** | ESP32-S3 | GC1109 (V4.2) | **+27.30** | **+5.30** | **no — saturated throughout** |
+| **HV4.3** | ESP32-S3 | KCT8103L (V4.3) | **+27.30** | **+5.30** | **no — saturated throughout** |
 
 ---
 
@@ -57,15 +61,17 @@ tx     RC52     RC32     RCC6   RAK4631    T096     ST-P
 
 **Four boards converge on +20.30 dBm.** RC52, RC32, RCC6 and RAK4631 all reach the same figure at tx 22 with a **−1.70 dB** deficit, across two vendors and three MCU families. That −1.70 is best read as the measurement chain rather than the radios.
 
-**+20.30 is not a ceiling.** T096 and ST-P both reach **+27.30** — above the SX1262's own +22 rating, because their FEMs contribute real gain. Read +20.30 as *bare SX1262 through this chain*, not as a limit boards hit.
+**+20.30 is not a ceiling.** All three working FEM boards reach **+27.30** — above the SX1262's own +22 rating, because their FEMs contribute real gain. Read +20.30 as *bare SX1262 through this chain*, not as a limit boards hit.
 
-**Two working FEMs deliver ~7 dB. RC52's delivers nothing.** T096 (KCT8103L) and ST-P (GC1109) both reach ~+27.5 — different FEM parts, different silicon, different vendors' board designs. RC52 has an HT-RA62A and lands exactly with the FEM-less boards. With two independent counter-examples this is no longer "our FEM boards read low"; it is **RC52 specifically**, which narrows [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858) considerably.
+**Three working FEMs all deliver ~7 dB. RC52's delivers nothing.** T096 (KCT8103L), ST-P (GC1109) and HV4.3 (KCT8103L) all reach +27.30, across two FEM parts and two board designs. RC52 has an HT-RA62A and lands exactly with the FEM-less boards. With three independent counter-examples this is not "our FEM boards read low"; it is **RC52 specifically**, which narrows [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858) considerably.
 
-**`set tx` behaviour is not uniform.** The four converging boards track their setting 1:1 above tx 19. Neither FEM board responds in this range at all — ~1 dB of range for 6 dB of commanded change.
+**The V4.2 / V4.3 FEM difference does not appear in transmit at all.** ST-P (GC1109) and HV4.3 (KCT8103L) are the same board design with different FEM parts, and their curves differ by at most one quantisation step at every one of 15 levels. The V4.2/V4.3 distinction is an **RX-path** matter — whether an independent LNA-bypass line exists — and carries no TX consequence. Do not use a unit's FEM part to predict its output power.
 
-**The FEM boards' control range is tx 5–12, not 16–22.** Both T096 and ST-P are linear below ~12 and saturated above ~16, with the knee bracketed identically. **The table above therefore shows both of them entirely in compression** — their useful numbers are in the per-board notes.
+**`set tx` behaviour is not uniform.** The four converging boards track their setting 1:1 above tx 19. None of the three FEM boards responds in this range at all — ~1 dB of range for 6 dB of commanded change.
 
-**A flat 17→18 step appears on three of the four unsaturated boards** (RC52, RC32, RAK4631; RCC6 steps one quantisation unit). T096 and ST-P are also flat there, but that is FEM compression, which is a different cause — counting them alongside the others, as an earlier revision of this page did, conflated the two. No mechanism established for the unsaturated case.
+**The FEM boards' control range is tx 5–12, not 16–22.** T096, ST-P and HV4.3 are all linear below ~12 and saturated above ~16, with the knee bracketed identically on all three. **The table above therefore shows every FEM board entirely in compression** — their useful numbers are in the per-board notes.
+
+**A flat 17→18 step appears on three of the four unsaturated boards** (RC52, RC32, RAK4631; RCC6 steps one quantisation unit). The three FEM boards are also flat there, but that is compression, a different cause — counting them alongside the others, as an earlier revision of this page did, conflated the two. No mechanism established for the unsaturated case.
 
 ---
 
@@ -100,7 +106,19 @@ tx    run1     run2   delta
 
 **2.7 dB short — outside both the ±0.6 dB chain error and the 0.5 dB repeatability, and reproduced across two runs.**
 
-The same comment's top-end claim (`MAX_LORA_TX_POWER=22 → ~28dBm`) matched our +27.30 well. So the "~13 dB" gain figure reads as a typical-case datasheet number rather than one measured on this hardware.
+The same comment's top-end claim (`MAX_LORA_TX_POWER=22 → ~28dBm`) matched our +27.30 well.
+
+**⚠ Correction (2026-08-26).** An earlier revision of this page concluded from this that the shortfall was "about the T096 board, not a vendor habit." **Measuring HV4.3 — the same KCT8103L part — disproved that**, and the corrected reading is:
+
+| tx | T096 | HV4.3 | |
+|---|---|---|---|
+| 9 | +19.30 | +19.30 | **identical** |
+| 10 | +21.30 | +22.30 | 1.0 dB |
+| 22 | +27.30 | +27.30 | identical |
+
+Both boards imply **~+10.3 dB** of FEM gain at tx 9, not ~13. **The "~13 dB" figure is wrong on both boards** — it is a datasheet typical, not a measurement. `heltec_v4`'s comment lands on 22 dBm only because it names **tx 10**, one commanded step higher, where the compression curve happens to reach +22.30.
+
+So the two comments differ mainly in *which level they point at*, and the shared gain figure is optimistic in both. That is closer to a vendor habit than to a T096 defect.
 
 **Practical consequences:**
 
@@ -125,7 +143,9 @@ run3 +26.30 +27.30 +27.30 +27.30 +27.30 +27.30 +27.30
 
 **Max deviation 0.50 dB — one quantisation step. 11 of 15 levels identical.** This pair is where the ≤0.5 dB repeatability figure at the top of this page comes from.
 
-**✅ The variant's design-point comment is correct here.** [`variants/heltec_v4/platformio.ini`](../variants/heltec_v4/platformio.ini) says *"If it is configured as 10 here, the final output will be 22 dbm."* Measured at tx 10: **+22.30**, inside one quantisation step. That matters because T096's structurally identical claim was 2.7 dB optimistic — so **the T096 discrepancy is about that board, not a vendor habit.** Do not generalize either result to the other.
+**✅ The variant's design-point comment is correct here.** [`variants/heltec_v4/platformio.ini`](../variants/heltec_v4/platformio.ini) says *"If it is configured as 10 here, the final output will be 22 dbm."* Measured at tx 10: **+22.30**, inside one quantisation step. Confirmed twice — HV4.3 reads +22.30 at tx 10 as well.
+
+**⚠ It is correct for the level it names, not because the underlying gain figure is right.** An earlier revision of this page read the contrast with T096 as evidence that T096's shortfall was board-specific. It is not — see the correction in the T096 note above. Both variants' implied FEM gain is ~+10.3 dB; `heltec_v4` reaches 22 dBm only because it points at tx 10 rather than tx 9.
 
 | range | output gain | per dB commanded |
 |---|---|---|
@@ -133,6 +153,31 @@ run3 +26.30 +27.30 +27.30 +27.30 +27.30 +27.30 +27.30
 | tx 16 → 22 | **+1.0 dB** for 6 | saturated — control does nothing |
 
 Same knee position as T096, bracketed between tx 12 and 16.
+
+### HV4.3 (`hv4-bench-1`) — the FEM part makes no difference in transmit
+
+Heltec V4.3, KCT8103L FEM, silkscreen-confirmed. Same `heltec_v4` variant and same board design as ST-P, which carries the **other** FEM part. Repeater build, forwarding off.
+
+```
+tx        5      6      7      8      9     10     11     12
+HV4.3 +14.30 +17.30 +17.30 +18.30 +19.30 +22.30 +22.80 +23.30
+ST-P  +14.30 +17.80 +17.30 +18.30 +19.30 +22.30 +22.30 +23.30
+
+tx       16     17     18     19     20     21     22
+HV4.3 +26.30 +27.30 +27.30 +27.30 +27.30 +27.30 +27.30
+ST-P  +26.30 +27.30 +27.30 +27.30 +27.30 +27.30 +27.30
+```
+
+**Nothing differs by more than one quantisation step across all 15 levels.** GC1109 and KCT8103L are interchangeable as far as conducted output power goes; their difference is the RX-path LNA-bypass line.
+
+Also matches T096 exactly at tx 9 (+19.30) and at the top (+27.30), which is what disproved the "T096-specific" reading above.
+
+| range | output gain | per dB commanded |
+|---|---|---|
+| tx 5 → 12 | **+9.0 dB** for 7 | ~1:1 — FEM linear, control works |
+| tx 16 → 22 | **+1.0 dB** for 6 | saturated — control does nothing |
+
+**Run 2 is partial (10 of 15 levels) and is not the published column.** The board dropped off USB mid-level at tx 18 — Windows error 22, a stale handle after re-enumeration — and it came back on the same port afterwards. Over the 10 levels both runs cover, max deviation is 0.50 dB with 8 identical. Run 1 is complete and is what the table shows. **Unresolved:** both this board's and ST-P's second passes ended at tx 18, from different proximate causes. A brownout under sustained FEM load has not been ruled out.
 
 ### RAK4631
 

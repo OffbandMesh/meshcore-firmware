@@ -124,6 +124,54 @@ def resolve_board(registry: dict, name: str) -> dict:
             "serial_class": serial_class, "dtr": dtr, "rts": rts}
 
 
+def parse_radio_params(text: str) -> dict:
+    """Parse a `get radio` reply: '910.525,62.5,7,5' -> freq/bw/sf/cr."""
+    parts = [p.strip() for p in (text or "").split(",")]
+    if len(parts) < 2:
+        raise ValueError(f"cannot parse radio params from {text!r}")
+    out = {"freq_mhz": float(parts[0]), "bw_khz": float(parts[1])}
+    if len(parts) > 2 and parts[2]:
+        out["sf"] = int(parts[2])
+    if len(parts) > 3 and parts[3]:
+        out["cr"] = int(parts[3])
+    return out
+
+
+def check_radio_matches(radio_text: str, carrier_hz: int, rbw_khz: str,
+                        tol_mhz: float = 0.001) -> dict:
+    """Refuse to sweep a radio that is not where the analyser is looking.
+
+    Zero span means the instrument sees ONE frequency. If the radio is
+    transmitting somewhere else, every level reads the noise floor -- and a
+    floor is not obviously wrong, it looks like a dead RF chain or a broken
+    board. This epic burned a session on exactly that class of mismatch, and
+    filed a hardware fault against a board that was fine.
+
+    Also refuses when RBW does not exceed the occupied bandwidth: a narrow
+    filter sees only part of the chirp and UNDER-reads, silently.
+    """
+    p = parse_radio_params(radio_text)
+    want = carrier_hz / 1e6
+    if abs(p["freq_mhz"] - want) > tol_mhz:
+        raise SweepAborted(
+            f"radio is on {p['freq_mhz']} MHz but the analyser is parked at "
+            f"{want} MHz. In zero span that reads the noise floor at every "
+            f"level, which looks like dead hardware. Set one to match the "
+            f"other before sweeping."
+        )
+    if str(rbw_khz).lower() != "auto":
+        try:
+            if float(rbw_khz) <= p["bw_khz"]:
+                raise SweepAborted(
+                    f"RBW {rbw_khz} kHz does not exceed the signal's "
+                    f"{p['bw_khz']} kHz occupied bandwidth. The filter would "
+                    "see only part of the chirp and under-read every level."
+                )
+        except ValueError:
+            pass
+    return p
+
+
 def norm_serial(value: str | None) -> str:
     return (value or "").replace(":", "").replace("-", "").upper()
 
@@ -369,6 +417,19 @@ def main(argv=None) -> int:
     radio_params = radio.reply("get radio", 3.0)
     version = radio.reply("ver", 3.0)
 
+    # Refuse BEFORE the first measurement, not after a whole sweep of floors.
+    try:
+        radio_checked = check_radio_matches(radio_params, carrier, args.rbw)
+    except (SweepAborted, ValueError) as exc:
+        print(f"*** REFUSING TO SWEEP: {exc}", file=sys.stderr)
+        print(f"    radio reports: {radio_params!r}", file=sys.stderr)
+        for c in (sa, radio):
+            try:
+                c.close()
+            except Exception:
+                pass
+        return 3
+
     def fire():
         radio.send(args.fire, 1.0)
 
@@ -379,6 +440,7 @@ def main(argv=None) -> int:
         "issue": 1011, "epic": 898, "git_rev": _git_rev(),
         "board": board["name"], "serial_class": board["serial_class"],
         "port": port, "firmware": version, "radio": radio_params,
+        "radio_parsed": radio_checked,
         "as_found_tx": as_found_tx,
         "topology": args.topology, "chain": chain,
         "instrument": {"port": args.sa_port, "banner": sa.banner.strip(),
