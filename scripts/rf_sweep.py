@@ -35,6 +35,7 @@ import argparse
 import datetime as _dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -179,6 +180,41 @@ def check_radio_matches(radio_text: str, carrier_hz: int, rbw_khz: str,
         except ValueError:
             pass
     return p
+
+
+VERSION_RE = re.compile(
+    r"Offband fork:\s*(?P<version>\S+)\s*\(\s*sha\s*(?P<sha>[0-9a-fA-F]+)\s*,"
+    r"\s*(?P<branch>[^,]+?)\s*,\s*built\s*(?P<built>[^)]+?)\s*\)")
+UPSTREAM_RE = re.compile(r"Upstream MeshCore:\s*(?P<upstream>[^(\r\n]+?)\s*\((?P<date>[^)]*)\)")
+
+
+def parse_version(text: str) -> dict:
+    """Parse the `version` reply -- upstream AND Offband build identity.
+
+    `ver` returns ONLY the upstream MeshCore string, which is identical across
+    every Offband build. Identifying a measurement by it means the artifact
+    cannot be tied to a build after the fact -- which is exactly what happened
+    to every file measured before this was fixed.
+
+    The reply spans two lines and only the first carries the CLI's `->` marker,
+    so extract_reply() drops the Offband half. Parse the whole text.
+    See CommonCLI.cpp:643.
+    """
+    out = {"raw": (text or "").strip()}
+    m = UPSTREAM_RE.search(text or "")
+    if m:
+        out["upstream"] = m.group("upstream").strip()
+        out["upstream_build_date"] = m.group("date").strip()
+    m = VERSION_RE.search(text or "")
+    if m:
+        out.update(offband_version=m.group("version").strip(),
+                   offband_sha=m.group("sha").strip(),
+                   offband_branch=m.group("branch").strip(),
+                   offband_build_date=m.group("built").strip())
+        # A dirty tree means the SHA does NOT identify what was tested. Say so
+        # in the artifact rather than letting a later reader assume it does.
+        out["dirty"] = out["offband_version"].endswith("-dirty")
+    return out
 
 
 def norm_serial(value: str | None) -> str:
@@ -466,6 +502,9 @@ def main(argv=None) -> int:
     as_found_tx = radio.reply("get tx", 3.0)
     radio_params = radio.reply("get radio", 3.0)
     version = radio.reply("ver", 3.0)
+    # `version` (CommonCLI.cpp:643) carries the Offband build identity; `ver`
+    # does not and is identical across every Offband build.
+    build = parse_version(radio.send("version", 4.0))
 
     # Refuse BEFORE the first measurement, not after a whole sweep of floors.
     try:
@@ -497,6 +536,7 @@ def main(argv=None) -> int:
         "issue": 1011, "epic": 898, "git_rev": _git_rev(),
         "board": board["name"], "serial_class": board["serial_class"],
         "port": port, "firmware": version, "radio": radio_params,
+        "build": build,
         "radio_parsed": radio_checked,
         "as_found_tx": as_found_tx,
         "topology": args.topology, "chain": chain,
@@ -508,7 +548,15 @@ def main(argv=None) -> int:
         "settle_s": args.settle, "fire_command": args.fire,
     })
 
-    print(f"{args.board} on {port} | {version} | {radio_params} | as-found tx {as_found_tx}")
+    print(f"{args.board} on {port} | {radio_params} | as-found tx {as_found_tx}")
+    print(f"  upstream MeshCore : {build.get('upstream', version)}")
+    print(f"  Offband build     : {build.get('offband_version', 'UNKNOWN')}  "
+          f"sha {build.get('offband_sha', '?')}  {build.get('offband_branch', '?')}  "
+          f"built {build.get('offband_build_date', '?')}")
+    if build.get("dirty"):
+        print("  *** BUILD IS -dirty: the SHA does NOT identify what is running")
+    if not build.get("offband_sha"):
+        print("  *** could not read an Offband build identity from `version`")
     print(f"ZERO SPAN ASSERTED: {sweep_readback}")
     print(f"chain {chain['total_loss_db']} dB -> ext_gain {ext_gain}")
     print(f"writing {out_path}\n")
