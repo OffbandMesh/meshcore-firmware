@@ -338,6 +338,47 @@ class TestRadioMatchesInstrument(unittest.TestCase):
             rf_sweep.check_radio_matches("", self.CARRIER, "100")
 
 
+class TestBuildIdentity(unittest.TestCase):
+    """`ver` returns ONLY the upstream MeshCore string, identical across every
+    Offband build. Recording it as "firmware" meant no measurement file could
+    be tied to a build -- which is what happened to every file measured before
+    this landed."""
+
+    REAL = ("version\r\n"
+            "  -> Upstream MeshCore: v1.17.0 (9 Aug 2026)\r\n"
+            "Offband fork: offband-v1.5.0-beta5-50-gbbab05e-dirty "
+            "(sha bbab05e, fix/984-gps-probe-floats-radio-rail, "
+            "built 2026-08-27)\r\n")
+
+    def test_parses_the_real_device_reply(self):
+        got = rf_sweep.parse_version(self.REAL)
+        self.assertEqual(got["offband_sha"], "bbab05e")
+        self.assertEqual(got["offband_branch"],
+                         "fix/984-gps-probe-floats-radio-rail")
+        self.assertEqual(got["offband_build_date"], "2026-08-27")
+        self.assertEqual(got["upstream"], "v1.17.0")
+
+    def test_the_offband_line_is_below_the_cli_marker(self):
+        """extract_reply() returns only the '->' line, which is the UPSTREAM
+        half. Using it here would silently drop the SHA."""
+        self.assertNotIn("bbab05e", extract_reply(self.REAL))
+        self.assertEqual(rf_sweep.parse_version(self.REAL)["offband_sha"],
+                         "bbab05e")
+
+    def test_dirty_builds_are_flagged(self):
+        """A dirty tree means the SHA does not identify what was tested."""
+        self.assertTrue(rf_sweep.parse_version(self.REAL)["dirty"])
+
+    def test_clean_build_is_not_flagged(self):
+        clean = self.REAL.replace("-dirty", "")
+        self.assertFalse(rf_sweep.parse_version(clean)["dirty"])
+
+    def test_unparseable_reply_yields_no_false_identity(self):
+        got = rf_sweep.parse_version("v1.17.0 (Build: 9 Aug 2026)")
+        self.assertNotIn("offband_sha", got)
+        self.assertIn("raw", got)
+
+
 class TestRunNumbering(unittest.TestCase):
 
     def _runs(self, argv):
