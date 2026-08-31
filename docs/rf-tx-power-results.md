@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-08-26 (HV4.3 added -- the V4.2/V4.3 FEM difference does not appear in TX; corrected the "T096-specific" reading of the design-point shortfall)
+**Last updated:** 2026-08-30 (RAK3401 added -- reaches +29.30, within a step of RAK spec, but only on some builds and the low state still appears intermittently)
 
 ---
 
@@ -21,6 +21,10 @@ Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure her
 
 **Differences smaller than about 1 dB between any two boards here are not meaningful.** The instrument quantises at 0.5 dB and repeatability is one step on top of that.
 
+⚠ **The series has had no control since 2026-08-25.** The `ext_gain -40.2` chain figure and the four-board +20.30 agreement both date from that day. **Every absolute reading taken since — RAK3401 and Photon-1W included — was measured with no known-good reference board on the chain in the same session.** If any part of the chain moved (a connector, the pad, an instrument setting, the tinySA firmware update under [#966](https://github.com/OffbandMesh/meshcore-firmware/issues/966)), all of those figures drift together and nothing in the data would reveal it.
+
+*Shape* conclusions are unaffected — flat stretches, knees, dips and board-to-board gaps are same-chain same-session comparisons. *Absolute* dBm values are the ones carrying this caveat. A known-good control run is owed before any figure here is published outside the repo.
+
 The pigtail loss is an **estimate and cannot be measured** on this setup — the board's only RF port is the IPEX connector, so it is present in every possible configuration and never cancels out.
 
 ---
@@ -30,20 +34,41 @@ The pigtail loss is an **estimate and cannot be measured** on this setup — the
 Conducted dBm at the antenna port. `SF7 / BW 62.5 kHz / CR 4:5 @ 910.525 MHz`, median of gated single-burst captures per level — 10 per level for the first five boards, 11 for ST-P and HV4.3 (odd, so the median is unambiguous; see "Adding a result").
 
 ```
-                      no FEM                          with FEM
-tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3
-16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30   +26.30
-17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30   +27.30
-18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30   +27.30
-19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30   +27.30
-20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30   +27.30
-21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30   +27.30
-22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30   +27.30
+                      no FEM                          with FEM              1 W PA
+tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3   RAK3401   Photon
+16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30   +26.30   +27.30   +29.30
+17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30
+18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30
+19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30   +27.30   +28.30   +29.30
+20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30   +27.30   +29.30   +29.30
+21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30
+22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30
 ```
+
+RAK3401 and Photon were measured over wider ranges than the others; their full
+curves are in their notes below.
+
+- **RAK3401** below tx 16: 10 +23.30, 11 +23.30, 12 +24.30, 13 +25.30,
+  14 +26.30, 15 +26.30.
+- **Photon** below tx 16: 10 +28.30, 11 +28.30, 12 +28.30, 13 +28.30,
+  14 +28.80, 15 +28.80. Its real control range is **below tx 10** and is the
+  only board here swept into negative drive — see its note.
+
+⚠ **The RAK3401 column is provisional — it is `RAK3401-radio-3`, the board with
+the failing PA.** There is only one RAK3401 in the registry; every measurement
+file resolved `board=RAK3401-radio-3` on COM14, including ones whose *filenames*
+say "bench-3" (a naming error, not a second unit). The +29.30 figures were
+captured during one of that board's good intervals, while it read −17.60/−18.60
+for most of the same session.
+
+Ben replaced the faulty PA module on 2026-08-30 and the fault cleared
+([#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984)). **The
+board has not been re-measured since the swap.** Treat this column as
+provisional until it is — a post-repair sweep is what makes it trustworthy.
 
 *RC52 has a FEM but performs as though it does not — see [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858).*
 
-**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3** and **HV4.3 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step.
+**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3**, **HV4.3 run 1** and **RAK3401 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step.
 
 | Board | Silicon | FEM | Peak | At tx 22 | Tracks `set tx`? |
 |---|---|---|---|---|---|
@@ -54,6 +79,8 @@ tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3
 | **T096** | nRF52840 | KCT8103L | **+27.30** | **+5.30** | **no — saturated throughout** |
 | **ST-P** | ESP32-S3 | GC1109 (V4.2) | **+27.30** | **+5.30** | **no — saturated throughout** |
 | **HV4.3** | ESP32-S3 | KCT8103L (V4.3) | **+27.30** | **+5.30** | **no — saturated throughout** |
+| **RAK3401** | nRF52840 | SKY66122 (1 W) | **+29.30** | **+7.30** | partly — +6.0 dB over 12 steps, flat stretches |
+| **Photon-1W** | ESP32-C6 | E22-900M30S (1 W) | **+29.30** | **+7.30** | **no — 1.0 dB over 12 steps; dial is dead above drive 4** |
 
 ---
 
@@ -71,7 +98,26 @@ tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3
 
 **The FEM boards' control range is tx 5–12, not 16–22.** T096, ST-P and HV4.3 are all linear below ~12 and saturated above ~16, with the knee bracketed identically on all three. **The table above therefore shows every FEM board entirely in compression** — their useful numbers are in the per-board notes.
 
-**A flat 17→18 step appears on three of the four unsaturated boards** (RC52, RC32, RAK4631; RCC6 steps one quantisation unit). The three FEM boards are also flat there, but that is compression, a different cause — counting them alongside the others, as an earlier revision of this page did, conflated the two. No mechanism established for the unsaturated case.
+**A flat 17→18 step appears on three of the four unsaturated boards** (RC52, RC32, RAK4631; RCC6 steps one quantisation unit). The three FEM boards are also flat there, but that is compression, a different cause — counting them alongside the others, as an earlier revision of this page did, conflated the two.
+
+**Mechanism for the unsaturated case — RadioLib's PA table, not the radios.** `SX1262::setOutputPower` does not pass our number to the chip. It indexes a lookup table at `power + 9` and programs `(paDutyCycle, hpMax, paVal)` from it:
+
+```cpp
+int8_t  paVal       = optimize ? paTable[power + 9].paVal       : power;
+uint8_t paDutyCycle = optimize ? paTable[power + 9].paDutyCycle : 0x04;
+uint8_t hpMax       = optimize ? paTable[power + 9].hpMax       : 0x07;
+```
+
+At the flat step the table holds the chip's power register constant and merely trades one knob against the other:
+
+| `set tx` | paDutyCycle | hpMax | paVal |
+|---:|---:|---:|---:|
+| 17 | 1 | 6 | **22** |
+| 18 | 2 | 5 | **22** |
+
+`paVal` is already pinned at its maximum of 22 from tx 17 upward, so **tx 17–22 cannot differ by much on any board** — the remaining levels only shuffle duty cycle and hpMax. That is a property of the driver, is board-independent, and explains why the step is flat on radios that are nowhere near compression.
+
+The table is upstream's, tuned for output measured at a bare SX1262's own port ([RadioLib#1628](https://github.com/jgromes/RadioLib/issues/1628)) with no downstream amplifier in the model. It is **not** a defect for its intended use, and it is overridable — `setPaTable()` is public API. Tracked for the Photon in [#1021](https://github.com/OffbandMesh/meshcore-firmware/issues/1021).
 
 ---
 
@@ -178,6 +224,74 @@ Also matches T096 exactly at tx 9 (+19.30) and at the top (+27.30), which is wha
 | tx 16 → 22 | **+1.0 dB** for 6 | saturated — control does nothing |
 
 **Run 2 is partial (10 of 15 levels) and is not the published column.** The board dropped off USB mid-level at tx 18 — Windows error 22, a stale handle after re-enumeration — and it came back on the same port afterwards. Over the 10 levels both runs cover, max deviation is 0.50 dB with 8 identical. Run 1 is complete and is what the table shows. **Unresolved:** both this board's and ST-P's second passes ended at tx 18, from different proximate causes. A brownout under sustained FEM load has not been ruled out.
+
+### RAK3401 — reaches spec, but only on some builds, and it still drops out
+
+RAK10724 WisMesh 1W Booster (RAK3401 nRF52840 + RAK13302 / SKY66122 1 W PA), measured on `offband-v1.5.0-beta6`, sha `569a933`, clean build. Two runs, 11 gated captures per level:
+
+```
+tx    run1     run2   delta        tx    run1     run2   delta
+10  +23.30   +23.30   +0.00        17  +28.30   +28.30   +0.00
+11  +23.30   +23.80   +0.50        18  +28.30   +28.30   +0.00
+12  +24.30   +24.30   +0.00        19  +28.30   +28.80   +0.50
+13  +25.30   +25.30   +0.00        20  +29.30   +29.30   +0.00
+14  +26.30   +26.30   +0.00        21  +29.30   +29.30   +0.00
+15  +26.30   +26.30   +0.00        22  +29.30   +29.30   +0.00
+16  +27.30   +27.30   +0.00
+```
+
+11 of 13 levels identical, max deviation 0.50 dB. **+29.30 at tx 22 is within one quantisation step of RAK's published 30.0 dBm.**
+
+**It does not track `set tx` 1:1** — +6.0 dB across 12 commanded steps, with flat stretches at 14–15, 17–19 and 20–22, and a ceiling of +29.30 from tx 20 up. RAK's own table specifies a flat **+8.0 dB** offset, linear from setting 1 to 22 (1→9.0 … 22→30.0). This board hits the top of that but does not follow the shape.
+
+**⚠ The same board measured −17.60 dBm for most of this session.** Across four earlier firmware images — including upstream MeshCore 1.16.0 stock — two supplies, two cables, and both tx 20 and 22, it read −17.60/−18.60, roughly 47 dB down. It reached spec only on `test/984-dio2-rfswitch-ab` and `beta6`. Do not read this entry as "the board is fine."
+
+**⚠ The low state still appears inside this sweep.** Run 2's probe at tx 22 read **−7.2** before the levels ran, and one capture at tx 22 came back **−33.6** (`[-33.6, +29.3 ×10]`, spread 62.9 dB). The median held, so the table figure is unaffected, but the fault is not absent — it is intermittent at a low rate.
+
+A separate 12-minute advert watch on this board caught 51 bursts: **14 at +28.30 to +29.30 and 37 between −18.60 and −53.60**, alternating in blocks with nothing touched at the bench (`docs/measurements/rak3401-radio-3-ble-advertwatch-20260830.log`).
+
+Related: [#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984). The SKY66122 mode table (datasheet 204782G, Table 9) has CSD=1/CPS=1 common to both RX and TX, with **CTX alone** selecting transmit; on the RAK13302 schematic `CORE_IO3` drives CSD and CPS together while **CTX comes from SX1262 DIO2**.
+
+### Photon-1W — reaches 1 W, but `set tx` does essentially nothing
+
+`photon-c6` (MeshSmith Photon-1W: Seeed XIAO ESP32-C6 + Ebyte E22-900M30S, SX1262 with an integrated 1 W PA). Measured on `offband-v1.5.0-beta6` (sha `569a933`), repeater role, after a power cycle. **The only board here swept into negative drive.**
+
+**Full curve, drive −9 to 22:**
+
+```
+ tx    -9     -8     -7     -6     -5     -4     -3     -2     -1      0
+dBm  +8.31  +8.31  +9.31 +11.80 +11.30 +13.30 +13.30 +13.30 +15.30 +17.30
+
+ tx     1      2      3      4      5      6      7      8      9     10
+dBm +18.30 +19.30 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+
+ tx    11     12     13     14     15     16     17     18     19  20-22
+dBm +28.30 +28.30 +28.30 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30
+```
+
+**The dial is dead across the range users actually use.** From tx 10 to 22 — 12 dB of commanded change — output moves **1.0 dB**, and both apparent steps sit at the instrument's 0.5 dB quantisation. `set tx 16` through `set tx 22` are the same radio. The E22's PA has ~+18 dB small-signal gain and saturates near drive 16, well below the variant's shipped `LORA_TX_POWER=20`.
+
+**It is offset, not dead.** 21 dB of genuine range exists (+8.31 to +29.30), but essentially all of it lives below drive 10 and most below drive 4. −9 is a hard floor: `SX1262::checkOutputPower` range-checks −9…22 and rejects anything lower, and our wrapper discards that return code — so `set tx -10` would save a pref the radio never applied.
+
+**Four drive points go backwards** and must never be selected by any mapping. Each one lines up exactly with a `paVal` drop in RadioLib's PA table (index `power + 9`):
+
+| tx | paDutyCycle | hpMax | paVal | measured | |
+|---:|---:|---:|---:|---:|---|
+| 3 | 1 | 1 | 20 | +20.30 | |
+| 4 | 1 | 1 | **22** | +25.30 | paVal peaks |
+| 5 | 2 | 2 | **11** | **+22.30** | **−3.00 dB** |
+| 6 | 3 | 1 | 21 | +25.30 | recovers |
+| 7 | 1 | 2 | **17** | **+24.30** | **−1.00 dB** |
+| 8 | 4 | 2 | 13 | +24.80 | |
+| 9 | 1 | 2 | 20 | +26.80 | |
+
+Also −5 (+11.30, below −6's +11.80). Every dip is a config change, not a drive change. **Whether the wobble originates in the chip or in the PA's response to those configs is untested** — separating them needs a measurement at the PA input, which this board's single IPEX port does not expose. [#1021](https://github.com/OffbandMesh/meshcore-firmware/issues/1021) tests it by rebuilding with `optimize=false`, which holds the config fixed and varies only `paVal`.
+
+**Do not read the flat 10–22 stretch as "saturated PA, nothing to see."** That is what it looks like from the range everyone sweeps, and it is why this went unnoticed. The pathology only appears below drive 5, where **no other PA board in this table has ever been swept.**
+
+**⚠ CLI dropout under sustained TX.** On the first beta6 run the board accepted levels 10–12 normally, then at tx 13 seven of eleven sends went unacknowledged, and from tx 14 on `get tx` returned empty for every level — the runner refused to measure them rather than mis-attribute. Run 2 aborted at its calibration probe (4/4 unacknowledged). A power cycle cleared it completely and the full 13-level sweep then ran with no rejections. Not reproduced since; recorded because it cost a run and the board was left at the wrong tx.
+
+Data: `photon-1w-beta6-full-postcycle-20260830.jsonl`, `photon-1w-beta6-lowsweep-20260830.jsonl`, and the aborted `photon-1w-beta6-full-20260830.jsonl` (kept — its rejections are the dropout evidence).
 
 ### RAK4631
 
