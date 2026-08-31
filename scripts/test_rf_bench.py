@@ -11,6 +11,8 @@ would wipe the level calibration that #966 established.
 """
 import os
 import sys
+import time
+import pathlib
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +66,10 @@ class FakeSerial:
     def flush(self):
         pass
 
+    @property
+    def in_waiting(self) -> int:
+        return len(self._pending)
+
     def read(self, n=1):
         out, self._pending = self._pending[:n], self._pending[n:]
         return out
@@ -90,14 +96,22 @@ class DribblingFakeSerial(FakeSerial):
         self.gap_every = gap_every
         self._reads = 0
 
-    def read(self, n=1):
+    @property
+    def in_waiting(self) -> int:
+        """Report a STALL periodically, exactly as a real port does mid-reply.
+
+        The reader now drains `in_waiting` rather than asking for a fixed block,
+        so the fragmentation this class exists to exercise has to show up here:
+        0 means "nothing has arrived yet", and the read loop must keep waiting
+        rather than treating it as end-of-reply.
+        """
         self._reads += 1
-        if not self._pending:
-            return b""
-        # Periodically return empty to simulate a pause mid-transmission.
         if self.gap_every and self._reads % self.gap_every == 0:
-            return b""
-        out, self._pending = self._pending[:1], self._pending[1:]
+            return 0
+        return 1 if self._pending else 0
+
+    def read(self, n=1):
+        out, self._pending = self._pending[:n], self._pending[n:]
         return out
 
 
@@ -539,3 +553,47 @@ class TestHelpAllowed(unittest.TestCase):
                 rf_bench.check_command(cmd, allow_destructive=False)
         for cmd in ("helpme", "help_destroy", "obliterate"):
             self.assertEqual(rf_bench.classify(cmd), "unknown", cmd)
+
+
+class TestReadReturnsPromptly(unittest.TestCase):
+    """The reply loop must not wait for bytes that already arrived.
+
+    `read(n)` returns when n bytes are read OR the port timeout expires. Asking
+    for a fixed 512-byte block therefore blocked for the FULL port timeout on
+    every command, because a tinySA reply is a few dozen bytes and never 512.
+    The prompt check then matched and broke the loop -- a second too late.
+
+    At ~8 instrument commands per gated cycle and 11 cycles per level that was
+    ~88 s of dead wait per level. A 32-level, 2-run board sweep measured 143 s
+    per level, of which only 48 s was real settle. Across a nine-board fleet
+    re-measure it was most of a working day spent waiting on nothing.
+    """
+
+    def test_send_returns_without_burning_the_read_window(self):
+        sess = make_session()
+        started = time.time()
+        reply = sess.send("version", read_time=5.0)
+        elapsed = time.time() - started
+        self.assertIn("tinySA", reply)
+        self.assertLess(
+            elapsed, 0.5,
+            f"send() took {elapsed:.2f}s for a reply that was already waiting; "
+            "the read window is being burned instead of draining in_waiting",
+        )
+
+    def test_still_waits_out_a_stalling_transport(self):
+        """Promptness must not become truncation: a stalled reply still waits."""
+        sess = rf_bench.TinySASession(
+            "COM_FAKE", transport=DribblingFakeSerial(gap_every=2)).open()
+        reply = sess.send("version", read_time=5.0)
+        self.assertIn("tinySA", reply)
+
+    def test_no_fixed_block_read(self):
+        """Guard the mechanism itself, not just the timing."""
+        src = pathlib.Path(rf_bench.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(
+            "self._ser.read(512)", src,
+            "fixed-size block read reintroduced -- it blocks for the whole port "
+            "timeout on every short reply",
+        )
+        self.assertIn("self._ser.in_waiting", src)
