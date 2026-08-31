@@ -257,14 +257,34 @@ class TinySASession:
         # command's reply -- corrupting two measurements at once. Measured
         # against a fragmenting transport, the old logic returned 2 bytes of a
         # version banner. (Gemini review of #974; test_fragmented_reply_*)
+        # Read only what has actually arrived.
+        #
+        # `read(n)` returns when n bytes are read OR the port timeout expires.
+        # A tinySA reply is a few dozen bytes and never 512, so `read(512)`
+        # blocked for the FULL 1.0 s port timeout on every single command
+        # before handing back bytes that arrived in milliseconds -- then the
+        # prompt check below matched and broke the loop, a second too late.
+        #
+        # At ~8 instrument commands per gated cycle and 11 cycles per level
+        # that was ~88 s of dead wait per level, against 48 s of real settle:
+        # a 32-level x 2-run board sweep spent over an hour and a half doing
+        # nothing. Measured 143 s per level before this change.
+        #
+        # Draining `in_waiting` never blocks on the timeout, so the early
+        # prompt-break finally works. Deadline, prompt semantics and the
+        # anti-truncation rule below are all unchanged -- this alters only how
+        # long we wait for data that has already been delivered, not what is
+        # read or when the instrument is asked for it.
         deadline = time.time() + read_time
         buf = bytearray()
         while time.time() < deadline:
-            chunk = self._ser.read(512)
-            if chunk:
-                buf.extend(chunk)
+            pending = self._ser.in_waiting
+            if pending:
+                buf.extend(self._ser.read(pending))
                 if _at_prompt(buf):
                     break
+            else:
+                time.sleep(0.01)
 
         # Redact AT CAPTURE, before the text enters the record. Redacting the
         # serialized JSON later does not work: quoting breaks the line-anchored

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Conducted TX-power sweep across `set tx` levels, for one board (#1011).
 
-    python scripts/rf_sweep.py --board ST-P --levels 5-12,16-22 --runs 2
+    python scripts/rf_sweep.py --board ST-P --sa-port COM5 --topology "..."
+
+Do not pass --levels. The canonical set is -9..22, every level the SX1262
+accepts, and it is the default. Every board in the comparison is measured at
+the same levels by the same method or the table cannot be read Tx-for-Tx.
 
 WHY THIS EXISTS
 ---------------
@@ -66,12 +70,23 @@ class SweepAborted(RuntimeError):
 # Level specs
 # --------------------------------------------------------------------------
 
-def parse_levels(spec: str) -> list[int]:
-    """Parse '5-12,16-22' or '16,18,20' into an ordered, de-duplicated list.
+# The SX1262's own range. RadioLib SX1262::checkOutputPower rejects anything
+# outside -9..22, so this is the hardware's set, not a chosen one.
+CANONICAL_LO, CANONICAL_HI = -9, 22
 
-    Gaps are deliberate and preserved: sweeping 5-12 and 16-22 with 13-15 left
-    out is how a compression knee gets bracketed without spending bench time
-    inside it.
+def parse_levels(spec: str) -> list[int]:
+    """Parse '16,18,20' or '-9,-8,-7' into an ordered, de-duplicated list.
+
+    ONLY reachable behind --i-am-changing-the-method, for an owner-approved
+    one-off diagnostic. A fleet run never calls this -- it uses the canonical
+    -9..22.
+
+    This docstring previously said gaps were "deliberate and preserved ... how a
+    compression knee gets bracketed without spending bench time inside it." That
+    was this script inventing test design. The 5-12,16-22 spec it advertised was
+    run on two boards and copied onto a third, leaving every board on a
+    different level set and the fleet table unreadable Tx-for-Tx. Gaps are not a
+    feature. Do not reintroduce one.
     """
     out: list[int] = []
     for part in spec.split(","):
@@ -420,9 +435,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--board", required=True,
                    help="Device key in hardware-devices.yaml. Serial and "
                         "serial_class come from there; nothing is hardcoded.")
-    p.add_argument("--levels", required=True,
-                   help="e.g. '5-12,16-22'. Gaps are preserved -- that is how a "
-                        "compression knee gets bracketed.")
+    p.add_argument("--levels", default=None,
+                   help="OMIT THIS. The canonical set (-9..22, every level the "
+                        "SX1262 accepts) is the default. Passing anything else "
+                        "requires --i-am-changing-the-method and makes the run "
+                        "non-comparable to every other board.")
+    p.add_argument("--i-am-changing-the-method", action="store_true",
+                   help="Owner-approved escape hatch for a deliberate one-off "
+                        "diagnostic. Required before --levels is honoured. The "
+                        "run is stamped non-comparable in its header.")
     p.add_argument("--sa-port", required=True,
                    help="Instrument serial port. Required: the tinySA has no "
                         "durable passive identity, so this is never guessed.")
@@ -473,7 +494,37 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    levels = parse_levels(args.levels)
+    # THE CANONICAL SET IS NOT A DEFAULT TO BE OVERRIDDEN CASUALLY.
+    #
+    # -9..22 is every level the SX1262 accepts; RadioLib's checkOutputPower
+    # rejects anything outside it. It is not a range anyone chose -- it is the
+    # chip's. An earlier version of this file invented `5-12,16-22` with a
+    # 13-15 hole and justified it in its own docstring; that spec then spread to
+    # three boards and made the fleet table non-comparable board-to-board, which
+    # cost a full re-measure of every radio. The level set is TEST DESIGN and
+    # belongs to the owner, not to this script.
+    if args.levels is None:
+        levels = list(range(CANONICAL_LO, CANONICAL_HI + 1))
+        method_deviation = None
+    else:
+        if not args.i_am_changing_the_method:
+            raise SystemExit(
+                f"REFUSING: --levels {args.levels!r} is not the canonical set "
+                f"({CANONICAL_LO}..{CANONICAL_HI}). Every board in a comparison "
+                "must be measured at the same levels by the same method, or the "
+                "table cannot be read Tx-for-Tx.\n"
+                "  * For a fleet run: omit --levels entirely.\n"
+                "  * For a deliberate one-off diagnostic that the owner has "
+                "approved: re-run with --i-am-changing-the-method. That run is "
+                "stamped non-comparable and must not be added to the table."
+            )
+        levels = parse_levels(args.levels)
+        method_deviation = {
+            "levels_requested": args.levels,
+            "canonical": f"{CANONICAL_LO}..{CANONICAL_HI}",
+            "comparable": False,
+            "why": "operator passed --i-am-changing-the-method",
+        }
 
     registry = rf_bench.load_registry()
     board = resolve_board(registry, args.board)
@@ -500,7 +551,13 @@ def main(argv=None) -> int:
                          serial_class=board["serial_class"]).open()
     radio.read_for(5)
     as_found_tx = radio.reply("get tx", 3.0)
-    radio_params = radio.reply("get radio", 3.0)
+    # The key differs by firmware: `get radio` on 1.16/1.17, `get radio.freq`
+    # on Offband 1.4.0. Try both rather than refuse a board that can answer.
+    radio_params = ""
+    for _key in ("get radio", "get radio.freq"):
+        radio_params = radio.reply(_key, 3.0)
+        if "," in radio_params:
+            break
     version = radio.reply("ver", 3.0)
     # `version` (CommonCLI.cpp:643) carries the Offband build identity; `ver`
     # does not and is identical across every Offband build.
@@ -544,7 +601,8 @@ def main(argv=None) -> int:
                        "sweep_readback": sweep_readback, "rbw_khz": args.rbw,
                        "sweeptime_s": args.sweeptime, "ext_gain": ext_gain,
                        "points": args.points},
-        "levels": levels, "cycles": args.cycles, "runs": args.runs,
+        "levels": levels, "method_deviation": method_deviation,
+        "cycles": args.cycles, "runs": args.runs,
         "settle_s": args.settle, "fire_command": args.fire,
     })
 

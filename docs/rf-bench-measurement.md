@@ -7,6 +7,38 @@ Every setting below has a reason and a documented failure mode. They were all le
 
 ---
 
+## 0. The run definition — fixed, and not the agent's to change
+
+**Owner requirement, 2026-08-31, stated as "NOT TO BE IGNORED":**
+
+> All tests must be consistent. If the test method changes, then boards need retested against what changed. If it's a gap in Tx ranges, then we test the untested ranges. If the test measures themselves change, we need to retest all Tx levels.
+
+A full run is:
+
+| | value |
+|---|---|
+| **Levels** | **−9 … 22, every integer, ascending — 32 levels** |
+| Runs per board | 2 |
+| Cycles per level | 11 |
+| Settle | 3.0 s |
+| RBW | 100 kHz |
+| Sweeptime / points | 0.4 s / 290, zero span |
+| Radio | 910.525 MHz, BW 62.5, SF 7, CR 5 |
+| Firmware / role | `offband-v1.5.0-beta6`, repeater |
+| Chain | IPEX pigtail → 40 dB pad → SMA cable, 40.2 dB total, `ext_gain -40.2` |
+
+**−9..22 is not a chosen range — it is the SX1262's entire range.** RadioLib's `SX1262::checkOutputPower` rejects anything outside it, which is why `set tx -10` silently saves a preference the radio never applies. There is nothing to pick.
+
+**Why this section exists.** An earlier version of `rf_sweep.py` invented the spec `5-12,16-22` and justified the 13–15 hole in its own docstring. It ran on two boards and was then copied onto a third by another session because it was in the tooling. Photon later ran `10-22` and `-9..10`. Four boards, four level sets, published as one comparison table — which cannot be read Tx-for-Tx and cost a full re-measure of every radio in the fleet.
+
+The level set, cycle count, settle and sweep direction are **test design**. They belong to the owner. A directive to measure boards is not authorisation to choose them.
+
+**Enforced, not remembered:** `rf_sweep.py` defaults to the canonical set and **refuses** any other `--levels` unless `--i-am-changing-the-method` is passed for an owner-approved one-off diagnostic. Such a run is stamped `method_deviation` in its header and must never be added to the comparison table.
+
+**Cost, stated up front:** 32 levels × 2 runs ≈ 2.5 h of bench time per board at the current per-level cost, plus a flash to beta6 and a second flash to restore the board afterwards.
+
+---
+
 ## 1. The core problem: a burst signal on a swept analyser
 
 A LoRa advert at SF7 / 62.5 kHz is roughly **150–200 ms** of RF. A spectrum analyser sweeping a wide span is somewhere else most of the time.
