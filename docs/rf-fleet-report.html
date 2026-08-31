@@ -1,0 +1,295 @@
+<title>Offband Radio TX Power</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+:root {
+  --ground:#F2F5F6; --surface:#FCFCFB; --sunk:#E8EDEF;
+  --ink:#0F1519; --ink-2:#3C4A51; --muted:#66757C; --rule:#D2DBDE;
+  --accent:#1B6C87; --accent-soft:#D9E9EF; --band:#9AA8AE;
+  --bad:#A2332C; --bad-soft:#F5E2E0; --warn:#8A5E12; --warn-soft:#F6EEDC;
+  --shadow:0 1px 2px rgba(15,21,25,.06),0 8px 24px -16px rgba(15,21,25,.26);
+}
+.s1{stroke:#2a78d6} .s1f{fill:#2a78d6} .s1t{fill:#2a78d6} .k1{background:#2a78d6}
+.s2{stroke:#eb6834} .s2f{fill:#eb6834} .s2t{fill:#eb6834} .k2{background:#eb6834}
+.s3{stroke:#1baf7a} .s3f{fill:#1baf7a} .s3t{fill:#1baf7a} .k3{background:#1baf7a}
+.s4{stroke:#eda100} .s4f{fill:#eda100} .s4t{fill:#eda100} .k4{background:#eda100}
+.s5{stroke:#e87ba4} .s5f{fill:#e87ba4} .s5t{fill:#e87ba4} .k5{background:#e87ba4}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground:#0C1114; --surface:#1A1A19; --sunk:#141B1F;
+    --ink:#E4EDF0; --ink-2:#B3C2C8; --muted:#82969E; --rule:#26343A;
+    --accent:#59B6D4; --accent-soft:#16323D; --band:#5C6B72;
+    --bad:#E4837A; --bad-soft:#341E1C; --warn:#D7A748; --warn-soft:#2E2611;
+    --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 30px -18px rgba(0,0,0,.85);
+  }
+}
+:root:not([data-theme="light"]) .s1{stroke:#3987e5} :root:not([data-theme="light"]) .s1f{fill:#3987e5} :root:not([data-theme="light"]) .s1t{fill:#3987e5} :root:not([data-theme="light"]) .k1{background:#3987e5}
+:root:not([data-theme="light"]) .s2{stroke:#d95926} :root:not([data-theme="light"]) .s2f{fill:#d95926} :root:not([data-theme="light"]) .s2t{fill:#d95926} :root:not([data-theme="light"]) .k2{background:#d95926}
+:root:not([data-theme="light"]) .s3{stroke:#199e70} :root:not([data-theme="light"]) .s3f{fill:#199e70} :root:not([data-theme="light"]) .s3t{fill:#199e70} :root:not([data-theme="light"]) .k3{background:#199e70}
+:root:not([data-theme="light"]) .s4{stroke:#c98500} :root:not([data-theme="light"]) .s4f{fill:#c98500} :root:not([data-theme="light"]) .s4t{fill:#c98500} :root:not([data-theme="light"]) .k4{background:#c98500}
+:root:not([data-theme="light"]) .s5{stroke:#d55181} :root:not([data-theme="light"]) .s5f{fill:#d55181} :root:not([data-theme="light"]) .s5t{fill:#d55181} :root:not([data-theme="light"]) .k5{background:#d55181}
+
+:root[data-theme="dark"] {
+  --ground:#0C1114; --surface:#1A1A19; --sunk:#141B1F;
+  --ink:#E4EDF0; --ink-2:#B3C2C8; --muted:#82969E; --rule:#26343A;
+  --accent:#59B6D4; --accent-soft:#16323D; --band:#5C6B72;
+  --bad:#E4837A; --bad-soft:#341E1C; --warn:#D7A748; --warn-soft:#2E2611;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 30px -18px rgba(0,0,0,.85);
+}
+:root[data-theme="dark"] .s1{stroke:#3987e5} :root[data-theme="dark"] .s1f{fill:#3987e5} :root[data-theme="dark"] .s1t{fill:#3987e5} :root[data-theme="dark"] .k1{background:#3987e5}
+:root[data-theme="dark"] .s2{stroke:#d95926} :root[data-theme="dark"] .s2f{fill:#d95926} :root[data-theme="dark"] .s2t{fill:#d95926} :root[data-theme="dark"] .k2{background:#d95926}
+:root[data-theme="dark"] .s3{stroke:#199e70} :root[data-theme="dark"] .s3f{fill:#199e70} :root[data-theme="dark"] .s3t{fill:#199e70} :root[data-theme="dark"] .k3{background:#199e70}
+:root[data-theme="dark"] .s4{stroke:#c98500} :root[data-theme="dark"] .s4f{fill:#c98500} :root[data-theme="dark"] .s4t{fill:#c98500} :root[data-theme="dark"] .k4{background:#c98500}
+:root[data-theme="dark"] .s5{stroke:#d55181} :root[data-theme="dark"] .s5f{fill:#d55181} :root[data-theme="dark"] .s5t{fill:#d55181} :root[data-theme="dark"] .k5{background:#d55181}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);
+  font-family:"Source Serif 4",Georgia,serif;font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:66rem;margin:0 auto;padding:clamp(1.5rem,4vw,3.25rem) clamp(1rem,4vw,2rem) 5rem;
+  display:flex;flex-direction:column;gap:2.25rem}
+h1,h2,h3{font-family:Archivo,"Helvetica Neue",Arial,sans-serif;text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(2rem,5vw,3rem);font-weight:700;letter-spacing:-.02em}
+h2{font-size:1.45rem;font-weight:600;letter-spacing:-.01em;padding-bottom:.5rem;border-bottom:2px solid var(--rule)}
+h3{font-size:1rem;font-weight:600;color:var(--ink-2)}
+p{margin:0;max-width:66ch}
+section{display:flex;flex-direction:column;gap:1rem}
+.mono,.num{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--muted)}
+.lede{font-size:1.18rem;color:var(--ink-2);max-width:62ch}
+figure{margin:0;background:var(--surface);border:1px solid var(--rule);border-radius:6px;
+  padding:1rem 1rem .75rem;box-shadow:var(--shadow);overflow-x:auto}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:.5rem;max-width:70ch}
+svg{display:block;width:100%;min-width:44rem;height:auto}
+.grid{stroke:var(--rule);stroke-width:1}
+.tick,.axis{font-family:"IBM Plex Mono",monospace;fill:var(--muted);font-size:11px}
+.axis{font-size:12px}
+polyline[class^=s]{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.band{fill:var(--band);opacity:.25}
+.bandlab,.dlab{font-family:Archivo,sans-serif;font-size:12px;font-weight:600}
+.bandlab{fill:var(--muted)}
+.cap{stroke:var(--surface);stroke-width:2}
+.cross{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 3}
+.prelim{fill:none;stroke-width:2.5;stroke-dasharray:7 4;stroke-linejoin:round;stroke-linecap:round}
+.ideal{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:4 4;opacity:.7}
+.dip{fill:var(--bad);stroke:var(--surface);stroke-width:1.5}
+.satband{fill:var(--accent-soft);opacity:.5}
+.satlabel{font-family:"IBM Plex Mono",monospace;font-size:11px;fill:var(--muted)}
+td.back{background:var(--bad-soft);color:var(--bad);font-weight:600}
+.covbar.prelim{background:repeating-linear-gradient(45deg,var(--warn) 0 4px,transparent 4px 8px);
+  border:1px solid var(--warn)}
+.prelim-wrap{border:1px dashed var(--warn);border-radius:7px;padding:1.1rem;
+  background:color-mix(in srgb,var(--warn-soft) 40%,transparent);
+  display:flex;flex-direction:column;gap:1rem}
+.legend{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;padding-top:.4rem}
+.lg{display:inline-flex;align-items:center;gap:.4rem;font-family:Archivo,sans-serif;
+  font-size:.82rem;font-weight:600}
+.lg .sub{font-weight:400}
+.key{width:11px;height:11px;border-radius:2px;display:inline-block;flex:0 0 auto}
+.key.bandkey{background:var(--band);opacity:.55}
+#tip{position:fixed;pointer-events:none;opacity:0;transition:opacity .1s;z-index:9;
+  background:var(--surface);border:1px solid var(--rule);border-radius:5px;padding:.55rem .7rem;
+  box-shadow:var(--shadow);font-family:"IBM Plex Mono",monospace;font-size:.76rem;
+  font-variant-numeric:tabular-nums;line-height:1.5;color:var(--ink)}
+#tip b{font-family:Archivo,sans-serif;font-size:.78rem;display:block;margin-bottom:.3rem;
+  color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+#tip .r{display:flex;align-items:center;gap:.45rem;justify-content:space-between}
+#tip .r span:first-child{display:flex;align-items:center;gap:.4rem}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface);
+  box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;font-size:.84rem}
+th,td{padding:.4rem .6rem;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}
+thead th{font-family:"IBM Plex Mono",monospace;font-size:.68rem;letter-spacing:.07em;
+  text-transform:uppercase;color:var(--muted);background:var(--sunk)}
+tbody tr:last-child>*{border-bottom:none}
+.num{text-align:right}
+th[scope=row]{font-family:Archivo,sans-serif;font-weight:600;display:flex;align-items:center;gap:.4rem}
+.sub{color:var(--muted);font-size:.8rem;font-family:"Source Serif 4",serif}
+.na{color:var(--rule);text-align:right}
+.sub.none{font-style:italic;opacity:.65}
+.cov{width:46%;min-width:14rem}
+.covbar{display:block;height:9px;border-radius:2px;background:var(--accent)}
+.covbar.doc{background:var(--band)}
+.panel{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--warn);
+  border-radius:5px;padding:1rem 1.2rem;display:flex;flex-direction:column;gap:.5rem;box-shadow:var(--shadow)}
+.panel.crit{border-left-color:var(--bad)}
+.panel p{font-size:.94rem;color:var(--ink-2)}
+.pill{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:.68rem;font-weight:600;
+  letter-spacing:.08em;text-transform:uppercase;padding:.18rem .45rem;border-radius:3px;margin-right:.4rem}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+ul{margin:0;padding-left:1.1rem;display:flex;flex-direction:column;gap:.45rem;max-width:66ch}
+code{font-family:"IBM Plex Mono",monospace;font-size:.85em;background:var(--sunk);padding:.1rem .3rem;border-radius:3px}
+footer{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);font-size:.84rem}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-08-30</div>
+  <h1>Eight radios, three tiers, and a dial that only sometimes turns</h1>
+  <p class="lede">Conducted output at the antenna port for every Offband board with a settled result,
+  measured on one chain. Peak power sorts them into three clean tiers. How well they respond to
+  <code>set tx</code> does not sort them at all.</p>
+</header>
+
+<figure>
+  <svg id="chart" viewBox="0 0 860 430" role="img"
+     aria-label="Conducted output power against commanded tx level for the tested Offband boards">
+  <line class="grid" x1="62.0" y1="26" x2="62.0" y2="378"/><text class="tick" x="62.0" y="396" text-anchor="middle">5</text><line class="grid" x1="183.8" y1="26" x2="183.8" y2="378"/><text class="tick" x="183.8" y="396" text-anchor="middle">8</text><line class="grid" x1="305.5" y1="26" x2="305.5" y2="378"/><text class="tick" x="305.5" y="396" text-anchor="middle">11</text><line class="grid" x1="427.3" y1="26" x2="427.3" y2="378"/><text class="tick" x="427.3" y="396" text-anchor="middle">14</text><line class="grid" x1="549.1" y1="26" x2="549.1" y2="378"/><text class="tick" x="549.1" y="396" text-anchor="middle">17</text><line class="grid" x1="670.8" y1="26" x2="670.8" y2="378"/><text class="tick" x="670.8" y="396" text-anchor="middle">20</text><line class="grid" x1="62" y1="323.8" x2="752" y2="323.8"/><text class="tick" x="52" y="327.8" text-anchor="end">10</text><line class="grid" x1="62" y1="256.2" x2="752" y2="256.2"/><text class="tick" x="52" y="260.2" text-anchor="end">15</text><line class="grid" x1="62" y1="188.5" x2="752" y2="188.5"/><text class="tick" x="52" y="192.5" text-anchor="end">20</text><line class="grid" x1="62" y1="120.8" x2="752" y2="120.8"/><text class="tick" x="52" y="124.8" text-anchor="end">25</text><line class="grid" x1="62" y1="53.1" x2="752" y2="53.1"/><text class="tick" x="52" y="57.1" text-anchor="end">30</text>
+  <polygon class="band" points="508.5,265.6 549.1,211.5 589.6,211.5 630.2,204.7 670.8,197.9 711.4,184.4 752.0,184.4 752.0,184.4 711.4,197.9 670.8,211.5 630.2,225.0 589.6,265.6 549.1,265.6 508.5,279.2"/><text class="bandlab" x="758.0" y="188.4">bare SX1262 &times;4</text><polyline class="s1" points="62.0,258.9 102.6,252.1 143.2,218.2 183.8,204.7 224.4,197.9 264.9,170.9 305.5,170.9 346.1,157.3"/><polyline class="s1" points="508.5,103.2 549.1,89.6 589.6,89.6 630.2,89.6 670.8,89.6 711.4,89.6 752.0,89.6"/><circle class="cap s1f" cx="752.0" cy="89.6" r="4"/><text class="dlab s1t" x="761.0" y="93.6">Heltec T096</text><polyline class="s2" points="62.0,265.6 102.6,218.2 143.2,225.0 183.8,204.7 224.4,197.9 264.9,157.3 305.5,157.3 346.1,143.8"/><polyline class="s2" points="508.5,103.2 549.1,89.6 589.6,89.6 630.2,89.6 670.8,89.6 711.4,89.6 752.0,89.6"/><circle class="cap s2f" cx="752.0" cy="89.6" r="4"/><text class="dlab s2t" x="761.0" y="93.6">Heltec V4.2</text><polyline class="s3" points="62.0,265.6 102.6,225.0 143.2,225.0 183.8,211.5 224.4,197.9 264.9,157.3 305.5,150.6 346.1,143.8"/><polyline class="s3" points="508.5,103.2 549.1,89.6 589.6,89.6 630.2,89.6 670.8,89.6 711.4,89.6 752.0,89.6"/><circle class="cap s3f" cx="752.0" cy="89.6" r="4"/><text class="dlab s3t" x="761.0" y="93.6">Heltec V4.3</text><polyline class="s4" points="264.9,143.8 305.5,143.8 346.1,130.2 386.7,116.7 427.3,103.2 467.9,103.2 508.5,89.6 549.1,76.1 589.6,76.1 630.2,76.1 670.8,62.6 711.4,62.6 752.0,62.6"/><circle class="cap s4f" cx="752.0" cy="62.6" r="4"/><text class="dlab s4t" x="761.0" y="66.6">RAK3401</text>
+  <line id="cross" class="cross" x1="0" y1="26" x2="0" y2="378" style="opacity:0"/>
+  <rect id="hit" x="62" y="26" width="690" height="352" fill="transparent"/>
+  <text class="axis" x="407.0" y="420" text-anchor="middle">commanded set tx</text>
+  <text class="axis" transform="translate(16,202.0) rotate(-90)" text-anchor="middle">dBm at antenna port</text>
+</svg>
+  <div class="legend"><span class='lg'><i class='key k1'></i>Heltec T096<span class='sub'>KCT8103L</span></span><span class='lg'><i class='key k2'></i>Heltec V4.2<span class='sub'>GC1109</span></span><span class='lg'><i class='key k3'></i>Heltec V4.3<span class='sub'>KCT8103L</span></span><span class='lg'><i class='key k4'></i>RAK3401<span class='sub'>SKY66122 1W</span></span>
+    <span class="lg"><i class="key" style="background:var(--band)"></i>bare SX1262 &times;4
+    <span class="sub">RC52 / RC32 / RCC6 / RAK4631</span></span></div>
+  <figcaption>Median of gated single-burst captures per level, SF7 / BW&nbsp;62.5&nbsp;kHz / CR&nbsp;4:5
+  at 910.525&nbsp;MHz. The four bare-SX1262 boards are drawn as one envelope because they are
+  indistinguishable at every level they share. Breaks in a line are unswept ranges, not interpolation.
+  Hover for values at any level.</figcaption>
+</figure>
+
+<section>
+  <h2>Peak power sorts the fleet. Controllability doesn't.</h2>
+  <p>Three tiers by peak: bare SX1262 lands at <span class="mono">+20.30</span>, the FEM boards at
+  <span class="mono">+27.30</span>, the two 1&nbsp;W boards at <span class="mono">+29.30</span>. That part
+  is orderly and matches the hardware.</p>
+  <p>Response to the setting is not orderly at all. The bare boards track their commanded level roughly 1:1
+  above tx&nbsp;19. All three FEM boards are saturated across the entire 16&ndash;22 range and do essentially
+  nothing there. <strong>A board's peak output tells you nothing about whether its dial works.</strong></p>
+  <p>The practical consequence: on four of these eight boards, the range every client exposes is the range
+  where the setting has least effect.</p>
+</section>
+
+<section>
+  <h2>Where each board has actually been measured</h2>
+  <p>Coverage is uneven, and the gap matters more than any single number here.</p>
+  <div class="scroll"><table><thead><tr><th>Board</th><th>Silicon</th><th>FEM</th><th class='num'>from</th><th class='num'>to</th><th class='num'>levels</th><th>swept range &nbsp;<span class='sub mono'>-9 &rarr; 22</span></th></tr></thead><tbody><tr><th scope='row'>Heltec RC52</th><td class='sub'>nRF52840</td><td class='sub'>HT-RA62A</td><td class='mono num'>16</td><td class='mono num'>22</td><td class='mono num'>7</td><td class='cov'><span class='covbar doc' style='margin-left:80.6%;width:19.4%'></span></td></tr><tr><th scope='row'>Heltec RC32</th><td class='sub'>ESP32-S3</td><td class='sub none'>none</td><td class='mono num'>16</td><td class='mono num'>22</td><td class='mono num'>7</td><td class='cov'><span class='covbar doc' style='margin-left:80.6%;width:19.4%'></span></td></tr><tr><th scope='row'>Heltec RCC6</th><td class='sub'>ESP32-C6</td><td class='sub none'>none</td><td class='mono num'>16</td><td class='mono num'>22</td><td class='mono num'>7</td><td class='cov'><span class='covbar doc' style='margin-left:80.6%;width:19.4%'></span></td></tr><tr><th scope='row'>RAK4631</th><td class='sub'>nRF52840</td><td class='sub none'>none</td><td class='mono num'>16</td><td class='mono num'>22</td><td class='mono num'>7</td><td class='cov'><span class='covbar doc' style='margin-left:80.6%;width:19.4%'></span></td></tr><tr><th scope='row'>Heltec T096</th><td class='sub'>nRF52840</td><td class='sub'>KCT8103L</td><td class='mono num'>5</td><td class='mono num'>22</td><td class='mono num'>15</td><td class='cov'><span class='covbar doc' style='margin-left:45.2%;width:54.8%'></span></td></tr><tr><th scope='row'>Heltec V4.2</th><td class='sub'>ESP32-S3</td><td class='sub'>GC1109</td><td class='mono num'>5</td><td class='mono num'>22</td><td class='mono num'>15</td><td class='cov'><span class='covbar data' style='margin-left:45.2%;width:54.8%'></span></td></tr><tr><th scope='row'>Heltec V4.3</th><td class='sub'>ESP32-S3</td><td class='sub'>KCT8103L</td><td class='mono num'>5</td><td class='mono num'>22</td><td class='mono num'>15</td><td class='cov'><span class='covbar data' style='margin-left:45.2%;width:54.8%'></span></td></tr><tr><th scope='row'>RAK3401</th><td class='sub'>nRF52840</td><td class='sub'>SKY66122 1W</td><td class='mono num'>10</td><td class='mono num'>22</td><td class='mono num'>13</td><td class='cov'><span class='covbar data' style='margin-left:61.3%;width:38.7%'></span></td></tr><tr><th scope='row'>MeshSmith Photon-1W <span class='pill warn'>prelim</span></th><td class='sub'>ESP32-C6</td><td class='sub'>E22 1W</td><td class='mono num'>-9</td><td class='mono num'>22</td><td class='mono num'>32</td><td class='cov'><span class='covbar prelim' style='margin-left:0.0%;width:100.0%'></span></td></tr></tbody></table></div>
+  <div class="panel">
+    <h3>Only one board has ever been swept below drive&nbsp;5</h3>
+    <p>Photon-1W is the sole board taken down to &minus;9, and that is exactly where its problems live &mdash;
+    a 3&nbsp;dB backward step, a sawtooth, and the whole of its usable range. Every other board stops at
+    tx&nbsp;5 or tx&nbsp;16. If a Heltec V4 or a RAK3401 misbehaves down there, this data set could not show it.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Full matrix</h2>
+  <p>Every measured level, every board with a settled result.
+  <span class="mono">&middot;</span> means not swept.</p>
+  <div class="scroll"><table><thead><tr><th>Board</th><th>Silicon</th><th>FEM</th><th class='num'>5</th><th class='num'>6</th><th class='num'>7</th><th class='num'>8</th><th class='num'>9</th><th class='num'>10</th><th class='num'>11</th><th class='num'>12</th><th class='num'>13</th><th class='num'>14</th><th class='num'>15</th><th class='num'>16</th><th class='num'>17</th><th class='num'>18</th><th class='num'>19</th><th class='num'>20</th><th class='num'>21</th><th class='num'>22</th></tr></thead><tbody><tr><th scope='row'><i class='key bandkey'></i>Heltec RC52</th><td class='sub'>nRF52840</td><td class='sub'>HT-RA62A</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+13.30</td><td class='num'>+14.80</td><td class='num'>+14.80</td><td class='num'>+17.30</td><td class='num'>+18.30</td><td class='num'>+19.30</td><td class='num'>+20.30</td></tr><tr><th scope='row'><i class='key bandkey'></i>Heltec RC32</th><td class='sub'>ESP32-S3</td><td class='sub none'>none</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+13.30</td><td class='num'>+14.30</td><td class='num'>+14.30</td><td class='num'>+17.30</td><td class='num'>+18.30</td><td class='num'>+19.30</td><td class='num'>+20.30</td></tr><tr><th scope='row'><i class='key bandkey'></i>Heltec RCC6</th><td class='sub'>ESP32-C6</td><td class='sub none'>none</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+13.30</td><td class='num'>+14.80</td><td class='num'>+15.30</td><td class='num'>+17.30</td><td class='num'>+18.30</td><td class='num'>+19.30</td><td class='num'>+20.30</td></tr><tr><th scope='row'><i class='key bandkey'></i>RAK4631</th><td class='sub'>nRF52840</td><td class='sub none'>none</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+14.30</td><td class='num'>+18.30</td><td class='num'>+18.30</td><td class='num'>+18.80</td><td class='num'>+19.30</td><td class='num'>+20.30</td><td class='num'>+20.30</td></tr><tr><th scope='row'><i class='key k1'></i>Heltec T096</th><td class='sub'>nRF52840</td><td class='sub'>KCT8103L</td><td class='num'>+14.80</td><td class='num'>+15.30</td><td class='num'>+17.80</td><td class='num'>+18.80</td><td class='num'>+19.30</td><td class='num'>+21.30</td><td class='num'>+21.30</td><td class='num'>+22.30</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+26.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td></tr><tr><th scope='row'><i class='key k2'></i>Heltec V4.2</th><td class='sub'>ESP32-S3</td><td class='sub'>GC1109</td><td class='num'>+14.30</td><td class='num'>+17.80</td><td class='num'>+17.30</td><td class='num'>+18.80</td><td class='num'>+19.30</td><td class='num'>+22.30</td><td class='num'>+22.30</td><td class='num'>+23.30</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+26.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td></tr><tr><th scope='row'><i class='key k3'></i>Heltec V4.3</th><td class='sub'>ESP32-S3</td><td class='sub'>KCT8103L</td><td class='num'>+14.30</td><td class='num'>+17.30</td><td class='num'>+17.30</td><td class='num'>+18.30</td><td class='num'>+19.30</td><td class='num'>+22.30</td><td class='num'>+22.80</td><td class='num'>+23.30</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+26.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td><td class='num'>+27.30</td></tr><tr><th scope='row'><i class='key k4'></i>RAK3401</th><td class='sub'>nRF52840</td><td class='sub'>SKY66122 1W</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='na'>&middot;</td><td class='num'>+23.30</td><td class='num'>+23.30</td><td class='num'>+24.30</td><td class='num'>+25.30</td><td class='num'>+26.30</td><td class='num'>+26.30</td><td class='num'>+27.30</td><td class='num'>+28.30</td><td class='num'>+28.30</td><td class='num'>+28.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td></tr></tbody></table></div>
+</section>
+
+<section>
+  <h2>Preliminary &mdash; not part of the tested set</h2>
+  <p>Held out of the tables above while its behaviour is unresolved. The measurements are sound; what is
+  unsettled is the firmware underneath them, so these figures must not be quoted as a board result yet.
+  Tracked in <span class="mono">#1021</span>.</p>
+
+  <div class="prelim-wrap">
+    <h3><span class="pill warn">preliminary</span>MeshSmith Photon-1W &mdash; ESP32-C6 + E22-900M30S, 1&nbsp;W</h3>
+    <figure>
+      <svg viewBox="0 0 860 430" role="img"
+     aria-label="Preliminary Photon-1W output power against commanded tx level, drive -9 to 22">
+  <rect class="satband" x="618.5" y="26" width="133.5" height="352"/>
+  <text class="satlabel" x="626.5" y="42">saturated &mdash; tx 16&ndash;22 are the same radio</text>
+  <line class="grid" x1="62.0" y1="26" x2="62.0" y2="378"/><text class="tick" x="62.0" y="396" text-anchor="middle">-9</text><line class="grid" x1="128.8" y1="26" x2="128.8" y2="378"/><text class="tick" x="128.8" y="396" text-anchor="middle">-6</text><line class="grid" x1="195.5" y1="26" x2="195.5" y2="378"/><text class="tick" x="195.5" y="396" text-anchor="middle">-3</text><line class="grid" x1="262.3" y1="26" x2="262.3" y2="378"/><text class="tick" x="262.3" y="396" text-anchor="middle">0</text><line class="grid" x1="329.1" y1="26" x2="329.1" y2="378"/><text class="tick" x="329.1" y="396" text-anchor="middle">3</text><line class="grid" x1="395.9" y1="26" x2="395.9" y2="378"/><text class="tick" x="395.9" y="396" text-anchor="middle">6</text><line class="grid" x1="462.6" y1="26" x2="462.6" y2="378"/><text class="tick" x="462.6" y="396" text-anchor="middle">9</text><line class="grid" x1="529.4" y1="26" x2="529.4" y2="378"/><text class="tick" x="529.4" y="396" text-anchor="middle">12</text><line class="grid" x1="596.2" y1="26" x2="596.2" y2="378"/><text class="tick" x="596.2" y="396" text-anchor="middle">15</text><line class="grid" x1="663.0" y1="26" x2="663.0" y2="378"/><text class="tick" x="663.0" y="396" text-anchor="middle">18</text><line class="grid" x1="729.7" y1="26" x2="729.7" y2="378"/><text class="tick" x="729.7" y="396" text-anchor="middle">21</text><line class="grid" x1="62" y1="323.8" x2="752" y2="323.8"/><text class="tick" x="52" y="327.8" text-anchor="end">10</text><line class="grid" x1="62" y1="256.2" x2="752" y2="256.2"/><text class="tick" x="52" y="260.2" text-anchor="end">15</text><line class="grid" x1="62" y1="188.5" x2="752" y2="188.5"/><text class="tick" x="52" y="192.5" text-anchor="end">20</text><line class="grid" x1="62" y1="120.8" x2="752" y2="120.8"/><text class="tick" x="52" y="124.8" text-anchor="end">25</text><line class="grid" x1="62" y1="53.1" x2="752" y2="53.1"/><text class="tick" x="52" y="57.1" text-anchor="end">30</text>
+  <polyline class="ideal" points="62.0,346.7 84.3,333.2 106.5,319.6 128.8,306.1 151.0,292.6 173.3,279.0 195.5,265.5 217.8,252.0 240.1,238.4 262.3,224.9 284.6,211.3 306.8,197.8 329.1,184.3 351.4,170.7 373.6,157.2 395.9,143.6 418.1,130.1 440.4,116.6 462.6,103.0 484.9,89.5 507.2,76.0 529.4,62.4 551.7,48.9 573.9,35.3 596.2,26.0 618.5,26.0 640.7,26.0 663.0,26.0 685.2,26.0 707.5,26.0 729.7,26.0 752.0,26.0"/>
+  <polyline class="prelim" points="62.0,346.7 84.3,346.7 106.5,333.2 128.8,299.5 151.0,306.2 173.3,279.2 195.5,279.2 217.8,279.2 240.1,252.1 262.3,225.0 284.6,211.5 306.8,197.9 329.1,184.4 351.4,116.7 373.6,157.3 395.9,116.7 418.1,130.2 440.4,123.5 462.6,96.4 484.9,76.1 507.2,76.1 529.4,76.1 551.7,76.1 573.9,69.3 596.2,69.3 618.5,62.6 640.7,62.6 663.0,62.6 685.2,62.6 707.5,62.6 729.7,62.6 752.0,62.6"/>
+  <circle class="dip" cx="151.0" cy="306.2" r="4.5"/><circle class="dip" cx="373.6" cy="157.3" r="4.5"/><circle class="dip" cx="418.1" cy="130.2" r="4.5"/>
+  <text class="axis" x="407.0" y="420" text-anchor="middle">commanded set tx</text>
+  <text class="axis" transform="translate(16,202.0) rotate(-90)" text-anchor="middle">dBm at antenna port</text>
+</svg>
+      <figcaption>Dashed line is the measured curve, drawn dashed throughout so it can never be mistaken
+      for a tested series. The faint dashed line is 1:1 tracking anchored at the floor &mdash; what a working
+      dial would look like. Red points go <em>backwards</em>: more commanded power, less output.</figcaption>
+    </figure>
+    <div class="scroll"><table><thead><tr><th>set tx</th><th class='num'>-9</th><th class='num'>-8</th><th class='num'>-7</th><th class='num'>-6</th><th class='num'>-5</th><th class='num'>-4</th><th class='num'>-3</th><th class='num'>-2</th><th class='num'>-1</th><th class='num'>0</th><th class='num'>1</th><th class='num'>2</th><th class='num'>3</th><th class='num'>4</th><th class='num'>5</th><th class='num'>6</th><th class='num'>7</th><th class='num'>8</th><th class='num'>9</th><th class='num'>10</th><th class='num'>11</th><th class='num'>12</th><th class='num'>13</th><th class='num'>14</th><th class='num'>15</th><th class='num'>16</th><th class='num'>17</th><th class='num'>18</th><th class='num'>19</th><th class='num'>20</th><th class='num'>21</th><th class='num'>22</th></tr></thead><tbody><tr><th scope='row'><i class='key k5'></i>MeshSmith Photon-1W</th><td class='num'>+8.31</td><td class='num'>+8.31</td><td class='num'>+9.31</td><td class='num'>+11.80</td><td class='num back'>+11.30</td><td class='num'>+13.30</td><td class='num'>+13.30</td><td class='num'>+13.30</td><td class='num'>+15.30</td><td class='num'>+17.30</td><td class='num'>+18.30</td><td class='num'>+19.30</td><td class='num'>+20.30</td><td class='num'>+25.30</td><td class='num back'>+22.30</td><td class='num'>+25.30</td><td class='num back'>+24.30</td><td class='num'>+24.80</td><td class='num'>+26.80</td><td class='num'>+28.30</td><td class='num'>+28.30</td><td class='num'>+28.30</td><td class='num'>+28.30</td><td class='num'>+28.80</td><td class='num'>+28.80</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td><td class='num'>+29.30</td></tr></tbody></table></div>
+    <p class="sub">It reaches +29.30&nbsp;dBm, the highest figure on this bench &mdash; and moves
+    only +1.00&nbsp;dB across tx&nbsp;10&ndash;22, the entire range clients expose.
+    Its 21.0&nbsp;dB of real range lives below drive&nbsp;10, and
+    four drive points return <em>less</em> power than a lower setting. Those backward steps track RadioLib's
+    PA lookup table rather than the amplifier, which is what #1021 tests first.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Read before quoting any number</h2>
+  <div class="panel crit">
+    <h3><span class="pill bad">no control</span>No reference board since 2026-08-25</h3>
+    <p>The <code>ext_gain -40.2</code> chain figure and the four-board <span class="mono">+20.30</span>
+    agreement both date from that day. Every absolute reading since was taken with no known-good board
+    measured alongside it. If the chain moved, all of these figures drift together and nothing in the data
+    would show it. <strong>Shape conclusions hold</strong> &mdash; they are same-chain, same-session
+    comparisons. Absolute dBm carries the caveat.</p>
+  </div>
+  <div class="panel">
+    <h3><span class="pill warn">provisional</span>The RAK3401 row is the board with the failed amplifier</h3>
+    <p>There is one RAK3401 in the registry. Its <span class="mono">+29.30</span> figures were captured
+    during a good interval while the same board read <span class="mono">&minus;17.60</span> for most of that
+    session. The faulty module has since been swapped and the fault cleared &mdash; but it has not been
+    re-measured since.</p>
+  </div>
+  <p class="sub">Single bench, one chain, one instrument, one operator; not independently reproduced.
+  Chain loss 40.2&nbsp;dB &plusmn;0.6&nbsp;dB; the instrument quantises at 0.5&nbsp;dB. Differences below
+  about 1&nbsp;dB between any two boards are not meaningful. Rows marked <span class="sub">doc</span> in the
+  coverage table are transcribed from the written record; the rest are read from raw run files at build time.</p>
+</section>
+
+<footer>
+  Generated by <code>scripts/build_rf_fleet_report.py</code> from <code>docs/measurements/*.jsonl</code>.
+  Series colours are slots 1&ndash;5 of the validated categorical palette, fixed order, checked in both
+  modes; light mode carries a contrast warning, so every series is direct-labelled and the full table
+  is present as relief.
+</footer>
+
+</div>
+
+<div id="tip" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var D = {"series": ["Heltec T096", "Heltec V4.2", "Heltec V4.3", "RAK3401"], "curves": {"Heltec T096": {"5": 14.8, "6": 15.3, "7": 17.8, "8": 18.8, "9": 19.3, "10": 21.3, "11": 21.3, "12": 22.3, "16": 26.3, "17": 27.3, "18": 27.3, "19": 27.3, "20": 27.3, "21": 27.3, "22": 27.3}, "Heltec V4.2": {"5": 14.3, "6": 17.8, "7": 17.3, "8": 18.8, "9": 19.3, "10": 22.3, "11": 22.3, "12": 23.3, "16": 26.3, "17": 27.3, "18": 27.3, "19": 27.3, "20": 27.3, "21": 27.3, "22": 27.3}, "Heltec V4.3": {"5": 14.3, "6": 17.3, "7": 17.3, "8": 18.3, "9": 19.3, "10": 22.3, "11": 22.8, "12": 23.3, "16": 26.3, "17": 27.3, "18": 27.3, "19": 27.3, "20": 27.3, "21": 27.3, "22": 27.3}, "RAK3401": {"10": 23.3, "11": 23.3, "12": 24.3, "13": 25.3, "14": 26.3, "15": 26.3, "16": 27.3, "17": 28.3, "18": 28.3, "19": 28.3, "20": 29.3, "21": 29.3, "22": 29.3}}, "bare": {"Heltec RC52": {"16": 13.3, "17": 14.8, "18": 14.8, "19": 17.3, "20": 18.3, "21": 19.3, "22": 20.3}, "Heltec RC32": {"16": 13.3, "17": 14.3, "18": 14.3, "19": 17.3, "20": 18.3, "21": 19.3, "22": 20.3}, "Heltec RCC6": {"16": 13.3, "17": 14.8, "18": 15.3, "19": 17.3, "20": 18.3, "21": 19.3, "22": 20.3}, "RAK4631": {"16": 14.3, "17": 18.3, "18": 18.3, "19": 18.8, "20": 19.3, "21": 20.3, "22": 20.3}}, "geom": {"L": 62, "T": 26, "PW": 690, "PH": 352, "X0": 5, "X1": 22, "W": 860}};
+  var svg=document.getElementById('chart'), hit=document.getElementById('hit'),
+      cross=document.getElementById('cross'), tip=document.getElementById('tip');
+  if(!svg||!hit) return;
+  var g=D.geom;
+  function txAt(clientX){
+    var r=svg.getBoundingClientRect(), sx=(clientX-r.left)/r.width*g.W;
+    var t=Math.round(g.X0+(sx-g.L)/g.PW*(g.X1-g.X0));
+    return Math.max(g.X0,Math.min(g.X1,t));
+  }
+  function show(e){
+    var t=txAt(e.clientX), rows='', k=String(t);
+    D.series.forEach(function(n,i){
+      var v=D.curves[n][k];
+      if(v===undefined) return;
+      rows+='<div class="r"><span><i class="key k'+(i+1)+'"></i>'+n+'</span><span>'+
+            (v>=0?'+':'')+v.toFixed(2)+'</span></div>';
+    });
+    var bare=[];
+    Object.keys(D.bare).forEach(function(n){ var v=D.bare[n][k]; if(v!==undefined) bare.push(v); });
+    if(bare.length) rows+='<div class="r"><span><i class="key" style="background:var(--band)"></i>bare &times;'+
+      bare.length+'</span><span>'+Math.min.apply(null,bare).toFixed(2)+' &ndash; '+
+      Math.max.apply(null,bare).toFixed(2)+'</span></div>';
+    if(!rows){ hide(); return; }
+    tip.innerHTML='<b>set tx '+t+'</b>'+rows;
+    tip.style.opacity=1;
+    var r=svg.getBoundingClientRect(), x=r.left+(g.L+(t-g.X0)/(g.X1-g.X0)*g.PW)/g.W*r.width;
+    var tw=tip.offsetWidth;
+    tip.style.left=Math.min(window.innerWidth-tw-12,Math.max(12,x+14))+'px';
+    tip.style.top=Math.max(12,e.clientY-tip.offsetHeight/2)+'px';
+    var cx=g.L+(t-g.X0)/(g.X1-g.X0)*g.PW;
+    cross.setAttribute('x1',cx); cross.setAttribute('x2',cx); cross.style.opacity=1;
+  }
+  function hide(){ tip.style.opacity=0; cross.style.opacity=0; }
+  hit.addEventListener('mousemove',show);
+  hit.addEventListener('mouseleave',hide);
+  hit.addEventListener('touchmove',function(e){ if(e.touches[0]) show(e.touches[0]); },{passive:true});
+})();
+</script>
