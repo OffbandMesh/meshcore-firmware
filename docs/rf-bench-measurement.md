@@ -37,6 +37,20 @@ The level set, cycle count, settle and sweep direction are **test design**. They
 
 **Cost, stated up front:** 32 levels × 2 runs ≈ 2.5 h of bench time per board at the current per-level cost, plus a flash to beta6 and a second flash to restore the board afterwards.
 
+### Per-board additions to the run definition
+
+Some boards have a configuration that changes the RF path and therefore needs its own canonical run and its own matrix row. These are **not** variations on the method — the method is identical; what differs is the board's own configuration, and each configuration is measured in full.
+
+| Board | Runs required | Rows produced |
+|---|---|---|
+| **RAK3401** | **two full canonical runs** | `RAK3401 (IN_5V)` and `RAK3401 (EXT_5V)` |
+
+**RAK3401 — why two.** The RAK13302 1 W module cannot run from 3.3 V; it takes power either through the base board (battery or USB) or from an external 5 V supply into the module's own power connector. Owner requirement 2026-08-31: both are measured so the matrix shows the difference rather than leaving it to be argued about.
+
+A pre-canonical pair of runs on 2026-08-30 found no meaningful difference between them — the owner's words were that there was *"not enough difference in those runs to say that external or internal power has any effect on the radio."* That is a result worth having **in the table on the canonical method**, not a reason to skip the second run.
+
+Both runs are full 32-level canonical runs. Neither is a spot check, and neither substitutes for the other.
+
 ---
 
 ## 1. The core problem: a burst signal on a swept analyser
