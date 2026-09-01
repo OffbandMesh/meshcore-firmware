@@ -22,8 +22,16 @@ def main() -> int:
 
     # Classes that give an HTML element a visible colour block.
     defined = set(re.findall(r"\.(k\d+)\s*\{\s*background:", s))
-    if ".key.bandkey{background" in s.replace(" ", ""):
-        defined.add("bandkey")
+
+    # Deliberate no-colour placeholders. These must still RESOLVE to something
+    # visible (a border), or a pending row's swatch becomes an invisible gap
+    # that shifts its label -- the phantom-indent bug in a different form.
+    flat = s.replace(" ", "")
+    for name in ("bandkey", "blank"):
+        if f".key.{name}{{" in flat:
+            rule = flat.split(f".key.{name}{{", 1)[1].split("}", 1)[0]
+            if "background:" in rule or "border:" in rule:
+                defined.add(name)
 
     used: set[str] = set()
     # Backreference on the quote char, so a class built by string concatenation
@@ -44,8 +52,10 @@ def main() -> int:
             f"{len(svg_only)} HTML swatch(es) styled with an SVG-only `fill` class")
 
     # Every categorical class must also have a dark-mode rule, or the dark page
-    # silently renders the light palette.
-    for k in sorted(defined - {"bandkey"}):
+    # silently renders the light palette. Placeholders are exempt: they are
+    # styled from theme tokens, which already swap.
+    placeholders = {"bandkey", "blank"}
+    for k in sorted(defined - placeholders):
         if not re.search(rf"\]\s*\.{k}\s*\{{\s*background:", s):
             problems.append(f".{k} has no dark-mode background rule")
 
@@ -58,6 +68,22 @@ def main() -> int:
         orphan = sorted(used_tokens - tokens)
         if orphan:
             problems.append(f"tokens used but not defined on bare :root: {orphan}")
+
+        # ...and a token the light palette defines but neither dark scope
+        # redefines renders the light colour on a dark ground. Both scopes must
+        # carry it: the media query for OS-dark, the stamp for the toggle.
+        for scope, pat in ((":root:not([data-theme=\"light\"])",
+                            r':root:not\(\[data-theme="light"\]\) \{(.*?)\n  \}'),
+                           (':root[data-theme="dark"]',
+                            r':root\[data-theme="dark"\] \{(.*?)\n\}')):
+            m = re.search(pat, s, re.S)
+            if not m:
+                problems.append(f"no {scope} token block found")
+                continue
+            dark = set(re.findall(r"(--[a-z0-9-]+):", m.group(1)))
+            missing = sorted((tokens & used_tokens) - dark)
+            if missing:
+                problems.append(f"{scope} does not redefine: {missing}")
 
     if problems:
         print("FAIL")
