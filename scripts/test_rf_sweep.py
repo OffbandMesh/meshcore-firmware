@@ -378,6 +378,58 @@ class TestBuildIdentity(unittest.TestCase):
         self.assertNotIn("offband_sha", got)
         self.assertIn("raw", got)
 
+    def test_echo_only_reply_yields_no_identity(self):
+        """The real 2026-09-02 failure on photon-c6: the read came back with
+        the echoed command and nothing else, while `ver` had answered on the
+        same open port seconds earlier. Recorded here so the shape is a
+        regression case and not a story."""
+        got = rf_sweep.parse_version("version")
+        self.assertNotIn("offband_sha", got)
+        self.assertEqual(got["raw"], "version")
+
+
+class TestCanonicalRunRequiresBuildIdentity(unittest.TestCase):
+    """#1035 -- firmware is part of the pinned method, so a canonical row that
+    cannot say what it ran on is not verifiable.
+
+    This used to print a warning and complete the sweep, which turned a
+    transient read failure into a finished artifact that looked normal. Two
+    fleet rows now rest on a flash hash or on inference from the upstream
+    string instead of a build stamp.
+    """
+
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "rf_sweep.py")
+
+    def source(self) -> str:
+        with open(self.SRC, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_missing_identity_refuses_rather_than_warning(self):
+        src = self.source()
+        marker = 'could not read an Offband build identity'
+        self.assertIn(marker, src)
+        after = src.split(marker, 1)[1][:1200]
+        self.assertIn("REFUSING", after,
+                      "a missing build identity must stop a canonical run, "
+                      "not merely print a warning and continue")
+
+    def test_the_escape_hatch_is_the_flag_not_method_deviation(self):
+        """method_deviation is only populated when --levels is ALSO passed, so
+        gating the bypass on it would make the documented escape hatch
+        unreachable for a canonical-levels run. Gate on the flag."""
+        src = self.source()
+        after = src.split('could not read an Offband build identity', 1)[1][:1200]
+        self.assertIn("not args.i_am_changing_the_method", after)
+        self.assertNotIn("if method_deviation is None:", after)
+
+    def test_refusal_quotes_the_raw_reply(self):
+        """Without the raw text the operator cannot tell an echo-only read
+        from a genuinely unparseable one."""
+        src = self.source()
+        after = src.split('could not read an Offband build identity', 1)[1][:1200]
+        self.assertIn("build.get('raw'", after.replace('"', "'"))
+
 
 class TestRunNumbering(unittest.TestCase):
 

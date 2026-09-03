@@ -613,8 +613,35 @@ def main(argv=None) -> int:
           f"built {build.get('offband_build_date', '?')}")
     if build.get("dirty"):
         print("  *** BUILD IS -dirty: the SHA does NOT identify what is running")
+
+    # #1035: firmware is part of the pinned method, so a CANONICAL row that
+    # cannot state what it ran on is not verifiable. This used to print a
+    # warning and carry on, which turned a transient read failure into a
+    # finished artifact that looked normal and could not say what produced it
+    # -- two rows in the fleet now rest on a flash hash or on inference from
+    # the upstream string instead of a build stamp.
+    #
+    # Refuse, the same way a non-canonical --levels is refused. A deliberate
+    # deviation run may proceed: the failure is stamped into the artifact and
+    # the row cannot be mistaken for canonical.
     if not build.get("offband_sha"):
         print("  *** could not read an Offband build identity from `version`")
+        # Gate on the FLAG, not on method_deviation: that is only populated
+        # when --levels is also passed, so keying off it would have made the
+        # escape hatch below unreachable for a canonical-levels run.
+        if not args.i_am_changing_the_method:
+            raise SystemExit(
+                "REFUSING: no Offband build identity could be read from "
+                "`version`, so this run cannot record the firmware it was "
+                "measured on. Firmware is part of the canonical method "
+                "(docs/rf-bench-measurement.md section 0) and an artifact that "
+                "cannot state it is not a canonical row.\n"
+                f"  raw `version` reply: {build.get('raw', '')!r}\n"
+                "Retry -- the read is intermittent (#1035). If you need the "
+                "sweep anyway, re-run with --i-am-changing-the-method, which "
+                "records it as a deviation rather than a canonical row."
+            )
+        print("  *** deviation run: proceeding WITHOUT a firmware stamp")
     print(f"ZERO SPAN ASSERTED: {sweep_readback}")
     print(f"chain {chain['total_loss_db']} dB -> ext_gain {ext_gain}")
     print(f"writing {out_path}\n")
