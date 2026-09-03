@@ -34,12 +34,14 @@ SERIES = [
     ("Heltec V4.3", "#2a78d6", "#3987e5"),
     ("Heltec T096", "#eb6834", "#d95926"),
     ("Heltec RCC6", "#009E73", "#14b083"),
+    ("Heltec RC32", "#CC79A7", "#dd8fbb"),
 ]
 
 CANON_FILES = {
     "Heltec V4.3": "heltec-v43-beta6-canonical-20260831.jsonl",
     "Heltec T096": "heltec-t096-beta6-canonical-20260831.jsonl",
     "Heltec RCC6": "heltec-rcc6-beta6-canonical-20260901.jsonl",
+    "Heltec RC32": "heltec-rc32-beta6-canonical-20260902.jsonl",
 }
 
 # Why each board is not in the comparison. Stated per board: the reasons differ
@@ -56,7 +58,6 @@ PENDING = [
      "runs, not one -- IN_5V and EXT_5V -- landing as two rows, per owner "
      "requirement 2026-08-31 (see rf-bench-measurement.md, per-board additions)"),
     ("Heltec RC52", "no runner-produced data has ever existed for this board"),
-    ("Heltec RC32", "no runner-produced data has ever existed for this board"),
     ("RAK4631", "no runner-produced data has ever existed for this board"),
 ]
 
@@ -81,12 +82,13 @@ META = {
 # RBW, cycles, settle, chain or instrument firmware.
 PRE_RUNNER = {
     "Heltec RC52": {16: 13.30, 17: 14.80, 18: 14.80, 19: 17.30, 20: 18.30, 21: 19.30, 22: 20.30},
-    "Heltec RC32": {16: 13.30, 17: 14.30, 18: 14.30, 19: 17.30, 20: 18.30, 21: 19.30, 22: 20.30},
     "RAK4631":     {16: 14.30, 17: 18.30, 18: 18.30, 19: 18.80, 20: 19.30, 21: 20.30, 22: 20.30},
-    # Heltec RCC6's pre-runner row was REPLACED by a canonical run on
-    # 2026-09-01, not deleted -- the board keeps its row, it just states a
-    # better method now. The canonical sweep reproduced these same figures at
-    # every overlapping level bar one, which is why they are safe to retire.
+    # Heltec RCC6 (2026-09-01) and Heltec RC32 (2026-09-02) had their
+    # pre-runner rows REPLACED by canonical runs, not deleted -- each board
+    # keeps its row, it just states a better method now. Both canonical sweeps
+    # reproduced the retired figures across the overlap (RCC6 13 of 14, RC32
+    # 11 of 14, every miss a single 0.5 dB quantization step), which is what
+    # makes the old numbers safe to retire rather than merely outvoted.
 }
 
 # Runner-produced but on a level set that is not the canonical one. Read from
@@ -465,6 +467,8 @@ tbody tr:last-child>*{{border-bottom:none}}
 th[scope=row]{{font-family:Archivo,sans-serif;font-weight:600}}
 th[scope=row] .key{{margin-right:.4rem;vertical-align:-1px}}
 .sub{{color:var(--muted);font-size:.8rem;font-family:"Source Serif 4",serif;white-space:normal}}
+table.mini{{width:auto;margin:.2rem 0 .4rem}}
+table.mini th,table.mini td{{padding:.25rem .7rem .25rem 0;border-bottom:1px solid var(--rule)}}
 tr.r2>*{{border-bottom:2px solid var(--rule)}}
 tr.r2 td{{color:var(--muted)}}
 .panel{{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--warn);
@@ -485,7 +489,7 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 <div class="wrap">
 
 <header>
-  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-09-01</div>
+  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-09-02</div>
   <h1>{done} of {done + waiting} radios measured the same way</h1>
   <p class="lede">A comparison is only a comparison when every board was measured at the same
   levels by the same method. {done} are. The other {waiting} are listed with no numbers until
@@ -522,24 +526,34 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   makes T096 the control for the <code>optimize=false</code> experiment in
   <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a>: a board that
   already behaves, alongside two that do not.</p>
-  <p><strong>Heltec RCC6 joined the canonical set on 2026-09-01 and is not part of that
-  comparison.</strong> It carries <strong>no front-end module at all</strong>, so its curve sits
-  roughly 9&nbsp;dB below the pair &mdash; +18.30 against V4.3's +27.30 at drive 20. Reading
-  that gap as the KCT8103L's contribution is the obvious interpretation, but it is a
-  <em>between-board</em> difference, not a measurement of FEM gain; that would need one board
-  measured with its FEM on and off.</p>
-  <p>Its drive 4 behaviour is a third shape rather than a vote for either: it steps up
-  <strong>+3.0&nbsp;dB into drive 4</strong> (+1.31 to +4.31) and then holds <strong>flat across
-  drives 4, 5 and 6</strong>. It neither overshoots-and-falls-back like V4.3 nor climbs through
+  <p><strong>Heltec RCC6 and RC32 joined the canonical set on 2026-09-01 and 2026-09-02 and are
+  not part of that comparison.</strong> Neither carries <strong>any front-end module</strong>, so
+  their curves sit roughly 9&nbsp;dB below the pair &mdash; +18.30 and +18.30 against V4.3's
+  +27.30 at drive 20. Reading that gap as the KCT8103L's contribution is the obvious
+  interpretation, but it is a <em>between-board</em> difference, not a measurement of FEM gain;
+  that would need one board measured with its FEM on and off.</p>
+  <p><strong>Both FEM-less boards do the same third thing at drive 4</strong>, and they do it to
+  each other's precision: RCC6 steps +3.0&nbsp;dB into drive 4 and RC32 +3.5&nbsp;dB, then both
+  hold <strong>flat across drives 4, 5 and 6</strong> &mdash; RCC6 at +4.31/+4.31/+4.31, RC32 at
+  +3.81/+4.31/+4.31. Neither overshoots-and-falls-back like V4.3, and neither climbs through
   like T096. No mechanism is claimed here &mdash; it is recorded because
   <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is about that
-  region and a FEM-less board is a useful thing to have in it.</p>
+  region, and two FEM-less boards agreeing with each other and disagreeing with both KCT8103L
+  boards is a sharper fact than one board doing something odd.</p>
   <div class="panel">
     <h3>Do not trust a single run at &minus;9 or &minus;8</h3>
-    <p>The bottom two levels invert between runs on <strong>Heltec V4.3 and T096</strong> &mdash;
-    a full 1&nbsp;dB swing where every level above holds to 0.5. A backward step seen there in one
-    run is quantisation, not the radio. RCC6 did not show it: its two runs agree to 0.5&nbsp;dB or
-    better at every level, so the effect is not universal.</p>
+    <p>Run-to-run disagreement at the bottom two levels, measured on all four canonical boards:</p>
+    <table class="mini"><thead><tr><th>Board</th><th class="num">tx &minus;9</th><th class="num">tx &minus;8</th></tr></thead><tbody>
+    <tr><th scope="row">Heltec T096</th><td class="num">1.00</td><td class="num">0.50</td></tr>
+    <tr><th scope="row">Heltec V4.3</th><td class="num">0.50</td><td class="num">0.50</td></tr>
+    <tr><th scope="row">Heltec RC32</th><td class="num">0.00</td><td class="num">0.42</td></tr>
+    <tr><th scope="row">Heltec RCC6</th><td class="num">0.00</td><td class="num">0.00</td></tr>
+    </tbody></table>
+    <p><strong>Only T096 exceeds one quantisation step, and only at &minus;9.</strong> An earlier
+    version of this panel said both KCT8103L boards showed "a full 1&nbsp;dB swing" &mdash; V4.3's
+    is 0.50 at both levels, so that was overstated and is corrected here. A backward step seen at
+    the bottom of a single run is quantisation, not the radio; but the effect is neither
+    universal nor large, and the two FEM-less boards do not show it at all.</p>
   </div>
 </section>
 
