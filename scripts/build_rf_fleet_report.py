@@ -23,25 +23,40 @@ OUT = ROOT / "docs" / "rf-fleet-report.html"
 # validate_palette.js: light ALL PASS (contrast WARN -> relief shipped as direct
 # labels + table view); dark ALL PASS. Never cycle, never re-order per chart.
 # Only boards measured on the CANONICAL method appear in the comparison:
-# -9..22 every level, 2 runs, 11 cycles, 3.0 s settle, RBW 100 kHz, beta6,
-# repeater. Everything else is PENDING with no numbers, or sits in the fenced
+# -9..22 every level, 2 runs, 11 cycles, 3.0 s settle, RBW 100 kHz, repeater,
+# on the firmware each run's header records (beta6 for the September four). Everything else is PENDING with no numbers, or sits in the fenced
 # historical block. A cell exists only where a run produced it.
 # Hues are assigned in fixed order and never cycled or re-ordered per chart.
-# Blue and vermillion are a colourblind-safe pair; the third is Okabe-Ito
-# bluish green, chosen because it separates from BOTH of them under
-# deuteranopia -- a plain green would collapse toward the orange.
+# These are slots 1-5 of the validated categorical palette (dataviz
+# references/palette.md), light and dark columns as published. Re-validated
+# 2026-10-09 as a five-colour set on the adjacent pairlist: light passes with
+# contrast warnings on three slots (relief = direct labels + the matrix), dark
+# passes outright. The earlier four-colour set borrowed two Okabe-Ito hues
+# whose dark steps sat outside the dark lightness band; they were replaced by
+# the palette's own slots when the fifth board arrived, so the set validates
+# whole.
 SERIES = [
-    ("Heltec V4.3", "#2a78d6", "#3987e5"),
-    ("Heltec T096", "#eb6834", "#d95926"),
-    ("Heltec RCC6", "#009E73", "#14b083"),
-    ("Heltec RC32", "#CC79A7", "#dd8fbb"),
+    ("Heltec V4.3",      "#2a78d6", "#3987e5"),
+    ("Heltec T096",      "#eb6834", "#d95926"),
+    ("Heltec RCC6",      "#1baf7a", "#199e70"),
+    ("Heltec RC32",      "#eda100", "#c98500"),
+    ("Heltec V4-R8 SAW", "#e87ba4", "#d55181"),
 ]
 
 CANON_FILES = {
-    "Heltec V4.3": "heltec-v43-beta6-canonical-20260831.jsonl",
-    "Heltec T096": "heltec-t096-beta6-canonical-20260831.jsonl",
-    "Heltec RCC6": "heltec-rcc6-beta6-canonical-20260901.jsonl",
-    "Heltec RC32": "heltec-rc32-beta6-canonical-20260902.jsonl",
+    "Heltec V4.3":      "heltec-v43-beta6-canonical-20260831.jsonl",
+    "Heltec T096":      "heltec-t096-beta6-canonical-20260831.jsonl",
+    "Heltec RCC6":      "heltec-rcc6-beta6-canonical-20260901.jsonl",
+    "Heltec RC32":      "heltec-rc32-beta6-canonical-20260902.jsonl",
+    "Heltec V4-R8 SAW": "hv4-r8-saw-1-e8490b1-canonical-20261009.jsonl",
+}
+
+# A canonical run that carries a recorded deviation says so in its own Method
+# cell and in the status table. The row is not silently promoted or demoted:
+# whether it stands is the owner's ruling, recorded on the issue named here.
+CANON_NOTES = {
+    "Heltec V4-R8 SAW": ("repeat ON for the whole run (setup batch refused, #1347); "
+                         "stray bursts explain its single-capture outliers, medians unaffected"),
 }
 
 # Why each board is not in the comparison. Stated per board: the reasons differ
@@ -53,9 +68,12 @@ PENDING = [
     ("Heltec V4.2",
      "measured on the fabricated 5-12,16-22 spec; never swept below 5 or at 13-15"),
     ("RAK3401",
-     "measured pre-repair on the fabricated spec; its PA module has since been "
-     "replaced and it has not been measured since. Needs TWO full canonical "
-     "runs, not one -- IN_5V and EXT_5V -- landing as two rows, per owner "
+     "canonical row still owed. The pre-repair row below is on the fabricated "
+     "spec; the replacement module read +29.3 dBm at tx 22 on 2026-08-30 but "
+     "never a full canonical run. On 2026-10-09 three RAK13302 modules were "
+     "measured at tx 18..22 only (owner-specified diagnostic, #1409): +24/+21, "
+     "+15 and -7 dBm at tx 22 on a chain the V4-R8 then proved. Needs TWO full "
+     "canonical runs -- IN_5V and EXT_5V -- landing as two rows, per owner "
      "requirement 2026-08-31 (see rf-bench-measurement.md, per-board additions)"),
     ("Heltec RC52", "no runner-produced data has ever existed for this board"),
     ("RAK4631", "no runner-produced data has ever existed for this board"),
@@ -63,6 +81,7 @@ PENDING = [
 
 META = {
     "Heltec V4.3":         ("ESP32-S3", "KCT8103L",    "hv4-bench-1"),
+    "Heltec V4-R8 SAW":    ("ESP32-S3", "KCT8103L + SAW", "hv4-r8-saw-1"),
     "Heltec T096":         ("nRF52840", "KCT8103L",    "heltec-t096-1"),
     "MeshSmith Photon-1W": ("ESP32-C6", "E22 1W",      "photon-c6"),
     "Heltec V4.2":         ("ESP32-S3", "GC1109",      "ST-P"),
@@ -136,8 +155,15 @@ def collect() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for name, _l, _d in SERIES:
         runs: dict[int, dict[int, float]] = {}
+        fw = "firmware unrecorded"
         for line in (MEAS / CANON_FILES[name]).open(encoding="utf-8"):
             d = json.loads(line)
+            if d.get("kind") == "header":
+                # The build stamp the runner read from `version`; a canonical
+                # run refuses to start without one (#1035), so this is never
+                # inferred.
+                fw = ((d.get("build") or {}).get("offband_version")
+                      or d.get("firmware") or fw)
             if d.get("kind") == "level" and d.get("median_dbm") is not None:
                 runs.setdefault(d["run"], {})[d["tx"]] = d["median_dbm"]
         r1, r2 = runs.get(1, {}), runs.get(2, {})
@@ -149,7 +175,7 @@ def collect() -> dict[str, dict]:
                 "non-canonical run in the comparison")
         agree = sum(1 for t in r1 if t in r2 and abs(r1[t] - r2[t]) < 0.01)
         dev = max((abs(r1[t] - r2[t]) for t in r1 if t in r2), default=0.0)
-        out[name] = {"r1": r1, "r2": r2, "agree": agree, "n": len(r1), "dev": dev,
+        out[name] = {"r1": r1, "r2": r2, "agree": agree, "n": len(r1), "dev": dev, "fw": fw,
                      "span": max(r1.values()) - min(r1.values()),
                      "lo": min(r1.values()), "hi": max(r1.values())}
     return out
@@ -167,8 +193,11 @@ def collect_all() -> list[dict]:
     canon = collect()
     for name, _l, _d in SERIES:
         d = canon[name]
+        method = f"-9..22, 2 runs, {d['fw']}"
+        if name in CANON_NOTES:
+            method += "; " + CANON_NOTES[name].split(" (")[0]
         rows.append({"name": name, "curve": d["r1"], "r2": d["r2"],
-                     "status": "canonical", "method": "-9..22, 2 runs, beta6"})
+                     "status": "canonical", "method": method})
     photon = {}
     for fn, run in PHOTON:
         photon.update(read_curve(fn, run))
@@ -219,13 +248,25 @@ def segments(curve: dict[int, float]) -> list[list[tuple[int, float]]]:
 
 def build_chart(data: dict[str, dict]) -> str:
     parts: list[str] = []
+    labels: list[tuple[float, float, int, str]] = []   # (y, x, series index, name)
     for i, (name, _l, _d) in enumerate(SERIES, start=1):
         c = data[name]["r1"]
         pts = " ".join(f"{px(t):.1f},{py(v):.1f}" for t, v in sorted(c.items()))
         parts.append(f'<polyline class="s{i}" points="{pts}"/>')
         last = max(c)
         parts.append(f'<circle class="cap s{i}f" cx="{px(last):.1f}" cy="{py(c[last]):.1f}" r="4"/>')
-        parts.append(f'<text class="dlab s{i}t" x="{px(last)+9:.1f}" y="{py(c[last])+4:.1f}">{name}</text>')
+        labels.append((py(c[last]), px(last), i, name))
+    # Two FEM boards end on the same +27.3, so their direct labels would print on
+    # top of each other. Labels are placed top-down and pushed apart by one line
+    # height; the cap dot stays on the data point, only the text moves.
+    MIN_GAP = 13.0
+    placed: list[tuple[float, float, int, str]] = []
+    for y, x, i, name in sorted(labels):
+        if placed and y - placed[-1][0] < MIN_GAP:
+            y = placed[-1][0] + MIN_GAP
+        placed.append((y, x, i, name))
+    for y, x, i, name in placed:
+        parts.append(f'<text class="dlab s{i}t" x="{x+9:.1f}" y="{y+4:.1f}">{name}</text>')
     # drive 4 -- where two of the three boards measured so far overshoot
     parts.append(f'<line class="marker" x1="{px(4):.1f}" y1="{T}" x2="{px(4):.1f}" y2="{T+PH}"/>')
     parts.append(f'<text class="marklab" x="{px(4)+5:.1f}" y="{T+13}">drive 4</text>')
@@ -273,18 +314,25 @@ def matrix(rows_in: list[dict]) -> str:
         c = r["curve"]
         tds = "".join(f"<td class='num'>{c[t]:+.2f}</td>" if t in c
                       else "<td class='na'>&middot;</td>" for t in txs)
-        out.append(f"<tr><th scope='row'><i class='key {swatch}'></i>{name}</th>"
-                   f"<td class='sub'>{si}</td><td class='sub'>{fem}</td>"
-                   f"<td><span class='pill {cls}'>{label}</span></td>"
+        # c1..c4 mark the FROZEN columns. Explicit classes rather than
+        # nth-child: the run-2 rows below have a different cell makeup (three
+        # empty <td> where the main row has content), so a positional selector
+        # would drift between them.
+        out.append(f"<tr><th scope='row' class='c1'><i class='key {swatch}'></i>{name}</th>"
+                   f"<td class='sub c2'>{si}</td><td class='sub c3'>{fem}</td>"
+                   f"<td class='c4'><span class='pill {cls}'>{label}</span></td>"
                    f"<td class='sub'>{r['method']}</td>{tds}</tr>")
         if r["r2"]:
             c2 = r["r2"]
             tds2 = "".join(f"<td class='num'>{c2[t]:+.2f}</td>" if t in c2
                            else "<td class='na'>&middot;</td>" for t in txs)
-            out.append("<tr class='r2'><th scope='row'><i class='key blank'></i>"
-                       "<span class='sub'>run 2</span></th><td></td><td></td>"
-                       f"<td></td><td class='sub'>repeatability check</td>{tds2}</tr>")
-    return (f"<thead><tr><th>Board</th><th>Silicon</th><th>FEM</th><th>Status</th>"
+            out.append("<tr class='r2'><th scope='row' class='c1'>"
+                       "<i class='key blank'></i>"
+                       "<span class='sub'>run 2</span></th><td class='c2'></td>"
+                       "<td class='c3'></td>"
+                       f"<td class='c4'></td><td class='sub'>repeatability check</td>{tds2}</tr>")
+    return (f"<thead><tr><th class='c1'>Board</th><th class='c2'>Silicon</th>"
+            f"<th class='c3'>FEM</th><th class='c4'>Status</th>"
             f"<th>Method</th>{head}</tr></thead><tbody>{''.join(out)}</tbody>")
 
 
@@ -303,6 +351,9 @@ def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
             why = (f"{d['agree']}/{d['n']} levels identical between runs, max "
                    f"{d['dev']:.2f} dB; span {d['span']:.2f} dB "
                    f"({d['lo']:+.2f} to {d['hi']:+.2f})")
+            if name in CANON_NOTES:
+                why += (f". Deviation on record: {CANON_NOTES[name]} -- owner ruling "
+                        "owed on whether the row stands")
         else:
             why = detail.get(name, "needs a canonical -9..22 run")
         out.append(f"<tr><th scope='row'><i class='key {swatch}'></i>{name}</th>"
@@ -365,6 +416,9 @@ def main() -> None:
         "geom": {"L": L, "T": T, "PW": PW, "PH": PH, "X0": X0, "X1": X1, "W": W},
     })
     done, waiting = len(SERIES), len(PENDING)
+    _r8 = data["Heltec V4-R8 SAW"]
+    r8_dev9 = abs(_r8["r1"][-9] - _r8["r2"][-9])
+    r8_dev8 = abs(_r8["r1"][-8] - _r8["r2"][-8])
 
     html = f"""<title>Offband Radio TX Power</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -453,6 +507,34 @@ polyline[class^=s]{{fill:none;stroke-width:2;stroke-linejoin:round;stroke-lineca
 #tip .r span:first-child{{display:flex;align-items:center;gap:.4rem}}
 .scroll{{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface);
   box-shadow:var(--shadow)}}
+/* FROZEN PANES -- the matrix only.
+   `overflow-x:auto` computes overflow-y to `auto` as well, which makes .scroll
+   the nearest scrolling ancestor. A sticky header therefore sticks to THIS box,
+   not the page -- and with no height limit the box never scrolls vertically, so
+   `top:0` would do nothing. Giving it a max-height is what makes the sticky
+   header actually work; without it the column freeze works and the header does
+   not. */
+.scroll.frozen{{max-height:78vh;overflow:auto}}
+/* border-collapse:collapse drops the borders of sticky cells while scrolling in
+   several browsers, because collapsed borders belong to the table, not the cell.
+   separate + zero spacing looks identical here (only border-bottom is set, so
+   nothing doubles) and keeps the rules attached to the cells that carry them. */
+table.matrix{{border-collapse:separate;border-spacing:0}}
+/* Sticky cells need an opaque ground or the scrolled numbers pass under them. */
+table.matrix tbody th,table.matrix tbody td{{background:var(--surface)}}
+table.matrix thead th{{position:sticky;top:0;z-index:2}}
+table.matrix .c1,table.matrix .c2,table.matrix .c3,table.matrix .c4{{position:sticky}}
+table.matrix tbody .c1,table.matrix tbody .c2,
+table.matrix tbody .c3,table.matrix tbody .c4{{z-index:1}}
+/* The four corner cells are sticky on BOTH axes and must outrank either alone. */
+table.matrix thead .c1,table.matrix thead .c2,
+table.matrix thead .c3,table.matrix thead .c4{{z-index:3}}
+/* Widths are fixed because `left` offsets are their running total. */
+table.matrix .c1{{left:0;width:186px;min-width:186px}}
+table.matrix .c2{{left:186px;width:88px;min-width:88px}}
+table.matrix .c3{{left:274px;width:104px;min-width:104px}}
+table.matrix .c4{{left:378px;width:96px;min-width:96px;
+  box-shadow:1px 0 0 var(--rule)}}
 table{{border-collapse:collapse;width:100%;font-size:.84rem}}
 th,td{{padding:.4rem .6rem;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}}
 thead th{{font-family:"IBM Plex Mono",monospace;font-size:.68rem;letter-spacing:.07em;
@@ -467,6 +549,7 @@ tbody tr:last-child>*{{border-bottom:none}}
 th[scope=row]{{font-family:Archivo,sans-serif;font-weight:600}}
 th[scope=row] .key{{margin-right:.4rem;vertical-align:-1px}}
 .sub{{color:var(--muted);font-size:.8rem;font-family:"Source Serif 4",serif;white-space:normal}}
+.note{{font-size:.78rem;color:var(--muted);margin:.45rem 0 0}}
 table.mini{{width:auto;margin:.2rem 0 .4rem}}
 table.mini th,table.mini td{{padding:.25rem .7rem .25rem 0;border-bottom:1px solid var(--rule)}}
 tr.r2>*{{border-bottom:2px solid var(--rule)}}
@@ -489,7 +572,7 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 <div class="wrap">
 
 <header>
-  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-09-02</div>
+  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-10-09</div>
   <h1>{done} of {done + waiting} radios measured the same way</h1>
   <p class="lede">A comparison is only a comparison when every board was measured at the same
   levels by the same method. {done} are. The other {waiting} are listed with no numbers until
@@ -508,12 +591,15 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   <div class="legend">{legend}</div>
   <figcaption>Run 1 of each board, median of 11 gated single-burst captures per level.
   SF7 / BW&nbsp;62.5&nbsp;kHz / CR&nbsp;4:5 at 910.525&nbsp;MHz,
-  <code>offband-v1.5.0-beta6</code>, repeater role. Hover for values. Run 2 is in the matrix
-  below and agrees at every level to within one 0.5&nbsp;dB step, except at drive &minus;9.</figcaption>
+  repeater role; <code>offband-v1.5.0-beta6</code> for the four September boards,
+  <code>offband-v1.5.0-beta7-6-ge8490b1</code> (<code>heltec_v4_r8_repeater_diag</code>) for the
+  V4-R8 SAW. Hover for values. Run 2 is in the matrix below: the September four agree at every
+  level to within one 0.5&nbsp;dB step, except at drive &minus;9; the V4-R8 SAW run differs by up to
+  1.0&nbsp;dB at 11 levels, see its Method note.</figcaption>
 </figure>
 
 <section>
-  <h2>What the two KCT8103L curves show</h2>
+  <h2>What the three KCT8103L curves show</h2>
   <p>Two boards with the <strong>same KCT8103L front end and different MCU families</strong>
   &mdash; ESP32-S3 and nRF52840. They are indistinguishable, identical or within one instrument
   step, from &minus;9 to 3 and again from 13 to 22. Everything separating them lives in
@@ -526,6 +612,17 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   makes T096 the control for the <code>optimize=false</code> experiment in
   <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a>: a board that
   already behaves, alongside two that do not.</p>
+  <p><strong>Heltec V4-R8 SAW joined on 2026-10-09</strong> and sits on top of V4.3: within one
+  instrument step at 27 of 32 levels, the same +17.30 overshoot at drive 4 with the same fall-back
+  at drive 5 (+14.30 against V4.3's +14.80), and the same +27.30 plateau from drive 18. It parts from
+  V4.3 by 1.0&nbsp;dB at drives 6, 10 and 11 (lower), by 1.5&nbsp;dB at drive 15 (higher) and by
+  2.5&nbsp;dB at drive &minus;9 (+5.31 against +2.81). The SAW sits in the receive filter loop
+  (<a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1322">#1322</a>, schematic
+  read), so equal transmit curves are the expected result, and this is the first measurement that
+  says so. One recorded deviation: the repeater's <code>repeat</code> stayed on for the whole run,
+  which is why its two runs agree at only 21 of 32 levels (max 1.0&nbsp;dB) where V4.3's agree at
+  25; the medians are unaffected. Whether the row stands as canonical with that note is the owner's
+  ruling (<a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1347">#1347</a>).</p>
   <p><strong>Heltec RCC6 and RC32 joined the canonical set on 2026-09-01 and 2026-09-02 and are
   not part of that comparison.</strong> Neither carries <strong>any front-end module</strong>, so
   their curves sit roughly 9&nbsp;dB below the pair &mdash; +18.30 and +18.30 against V4.3's
@@ -542,12 +639,13 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   boards is a sharper fact than one board doing something odd.</p>
   <div class="panel">
     <h3>Do not trust a single run at &minus;9 or &minus;8</h3>
-    <p>Run-to-run disagreement at the bottom two levels, measured on all four canonical boards:</p>
+    <p>Run-to-run disagreement at the bottom two levels, measured on all five canonical boards:</p>
     <table class="mini"><thead><tr><th>Board</th><th class="num">tx &minus;9</th><th class="num">tx &minus;8</th></tr></thead><tbody>
     <tr><th scope="row">Heltec T096</th><td class="num">1.00</td><td class="num">0.50</td></tr>
     <tr><th scope="row">Heltec V4.3</th><td class="num">0.50</td><td class="num">0.50</td></tr>
     <tr><th scope="row">Heltec RC32</th><td class="num">0.00</td><td class="num">0.42</td></tr>
     <tr><th scope="row">Heltec RCC6</th><td class="num">0.00</td><td class="num">0.00</td></tr>
+    <tr><th scope="row">Heltec V4-R8 SAW</th><td class="num">{r8_dev9:.2f}</td><td class="num">{r8_dev8:.2f}</td></tr>
     </tbody></table>
     <p><strong>Only T096 exceeds one quantisation step, and only at &minus;9.</strong> An earlier
     version of this panel said both KCT8103L boards showed "a full 1&nbsp;dB swing" &mdash; V4.3's
@@ -566,7 +664,9 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   <p>The <strong>Method</strong> column is what makes the table safe to read as one thing. Two rows
   can only be compared level-for-level when their methods match &mdash; the canonical rows can be
   compared to each other, and everything else is readable but not comparable to them.</p>
-  <div class="scroll"><table>{matrix(rows_all)}</table></div>
+  <div class="scroll frozen"><table class="matrix">{matrix(rows_all)}</table></div>
+  <p class="note">Board, Silicon, FEM and Status stay put when you scroll right; the header
+  row stays put when you scroll down. Method scrolls away with the levels.</p>
 </section>
 
 <section>
@@ -601,9 +701,13 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 <section>
   <h2>Reading the Method column</h2>
   <div class="hist">
-    <p><span class="pill ok">canonical</span> &minus;9..22, all 32 levels, 2 runs,
-    <code>offband-v1.5.0-beta6</code>, repeater, 11 cycles, 3.0&nbsp;s settle, RBW 100&nbsp;kHz.
-    <strong>These rows are comparable to each other.</strong></p>
+    <p><span class="pill ok">canonical</span> &minus;9..22, all 32 levels, 2 runs, repeater,
+    11 cycles, 3.0&nbsp;s settle, RBW 100&nbsp;kHz, on the firmware the row's Method cell names
+    (<code>offband-v1.5.0-beta6</code> for the September four,
+    <code>offband-v1.5.0-beta7-6-ge8490b1</code> diag build for the V4-R8 SAW).
+    <strong>These rows are comparable to each other.</strong> A canonical row with a recorded
+    deviation carries it in its Method cell and in the status table; it is not hidden and not
+    silently demoted.</p>
     <p><span class="pill wait">partial</span> full level coverage, but assembled from two
     single-run sweeps, so per-level repeatability was never established.</p>
     <p><span class="pill wait">old method</span> either a runner sweep on a level set that is not
@@ -617,9 +721,9 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   Generated by <code>scripts/build_rf_fleet_report.py</code> from <code>docs/measurements/*.jsonl</code>.
   <strong>The build refuses to place a board in the comparison unless its run covers the full
   canonical &minus;9..22 set.</strong> Method of record: <code>docs/rf-bench-measurement.md</code>
-  &sect;0. Series colours are slots 1&ndash;2 of the validated categorical palette, checked in both
-  modes; light mode carries a contrast warning, so every series is direct-labelled and the full
-  matrix is present as relief.
+  &sect;0. Series colours are slots 1&ndash;5 of the validated categorical palette, re-checked as a
+  five-colour set in both modes on 2026-10-09; light mode carries contrast warnings on three slots, so
+  every series is direct-labelled and the full matrix is present as relief.
 </footer>
 
 </div>
