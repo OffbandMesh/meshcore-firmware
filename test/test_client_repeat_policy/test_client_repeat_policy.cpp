@@ -266,6 +266,83 @@ TEST(AdvertHopCap, SixtyThreeIsTheHighestReachableHopCount) {
       << "a cap of 64 or more would be unreachable: path_hash_count maxes at 63";
 }
 
+// --- the stale-flag load guard (#1655) -----------------------------------------------
+
+// THE INVARIANT: a persisted repeat flag survives a reboot only while the frequency it
+// was granted on is still allowed.
+//
+// The hole this closes: the frequency is validated when repeat is SET and never when a
+// packet is forwarded, and both values persist -- so without this, a node enabled on an
+// allowed frequency keeps relaying after a firmware update that narrowed the list.
+
+namespace {
+constexpr bool kRepeatOn = true;
+constexpr bool kRepeatOff = false;
+}  // namespace
+
+// Repeat off is not something to clear. Must be a no-op at every frequency, including
+// ones that would fail the check, so a disabled node never writes flash at boot.
+TEST(StaleRepeatGuard, DisabledRepeatIsLeftAloneAtAnyFrequency) {
+  const float frequencies[] = {0.0f, 150.0f, 433.0f, 869.495f, 910.525f, 918.0f, 2500.0f};
+  for (float mhz : frequencies) {
+    EXPECT_FALSE(shouldClearStaleRepeat(kRepeatOff, mhz))
+        << "repeat is already off at " << mhz << " MHz; nothing to clear";
+  }
+}
+
+// Enabled on a frequency that is still allowed: the grant is intact, leave it.
+TEST(StaleRepeatGuard, EnabledOnAnAllowedFrequencyIsKept) {
+  for (uint32_t khz : kAllowed) {
+    const float stored = (float)khz / 1000.0f;
+    EXPECT_FALSE(shouldClearStaleRepeat(kRepeatOn, stored))
+        << khz << " kHz is allowed, so an enabled flag must survive the reboot";
+  }
+}
+
+// Enabled on a frequency that is NOT allowed: the grant is stale, clear it. 910.525 is
+// the shipped default and the case from #1519; 869.618 is the previous default.
+TEST(StaleRepeatGuard, EnabledOnADisallowedFrequencyIsCleared) {
+  const float frequencies[] = {910.525f, 869.618f, 915.0f, 906.875f, 433.001f, 150.0f};
+  for (float mhz : frequencies) {
+    EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, mhz))
+        << mhz << " MHz is not an allowed repeat frequency; the flag must be cleared";
+  }
+}
+
+// The guard must not be fooled by the lossy float round trip. 869.495 is allowed, and a
+// truncating conversion would read it as 869494 and wrongly clear a VALID grant --
+// turning a safety guard into the thing that breaks a working node.
+TEST(StaleRepeatGuard, RegressionOneSixFiveFive_ARoundingErrorMustNotClearAValidGrant) {
+  EXPECT_FALSE(shouldClearStaleRepeat(kRepeatOn, 869.495f))
+      << "869.495 MHz is allowed; a truncating conversion would read 869494 and clear it";
+
+  // Prove the broken conversion really would, so this test keeps its teeth.
+  const uint32_t truncated = (uint32_t)((double)869.495f * 1000.0);
+  EXPECT_EQ(truncated, 869494u);
+  EXPECT_FALSE(isValidFreq(truncated))
+      << "which is how rounding-by-truncation would have disabled a legitimate relay";
+}
+
+// An unreadable or absent frequency fails closed: converts to 0, which is on no allowed
+// range, so the flag is cleared. A frequency we cannot confirm must not keep repeat alive.
+TEST(StaleRepeatGuard, AnUnreadableFrequencyClearsTheFlag) {
+  EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, 0.0f)) << "zero is not an allowed range";
+  EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, -1.0f)) << "negative fails closed";
+  const float nan_value = (float)(0.0 / 0.0);
+  EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, nan_value)) << "NaN fails closed";
+}
+
+// The whole point, stated as the scenario it defends against: a node legitimately
+// enabled on 918.000, then given firmware whose allowed list no longer contains it.
+// Simulated by checking a frequency outside the current list while enabled.
+TEST(StaleRepeatGuard, TheNarrowedWhitelistScenario) {
+  // Granted and still valid today.
+  EXPECT_FALSE(shouldClearStaleRepeat(kRepeatOn, 918.0f));
+  // The same node after an update whose list dropped it -- modelled by any frequency the
+  // current list rejects. The flag does not survive.
+  EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, 917.999f));
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

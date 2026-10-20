@@ -159,4 +159,28 @@ inline bool advertHopCapReached(bool is_route_flood, bool is_advert, uint8_t pat
   return path_hash_count >= ADVERT_HOP_CAP;
 }
 
+/// Whether a persisted repeat flag must be cleared because the frequency it was granted
+/// on is no longer allowed.
+///
+/// WHY AN ENABLED FLAG CAN OUTLIVE ITS PERMISSION
+/// ----------------------------------------------
+/// The frequency is validated when repeat is SET (`cmdSetRadio`) and never when a packet
+/// is forwarded, and BOTH the flag and the frequency are persisted. So a node enabled on
+/// an allowed frequency keeps relaying across a reboot, and across a firmware update that
+/// narrowed the allowed list -- the permission is checked once, at the moment of granting,
+/// and never again. Nothing re-asks the question.
+///
+/// Checking this at load, rather than per packet, is the cheap place: a firmware update
+/// always reboots, which is exactly the event that can invalidate the grant. It costs
+/// nothing per packet and is self-healing.
+///
+/// `stored_mhz` is the prefs value in MHz, so it goes through the rounding conversion
+/// above rather than a cast -- see `freqMhzToKhz` for why that distinction has teeth
+/// here. An unreadable frequency converts to 0, which is on no allowed range, so it
+/// clears the flag: a frequency we cannot confirm must not keep repeat alive.
+inline bool shouldClearStaleRepeat(bool repeat_enabled, float stored_mhz) {
+  if (!repeat_enabled) return false;
+  return !isValidFreq(freqMhzToKhz(stored_mhz));
+}
+
 }  // namespace client_repeat

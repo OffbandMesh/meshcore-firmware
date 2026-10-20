@@ -2335,6 +2335,21 @@ void MyMesh::begin(bool has_display) {
   _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
 
+  // #1655: a persisted repeat flag must not outlive the frequency it was granted on.
+  // The frequency is checked when repeat is SET and never when a packet is forwarded, so
+  // without this a node keeps relaying across a firmware update that narrowed the allowed
+  // list. Deliberately after the freq constrain above, so the value tested is bounded.
+  // The clear is PERSISTED: leaving it set on flash would re-enable relaying silently the
+  // next time the list widened, which is the same stale-grant problem one update later.
+  if (client_repeat::shouldClearStaleRepeat(_prefs.isRepeatEn(), _prefs.freq)) {
+    _prefs.setRepeatEn(false);
+    mesh_log_line(MLOG_BOOT, "[repeat] disabled: %u kHz is not an allowed repeat frequency\n",
+                  (unsigned)client_repeat::freqMhzToKhz(_prefs.freq));
+    if (!savePrefs()) {
+      mesh_log_line(MLOG_ERROR, "[repeat] could not persist the disable; it is off for this boot only\n");
+    }
+  }
+
   // #428: restore caplog capture across reboot. Done here -- right after loadPrefs and
   // as early as the persisted flag is knowable -- so the sink is live before the mesh /
   // radio / interface boot diagnostics that follow, and they land in the capture ring.
