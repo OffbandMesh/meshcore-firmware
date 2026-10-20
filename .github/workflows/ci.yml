@@ -298,6 +298,25 @@ jobs:
       - name: No duplicate wire numbers, and nothing appended to the device-info frame
         run: python scripts/check_wire_allocations.py
 
+      # #1656. A third distinct question about the resolved config: not "can this env
+      # link" and not "does it match its name", but "can a node built from it actually
+      # turn on the features it ships with". #1481 moved the shipped default to
+      # 910.525 MHz, which was not on the frequency list that permits repeat, so every
+      # default-tuned companion lost a shipped user-visible feature and nothing noticed
+      # until a community member hit it (#1519). The relationship lives in two files
+      # nobody edits together, needs no build and no device.
+      #
+      # The self-test runs FIRST and is not optional. The check carries an exception
+      # mechanism for a mismatch the owner has accepted but not yet resolved, so a green
+      # run does not by itself prove the invariant holds -- the self-test is what proves
+      # the check still goes red when it is broken. (#1519 has since been resolved by
+      # #1762 and the exception list is empty, but the mechanism remains.)
+      - name: Repeat-frequency check self-test
+        run: python scripts/test_repeat_freq_default.py
+
+      - name: A companion env ships on a frequency it can enable repeat on
+        run: python scripts/check_repeat_freq_default.py
+
       # #749/#758: the asset generators. The native-tests job discovers and runs the
       # C++ suites on its own, but nothing discovers scripts/test_*.py -- they only
       # run if named here. A generator bug is silent (the splash renders in the wrong
