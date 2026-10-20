@@ -177,6 +177,95 @@ TEST(ClientRepeatPolicy, RoundTripIsExactAtEveryKilohertzInTheConstrainedBand) {
   }
 }
 
+// --- the advert hop cap (#1654) ------------------------------------------------------
+
+// THE INVARIANT: an advert stops being relayed at the cap, and NOTHING ELSE is capped.
+//
+// The second half is the one with teeth. The risk in adding this is not that the cap
+// fails to fire -- it is that it fires too widely and quietly turns into a general
+// flood cap, throttling ordinary mesh traffic a relaying node is supposed to carry.
+// Every test below that asserts `false` is guarding that.
+
+namespace {
+
+// `advertHopCapReached` takes two adjacent bools, which reads as `(true, false, 12)` at
+// a call site and says nothing. The predicate keeps that signature -- naming the
+// arguments with an enum would mean building the value at the call site in
+// companion_radio/MyMesh.cpp, which is the heaviest conflict file in a base update
+// running in parallel with this work, and the firmware call site is already legible
+// because its arguments are named expressions. So the readability is bought here
+// instead, where the literals actually appear. (Gemini review, #1654.)
+constexpr bool kFlood = true;    // packet->isRouteFlood()
+constexpr bool kDirect = false;
+constexpr bool kAdvert = true;   // payload type == PAYLOAD_TYPE_ADVERT
+constexpr bool kData = false;
+
+// The hop count is `path_len & 63`, so this is the largest value that can ever arrive.
+constexpr uint8_t kMaxReachableHops = 63;
+
+}  // namespace
+
+TEST(AdvertHopCap, AdvertIsForwardedBelowTheCapAndRefusedAtIt) {
+  for (uint8_t hops = 0; hops < ADVERT_HOP_CAP; hops++) {
+    EXPECT_FALSE(advertHopCapReached(kFlood, kAdvert, hops))
+        << "an advert at " << (int)hops << " hops is still below the cap";
+  }
+  for (uint8_t hops = ADVERT_HOP_CAP; hops <= kMaxReachableHops; hops++) {
+    EXPECT_TRUE(advertHopCapReached(kFlood, kAdvert, hops))
+        << "an advert at " << (int)hops << " hops is at or past the cap";
+  }
+}
+
+// The boundary, stated on its own so an off-by-one is unmistakable. The count is read
+// BEFORE this node appends its own hash, so `cap` means "already travelled 8 hops, do
+// not add a 9th" -- the same meaning the repeater's identical expression has at the
+// same point in the pipeline.
+TEST(AdvertHopCap, TheBoundaryIsAtTheCapNotOneEitherSide) {
+  EXPECT_FALSE(advertHopCapReached(kFlood, kAdvert, ADVERT_HOP_CAP - 1)) << "cap-1 forwards";
+  EXPECT_TRUE(advertHopCapReached(kFlood, kAdvert, ADVERT_HOP_CAP)) << "cap itself is refused";
+}
+
+// The regression guard: this must not become a general flood cap. A non-advert flood
+// packet at the same hop count -- and at every hop count the field can hold -- must
+// still be forwarded.
+TEST(AdvertHopCap, NonAdvertFloodIsNeverCapped) {
+  for (uint8_t hops = 0; hops <= kMaxReachableHops; hops++) {
+    EXPECT_FALSE(advertHopCapReached(kFlood, kData, hops))
+        << "ordinary flood traffic at " << (int)hops
+        << " hops must still be relayed -- this is not a general flood cap";
+  }
+}
+
+// Direct-routed traffic follows a known path and is not a broadcast, so it is outside
+// this rule entirely, advert or not. This matters because allowPacketForward also gates
+// the DIRECT path and the TRACE path (src/Mesh.cpp:89 and :58), not just the flood path.
+TEST(AdvertHopCap, NonFloodTrafficIsNeverCapped) {
+  for (uint8_t hops = 0; hops <= kMaxReachableHops; hops++) {
+    EXPECT_FALSE(advertHopCapReached(kDirect, kAdvert, hops)) << "direct advert is not capped";
+    EXPECT_FALSE(advertHopCapReached(kDirect, kData, hops)) << "direct data is not capped";
+  }
+}
+
+// The cap matches the repeater's flood_max_advert default. If someone changes one
+// without the other, a relaying companion and a real repeater would disagree about how
+// far an advert travels, which is the kind of divergence nobody notices until the mesh
+// behaves differently depending on which node relayed.
+TEST(AdvertHopCap, CapMatchesTheRepeaterDefault) {
+  EXPECT_EQ(ADVERT_HOP_CAP, 8)
+      << "mirrors flood_max_advert = 8 in examples/simple_repeater/MyMesh.cpp:913";
+}
+
+// The hop count is a six-bit field (path_len & 63), so 63 is the largest value that can
+// ever arrive. Documented here because it is why the repeater's OTHER flood caps, which
+// default to 64, can never fire -- and therefore why only the advert cap was worth
+// copying.
+TEST(AdvertHopCap, SixtyThreeIsTheHighestReachableHopCount) {
+  EXPECT_TRUE(advertHopCapReached(kFlood, kAdvert, kMaxReachableHops))
+      << "the maximum the field can hold";
+  EXPECT_LT(ADVERT_HOP_CAP, 64)
+      << "a cap of 64 or more would be unreachable: path_hash_count maxes at 63";
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

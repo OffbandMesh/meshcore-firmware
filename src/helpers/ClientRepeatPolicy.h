@@ -116,4 +116,47 @@ inline uint32_t freqMhzToKhz(float mhz) {
   return (uint32_t)((double)mhz * 1000.0 + 0.5);
 }
 
+/// How many hops an ADVERT may have travelled before a relaying companion stops
+/// forwarding it. Mirrors the repeater role's `flood_max_advert` default
+/// (`examples/simple_repeater/MyMesh.cpp:913`).
+///
+/// A constant rather than a setting, deliberately. The companion's `RepeatPrefs`
+/// carries only `disable_fwd`; the three flood-cap fields upstream commented out are
+/// absent, and re-adding one would mean editing a persisted layout that the pending
+/// 1.18.0 base update is already changing (+10 fields, three of them behind a build
+/// flag, so two on-flash layouts per version). A fixed cap avoids that entirely. If it
+/// ever needs to be tunable, that is a deliberate prefs change, not a side effect of
+/// this one. (#1654.)
+static const uint8_t ADVERT_HOP_CAP = 8;
+
+/// Whether a packet must NOT be forwarded because it is an advert that has already
+/// travelled far enough.
+///
+/// WHY ADVERTS AND ONLY ADVERTS
+/// ---------------------------
+/// Compared against the repeater role, a relaying companion was missing exactly one
+/// limiter that does anything. The repeater applies three flood caps, but two of them
+/// are inert at their defaults: `getPathHashCount()` is `path_len & 63`, a six-bit
+/// field that cannot exceed 63, so `>= flood_max` at its default of 64 is unreachable.
+/// Loop detection is a fourth control and defaults to off on the repeater too. Only
+/// `flood_max_advert = 8` ever fires.
+///
+/// Adverts are the periodic "I exist" broadcasts every node emits, so an uncapped
+/// relay multiplies them across the mesh for as long as it is powered. That is the one
+/// continuous airtime cost, and it is what this closes.
+///
+/// `is_advert` is passed in rather than read from a payload-type constant so this
+/// header stays free of MeshCore and Arduino headers and remains host-testable. The
+/// caller compares against `PAYLOAD_TYPE_ADVERT`, the same expression the repeater
+/// writes inline.
+///
+/// Non-flood traffic is never capped here: a direct-routed packet follows a known path
+/// and is not a broadcast. `is_route_flood` covers plain and transport flood alike,
+/// matching the repeater's own guard.
+inline bool advertHopCapReached(bool is_route_flood, bool is_advert, uint8_t path_hash_count) {
+  if (!is_route_flood) return false;
+  if (!is_advert) return false;
+  return path_hash_count >= ADVERT_HOP_CAP;
+}
+
 }  // namespace client_repeat

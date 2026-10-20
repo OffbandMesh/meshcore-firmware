@@ -1412,8 +1412,18 @@ bool MyMesh::filterRecvFloodPacket(mesh::Packet* packet) {
   return false;
 }
 
+// #1654: repeat brings its own advert limiting with it. Without this a relaying
+// companion carries a periodic advert to the protocol ceiling where a repeater stops it
+// at 8 hops -- the one flood limiter that actually fires in a default build of either
+// role. See helpers/ClientRepeatPolicy.h for why adverts and only adverts.
 bool MyMesh::allowPacketForward(const mesh::Packet* packet) {
-  return _prefs.isRepeatEn();
+  if (!_prefs.isRepeatEn()) return false;
+  if (client_repeat::advertHopCapReached(packet->isRouteFlood(),
+                                         packet->getPayloadType() == PAYLOAD_TYPE_ADVERT,
+                                         packet->getPathHashCount())) {
+    return false;
+  }
+  return true;
 }
 
 void MyMesh::sendFloodScoped(const TransportKey& scope, mesh::Packet* pkt, uint32_t delay_millis) {
