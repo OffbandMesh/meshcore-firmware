@@ -20,7 +20,9 @@
 // ship" and "the frequencies repeat permits" was asserted nowhere.
 //
 // Keeping the rule pure is what lets a test pin that relationship instead of a
-// comment asking future authors to check it.
+// comment asking future authors to check it. #1519 is now resolved -- 910.525 is on
+// the list below (#1762) -- but the mismatch it describes is the reason this file
+// exists, and `scripts/check_repeat_freq_default.py` is what stops it recurring.
 //
 // NAMING: `FreqRange`, `lower_freq` and `upper_freq` are upstream MeshCore's names
 // and are kept verbatim. Offband does not merge from upstream, but it does keep
@@ -60,6 +62,7 @@ inline const FreqRange* allowedRanges(size_t* count) {
 #else
     { 433000, 433000 },
     { 869495, 869495 },
+    { 910525, 910525 },   // #1762: the shipped US default. Owner decision, resolving #1519
     { 918000, 918000 }
 #endif
   };

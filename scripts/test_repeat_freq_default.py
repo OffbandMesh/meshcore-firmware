@@ -22,6 +22,16 @@ import check_repeat_freq_default as chk  # noqa: E402
 
 COMPANION = "+<../examples/companion_radio/*.cpp>"
 REPEATER = "+<../examples/simple_repeater/*.cpp>"
+
+# What the REAL policy header currently ships. Only the parser test uses this, and it
+# has to track the header -- that is the point of that test. 910525 joined in #1762.
+REAL_DEFAULTS = [(433000, 433000), (869495, 869495), (910525, 910525), (918000, 918000)]
+
+# A SYNTHETIC list for the evaluate() cases below, deliberately NOT the real one. Those
+# cases are about the decision logic -- accepted exception, new mismatch, stale
+# exception -- and wiring them to the shipped list would mean every change to the list
+# silently rewrote what they test. 910525 is absent here on purpose, so the mismatch
+# paths still have a frequency to exercise.
 DEFAULTS = [(433000, 433000), (869495, 869495), (918000, 918000)]
 
 failures = []
@@ -47,7 +57,7 @@ ranges, err = chk.parse_default_ranges(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                  "src", "helpers", "ClientRepeatPolicy.h")
 )
-check("reads the real policy header", err is None and ranges == DEFAULTS,
+check("reads the real policy header", err is None and ranges == REAL_DEFAULTS,
       "err=%r ranges=%r" % (err, ranges))
 
 # The header's shape changing must be a loud error, not a silently empty list -- an

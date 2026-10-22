@@ -18,6 +18,8 @@
 // 910.525 (#1481) with nothing asserting it was still enableable. That specific
 // assertion lives in config-lint (#1656), because it compares build config rather than
 // runtime logic; what belongs here is the predicate the config check relies on.
+// #1519 is resolved -- 910.525 was added to the list in #1762 -- so the config check
+// now passes on the invariant itself rather than on a recorded exception.
 
 #include <gtest/gtest.h>
 
@@ -29,15 +31,17 @@ namespace {
 
 // The default list, mirrored locally so a change to the header has to be deliberate
 // rather than silently agreed with by the test.
-constexpr uint32_t kAllowed[] = {433000, 869495, 918000};
+//
+// 910525 joined the list in #1762, the owner's resolution of #1519. It used to sit in
+// kRefused below with a comment saying that if a later change added it, this
+// expectation was the thing that should fail and force the decision to be explicit.
+// That is exactly what happened, so it moved here deliberately rather than quietly.
+constexpr uint32_t kAllowed[] = {433000, 869495, 910525, 918000};
 
-// Frequencies that must NOT permit repeat. 910525 is the shipped default (#1481) and
-// is deliberately in this list: as of this commit it is NOT on the allowed list, which
-// is the whole of #1519. If a later change adds it, this expectation is the thing that
-// should fail and force the decision to be explicit.
+// Frequencies that must NOT permit repeat.
 constexpr uint32_t kRefused[] = {
-  0, 1, 432999, 433001, 869494, 869496, 869618, 906875, 910525, 915000, 917999,
-  918001, 1000000, 0xFFFFFFFFu,
+  0, 1, 432999, 433001, 869494, 869496, 869618, 906875, 910524, 910526, 915000,
+  917999, 918001, 1000000, 0xFFFFFFFFu,
 };
 
 }  // namespace
@@ -99,6 +103,40 @@ TEST(ClientRepeatPolicy, TableIsStableAcrossCalls) {
 
 TEST(ClientRepeatPolicy, CountPointerIsOptional) {
   EXPECT_NE(allowedRanges(nullptr), nullptr) << "callers that only want the table";
+}
+
+// The whole table has to fit the frame that reports it to the client. Nothing asserted
+// this until #1762 added a fourth range and a reviewer (wrongly, as it happened, from a
+// guessed frame size) called it an overflow. The claim was false, but the gap was real:
+// the table could grow past the frame and the loop would silently truncate, telling the
+// app about fewer frequencies than the device actually permits.
+//
+// Mirrors examples/companion_radio/MyMesh.cpp's CMD_GET_ALLOWED_REPEAT_FREQ handler:
+// one response-code byte, then 8 bytes per range, bounded by `i + 8 < sizeof(out_frame)`
+// where out_frame is `uint8_t[MAX_FRAME_SIZE + 1]`.
+TEST(ClientRepeatPolicy, TheWholeTableFitsTheResponseFrame) {
+  constexpr size_t kMaxFrameSize = 176;          // src/helpers/BaseSerialInterface.h:5
+  constexpr size_t kOutFrameBytes = kMaxFrameSize + 1;  // companion_radio/MyMesh.h:510
+  constexpr size_t kBytesPerRange = 8;           // two uint32_t, lower then upper
+
+  size_t count = 0;
+  allowedRanges(&count);
+
+  // Replay the handler's own loop bound rather than asserting a total, so this fails
+  // for the same reason the device would truncate.
+  size_t i = 1;  // the response code byte
+  size_t written = 0;
+  while (written < count && i + kBytesPerRange < kOutFrameBytes) {
+    i += kBytesPerRange;
+    written++;
+  }
+  EXPECT_EQ(written, count)
+      << "the frame truncated the table: " << written << " of " << count
+      << " ranges would reach the client";
+
+  // And state the headroom, so a future addition is a deliberate act rather than a
+  // surprise. 21 ranges is where the frame runs out.
+  EXPECT_LE(count, 21u) << "beyond 21 ranges the response frame cannot carry the table";
 }
 
 // --- invariant 3: the float MHz round trip -------------------------------------------
@@ -299,10 +337,13 @@ TEST(StaleRepeatGuard, EnabledOnAnAllowedFrequencyIsKept) {
   }
 }
 
-// Enabled on a frequency that is NOT allowed: the grant is stale, clear it. 910.525 is
-// the shipped default and the case from #1519; 869.618 is the previous default.
+// Enabled on a frequency that is NOT allowed: the grant is stale, clear it. 869.618 is
+// the previous shipped default, which was never on the list. 910.525 used to be here
+// and moved out when #1762 added it to the list -- the guard must now LEAVE a node
+// enabled on the shipped default alone, which is asserted in the allowed-list test
+// above rather than here.
 TEST(StaleRepeatGuard, EnabledOnADisallowedFrequencyIsCleared) {
-  const float frequencies[] = {910.525f, 869.618f, 915.0f, 906.875f, 433.001f, 150.0f};
+  const float frequencies[] = {869.618f, 915.0f, 906.875f, 433.001f, 150.0f};
   for (float mhz : frequencies) {
     EXPECT_TRUE(shouldClearStaleRepeat(kRepeatOn, mhz))
         << mhz << " MHz is not an allowed repeat frequency; the flag must be cleared";

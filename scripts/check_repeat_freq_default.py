@@ -6,11 +6,12 @@ The defect this guards against, which already happened:
 
   A companion may be told to forward other nodes' traffic ("Off-Grid Repeat"), and
   enabling it is refused unless the radio sits on one of a small allowed list.
-  #1481 moved the shipped default to 910.525 MHz. 910.525 is not on that list. So
-  every node left at the shipped default cannot enable a shipped, user-visible
+  #1481 moved the shipped default to 910.525 MHz, which was not on that list. So
+  every node left at the shipped default could not enable a shipped, user-visible
   feature, and nothing in the tree noticed -- the relationship between "the
   frequency we ship" and "the frequencies repeat permits" was asserted nowhere.
-  It surfaced only when a community member hit it (#1519).
+  It surfaced only when a community member hit it (#1519), and was resolved by
+  adding the frequency (#1762). This check is what stops it recurring.
 
   That is a config-to-config relationship between two files nobody edits together.
   It needs no build and no device, which is exactly the kind of thing config-lint
@@ -24,14 +25,15 @@ truth since #1653, so this check cannot drift from the firmware's real list.
 
 KNOWN MISMATCHES -- READ THIS BEFORE "FIXING" A FAILURE
 -------------------------------------------------------
-The relationship is CURRENTLY BROKEN on purpose: 910.525 is the shipped default and
-is not on the allowed list, and which way to resolve that is an open decision for the
-owner (#1519 -- add the frequency, make the list per-variant, or document the
-constraint). So this check cannot simply demand the invariant hold, or it would sit
-red until that decision lands and block every unrelated PR.
+The invariant HOLDS today, and `KNOWN_MISMATCHES` is empty. It did not always: when
+this check was written, 910.525 was the shipped default and was not on the allowed
+list, and which way to resolve that was an open owner decision (#1519). Demanding the
+invariant then would have sat red and blocked every unrelated PR, so the mismatch was
+recorded as an explicit exception instead. #1762 resolved it by adding the frequency,
+this check went red saying the exception no longer applied, and the entry was deleted.
 
-Instead the current mismatch is recorded below as an explicit exception, and the
-check fails on:
+The exception mechanism stays because the situation recurs. An exception is recorded
+with the issue that owns the decision, and the check fails on:
 
   * a mismatch at any OTHER frequency -- i.e. someone moves a default again, which
     is precisely the #1481 regression this exists to catch;
@@ -69,16 +71,16 @@ COMPANION_DIR = os.path.join("examples", "companion_radio")
 
 # Mismatches that are accepted TODAY, each with the issue that owns the decision.
 # Keyed by frequency in kHz. Delete an entry the moment it stops being true -- the
-# check will tell you to.
-KNOWN_MISMATCHES = {
-    910525: (
-        "#1519 -- the shipped US default (910.525 MHz, set by #1481) is not on the "
-        "repeat whitelist, so a default-tuned companion cannot enable repeat. The "
-        "disposition is the owner's and is still open: add the frequency, make the "
-        "list a per-variant setting, or document the constraint. Delete this entry "
-        "when that lands."
-    ),
-}
+# check will tell you to, and refuse to pass until you do.
+#
+# EMPTY, and that is the goal state. It held one entry: 910525, the shipped US default
+# that #1481 introduced and #1519 could not resolve without an owner decision. That
+# decision landed in #1762 -- the frequency joined the allowed list -- and this check
+# immediately went red saying "that frequency IS now on the allowed list ... Delete the
+# entry", which is how the entry came to be deleted. The mechanism worked; leaving the
+# dict in place, empty, so the next exception has an obvious home and inherits the
+# contract above.
+KNOWN_MISMATCHES = {}
 
 
 def parse_default_ranges(header_path):
