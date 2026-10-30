@@ -44,7 +44,7 @@ size_t legacyMaxFrameSize(uint16_t cached_mtu) {
 
 // --- the specific field failure -------------------------------------------------------
 
-// madmax_2069, 2026-08-15: peer reported a large MTU, our side was pinned at 176, the link
+// Offband-tester-1, 2026-08-15: peer reported a large MTU, our side was pinned at 176, the link
 // delivered 173. Three downloads each lost exactly 3 bytes x 49 full chunks = 147 bytes.
 TEST(BleFrameSizing, RegressionSeventyOneOne_PeerMtuMustNotRaiseTheLinkCeiling) {
   const uint16_t effective = effectiveMtu(/*reported=*/517, /*local=*/kLocalMtu);
@@ -189,9 +189,9 @@ TEST(BleFrameSizing, FrameBufferConstantUnchanged) {
 // --- #711: the invariant, corrected ------------------------------------------
 //
 // Three tester reports, all ESP32, all the same shape:
-//   madmax_2069   8461 of  8608 in 50 chunks  (147 = 3 x 49)
-//   schill       12751 of 12973 in 75 chunks  (222 = 3 x 74)
-//   hv4-bench-1  14246 of 14495 in 84 chunks  (249 = 3 x 83)
+//   Offband-tester-1   8461 of  8608 in 50 chunks  (147 = 3 x 49)
+//   Offband-tester-2  12751 of 12973 in 75 chunks  (222 = 3 x 74)
+//   hv4-bench-1       14246 of 14495 in 84 chunks  (249 = 3 x 83)
 //
 // The bench client log settled the cause: the link negotiated MTU 176 and was
 // REPORTED accurately as 176. begin() pins our preferred MTU to MAX_FRAME_SIZE,
@@ -217,7 +217,7 @@ TEST(BleFrameSizing, RegressionSevenEleven_Esp32LinkYields171NotThePreFix174) {
 }
 
 // The field arithmetic at the correct cap: nothing lost, and the chunk COUNT is
-// itself the tell -- 76 rather than the 75 schill saw, 85 rather than 84 on bench.
+// itself the tell -- 76 rather than the 75 Offband-tester-2 saw, 85 rather than 84 on bench.
 TEST(BleFrameSizing, RegressionSevenEleven_FieldCapturesDeliverInFull) {
   const size_t cap =
       deliverableFrame(effectiveMtu(kEsp32NegotiatedMtu, kLocalMtu), kMaxFrame) - 2;

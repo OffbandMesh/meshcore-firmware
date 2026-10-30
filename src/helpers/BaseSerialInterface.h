@@ -47,4 +47,17 @@ public:
     size_t m = maxFrameSize();
     return m > header_bytes ? m - header_bytes : 0;
   }
+
+  // #1917: which transport delivered the frame checkRecvFrame() last returned,
+  // and where replies go. Only a wrapper over several transports has a choice to
+  // make (MultiSerialInterface); a single transport answers kAllSources and
+  // ignores the target, so replies reach the one client it has.
+  static constexpr int kAllSources = -1;
+  virtual int lastSource() const { return kAllSources; }
+  virtual void setReplyTarget(int /*source*/) {}
+  // Is that source's client still there? A single transport has only its own.
+  virtual bool isSourceConnected(int /*source*/) const { return isConnected(); }
+  // Is the transport a reply to that source goes to too busy to take one? A drain
+  // asks this, not isWriteBusy(), so one slow client can't stall another's stream.
+  virtual bool isSourceWriteBusy(int /*source*/) const { return isWriteBusy(); }
 };

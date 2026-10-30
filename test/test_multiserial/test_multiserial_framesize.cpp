@@ -16,9 +16,9 @@
 //   Field cost: three tester reports of identical shape, all ESP32, where the
 //   link negotiates MTU 176 (we pin setMTU(MAX_FRAME_SIZE)) and therefore
 //   delivers 173 -- so a 176-byte frame lost exactly 3 bytes, every full frame.
-//     madmax_2069  8461 of  8608 in 50 chunks  (147 = 3 x 49)
-//     schill      12751 of 12973 in 75 chunks  (222 = 3 x 74)
-//     hv4-bench-1 14246 of 14495 in 84 chunks  (249 = 3 x 83)
+//     Offband-tester-1  8461 of  8608 in 50 chunks  (147 = 3 x 49)
+//     Offband-tester-2 12751 of 12973 in 75 chunks  (222 = 3 x 74)
+//     hv4-bench-1      14246 of 14495 in 84 chunks  (249 = 3 x 83)
 //
 //   It was HARMLESS on links delivering >= MAX_FRAME_SIZE (an nRF52 at MTU 247
 //   delivers 244, and a 176-byte frame fits), which is why no nRF52 report exists
@@ -72,7 +72,7 @@ TEST(MultiSerialFrameSize, RegressionSevenEleven_WrapperMustNotReportTheDefault)
          "builder would emit a 176-byte frame onto a 173-byte pipe (#711)";
   EXPECT_EQ(multi.maxFramePayload(2), 171u)
       << "caplog CHUNK payload must be 171 on an MTU-176 link, not the 174 that "
-         "produced the madmax / schill / bench truncations";
+         "produced the field-tester and bench truncations";
 }
 
 // writeFrame() fans a frame out to EVERY enabled interface, so the frame must fit

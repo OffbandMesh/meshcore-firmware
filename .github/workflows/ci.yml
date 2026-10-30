@@ -622,6 +622,11 @@ jobs:
       - name: LVGL allocator on PSRAM
         run: python scripts/test_lvgl_alloc_wiring.py
 
+      # #1917: with several clients connected, each reply goes only to the client
+      # that asked, and pushes to everyone. Checks MyMesh keeps the reply target right.
+      - name: Multi-client reply routing
+        run: python scripts/test_multiclient_routing_wiring.py
+
       # #1434: the T-Deck GUI env. Display, SD and radio share one SPI bus, so the
       # radio must reach it through ESP-IDF (EspSharedSpiHal on SPI2), never an Arduino
       # SPIClass that would take the pins from the display and card. Pins from LilyGo's

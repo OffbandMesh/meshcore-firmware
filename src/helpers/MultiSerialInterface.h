@@ -26,8 +26,41 @@ private:
 
   bool _enabled = false;
   RegisteredInterface _interfaces[MAX_INTERFACES] = {};
+  // #1917: the slot whose frame checkRecvFrame() returned last, and the slot that
+  // replies go to. kAllSources sends replies to every transport, as before.
+  int _last_src = kAllSources;
+  int _reply_to = kAllSources;
 
 public:
+  // #1917: the companion protocol's push codes (PUSH_CODE_*, 0x80-0xBF) are
+  // notifications every client should see. Every other code is a reply to one
+  // client's command: 0x00-0x7F, and Offband's replies at 0xC0 and up.
+  static bool isPushCode(uint8_t code) { return code >= 0x80 && code <= 0xBF; }
+
+  int lastSource() const override { return _last_src; }
+
+  // A target outside the table, or one with no interface in it, means everyone.
+  void setReplyTarget(int source) override {
+    _reply_to = (source >= 0 && source < MAX_INTERFACES && _interfaces[source].instance)
+                    ? source : kAllSources;
+  }
+
+  int replyTarget() const { return _reply_to; }
+
+  // kAllSources (or a slot with nothing in it) asks about every transport.
+  bool isSourceWriteBusy(int source) const override {
+    if (source < 0 || source >= MAX_INTERFACES || !_interfaces[source].instance) return isWriteBusy();
+    const BaseSerialInterface* iface = _interfaces[source].instance;
+    return _enabled && iface->isEnabled() && iface->isWriteBusy();
+  }
+
+  // kAllSources asks whether anyone is connected.
+  bool isSourceConnected(int source) const override {
+    if (source < 0 || source >= MAX_INTERFACES) return isConnected();
+    const BaseSerialInterface* iface = _interfaces[source].instance;
+    return _enabled && iface && iface->isEnabled() && iface->isConnected();
+  }
+
   bool addInterface(InterfaceType type, BaseSerialInterface* iface) {
     // make sure an interface was provided
     if(iface == nullptr){
@@ -57,6 +90,9 @@ public:
     for(int i = 0; i < MAX_INTERFACES; i++){
       if(_interfaces[i].instance == iface){
         _interfaces[i] = {};
+        // #1917: a slot that no longer exists can't be a source or a target
+        if (_reply_to == i) _reply_to = kAllSources;
+        if (_last_src == i) _last_src = kAllSources;
         return true;
       }
     }
@@ -196,6 +232,14 @@ public:
       return 0;
     }
 
+    // #1917: a reply goes only to the client whose command it answers. If that
+    // client's transport is off, the reply has nowhere to go.
+    if (_reply_to != kAllSources && !isPushCode(src[0])) {
+      BaseSerialInterface* target = _interfaces[_reply_to].instance;
+      if (!target || !target->isEnabled()) return 0;
+      return target->writeFrame(src, len) == len ? len : 0;
+    }
+
     // write frame to all enabled interfaces
     bool allSuccessful = true;
     for(auto iface : _interfaces){
@@ -216,12 +260,17 @@ public:
       return 0;
     }
 
-    // try to read a frame from any enabled interface
-    for(auto iface : _interfaces){
-      if(iface.instance && iface.instance->isEnabled()){
-        size_t frameSize = iface.instance->checkRecvFrame(dest);
-        if(frameSize > 0){
-          return frameSize; 
+    // try to read a frame from any enabled interface. #1917: start after the slot
+    // read last, so a client sending continuously can't starve the others.
+    const int first = (_last_src == kAllSources) ? 0 : _last_src + 1;
+    for (int n = 0; n < MAX_INTERFACES; n++) {
+      const int i = (first + n) % MAX_INTERFACES;
+      BaseSerialInterface* iface = _interfaces[i].instance;
+      if (iface && iface->isEnabled()) {
+        size_t frameSize = iface->checkRecvFrame(dest);
+        if (frameSize > 0) {
+          _last_src = i;
+          return frameSize;
         }
       }
     }

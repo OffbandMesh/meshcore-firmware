@@ -1,0 +1,4 @@
+schema_version: 1
+issue: 1917
+impact: none
+reason: With more than one companion client connected at once, each reply now reaches only the client that asked, and pushes still reach every client. All builds but one register a single client transport, so nothing changes on them. The exception is the ThinkNode M7 BLE companion, which has BLE and Ethernet; there a reply stops leaking to the other transport. The behavior is written up for client developers in docs/companion_protocol.md. The public manual will cover it when Wi-Fi clients ship in Epic W.

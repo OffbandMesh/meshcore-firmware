@@ -138,6 +138,16 @@ For reliable operation, implement a command queue.
 - On timeout, clear current command, process next in queue
 - On error, log error, clear current command, process next
 
+### More Than One Client (Offband)
+
+A companion can have clients on several transports at once, for example a phone on BLE and a PC on TCP.
+
+- **Replies** (codes `0x00`–`0x7F`, and Offband's `0xC0` and up) go only to the client that sent the command. A multi-frame reply, such as the contact list after `CMD_GET_CONTACTS`, also goes only to the client that started it.
+- **Pushes** (codes `0x80`–`0xBF`) go to every connected client.
+- **`CMD_APP_START`** ends only that client's own streams in progress. One client connecting no longer cuts off another client's contact sync.
+- **Signing** (`CMD_SIGN_START` / `DATA` / `FINISH`) belongs to the client that started it. Another client gets `ERR_CODE_BAD_STATE` until that session finishes, or its client disconnects.
+- **Messages** are not copied between clients. `CMD_SYNC_NEXT_MESSAGE` hands each queued message to whichever client asks first, and the other clients never receive it.
+
 ---
 
 ## Packet Structure
