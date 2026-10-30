@@ -73,4 +73,18 @@ inline WifiProbeAt wifiProbeStepAt(uint32_t i, uint16_t cycles) {
   return {WifiProbeStep::Done, 0, 0};
 }
 
+// #1924: the second script, which finds how little memory a first start needs.
+// A failed start loses memory until reboot, so each level gets its own boot. Each
+// holds internal RAM down to that many KB free; level 0 holds nothing, which reads
+// Wi-Fi's peak use. The first failure ends the ladder. The last stage connects to
+// an access point and serves a TCP client.
+constexpr uint16_t kWifiFloorLevelsKb[] = {0, 90, 80, 70, 60, 50, 45, 40};
+constexpr uint8_t kWifiFloorAssociate = sizeof(kWifiFloorLevelsKb) / sizeof(kWifiFloorLevelsKb[0]);
+constexpr uint8_t kWifiFloorDone = kWifiFloorAssociate + 1;
+
+inline uint8_t wifiFloorNextStage(uint8_t stage, bool started) {
+  if (stage >= kWifiFloorAssociate) return kWifiFloorDone;
+  return started ? stage + 1 : kWifiFloorAssociate;
+}
+
 }  // namespace offband

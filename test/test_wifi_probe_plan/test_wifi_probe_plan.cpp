@@ -98,6 +98,41 @@ TEST(WifiProbePlan, EveryStepHasAName) {
   for (const auto& a : script(1)) EXPECT_STRNE("?", offband::wifiProbeStepName(a.step));
 }
 
+using offband::kWifiFloorAssociate;
+using offband::kWifiFloorDone;
+using offband::kWifiFloorLevelsKb;
+using offband::wifiFloorNextStage;
+
+TEST(WifiFloorLadder, StartsWithoutBallastThenStepsDown) {
+  EXPECT_EQ(0, kWifiFloorLevelsKb[0]);
+  for (uint8_t i = 2; i < kWifiFloorAssociate; i++) {
+    EXPECT_LT(kWifiFloorLevelsKb[i], kWifiFloorLevelsKb[i - 1]);
+  }
+}
+
+TEST(WifiFloorLadder, ASuccessMovesToTheNextLevelAndAllLevelsPassReachAssociate) {
+  uint8_t stage = 0;
+  int boots = 0;
+  while (stage != kWifiFloorAssociate) {
+    stage = wifiFloorNextStage(stage, true);
+    ASSERT_LE(++boots, kWifiFloorAssociate);
+  }
+  EXPECT_EQ(kWifiFloorAssociate, boots);
+}
+
+// Negative: past a failure a lower level proves nothing, and each try costs a boot.
+TEST(WifiFloorLadder, AFailureSkipsTheLowerLevels) {
+  EXPECT_EQ(kWifiFloorAssociate, wifiFloorNextStage(1, false));
+  EXPECT_EQ(kWifiFloorAssociate, wifiFloorNextStage(0, false));
+}
+
+// Negative: the board must stop rebooting however its last stage went.
+TEST(WifiFloorLadder, TheEndIsTerminal) {
+  EXPECT_EQ(kWifiFloorDone, wifiFloorNextStage(kWifiFloorAssociate, true));
+  EXPECT_EQ(kWifiFloorDone, wifiFloorNextStage(kWifiFloorAssociate, false));
+  EXPECT_EQ(kWifiFloorDone, wifiFloorNextStage(kWifiFloorDone, true));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
