@@ -980,7 +980,7 @@ void loop() {
 #endif
 
 #if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
-  offband::wifiProbeTick(millis());         // #1918: Wi-Fi's cost in internal RAM, diag images only
+  offband::wifiProbeTick(millis(), !the_mesh.hasPendingWork());   // #1918: Wi-Fi's cost in internal RAM, diag images only
 #endif
 
 #if defined(OFFBAND_MEM_TELEMETRY) && defined(ESP32)

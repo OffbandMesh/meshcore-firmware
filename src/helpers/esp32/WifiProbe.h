@@ -9,7 +9,8 @@
 namespace offband {
 
 // Call every loop pass. Does nothing until `start_after_ms` of uptime, then runs
-// one step every few seconds until the script is done.
-void wifiProbeTick(uint32_t now_ms);
+// one step every few seconds until the script is done. `may_reboot` says nothing
+// is half-written: images built with OFFBAND_WIFI_PROBE_FLOOR reboot between levels.
+void wifiProbeTick(uint32_t now_ms, bool may_reboot);
 
 }  // namespace offband
