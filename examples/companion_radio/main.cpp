@@ -36,6 +36,10 @@
   #include "helpers/PadBeacon.h"   // #1210: diag ID line on each spare pad
 #endif
 
+#if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
+  #include "helpers/esp32/WifiProbe.h"   // #1918: Wi-Fi memory probe, diag images only
+#endif
+
 #ifdef OFFBAND_OBSERVER
   #include "helpers/wifi_observer/WifiObserver.h"
   #include "helpers/diagnostics/CrashLog.h"
@@ -973,6 +977,10 @@ void loop() {
 
 #if defined(OFFBAND_PAD_BEACON)
   offband::padBeaconTick(millis());         // #1210: one ID line per spare pad, once a second
+#endif
+
+#if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
+  offband::wifiProbeTick(millis());         // #1918: Wi-Fi's cost in internal RAM, diag images only
 #endif
 
 #if defined(OFFBAND_MEM_TELEMETRY) && defined(ESP32)
