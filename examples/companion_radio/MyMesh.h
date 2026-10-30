@@ -760,6 +760,21 @@ private:
   BaseSerialInterface *_serial;
   AbstractUITask* _ui;
 
+  // #1917: with several clients connected, which client sent the command being
+  // handled, and which client owns each multi-frame exchange. A drain replies to
+  // its owner; a connecting client ends only the streams it owns. kAllSources
+  // (a build with one transport) matches every client, as before.
+  int _cmd_src = BaseSerialInterface::kAllSources;
+  int _iter_owner = BaseSerialInterface::kAllSources;
+  int _blk_owner = BaseSerialInterface::kAllSources;
+  int _caplog_owner = BaseSerialInterface::kAllSources;
+  int _ob_owner = BaseSerialInterface::kAllSources;
+  int _sign_owner = BaseSerialInterface::kAllSources;
+  bool ownedByCaller(int owner) const {
+    return owner == _cmd_src || owner == BaseSerialInterface::kAllSources ||
+           _cmd_src == BaseSerialInterface::kAllSources;
+  }
+
   ContactsIterator _iter;
   uint32_t _iter_filter_since;
   uint32_t _most_recent_lastmod;

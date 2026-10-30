@@ -3315,6 +3315,7 @@ void MyMesh::handleOffbandConfigCmd(size_t len) {
     _serial->writeFrame(hdr, 2);
     _ob_off = 0;
     _ob_stream = OB_STREAM_VIEW;
+    _ob_owner = _cmd_src;   // #1917: the drain replies to this client
     _ob_last_progress = millis();   // #1283 (D1): the stall abort's clock
     return;
   }
@@ -3333,6 +3334,7 @@ void MyMesh::handleOffbandConfigCmd(size_t len) {
     _ob_buf[0] = '\0';        // empty -> drain renders the next slot before emitting
     _ob_off    = 0;
     _ob_stream = OB_STREAM_BROKERS;
+    _ob_owner = _cmd_src;   // #1917
     _ob_last_progress = millis();   // #1283 (D1): the stall abort's clock
     return;
   }
@@ -3595,6 +3597,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       _serial->writeFrame(out_frame, 6);
       _caplog_off = 0;
       _caplog_streaming = true;
+      _caplog_owner = _cmd_src;   // #1917: the drain replies to this client
       _caplog_last_progress = millis();   // #718: stall clock starts now
       return;
     }
@@ -3637,6 +3640,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       _serial->writeFrame(out_frame, 4);
       _blk_list_i = 0;
       _blk_listing = true;
+      _blk_owner = _cmd_src;   // #1917: the drain replies to this client
       _blk_last_progress = millis();   // #1283 (D1): the stall abort's clock
     } else {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -4798,21 +4802,23 @@ void MyMesh::handleCmdFrame(size_t len) {
     // no-op. Best-effort: if the BLE send queue is full the terminator may drop
     // (no worse than today). Terminator byte sequences mirror the stream's own EOF
     // paths (END_OF_CONTACTS line ~2593, VIEW_END/BROKERS_END in offbandStreamDrain).
-    if (_iter_started) {
+    // #1917: only the connecting client's own streams. Another client connecting
+    // must not cut off a sync that belongs to someone else.
+    if (_iter_started && ownedByCaller(_iter_owner)) {
       uint8_t end[5];
       end[0] = RESP_CODE_END_OF_CONTACTS;
       memcpy(&end[1], &_most_recent_lastmod, 4);
       _serial->writeFrame(end, 5);
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent END_OF_CONTACTS terminator (#178)");
+      _iter_started = false; // stop any left-over ContactsIterator
     }
-    _iter_started = false; // stop any left-over ContactsIterator
-    if (_blk_listing) {    // #241: terminate an in-flight block-LIST for the (re)connecting client (#178 pattern)
+    if (_blk_listing && ownedByCaller(_blk_owner)) {    // #241: terminate an in-flight block-LIST for the (re)connecting client (#178 pattern)
       uint8_t h[3] = { offband::RESP_CODE_OFFBAND_BLOCK, offband::OFFBAND_BLOCK_LIST, 0xFE };
       _serial->writeFrame(h, 3);
       _blk_listing = false;
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent block-LIST END terminator (#241)");
     }
-    if (_caplog_streaming) {  // #396: terminate an in-flight caplog download for the (re)connecting client
+    if (_caplog_streaming && ownedByCaller(_caplog_owner)) {  // #396: terminate an in-flight caplog download for the (re)connecting client
       uint8_t h[2] = { RESP_CODE_OFFBAND_CAPLOG, CAPLOG_SUB_END };
       _serial->writeFrame(h, 2);
       _caplog_streaming = false;
@@ -4820,16 +4826,18 @@ void MyMesh::handleCmdFrame(size_t len) {
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent caplog END terminator (#396)");
     }
 #ifdef OFFBAND_OBSERVER
-    if (_ob_stream == OB_STREAM_VIEW) {
-      uint8_t h[2] = { offband::RESP_CODE_OFFBAND_CONFIG, offband::OCFG_R_VIEW_END };
-      _serial->writeFrame(h, 2);
-      MESH_DEBUG_PRINTLN("APP_START mid-stream: sent VIEW_END terminator (#178)");
-    } else if (_ob_stream == OB_STREAM_BROKERS) {
-      uint8_t h[2] = { offband::RESP_CODE_OFFBAND_CONFIG, offband::OCFG_R_BROKERS_END };
-      _serial->writeFrame(h, 2);
-      MESH_DEBUG_PRINTLN("APP_START mid-stream: sent BROKERS_END terminator (#178)");
+    if (ownedByCaller(_ob_owner)) {
+      if (_ob_stream == OB_STREAM_VIEW) {
+        uint8_t h[2] = { offband::RESP_CODE_OFFBAND_CONFIG, offband::OCFG_R_VIEW_END };
+        _serial->writeFrame(h, 2);
+        MESH_DEBUG_PRINTLN("APP_START mid-stream: sent VIEW_END terminator (#178)");
+      } else if (_ob_stream == OB_STREAM_BROKERS) {
+        uint8_t h[2] = { offband::RESP_CODE_OFFBAND_CONFIG, offband::OCFG_R_BROKERS_END };
+        _serial->writeFrame(h, 2);
+        MESH_DEBUG_PRINTLN("APP_START mid-stream: sent BROKERS_END terminator (#178)");
+      }
+      _ob_stream = OB_STREAM_NONE; // F8 (#169): drop any in-flight config-response stream
     }
-    _ob_stream = OB_STREAM_NONE; // F8 (#169): drop any in-flight config-response stream
 #endif
     int i = 0;
     out_frame[i++] = RESP_CODE_SELF_INFO;
@@ -5001,6 +5009,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       // start iterator
       _iter = startContactsIterator();
       _iter_started = true;
+      _iter_owner = _cmd_src;   // #1917: the drain replies to this client
       _most_recent_lastmod = 0;
       _has_pending_contact = false;          // #1283 (D1): no carry-over between syncs
       _contacts_last_progress = millis();    // the clock the stall abort measures from
@@ -5513,7 +5522,16 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
     }
+  } else if (cmd_frame[0] == CMD_SIGN_START && sign_data && !ownedByCaller(_sign_owner)
+             && _serial->isSourceConnected(_sign_owner)) {
+    // #1917: another client is mid-signature. Taking over would sign a mix of
+    // its data and this client's, so refuse until it finishes or disconnects.
+    writeErrFrame(ERR_CODE_BAD_STATE);
+  } else if ((cmd_frame[0] == CMD_SIGN_DATA || cmd_frame[0] == CMD_SIGN_FINISH) && sign_data
+             && !ownedByCaller(_sign_owner)) {
+    writeErrFrame(ERR_CODE_BAD_STATE);   // #1917: not this client's session
   } else if (cmd_frame[0] == CMD_SIGN_START) {
+    _sign_owner = _cmd_src;   // #1917: only this client may add to or finish it
     out_frame[0] = RESP_CODE_SIGN_START;
     out_frame[1] = 0; // reserved
     uint32_t len = MAX_SIGN_DATA_LEN;
@@ -6173,22 +6191,32 @@ void MyMesh::checkCLIRescueCmd() {
 
 void MyMesh::checkSerialInterface() {
   size_t len = _serial->checkRecvFrame(cmd_frame);
+  // #1917: every reply below goes to one client: the command's sender, or the
+  // client that started the stream being drained. Pushes still reach everyone.
   if (len > 0) {
+    _cmd_src = _serial->lastSource();
+    _serial->setReplyTarget(_cmd_src);
     handleCmdFrame(len);
 #ifdef OFFBAND_OBSERVER
+  // Each drain waits only on its own client's transport (isSourceWriteBusy), so a
+  // slow client can't stall another client's stream.
   } else if (_ob_stream != OB_STREAM_NONE   // F8 (#169): drain an in-flight config
-             && !_serial->isWriteBusy()) {  // response, one frame per idle pass
+             && !_serial->isSourceWriteBusy(_ob_owner)) {  // response, one frame per idle pass
+    _serial->setReplyTarget(_ob_owner);
     offbandStreamDrain();
 #endif
   } else if (_blk_listing                 // #241: drain an in-flight 0xC2 block-LIST,
-             && !_serial->isWriteBusy()) {  // one key frame per idle pass (queue-safe)
+             && !_serial->isSourceWriteBusy(_blk_owner)) {  // one key frame per idle pass (queue-safe)
+    _serial->setReplyTarget(_blk_owner);
     blockListDrain();
   } else if (_caplog_streaming            // #396: drain an in-flight 0xC4 caplog download,
-             && !_serial->isWriteBusy()) {  // one chunk frame per idle pass (queue-safe)
+             && !_serial->isSourceWriteBusy(_caplog_owner)) {  // one chunk frame per idle pass (queue-safe)
+    _serial->setReplyTarget(_caplog_owner);
     caplogDrain();
   } else if (_iter_started              // check if our ContactsIterator is 'running'
-             && !_serial->isWriteBusy() // don't spam the Serial Interface too quickly!
+             && !_serial->isSourceWriteBusy(_iter_owner) // don't spam the Serial Interface too quickly!
   ) {
+    _serial->setReplyTarget(_iter_owner);
     // #1283 (D1): retry a held contact before pulling a new one. hasNext() advances
     // the iterator, so asking it again would skip the one that was refused.
     ContactInfo contact;
