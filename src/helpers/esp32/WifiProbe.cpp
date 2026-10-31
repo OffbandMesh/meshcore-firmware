@@ -7,6 +7,7 @@
 #include <WiFi.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <esp_wifi.h>
 
 #include <MeshLog.h>
@@ -64,7 +65,7 @@ int runStep(WifiProbeStep step) {
 
 #ifdef OFFBAND_WIFI_PROBE_FLOOR
 // #1924: how little memory a first start needs, then association and a TCP client.
-// The stage survives esp_restart. Reflashing, or a power cycle, starts it again.
+// The stage survives esp_restart. Any other reset starts it again.
 RTC_NOINIT_ATTR uint32_t s_floor_magic;
 RTC_NOINIT_ATTR uint32_t s_floor_stage;
 constexpr uint32_t kFloorMagic = 0x57463234;
@@ -73,6 +74,9 @@ constexpr uint32_t kAssociateMs = 30000;
 constexpr uint32_t kServeMs = 150000;
 constexpr uint32_t kLogMs = 5000;
 constexpr uint32_t kRebootAfterMs = 10000;
+constexpr uint32_t kTxEveryMs = 20;
+constexpr uint32_t kShutdownGapMs = 3000;
+constexpr uint8_t kShutdownCycles = 12;
 
 void floorLog(const char* what, int result) {
   mesh_log_line(MLOG_BOOT, "[wifiprobe] floor stage=%lu %s result=%d int free=%u min=%u largest=%u psram free=%u\n",
@@ -115,20 +119,23 @@ bool floorRunLevel(uint16_t kb) {
   return up && scan >= 0;
 }
 
-enum class AssocState { Begin, Connecting, Serving, GentleOff, Finished };
+enum class AssocState { Begin, Connecting, Serving, Shutdowns, Finished };
 AssocState s_assoc = AssocState::Begin;
 uint32_t s_assoc_since = 0;
 uint32_t s_assoc_log = 0;
+uint32_t s_tx_ms = 0;
+uint32_t s_tx_total = 0;
+uint8_t s_shutdown_n = 0;
 WiFiServer s_server(kTcpPort);
 WiFiClient s_client;
 uint8_t s_tx[256];
 
-// Association, then a client, then the shutdown error with the driver left to
-// settle between stop and deinit.
+// Association, then a client being sent data, then the shutdown error: a scan
+// followed by an immediate off, in turn with a scan followed by a pause and off.
 void floorAssociateTick(uint32_t now_ms) {
   switch (s_assoc) {
     case AssocState::Begin:
-      s_assoc = WiFi.mode(WIFI_STA) ? AssocState::Connecting : AssocState::GentleOff;
+      s_assoc = WiFi.mode(WIFI_STA) ? AssocState::Connecting : AssocState::Shutdowns;
       if (s_assoc == AssocState::Connecting) WiFi.begin(OFFBAND_WIFI_PROBE_SSID, OFFBAND_WIFI_PROBE_PASS);
       floorLog("assoc-begin", s_assoc == AssocState::Connecting ? 0 : -1);
       s_assoc_since = now_ms;
@@ -144,7 +151,7 @@ void floorAssociateTick(uint32_t now_ms) {
         s_assoc_since = s_assoc_log = now_ms;
       } else if (now_ms - s_assoc_since > kAssociateMs) {
         floorLog("assoc-timeout", (int)WiFi.status());
-        s_assoc = AssocState::GentleOff;
+        s_assoc = AssocState::Shutdowns;
       }
       return;
     case AssocState::Serving:
@@ -155,11 +162,13 @@ void floorAssociateTick(uint32_t now_ms) {
           s_client.setNoDelay(true);
           floorLog("client-connected", 0);
         }
-      } else if (s_client.availableForWrite() >= (int)sizeof(s_tx)) {
-        s_client.write(s_tx, sizeof(s_tx));   // exercises the TX path, as frames to a client would
+      } else if (now_ms - s_tx_ms >= kTxEveryMs) {
+        // Not gated on availableForWrite(): WiFiClient inherits Print's, which always returns 0.
+        s_tx_total += s_client.write(s_tx, sizeof(s_tx));   // exercises the TX path, as frames to a client would
+        s_tx_ms = now_ms;
       }
       if (now_ms - s_assoc_log >= kLogMs) {
-        floorLog("serving", s_client && s_client.connected() ? 1 : 0);
+        floorLog("serving-kb-sent", s_client && s_client.connected() ? (int)(s_tx_total / 1024) : -1);
         s_assoc_log = now_ms;
       }
       if (now_ms - s_assoc_since >= kServeMs) {
@@ -169,24 +178,21 @@ void floorAssociateTick(uint32_t now_ms) {
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
         floorLog("off-after-assoc", 0);
-        s_assoc = AssocState::GentleOff;
+        s_assoc = AssocState::Shutdowns;
+        s_assoc_since = now_ms;
       }
       return;
-    case AssocState::GentleOff: {
+    case AssocState::Shutdowns: {
+      if (now_ms - s_assoc_since < kShutdownGapMs) return;   // room for the driver's error to land in its own cycle
+      const bool pause = s_shutdown_n % 2 != 0;
       const bool up = WiFi.mode(WIFI_STA);
       const int scan = up ? WiFi.scanNetworks(false, true) : -1;
       WiFi.scanDelete();
-      const int stop = up ? esp_wifi_stop() : -1;
-      floorLog("gentle-stop", stop);
-      delay(1000);
-      floorLog("gentle-settled", scan);
-      if (up) {
-        esp_wifi_start();   // Arduino's own off path expects a started driver
-        delay(1000);
-      }
+      if (pause) delay(1000);
       WiFi.mode(WIFI_OFF);
-      floorLog("gentle-off", 0);
-      s_assoc = AssocState::Finished;
+      floorLog(pause ? "shutdown-paused" : "shutdown-immediate", scan);
+      s_assoc_since = millis();
+      if (++s_shutdown_n >= kShutdownCycles) s_assoc = AssocState::Finished;
       return;
     }
     case AssocState::Finished:
@@ -198,10 +204,16 @@ void floorTick(uint32_t now_ms, bool may_reboot) {
   static bool s_ran = false;
   static uint32_t s_ran_ms = 0;
   if (now_ms < OFFBAND_WIFI_PROBE_START_MS) return;
-  if (s_floor_magic != kFloorMagic) {
+  static bool s_stage_checked = false;
+  if (!s_stage_checked && (s_floor_magic != kFloorMagic || esp_reset_reason() != ESP_RST_SW)) {
     s_floor_magic = kFloorMagic;
+#ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
+    s_floor_stage = kWifiFloorAssociate;   // no ladder, so the low-water mark belongs to this session alone
+#else
     s_floor_stage = 0;
+#endif
   }
+  s_stage_checked = true;
   if (s_floor_stage >= kWifiFloorDone) return;
 
   if (s_floor_stage == kWifiFloorAssociate) {
