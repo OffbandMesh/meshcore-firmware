@@ -65,7 +65,7 @@ int runStep(WifiProbeStep step) {
 
 #ifdef OFFBAND_WIFI_PROBE_FLOOR
 // #1924: how little memory a first start needs, then association and a TCP client.
-// The stage survives esp_restart. Any other reset starts it again.
+// The stage survives esp_restart. A crash stops the probe, and any other reset starts it again.
 RTC_NOINIT_ATTR uint32_t s_floor_magic;
 RTC_NOINIT_ATTR uint32_t s_floor_stage;
 constexpr uint32_t kFloorMagic = 0x57463234;
@@ -205,7 +205,12 @@ void floorTick(uint32_t now_ms, bool may_reboot) {
   static uint32_t s_ran_ms = 0;
   if (now_ms < OFFBAND_WIFI_PROBE_START_MS) return;
   static bool s_stage_checked = false;
-  if (!s_stage_checked && (s_floor_magic != kFloorMagic || esp_reset_reason() != ESP_RST_SW)) {
+  const esp_reset_reason_t reason = esp_reset_reason();
+  if (!s_stage_checked && s_floor_magic == kFloorMagic &&
+      (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT)) {
+    floorLog("stopped-after-crash", (int)reason);   // going again would crash at the same level, forever
+    s_floor_stage = kWifiFloorDone;
+  } else if (!s_stage_checked && (s_floor_magic != kFloorMagic || reason != ESP_RST_SW)) {
     s_floor_magic = kFloorMagic;
 #ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
     s_floor_stage = kWifiFloorAssociate;   // no ladder, so the low-water mark belongs to this session alone
