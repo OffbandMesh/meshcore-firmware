@@ -1,0 +1,323 @@
+#!/usr/bin/env python
+"""Offband #1942 (Epic W #1891): a GUI build starts Wi-Fi only through the memory rule.
+
+Why this exists
+---------------
+On a GUI board, a Wi-Fi start that runs out of internal RAM fails and keeps about 4 KB
+until reboot (#1924). So every start on those builds goes through
+`wifiStartHasMemory()` (src/helpers/WifiStartGuard.h), and is refused, not attempted,
+when memory is short. The one place that does it is the W4 lifecycle:
+helpers/WifiLifecycle.h decides, helpers/esp32/WifiLink.cpp acts. A second start path
+on a GUI build, added later by anyone, would skip the rule without failing anything.
+This check is what fails.
+
+What counts as a start
+----------------------
+`WiFi.mode(` with anything but `WIFI_OFF`, `WiFi.begin(`, `WiFi.softAP(`,
+`WiFi.reconnect(`, `WiFi.scanNetworks(` (it switches station mode on if Wi-Fi is off),
+`WiFi.enableSTA(` and `WiFi.enableAP(` with anything but `false`, `esp_wifi_init(` and
+`esp_wifi_start(`. Only the literal off values are let through, so a mode passed in a
+variable still counts.
+Comments and string literals are stripped first: the tree discusses these calls by name.
+
+The rules
+---------
+1. In src/, examples/ and lib/, a start is allowed only in WifiLink.cpp, or in a file listed in
+   EXEMPT with the reason it can't run on a GUI build. Each reason is checked, not
+   trusted:
+     flag  The file is compiled out unless a flag is defined. The file must name the
+           flag, and no GUI env may define it.
+     src   The file's directory is not in a GUI build. No GUI env's build_src_filter may
+           name it.
+     unref The file is compiled into GUI builds but nothing calls it. No source outside
+           the file itself and the variants that use it may name the class.
+   An exemption whose file no longer starts Wi-Fi fails as stale.
+2. In WifiLink.cpp, every start is inside `case WifiAction::Start:`, except the scan,
+   which must be inside WifiLink::scanTick() behind its "only when up" return.
+3. In WifiLifecycle.h, `WifiAction::Start` is chosen in exactly one place, and after the
+   call to wifiStartHasMemory().
+4. At least three GUI envs must resolve, or the ini reading is broken and the check is
+   checking nothing.
+
+GUI envs are the ones whose resolved build_flags define OFFBAND_GUI. The ini files are
+resolved here, `extends` and `${section.key}` both, because a GUI env's flags and
+filter are almost entirely inherited.
+
+Run:  python scripts/check_wifi_start_guard.py [--verbose]
+Exit: 0 clean, 1 on any violation. Negative tests: scripts/test_check_wifi_start_guard.py.
+"""
+
+import configparser
+import glob
+import os
+import re
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCAN_DIRS = ("src", "examples", "lib")
+SCAN_EXT = (".h", ".hpp", ".cpp", ".cc", ".c", ".ino")
+
+LINK_FILE = "src/helpers/esp32/WifiLink.cpp"
+LIFECYCLE_FILE = "src/helpers/WifiLifecycle.h"
+
+# Any argument but the literal off value counts, so a mode held in a variable can't slip by.
+START_RE = re.compile(
+    r"\bWiFi\s*\.\s*(?:"
+    r"mode\s*\((?!\s*WIFI_(?:OFF|MODE_NULL)\s*\))"
+    r"|begin\s*\("
+    r"|softAP\s*\("
+    r"|reconnect\s*\("
+    r"|scanNetworks\s*\("
+    r"|enableSTA\s*\((?!\s*false\s*\))"
+    r"|enableAP\s*\((?!\s*false\s*\))"
+    r")"
+    r"|\besp_wifi_(?:init|start)\s*\(")
+
+EXEMPT = {
+    "examples/companion_radio/main.cpp":
+        ("flag", "WIFI_SSID", "the boot-time Wi-Fi of the plain Wi-Fi companion"),
+    "src/helpers/ESP32Board.cpp":
+        ("flag", "ADMIN_PASSWORD", "the OTA access point, repeater and room server only"),
+    "src/helpers/bridges/ESPNowBridge.cpp":
+        ("flag", "WITH_ESPNOW_BRIDGE", "the ESP-NOW bridge"),
+    "src/helpers/wifi_telemetry/WifiMqttTransport.cpp":
+        ("flag", "ENABLE_WIFI_TELEMETRY", "the telemetry repeater's MQTT link"),
+    "src/helpers/esp32/WifiProbe.cpp":
+        ("flag", "OFFBAND_WIFI_PROBE", "the #1918 diag probe, which measures starts without the rule"),
+    "src/helpers/wifi_observer/WifiBootstrap.cpp":
+        ("src", "helpers/wifi_observer", "the observer's Wi-Fi"),
+    "src/helpers/esp32/ESPNOWRadio.cpp":
+        ("unref", "ESPNOWRadio", "the ESP-NOW radio class, used only by the two ESP-NOW variants"),
+}
+# Where `unref` names may appear besides the file itself and its header: variants with
+# no GUI env.
+UNREF_ALLOWED_DIRS = ("variants/generic_espnow/", "variants/sensecap_indicator-espnow/")
+
+
+def strip_code(text):
+    """Comments and string literals blanked, newlines kept so line numbers hold."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(c + " " * max(0, min(j, n) - i - 1) + (c if j < n else ""))
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def find_starts(code):
+    return [(code.count("\n", 0, m.start()) + 1, m.start(), m.group(0)) for m in START_RE.finditer(code)]
+
+
+def block_after(code, start):
+    """The brace-delimited body that opens after `start`, as (open, close) offsets."""
+    open_i = code.find("{", start)
+    if open_i < 0:
+        return None
+    depth = 0
+    for i in range(open_i, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return open_i, i
+    return None
+
+
+# --- ini resolution ---------------------------------------------------------------
+
+def load_ini(paths):
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as f:
+                cp.read_string(f.read(), source=p)
+        except (OSError, configparser.Error):
+            continue
+    return cp
+
+
+_REF_RE = re.compile(r"\$\{([^}.]+)\.([^}]+)\}")
+
+
+def resolve(cp, section, key, depth=0):
+    if depth > 30 or not cp.has_section(section):
+        return ""
+    if cp.has_option(section, key):
+        raw = cp.get(section, key)
+    elif cp.has_option(section, "extends"):
+        return "\n".join(resolve(cp, s.strip(), key, depth + 1)
+                         for s in cp.get(section, "extends").split(","))
+    else:
+        return ""
+    return _REF_RE.sub(lambda m: resolve(cp, m.group(1), m.group(2), depth + 1), raw)
+
+
+def defines(flags, name):
+    return re.search(r"-D\s*%s\b" % re.escape(name), flags) is not None
+
+
+def gui_envs(cp):
+    envs = {}
+    for s in cp.sections():
+        if not s.startswith("env:"):
+            continue
+        flags = resolve(cp, s, "build_flags")
+        if defines(flags, "OFFBAND_GUI"):
+            envs[s] = (flags, resolve(cp, s, "build_src_filter"))
+    return envs
+
+
+# --- the checks -------------------------------------------------------------------
+
+def check_link(code, problems):
+    cases = [m.start() for m in re.finditer(r"\bcase\s+WifiAction::\w+\s*:", code)]
+    start_case = re.search(r"\bcase\s+WifiAction::Start\s*:", code)
+    if not start_case:
+        problems.append("%s: no `case WifiAction::Start:`, so nothing here is behind the rule" % LINK_FILE)
+        return
+    later = [c for c in cases if c > start_case.start()]
+    span = (start_case.start(), later[0] if later else len(code))
+    scan_fn = re.search(r"\bWifiLink::scanTick\s*\(\s*\)", code)
+    scan_body = block_after(code, scan_fn.end()) if scan_fn else None
+    scan_guarded = bool(scan_body) and re.match(
+        r"\{\s*if\s*\(\s*_life\.state\s*!=\s*WifiState::Up\s*\)\s*return\s*;",
+        code[scan_body[0]:scan_body[1]]) is not None
+    for line, off, call in find_starts(code):
+        if span[0] <= off < span[1]:
+            continue
+        if "scanNetworks" in call and scan_body and scan_body[0] < off < scan_body[1]:
+            if not scan_guarded:
+                problems.append("%s:%d: the scan is not behind scanTick()'s \"only when up\" return" % (LINK_FILE, line))
+            continue
+        problems.append("%s:%d: `%s` outside `case WifiAction::Start:`" % (LINK_FILE, line, call))
+
+
+def check_lifecycle(code, problems):
+    fn = re.search(r"\bwifiLifecycleTick\s*\(", code)
+    body = block_after(code, fn.end()) if fn else None
+    if not body:
+        problems.append("%s: wifiLifecycleTick() not found" % LIFECYCLE_FILE)
+        return
+    text = code[body[0]:body[1]]
+    starts = [m.start() for m in re.finditer(r"WifiAction::Start\b", text)]
+    guard = text.find("wifiStartHasMemory(")
+    if len(starts) != 1:
+        problems.append("%s: WifiAction::Start is chosen in %d places, expected 1" % (LIFECYCLE_FILE, len(starts)))
+    if guard < 0:
+        problems.append("%s: wifiLifecycleTick() never calls wifiStartHasMemory()" % LIFECYCLE_FILE)
+    elif starts and starts[0] < guard:
+        problems.append("%s: WifiAction::Start is chosen before wifiStartHasMemory() is asked" % LIFECYCLE_FILE)
+
+
+def check_tree(root, exempt=None, ini_paths=None, verbose=False):
+    exempt = EXEMPT if exempt is None else exempt
+    problems = []
+    if ini_paths is None:
+        ini_paths = [os.path.join(root, "platformio.ini")] + sorted(
+            glob.glob(os.path.join(root, "variants", "*", "platformio.ini")))
+    envs = gui_envs(load_ini(ini_paths))
+    if len(envs) < 3:
+        problems.append("only %d GUI envs resolved; the ini reading is broken" % len(envs))
+
+    sources = {}
+    for d in SCAN_DIRS:
+        for dirpath, _, files in os.walk(os.path.join(root, d)):
+            for f in files:
+                if f.endswith(SCAN_EXT):
+                    p = os.path.join(dirpath, f)
+                    rel = os.path.relpath(p, root).replace(os.sep, "/")
+                    with open(p, encoding="utf-8", errors="replace") as fh:
+                        sources[rel] = (fh.read(), None)
+    for rel, (raw, _) in list(sources.items()):
+        sources[rel] = (raw, strip_code(raw))
+
+    for rel, (raw, code) in sorted(sources.items()):
+        starts = find_starts(code)
+        if rel == LINK_FILE:
+            check_link(code, problems)
+            continue
+        if rel in exempt:
+            if not starts:
+                problems.append("%s: exempt, but no longer starts Wi-Fi; remove the entry" % rel)
+            continue
+        for line, _, call in starts:
+            problems.append("%s:%d: `%s` starts Wi-Fi outside the W4 lifecycle, so a GUI build could "
+                            "skip the memory rule" % (rel, line, call))
+
+    if LINK_FILE not in sources:
+        problems.append("%s not found" % LINK_FILE)
+    if LIFECYCLE_FILE in sources:
+        check_lifecycle(sources[LIFECYCLE_FILE][1], problems)
+    else:
+        problems.append("%s not found" % LIFECYCLE_FILE)
+
+    for rel, (kind, what, why) in sorted(exempt.items()):
+        if rel not in sources:
+            problems.append("%s: exempt, but the file is gone; remove the entry" % rel)
+            continue
+        raw = sources[rel][0]
+        if kind == "flag":
+            if what not in raw:
+                problems.append("%s: exempt behind %s, but the file doesn't name it" % (rel, what))
+            for env, (flags, _) in sorted(envs.items()):
+                if defines(flags, what):
+                    problems.append("%s defines %s, so %s (%s) starts Wi-Fi without the rule" % (env, what, rel, why))
+        elif kind == "src":
+            for env, (_, src) in sorted(envs.items()):
+                if what in src:
+                    problems.append("%s builds %s, so %s (%s) starts Wi-Fi without the rule" % (env, what, rel, why))
+        elif kind == "unref":
+            stem = os.path.splitext(rel)[0]
+            for other, (_, code) in sorted(sources.items()):
+                if os.path.splitext(other)[0] == stem:
+                    continue
+                if re.search(r"\b%s\b" % re.escape(what), code):
+                    problems.append("%s names %s, so %s (%s) may now run on a GUI build" % (other, what, rel, why))
+            for p in glob.glob(os.path.join(root, "variants", "**", "*"), recursive=True):
+                relp = os.path.relpath(p, root).replace(os.sep, "/")
+                if not relp.endswith(SCAN_EXT) or relp.startswith(UNREF_ALLOWED_DIRS):
+                    continue
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    if re.search(r"\b%s\b" % re.escape(what), strip_code(fh.read())):
+                        problems.append("%s names %s, so %s (%s) may now run on a GUI build" % (relp, what, rel, why))
+        else:
+            problems.append("%s: unknown exemption kind %r" % (rel, kind))
+
+    if verbose:
+        print("GUI envs: %s" % ", ".join(sorted(e[4:] for e in envs)))
+    return problems
+
+
+def main():
+    verbose = "--verbose" in sys.argv
+    problems = check_tree(REPO_ROOT, verbose=verbose)
+    if problems:
+        print("Wi-Fi start guard: %d problem(s)" % len(problems))
+        for p in problems:
+            print("  " + p)
+        return 1
+    print("Wi-Fi start guard: OK (every GUI-build start goes through the memory rule; %d exemptions checked)"
+          % len(EXEMPT))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

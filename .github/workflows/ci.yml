@@ -443,6 +443,15 @@ jobs:
       - name: Every broker-pool owner reports its link
         run: python scripts/check_pool_link_gate.py
 
+      # #1942 (Epic W #1891). On a GUI board a Wi-Fi start that runs out of internal RAM
+      # keeps about 4 KB until reboot, so every start there goes through the memory rule.
+      # This fails on a second start path a GUI build could reach.
+      - name: Wi-Fi start guard self-test
+        run: python scripts/test_check_wifi_start_guard.py
+
+      - name: A GUI build starts Wi-Fi only through the memory rule
+        run: python scripts/check_wifi_start_guard.py
+
       # #1792 (Epic #1788). Every setting the Offband screens can write must be writable
       # from a client too -- a board with no keyboard, or no screen, is configured from
       # the app, and three such gaps were found by hand, late. The guard checks the

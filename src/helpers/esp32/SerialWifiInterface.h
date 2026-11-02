@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../BaseSerialInterface.h"
+#include "../WifiLifecycle.h"
 #include <WiFi.h>
 
 class SerialWifiInterface : public BaseSerialInterface {
@@ -21,6 +22,7 @@ class SerialWifiInterface : public BaseSerialInterface {
     uint8_t len;
     uint8_t buf[MAX_FRAME_SIZE];
   };
+  static_assert(MAX_FRAME_SIZE <= 255, "Frame::len is one byte");
 
   FrameHeader received_frame_header;
 
@@ -30,7 +32,14 @@ class SerialWifiInterface : public BaseSerialInterface {
   int send_queue_len;
   Frame send_queue[FRAME_QUEUE_SIZE];
 
-  void clearBuffers() { recv_queue_len = 0; send_queue_len = 0; }
+  // #1942: the frame being sent, with its 3-byte header, so a slow client can take it
+  // a piece at a time without blocking the loop.
+  uint8_t _tx_pkt[MAX_FRAME_SIZE + 3];
+  offband::TcpSendCursor _tx;
+
+  void clearBuffers() { recv_queue_len = 0; send_queue_len = 0; _tx = {}; }
+  void dropClient();
+  bool sendPending();
 
 protected:
 
@@ -45,6 +54,11 @@ public:
   }
 
   void begin(int port);
+
+  // #1942: for a board that turns Wi-Fi on and off while running. start() needs the
+  // network up; stop() closes the client and the server before Wi-Fi goes down.
+  void start(int port);
+  void stop();
 
   // BaseSerialInterface methods
   void enable() override;

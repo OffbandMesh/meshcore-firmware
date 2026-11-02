@@ -109,6 +109,21 @@ MultiSerialInterface interface_manager;
   #endif
 #endif
 
+// #1942: Wi-Fi turned on and off while running, behind the memory rule. Never with
+// WIFI_SSID, which starts Wi-Fi at boot without it.
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  #if defined(WIFI_SSID) || defined(OFFBAND_WIFI_PROBE)
+    #error "OFFBAND_WIFI_LINK, WIFI_SSID and OFFBAND_WIFI_PROBE each start Wi-Fi; a build has one"
+  #endif
+  #ifndef TCP_PORT
+    #define TCP_PORT 5000
+  #endif
+  #include <helpers/esp32/SerialWifiInterface.h>
+  #include <helpers/esp32/WifiLink.h>
+  SerialWifiInterface wifi_interface;
+  offband::WifiLink wifi_link(wifi_interface, TCP_PORT);
+#endif
+
 // include usb interface
 #if defined(ENABLE_USB_INTERFACE)
   #include <helpers/ArduinoSerialInterface.h>
@@ -258,6 +273,9 @@ static void emitBootSummary() {
   #endif
   #if defined(WIFI_SSID)
     " wifi"
+  #endif
+  #if defined(OFFBAND_WIFI_LINK)
+    " wifi-link"
   #endif
   #if defined(ENABLE_USB_INTERFACE)
     " usb"
@@ -671,6 +689,14 @@ void setup() {
   CW_PHASE("ESP32:post wifi_interface.begin");
 #endif
 
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  // Registered now, started by wifi_link when Wi-Fi comes up.
+  interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
+  #if defined(OFFBAND_WIFI_LINK_SSID) && defined(OFFBAND_WIFI_LINK_PASS)
+  wifi_link.setCredentials(OFFBAND_WIFI_LINK_SSID, OFFBAND_WIFI_LINK_PASS);   // bench images; runtime credentials are their own task
+  #endif
+#endif
+
 // add usb interface
 #if defined(ENABLE_USB_INTERFACE)
   usb_serial_interface.begin(Serial);
@@ -981,6 +1007,13 @@ void loop() {
 
 #if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
   offband::wifiProbeTick(millis(), !the_mesh.hasPendingWork());   // #1918: Wi-Fi's cost in internal RAM, diag images only
+#endif
+
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  #ifdef OFFBAND_WIFI_LINK_CYCLE
+  offband::wifiLinkCycleTick(wifi_link, millis());   // #1942: bench images only
+  #endif
+  wifi_link.tick(millis());
 #endif
 
 #if defined(OFFBAND_MEM_TELEMETRY) && defined(ESP32)
