@@ -1,0 +1,227 @@
+#!/usr/bin/env python
+"""Offband #1942: tests for check_wifi_start_guard.py.
+
+Run:  python scripts/test_check_wifi_start_guard.py
+Exit: 0 on pass, nonzero with a clear failure message otherwise. Stdlib only.
+
+Each case runs the real check_tree() over a fixture tree in a temp dir. Most are
+negative: a guard tested only against a clean tree proves it stays quiet, not that it
+catches anything.
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_wifi_start_guard as chk  # noqa: E402
+
+FAILURES = []
+
+
+def expect(condition, label):
+    print("  %s  %s" % ("pass" if condition else "FAIL", label))
+    if not condition:
+        FAILURES.append(label)
+
+
+LIFECYCLE = """\
+inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
+  if (!wifiStartHasMemory(in.internal_free, in.internal_largest)) {
+    out.action = WifiAction::Refuse;
+  } else {
+    out.action = WifiAction::Start;
+  }
+}
+"""
+
+LINK = """\
+void WifiLink::perform(WifiAction action) {
+  switch (action) {
+    case WifiAction::Start:
+      WiFi.mode(WIFI_STA);
+      WiFi.begin(_ssid, _password);
+      return;
+    case WifiAction::Shutdown:
+      WiFi.mode(WIFI_OFF);
+      return;
+  }
+}
+
+void WifiLink::scanTick() {
+  if (_life.state != WifiState::Up) return;
+  WiFi.scanNetworks(true, true);
+}
+"""
+
+INI = """\
+[base]
+build_flags = -D BASE
+build_src_filter = +<*.cpp>
+
+[gui]
+build_flags = ${base.build_flags} -D OFFBAND_GUI=1
+build_src_filter = ${base.build_src_filter} +<helpers/esp32/*.cpp>
+
+[env:a_gui]
+extends = gui
+
+[env:b_gui]
+extends = gui
+
+[env:c_gui]
+extends = gui
+build_flags = ${gui.build_flags} -D EXTRA
+
+[env:repeater]
+build_flags = -D WIFI_SSID='"x"' -D ADMIN_PASSWORD='"p"'
+build_src_filter = +<helpers/wifi_observer/*.cpp>
+"""
+
+FILES = {
+    "src/helpers/WifiLifecycle.h": LIFECYCLE,
+    "src/helpers/esp32/WifiLink.cpp": LINK,
+    "examples/companion_radio/main.cpp":
+        "#ifdef WIFI_SSID\n  WiFi.begin(WIFI_SSID, WIFI_PWD);\n#endif\n",
+    "src/helpers/wifi_observer/WifiBootstrap.cpp": "void f() { WiFi.mode(WIFI_STA); }\n",
+    "src/helpers/esp32/ESPNOWRadio.cpp": "void ESPNOWRadio::init() { WiFi.mode(WIFI_STA); }\n",
+    "src/helpers/esp32/ESPNOWRadio.h": "class ESPNOWRadio {};\n",
+    "variants/generic_espnow/target.cpp": "ESPNOWRadio radio;\n",
+    "src/helpers/Other.cpp": "// WiFi.begin(a, b) in a comment\nconst char* s = \"WiFi.begin(\";\n"
+                             "void g() { WiFi.mode(WIFI_OFF); }\n",
+}
+
+EXEMPT = {
+    "examples/companion_radio/main.cpp": ("flag", "WIFI_SSID", "plain Wi-Fi companion"),
+    "src/helpers/wifi_observer/WifiBootstrap.cpp": ("src", "helpers/wifi_observer", "observer"),
+    "src/helpers/esp32/ESPNOWRadio.cpp": ("unref", "ESPNOWRadio", "ESP-NOW radio"),
+}
+
+
+def run(changes=None, exempt=None, ini=INI):
+    root = tempfile.mkdtemp(prefix="wifiguard-")
+    try:
+        files = dict(FILES)
+        files.update(changes or {})
+        for rel, text in files.items():
+            if text is None:
+                continue
+            p = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+        ini_path = os.path.join(root, "platformio.ini")
+        with open(ini_path, "w", encoding="utf-8") as f:
+            f.write(ini)
+        return chk.check_tree(root, exempt=EXEMPT if exempt is None else exempt, ini_paths=[ini_path])
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def has(problems, needle):
+    return any(needle in p for p in problems)
+
+
+def main():
+    p = run()
+    expect(p == [], "a clean fixture passes (got %r)" % p)
+
+    p = run({"src/helpers/New.cpp": "void h() { WiFi.begin(\"a\", \"b\"); }\n"})
+    expect(has(p, "src/helpers/New.cpp:1"), "a new start outside the lifecycle fails")
+
+    p = run({"src/helpers/New.cpp": "void h() { esp_wifi_start(); }\n"})
+    expect(has(p, "src/helpers/New.cpp"), "esp_wifi_start() counts as a start")
+
+    p = run({"src/helpers/New.cpp": "void h() { WiFi.softAP(\"x\"); }\n"})
+    expect(has(p, "src/helpers/New.cpp"), "softAP() counts as a start")
+
+    p = run({"src/helpers/New.cpp": "void h() { WiFi.scanNetworks(); }\n"})
+    expect(has(p, "src/helpers/New.cpp"), "a scan counts as a start, since it turns station mode on")
+
+    expect(not has(run(), "Other.cpp"), "comments, strings and WIFI_OFF are not starts")
+
+    p = run({"src/helpers/New.cpp": "void h(wifi_mode_t m) { WiFi.mode(m); }\n"})
+    expect(has(p, "src/helpers/New.cpp"), "a mode passed in a variable counts as a start")
+
+    p = run({"src/helpers/New.cpp": "void h(bool on) { WiFi.enableSTA(on); }\n"})
+    expect(has(p, "src/helpers/New.cpp"), "enableSTA() with a variable counts as a start")
+
+    p = run({"src/helpers/New.cpp": "void h() { WiFi.enableSTA(false); WiFi.mode(WIFI_MODE_NULL); }\n"})
+    expect(not has(p, "src/helpers/New.cpp"), "enableSTA(false) and WIFI_MODE_NULL are not starts")
+
+    p = run({"lib/foo/foo.cpp": "void h() { WiFi.begin(\"a\", \"b\"); }\n"})
+    expect(has(p, "lib/foo/foo.cpp"), "a start in lib/ fails too")
+
+    link = LINK.replace("    case WifiAction::Shutdown:\n      WiFi.mode(WIFI_OFF);",
+                        "    case WifiAction::Shutdown:\n      WiFi.begin(_ssid, _password);")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "outside `case WifiAction::Start:`"), "a start in another case of WifiLink fails")
+
+    link = LINK.replace("  if (_life.state != WifiState::Up) return;\n", "")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "only when up"), "a scan without the \"only when up\" return fails")
+
+    link = LINK.replace("    case WifiAction::Start:\n", "    case WifiAction::Listen:\n")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "no `case WifiAction::Start:`"), "a WifiLink with no Start case fails")
+
+    life = LIFECYCLE.replace("wifiStartHasMemory(in.internal_free, in.internal_largest)", "true")
+    p = run({"src/helpers/WifiLifecycle.h": life})
+    expect(has(p, "never calls wifiStartHasMemory"), "a lifecycle that skips the rule fails")
+
+    life = ("inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {\n"
+            "  out.action = WifiAction::Start;\n"
+            "  if (!wifiStartHasMemory(1, 2)) {}\n}\n")
+    p = run({"src/helpers/WifiLifecycle.h": life})
+    expect(has(p, "before wifiStartHasMemory"), "choosing Start before asking the rule fails")
+
+    life = LIFECYCLE.replace("out.action = WifiAction::Refuse;", "out.action = WifiAction::Start;")
+    p = run({"src/helpers/WifiLifecycle.h": life})
+    expect(has(p, "chosen in 2 places"), "a second place that chooses Start fails")
+
+    ini = INI + "\n[env:d_gui]\nextends = env:a_gui\nbuild_flags = ${gui.build_flags} -D WIFI_SSID='\"x\"'\n"
+    p = run(ini=ini)
+    expect(has(p, "env:d_gui defines WIFI_SSID"), "a GUI env defining an exempt flag fails, through extends")
+
+    ini = INI.replace("+<helpers/esp32/*.cpp>", "+<helpers/esp32/*.cpp> +<helpers/wifi_observer/*.cpp>")
+    p = run(ini=ini)
+    expect(has(p, "builds helpers/wifi_observer"), "a GUI env building an exempt directory fails, through ${}")
+
+    expect(not has(run(), "env:repeater"), "a non-GUI env may define the flags and build the directory")
+
+    p = run({"examples/companion_radio/MyMesh.cpp": "ESPNOWRadio* r;\n"})
+    expect(has(p, "MyMesh.cpp names ESPNOWRadio"), "an unreferenced class named from new code fails")
+
+    p = run({"variants/heltec_v4/target.cpp": "ESPNOWRadio radio;\n"})
+    expect(has(p, "variants/heltec_v4/target.cpp names ESPNOWRadio"), "an unreferenced class named by another variant fails")
+
+    p = run({"src/helpers/wifi_observer/WifiBootstrap.cpp": "void f() {}\n"})
+    expect(has(p, "no longer starts Wi-Fi"), "a stale exemption fails")
+
+    p = run({"examples/companion_radio/main.cpp": "void f() { WiFi.begin(a, b); }\n"})
+    expect(has(p, "doesn't name it"), "a flag exemption whose file doesn't name the flag fails")
+
+    p = run({"src/helpers/wifi_observer/WifiBootstrap.cpp": None})
+    expect(has(p, "the file is gone"), "an exemption for a missing file fails")
+
+    ini = INI.replace("[env:c_gui]\nextends = gui\nbuild_flags = ${gui.build_flags} -D EXTRA\n", "")
+    ini = ini.replace("[env:b_gui]\nextends = gui\n", "")
+    p = run(ini=ini)
+    expect(has(p, "GUI envs resolved"), "too few GUI envs is a broken check, not a clean one")
+
+    p = run({"src/helpers/esp32/WifiLink.cpp": None})
+    expect(has(p, "WifiLink.cpp not found"), "a missing WifiLink.cpp fails")
+
+    real = chk.check_tree(chk.REPO_ROOT)
+    expect(real == [], "the real tree passes (got %r)" % real)
+
+    if FAILURES:
+        print("\n%d failure(s)" % len(FAILURES))
+        return 1
+    print("\nall passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

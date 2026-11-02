@@ -1,9 +1,57 @@
 #include "SerialWifiInterface.h"
 #include <WiFi.h>
+#include <errno.h>
+#include <lwip/sockets.h>
 
 void SerialWifiInterface::begin(int port) {
   // wifi setup is handled outside of this class, only starts the server
   server.begin(port);
+}
+
+void SerialWifiInterface::start(int port) {
+  clearBuffers();
+  resetReceivedFrameHeader();
+  server.begin(port);
+}
+
+void SerialWifiInterface::stop() {
+  dropClient();
+  server.end();
+  clearBuffers();
+}
+
+void SerialWifiInterface::dropClient() {
+  client.stop();
+  deviceConnected = false;
+  resetReceivedFrameHeader();
+  _tx = {};   // a part-sent frame means nothing to the next client
+}
+
+// #1942: never WiFiClient::write, which waits on a full socket for a slow client.
+// Returns true while a frame is still going out.
+bool SerialWifiInterface::sendPending() {
+  if (offband::tcpSendDone(_tx)) {
+    if (send_queue_len == 0) return false;
+    const int len = send_queue[0].len;
+    _tx_pkt[0] = '>';   // same header as the serial interface, so the client can delimit frames
+    _tx_pkt[1] = (len & 0xFF);  // LSB
+    _tx_pkt[2] = (len >> 8);    // MSB
+    memcpy(&_tx_pkt[3], send_queue[0].buf, len);
+    _tx = {(size_t)(3 + len), 0, (uint32_t)millis()};
+    send_queue_len--;
+    for (int i = 0; i < send_queue_len; i++) {   // delete top item from queue
+      send_queue[i] = send_queue[i + 1];
+    }
+  }
+  const ssize_t n = ::send(client.fd(), _tx_pkt + _tx.sent, _tx.total - _tx.sent, MSG_DONTWAIT);
+  const bool would_block = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+  if (!offband::tcpSendAdvance(_tx, n, would_block, millis())) {
+    WIFI_DEBUG_PRINTLN("Client stalled or failed, dropping it");
+    dropClient();
+    return false;
+  }
+  _last_write = millis();
+  return !offband::tcpSendDone(_tx);
 }
 
 // ---------- public methods
@@ -58,8 +106,7 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
   if (newClient) {
 
     // disconnect existing client
-    deviceConnected = false;
-    client.stop();
+    dropClient();
 
     // switch active connection to new client
     client = newClient;
@@ -77,26 +124,14 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
   } else {
     if (deviceConnected) {
       deviceConnected = false;
+      _tx = {};
       WIFI_DEBUG_PRINTLN("Disconnected");
     }
   }
 
   if (deviceConnected) {
-    if (send_queue_len > 0) {   // first, check send queue
-      
-      _last_write = millis();
-      int len = send_queue[0].len;
-
-      uint8_t pkt[3+len]; // use same header as serial interface so client can delimit frames
-      pkt[0] = '>';
-      pkt[1] = (len & 0xFF);  // LSB
-      pkt[2] = (len >> 8);    // MSB
-      memcpy(&pkt[3], send_queue[0].buf, send_queue[0].len);
-      client.write(pkt, 3 + len);
-      send_queue_len--;
-      for (int i = 0; i < send_queue_len; i++) {   // delete top item from queue
-        send_queue[i] = send_queue[i + 1];
-      }
+    if (send_queue_len > 0 || !offband::tcpSendDone(_tx)) {   // first, check send queue
+      sendPending();
     } else {
 
       // check if we are waiting for a frame header
