@@ -26,6 +26,7 @@
 #include <helpers/gui/RadarViews.h>
 #include <helpers/gui/SensorViews.h>
 #include <helpers/gui/SettingsViews.h>
+#include <helpers/gui/WifiView.h>
 
 #include "StatusBar.h"
 
@@ -114,6 +115,12 @@ struct DeviceInfo {
   uint32_t reset_code;                   // resetName()
   char offband[24], meshcore[16], build[32], model[40];
   uint16_t msgs, msgs_cap, contacts, contacts_max;
+  // Wi-Fi (Epic W #2117): only on builds with the Wi-Fi link.
+  bool wifi_built, wifi_on, wifi_off_after_restart;
+  offband::WifiState wifi_state;
+  offband::WifiOffReason wifi_reason;
+  char wifi_ssid[33];
+  char wifi_addr[24];   // "10.0.0.42:5000" while connected, else empty
 };
 
 // Settings -> SD card (Epic I, I9 #1705; owner-approved mockups 3 and 4).
@@ -227,6 +234,7 @@ public:
   virtual void deviceInfo(DeviceInfo* out) = 0;
   virtual void setBleOn(bool on) = 0;            // until the next boot
   virtual bool setBlePin(uint32_t pin) = 0;      // 0: a new one each boot; used from the next pairing
+  virtual void setWifiOn(bool on) = 0;           // live, and stored (#2117)
   virtual bool setFullMv(uint16_t mv) = 0;       // pins it; false outside the learner's band
   virtual void learnFullAgain() = 0;             // drops it; the next full charge teaches it
   // #2312: the fitted cell's capacity, mAh, saved and given to the gauge now; 0 goes

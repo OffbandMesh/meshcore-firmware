@@ -51,6 +51,9 @@ const lv_point_t kTickV2[] = {{5, 9}, {5, 11}};
 const lv_point_t kTickH[] = {{0, 5}, {2, 5}};
 const lv_point_t kTickH2[] = {{9, 5}, {11, 5}};
 const lv_point_t kSdCut[] = {{0, 2}, {2, 0}};   // the SD card's clipped corner
+// Wi-Fi (#2117): two arcs over a dot.
+const lv_point_t kWifiOuter[] = {{0, 4}, {2, 2}, {5, 1}, {8, 2}, {10, 4}};
+const lv_point_t kWifiInner[] = {{2, 7}, {5, 4}, {8, 7}};
 
 uint32_t toneRgb(const ThemeTokens& t, Tone tone) {
   switch (tone) {
@@ -154,6 +157,16 @@ void StatusBar::build(lv_obj_t* parent, const ThemeTokens& t, LongPressFn on_lor
   _ble = box(strip, 7, 11);
   line(_ble, kBle, 6, t.sig);
 
+  // Wi-Fi (#2117, mockups W2/W3): hidden when off, dim while connecting.
+  _wifi = box(strip, 11, 11);
+  line(_wifi, kWifiOuter, 5, t.dim);
+  line(_wifi, kWifiInner, 3, t.dim);
+  lv_obj_t* wdot = box(_wifi, 2, 2);
+  lv_obj_set_pos(wdot, 4, 9);
+  lv_obj_set_style_bg_opa(wdot, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(wdot, c(t.dim), 0);
+  lv_obj_add_flag(_wifi, LV_OBJ_FLAG_HIDDEN);
+
   _gps = box(strip, 12, 12);
   _gps_ring = box(_gps, 7, 7);
   lv_obj_center(_gps_ring);
@@ -231,6 +244,20 @@ void StatusBar::update(const StatusReadings& r, uint32_t now_ms) {
       lv_obj_clear_flag(_ble, LV_OBJ_FLAG_HIDDEN);
       const uint32_t rgb = r.ble == BleIcon::Connected ? _t.sig : _t.dim;
       lv_obj_set_style_line_color(lv_obj_get_child(_ble, 0), c(rgb), 0);
+    }
+  }
+
+  if (first || r.wifi != _shown.wifi) {
+    if (r.wifi == WifiIcon::Hidden) {
+      lv_obj_add_flag(_wifi, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_clear_flag(_wifi, LV_OBJ_FLAG_HIDDEN);
+      const uint32_t rgb = r.wifi == WifiIcon::Connected ? _t.sig : _t.dim;
+      for (uint32_t i = 0; i < lv_obj_get_child_cnt(_wifi); i++) {
+        lv_obj_t* ch = lv_obj_get_child(_wifi, i);
+        if (lv_obj_check_type(ch, &lv_line_class)) lv_obj_set_style_line_color(ch, c(rgb), 0);
+        else lv_obj_set_style_bg_color(ch, c(rgb), 0);
+      }
     }
   }
 

@@ -19,6 +19,16 @@ void WifiLink::setCredentials(const char* ssid, const char* password) {
   strncpy(_password, password ? password : "", sizeof(_password) - 1);
 }
 
+bool WifiLink::address(char* out, size_t n) const {
+  if (!out || n == 0) return false;
+  out[0] = '\0';
+  if (_life.state != WifiState::Up) return false;
+  const IPAddress ip = WiFi.localIP();
+  snprintf(out, n, "%u.%u.%u.%u:%u", unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]),
+           unsigned(_port));
+  return true;
+}
+
 void WifiLink::log(const char* what, int result) {
   mesh_log_line(MLOG_BOOT,
                 "[wifi] %s result=%d state=%s reason=%s mode=%u holds=%u int free=%u min=%u largest=%u\n",

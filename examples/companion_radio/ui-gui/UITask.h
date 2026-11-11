@@ -140,6 +140,7 @@ public:
   void deviceInfo(DeviceInfo* out) override;
   void setBleOn(bool on) override;
   bool setBlePin(uint32_t pin) override;
+  void setWifiOn(bool on) override;
   bool setFullMv(uint16_t mv) override;
   void learnFullAgain() override;
   bool setBatteryCapacity(uint16_t mah) override;
@@ -238,6 +239,7 @@ private:
   bool _always_on = false;
   bool _pocket_locked = false;  // USR long hold: off, and only USR wakes it
   bool _prefs_dirty = false;    // a GUI pref changed; saved when the device is idle
+  bool _wifi_off_after_restart = false;   // #2117: Wi-Fi was on before an unclean reset
   int _unread = 0;
   uint32_t _banner_seq = 0;      // Epic Z: the newest stored message not yet offered; 0: none
   bool _banner_mention = false;  // its mention match

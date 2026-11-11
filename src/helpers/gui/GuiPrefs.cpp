@@ -37,6 +37,7 @@ GuiPrefs::GuiPrefs() {
   qcc = 0;
   sticky_keys = 1;
   hold_symbols = 1;
+  wifi_on = 0;
 }
 
 static bool validMode(uint8_t m) { return m <= uint8_t(NotifyMode::Off); }
@@ -69,7 +70,7 @@ void GuiPrefs::sanitize() {
   if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) rotation = 0;
   for (uint8_t* f : {&clock_12h, &notify_on, &notify_dm, &notify_channels, &notify_new_node, &clear_path_on_fail,
                      &jump_to_unread, &wake_touch, &zone_asked, &temp_f, &sd_used, &qcc, &sticky_keys,
-                     &hold_symbols}) {
+                     &hold_symbols, &wifi_on}) {
     *f = *f ? 1 : 0;
   }
 }
@@ -103,6 +104,7 @@ void GuiPrefs::structure() {
   def("qcc", qcc);
   def("sticky", sticky_keys);
   def("holdsym", hold_symbols);
+  def("wifi", wifi_on);
 }
 
 }  // namespace gui

@@ -131,6 +131,11 @@ void logBatteryProbe(bool at_boot) {
 }  // namespace
 #endif
 
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  #include <helpers/esp32/WifiLink.h>
+extern offband::WifiLink wifi_link;   // main.cpp (#1942); switched from Connectivity (#2117)
+#endif
+
 // The battery scale's ends, as in ui-new: empty here, full from the learned or
 // pinned prefs value (#1254) or this.
 #ifndef BATT_MIN_MILLIVOLTS
@@ -294,6 +299,22 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   // A card has worked here before: an empty slot shows red from boot (owner
   // pick A, 2026-10-21). Before the mesh loop's first SD poll.
   the_mesh.guiSd().remember(_prefs && _prefs->gui.sd_used);
+#endif
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  // The stored switch (#2117), unless the last reset was unclean with it on:
+  // then it comes back off and says so (owner, 2026-11-11).
+  {
+    const bool stored = _prefs && _prefs->gui.wifi_on;
+    const WifiBoot wb = wifiAtBoot(stored, uncleanBoot(board.getResetReason(), board.safeBootAttempt()));
+    _wifi_off_after_restart = wb.off_after_restart;
+    if (wb.off_after_restart) {
+      _prefs->gui.wifi_on = 0;
+      _prefs_dirty = true;
+    }
+    wifi_link.setMode(wb.on ? offband::WifiMode::AlwaysOn : offband::WifiMode::Off);
+    mesh_log_line(MLOG_BOOT, "[gui] wifi %s%s\n", wb.on ? "on" : "off",
+                  wb.off_after_restart ? " (unclean reset with it on)" : "");
+  }
 #endif
 
   GuiPanel* panel = static_cast<GuiPanel*>(display);
@@ -918,6 +939,11 @@ StatusReadings UITask::statusReadings(uint32_t now) {
   r.bars = r.lora_heard ? signalBars(snr.median(), _prefs ? _prefs->sf : 12) : 0;
 
   r.ble = bleIcon(isBluetoothEnabled(), hasConnection());
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  r.wifi = wifiIcon(_prefs && _prefs->gui.wifi_on, wifi_link.state());
+#else
+  r.wifi = WifiIcon::Hidden;
+#endif
 
   // Time without a fix counts from when GPS was turned on, so enabling it
   // late doesn't start it red.
@@ -1696,6 +1722,15 @@ void UITask::deviceInfo(DeviceInfo* d) {
   *d = DeviceInfo{};
   d->ble_on = isBluetoothEnabled();
   d->phone = hasConnection();
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  d->wifi_built = true;
+  d->wifi_on = _prefs && _prefs->gui.wifi_on;
+  d->wifi_off_after_restart = _wifi_off_after_restart;
+  d->wifi_state = wifi_link.state();
+  d->wifi_reason = wifi_link.offReason();
+  snprintf(d->wifi_ssid, sizeof d->wifi_ssid, "%s", wifi_link.ssid());
+  wifi_link.address(d->wifi_addr, sizeof d->wifi_addr);
+#endif
   d->pin_stored = _prefs ? _prefs->ble_pin : 0;
   d->pin_active = the_mesh.getBLEPin();
   d->batt_mv = _batt.seeded() ? _batt.value() : getBattMilliVolts();
@@ -1732,6 +1767,21 @@ void UITask::deviceInfo(DeviceInfo* d) {
   d->msgs_cap = store().capacity();
   d->contacts = uint16_t(the_mesh.getNumContacts());
   d->contacts_max = MAX_CONTACTS;
+}
+
+// Live, and stored (#2117). Every start still goes through the memory rule in
+// WifiLink; touching the switch clears "Off after a restart".
+void UITask::setWifiOn(bool on) {
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  if (!_prefs) return;
+  _prefs->gui.wifi_on = on ? 1 : 0;
+  _prefs_dirty = true;
+  _wifi_off_after_restart = false;
+  wifi_link.setMode(on ? offband::WifiMode::AlwaysOn : offband::WifiMode::Off);
+  mesh_log_line(MLOG_BOOT, "[gui] wifi %s\n", on ? "on" : "off");
+#else
+  (void)on;
+#endif
 }
 
 // Until the next boot, as the phone's own toggle on ui-new.

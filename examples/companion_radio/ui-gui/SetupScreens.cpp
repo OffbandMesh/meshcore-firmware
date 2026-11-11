@@ -37,7 +37,7 @@ const char* const kDisabledWord = "Disabled";
 enum NodeRowId : uint8_t { nName, nKey, nGps, nPos, nGpsSecs };
 enum PrivacyRow : uint8_t { pLoc, pAcks, pBase, pLocTel, pEnv };
 enum ContactsRow : uint8_t { cAuto, cChat, cRpt, cRoom, cSens, cHops, cCount };
-enum ConnRow : uint8_t { bOn, bPin, bPhone };
+enum ConnRow : uint8_t { bOn, bPin, bPhone, wOn, wNet, wAddr };
 enum PowerRow : uint8_t { wNow, wFull, wLearn, wShut, wOff, wTouch, wCap, wCapStock };
 enum ActRow : uint8_t { aAdvert, aTime, aReboot, aPaths };
 enum DebugRow : uint8_t { gLog, gBoots, gReset };
@@ -168,10 +168,17 @@ bool GuiShell::sdPageCurrent() {
 void GuiShell::updateSetup(uint32_t now_ms) {
   // Radio stats: live, once a second while open (no sheet on it). Sensors
   // (Epic M): every 5 s, the rate the readings are taken at.
-  const bool live = _set_page == SetPage::Stats || _set_page == SetPage::Sensors || _set_page == SetPage::Sd;
+  // Connectivity (Epic W #2117): every 2 s, so Wi-Fi's state and the phone
+  // row follow the radios while the page is open.
+  const bool live = _set_page == SetPage::Stats || _set_page == SetPage::Sensors || _set_page == SetPage::Sd ||
+                    _set_page == SetPage::Conn;
   const bool due = _tab == Tab::Setup && !_locked && live && _ss == SetSheet::None && _sheet == Sheet::None &&
                    int32_t(now_ms - _stats_at) >= 0;
-  if (due) _stats_at = now_ms + (_set_page == SetPage::Sensors ? 5000 : _set_page == SetPage::Sd ? 2000 : 1000);
+  if (due) {
+    _stats_at = now_ms + (_set_page == SetPage::Sensors                              ? 5000
+                          : _set_page == SetPage::Sd || _set_page == SetPage::Conn ? 2000
+                                                                                     : 1000);
+  }
   if (due && !(_set_page == SetPage::Sd && sdPageCurrent())) {
     _stats_scroll = _set_body ? lv_obj_get_scroll_y(_set_body) : 0;
     // Keep the row the buttons are on: only a tap records it otherwise, so a
@@ -967,7 +974,8 @@ void GuiShell::refreshSetText() {
   if (_set_text_label) userText(_set_text_label, _set_buf.text());
 }
 
-// Connectivity (mockup 13): Bluetooth only; this build has no WiFi.
+// Connectivity (mockup 13), and Wi-Fi on builds that carry it (Epic W #2117,
+// mockups W1-W4).
 void GuiShell::buildConnPage(lv_obj_t* content) {
   setHeader(content, "Connectivity");
   lv_obj_t* body = pageBody(content);
@@ -994,6 +1002,20 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
     lv_obj_set_style_pad_ver(big, 4, 0);
   }
   setRow(body, bPhone, "Phone", nullptr, d.phone ? "Connected" : "Not connected", kRo, false, false, false);
+  if (!d.wifi_built) return;
+
+  // Wi-Fi: the switch is stored; its hint is what the radio is doing, with
+  // the reason in amber when it's on but down (mockup W4).
+  setSection(body, "Wi-Fi");
+  bool warn = false;
+  const char* hint = wifiHint(d.wifi_on, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
+  lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
+  if (warn && row) {   // the hint is the key column's second label, when hints show
+    lv_obj_t* kk = lv_obj_get_child(row, 0);
+    if (kk && lv_obj_get_child_cnt(kk) > 1) lv_obj_set_style_text_color(lv_obj_get_child(kk, 1), c(_t.warn), 0);
+  }
+  setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kRo, false, false, !d.wifi_on);
+  if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
 }
 
 // Power (mockup 14). Shut down below is shown, not set: it is one policy
@@ -1255,6 +1277,11 @@ void GuiShell::setRowPressed(uint8_t id) {
       DeviceInfo d{};
       _model->deviceInfo(&d);
       _model->setBleOn(!d.ble_on);
+      rebuild();
+    } else if (id == wOn) {
+      DeviceInfo d{};
+      _model->deviceInfo(&d);
+      _model->setWifiOn(!d.wifi_on);
       rebuild();
     } else if (id == bPin) {
       openSetSheet(SetSheet::Pad, id);
