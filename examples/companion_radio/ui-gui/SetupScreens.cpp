@@ -209,7 +209,8 @@ void GuiShell::updateSetup(uint32_t now_ms) {
 void GuiShell::buildSetup(lv_obj_t* content) {
   SlowStep slow("setup", int(_set_page));
   _set_body = nullptr;
-  if (_set_page != SetPage::Stats && _set_page != SetPage::Sensors && _set_page != SetPage::Sd) {
+  if (_set_page != SetPage::Stats && _set_page != SetPage::Sensors && _set_page != SetPage::Sd &&
+      _set_page != SetPage::Conn) {
     _stats_scroll = 0;   // a fresh visit starts at the top
   }
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
@@ -979,6 +980,7 @@ void GuiShell::refreshSetText() {
 void GuiShell::buildConnPage(lv_obj_t* content) {
   setHeader(content, "Connectivity");
   lv_obj_t* body = pageBody(content);
+  _set_body = body;
   DeviceInfo d{};
   _model->deviceInfo(&d);
   char v[24];
@@ -1002,20 +1004,24 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
     lv_obj_set_style_pad_ver(big, 4, 0);
   }
   setRow(body, bPhone, "Phone", nullptr, d.phone ? "Connected" : "Not connected", kRo, false, false, false);
-  if (!d.wifi_built) return;
-
-  // Wi-Fi: the switch is stored; its hint is what the radio is doing, with
-  // the reason in amber when it's on but down (mockup W4).
-  setSection(body, "Wi-Fi");
-  bool warn = false;
-  const char* hint = wifiHint(d.wifi_on, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
-  lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
-  if (warn && row) {   // the hint is the key column's second label, when hints show
-    lv_obj_t* kk = lv_obj_get_child(row, 0);
-    if (kk && lv_obj_get_child_cnt(kk) > 1) lv_obj_set_style_text_color(lv_obj_get_child(kk, 1), c(_t.warn), 0);
+  if (d.wifi_built) {
+    // Wi-Fi: the switch is stored; its hint is what the radio is doing, with
+    // the reason in amber when it's on but down (mockup W4).
+    setSection(body, "Wi-Fi");
+    bool warn = false;
+    const char* hint = wifiHint(d.wifi_on, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
+    lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
+    if (warn && row) {   // the hint is the key column's second label, when hints show
+      lv_obj_t* kk = lv_obj_get_child(row, 0);
+      if (kk && lv_obj_get_child_cnt(kk) > 1) lv_obj_set_style_text_color(lv_obj_get_child(kk, 1), c(_t.warn), 0);
+    }
+    setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kRo, false, false, !d.wifi_on);
+    if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
   }
-  setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kRo, false, false, !d.wifi_on);
-  if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
+  // The 2 s refresh keeps where the reader scrolled to (owner, 2026-11-11: the
+  // Address row snapped out of view on every refresh).
+  lv_obj_update_layout(body);
+  lv_obj_scroll_to_y(body, _stats_scroll, LV_ANIM_OFF);
 }
 
 // Power (mockup 14). Shut down below is shown, not set: it is one policy
