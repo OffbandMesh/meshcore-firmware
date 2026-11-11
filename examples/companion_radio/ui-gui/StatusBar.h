@@ -14,6 +14,7 @@
 #include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/SdMonitor.h>
+#include <helpers/gui/WifiView.h>
 
 struct StatusReadings {
   char clock[12];   // "21:07", or "9:07 PM" (12-hour)
@@ -22,6 +23,7 @@ struct StatusReadings {
   bool lora_heard;   // at least one packet in the SNR window
   uint8_t bars;      // 0..4
   offband::gui::BleIcon ble;
+  offband::gui::WifiIcon wifi;   // Epic W (#2117): hidden when off
   offband::gui::GpsIcon gps;
   uint8_t batt_pct;
   offband::gui::SdIcon sd;   // Epic I: green working, red gone or unreadable, none without a card
@@ -60,6 +62,7 @@ private:
   lv_obj_t* _bars = nullptr;
   lv_obj_t* _bar[4] = {};
   lv_obj_t* _ble = nullptr;
+  lv_obj_t* _wifi = nullptr;      // three arcs and a dot, hidden when off
   lv_obj_t* _gps = nullptr;
   lv_obj_t* _gps_ring = nullptr;
   lv_obj_t* _gps_dot = nullptr;

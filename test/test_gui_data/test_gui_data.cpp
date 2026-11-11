@@ -598,6 +598,28 @@ TEST(Prefs, NegativeHoldSymbolsOffStaysOffAndLeavesStickyKeysAlone) {
   EXPECT_EQ(b.hold_symbols, 1);
 }
 
+// Epic W (#2117): Connectivity › Wi-Fi. Off unless set; kept across a reboot.
+TEST(Prefs, WifiSwitchDefaultsOffAndIsKept) {
+  GuiPrefs p;
+  EXPECT_EQ(p.wifi_on, 0);
+  p.wifi_on = 1;
+  RoundTripStream s;
+  ASSERT_TRUE(p.saveSerial(s));
+  s.rewind();
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.wifi_on, 1);
+}
+
+TEST(Prefs, WifiSwitchMissingFromAnOlderFileStaysOff) {
+  // Negative: a file from before #2117 has no "wifi" key; Wi-Fi must not start.
+  RoundTripStream s;
+  s.setText("{theme:2}");
+  GuiPrefs p;
+  ASSERT_TRUE(p.loadSerial(s));
+  EXPECT_EQ(p.wifi_on, 0);
+}
+
 TEST(Prefs, MissingKeysKeepDefaults) {
   RoundTripStream s;
   s.setText("{theme:2}");  // ConfigSerializer keys are unquoted

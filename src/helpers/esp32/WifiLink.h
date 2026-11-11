@@ -5,6 +5,7 @@
 // helpers/WifiLifecycle.h; this gathers the inputs and does what it returns.
 #if defined(ESP32) && defined(OFFBAND_WIFI_LINK)
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include <helpers/WifiLifecycle.h>
@@ -34,6 +35,11 @@ public:
 
   WifiState state() const { return _life.state; }
   WifiOffReason offReason() const { return _life.reason; }
+
+  // For Settings › Connectivity (#2117). The network's name; never the password.
+  const char* ssid() const { return _ssid; }
+  // "10.0.0.42:5000" while up; false and empty otherwise.
+  bool address(char* out, size_t n) const;
 
 private:
   void perform(WifiAction action, uint32_t now_ms);
