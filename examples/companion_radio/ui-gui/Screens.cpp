@@ -20,6 +20,56 @@ extern "C" const lv_img_dsc_t ob_logo_64;   // the Offband mark (boot and lock)
 
 namespace {
 
+#ifdef OFFBAND_GUI_PERF
+// #2168: where a rebuild's time goes, one log line per rebuild. rebuild()
+// laps its phases; the list builders add their item count and the time of
+// their item loop and of the layout they force. All in ms (lv_tick).
+struct RebuildSpans {
+  uint32_t t0, mark;
+  uint32_t clean = 0, status = 0, body = 0, tabs = 0, focus = 0;
+  uint32_t items = 0, item_loop = 0, layout = 0;
+  void lap(uint32_t* into) {
+    const uint32_t now = lv_tick_get();
+    *into += now - mark;
+    mark = now;
+  }
+};
+RebuildSpans* s_rb = nullptr;   // the rebuild in progress, for the builders
+
+struct RebuildLog {
+  RebuildSpans s;
+  int detail;
+  explicit RebuildLog(int d) : detail(d) {
+    s.t0 = s.mark = lv_tick_get();
+    s_rb = &s;
+  }
+  ~RebuildLog() {
+    s_rb = nullptr;
+    mesh_log_line(MLOG_BOOT,
+                  "[gui] rebuild %d: total=%lu clean=%lu status=%lu body=%lu tabs=%lu focus=%lu items=%lu "
+                  "item_loop=%lu layout=%lu\n",
+                  detail, (unsigned long)lv_tick_elaps(s.t0), (unsigned long)s.clean, (unsigned long)s.status,
+                  (unsigned long)s.body, (unsigned long)s.tabs, (unsigned long)s.focus, (unsigned long)s.items,
+                  (unsigned long)s.item_loop, (unsigned long)s.layout);
+  }
+};
+  #define RB_LAP(field) \
+    do {                \
+      if (s_rb) s_rb->lap(&s_rb->field); \
+    } while (0)
+  #define RB_ADD(field, v) \
+    do {                   \
+      if (s_rb) s_rb->field += (v); \
+    } while (0)
+#else
+  #define RB_LAP(field) \
+    do {                \
+    } while (0)
+  #define RB_ADD(field, v) \
+    do {                   \
+    } while (0)
+#endif
+
 const char* const kByButton = byButton();
 
 // E-paper keeps the lock screen on the glass while the panel sleeps, and
@@ -309,6 +359,11 @@ void GuiShell::focusable(lv_obj_t* o) {
 
 void GuiShell::rebuild() {
   SlowStep slow("rebuild tab", _searching ? 10 + int(_tab) : _composing ? 20 + int(_tab) : int(_tab));
+#ifdef OFFBAND_GUI_PERF
+  // The same detail as the slow line, plus 100 for an open conversation.
+  RebuildLog rb_log((_searching ? 10 + int(_tab) : _composing ? 20 + int(_tab) : int(_tab)) +
+                    (_tab == Tab::Chat && _thread >= 0 && !_composing ? 100 : 0));
+#endif
   lv_obj_t* scr = lv_scr_act();
   closeSheet();   // it lives on the top layer, outside the rebuilt screen
   closeSetSheet();
@@ -316,6 +371,7 @@ void GuiShell::rebuild() {
   _set_body = nullptr;
   lv_group_remove_all_objs(_group);
   lv_obj_clean(scr);
+  RB_LAP(clean);
   lv_obj_set_style_bg_color(scr, c(_t.bg), 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   _name = _key = _advert = _advert_label = nullptr;
@@ -340,6 +396,7 @@ void GuiShell::rebuild() {
   if (_locked) {
     _status.closePopover();
     buildLock(scr);
+    RB_LAP(body);
     return;
   }
   // Compose, Name, login and search take the whole screen below the status
@@ -351,6 +408,7 @@ void GuiShell::rebuild() {
                           (_searching && !_detail && _tab == Tab::Nodes) || adding_channel;
   if (own_screen) {
     _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
+    RB_LAP(status);
     for (auto& t : _tab_obj) t = nullptr;
     lv_obj_t* h = host(scr);
     if (_composing) buildCompose(h);
@@ -358,7 +416,9 @@ void GuiShell::rebuild() {
     else if (_set_text && _tab == Tab::Setup) buildSetText(h);   // Node › Name, typed
     else if (_login && detailTab()) buildLogin(h);               // the login sheet, over a node's detail
     else buildSearch(h);                                         // Nodes search (ObScreen: no tab bar)
+    RB_LAP(body);
     if (landscape()) buildTabs(scr);
+    RB_LAP(tabs);
     return;
   }
   _msg_list = _jump_newest = nullptr;
@@ -370,6 +430,7 @@ void GuiShell::rebuild() {
   _node_shown = 0;
   if (_tab == Tab::Chat) _shown_rev = _model->store().revision();
   _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
+  RB_LAP(status);
   // Radio takes the tab bar's place for its pinned Save (mockup 2). Class B
   // has no tab bar: the rail stays and Radio keeps the content area.
   const bool full = fullScreenSetup() && !landscape();
@@ -383,13 +444,16 @@ void GuiShell::rebuild() {
   else if (_tab == Tab::Map) buildRadar(content);
   else if (_tab == Tab::Setup) buildSetup(content);
   else buildPlaceholder(content);
+  RB_LAP(body);
   if (!full) buildTabs(scr);
+  RB_LAP(tabs);
 
   // Back on the list, the row that was open (or focused) keeps the focus.
   if (_focus_row) {
     lv_group_focus_obj(_focus_row);
     lv_obj_scroll_to_view(_focus_row, LV_ANIM_OFF);
   }
+  RB_LAP(focus);
 }
 
 void GuiShell::buildHome(lv_obj_t* content) {
@@ -944,6 +1008,8 @@ void GuiShell::buildChats(lv_obj_t* content) {
   lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
 
   char preview[96];
+  const uint32_t rb_loop = lv_tick_get();
+  RB_ADD(items, n);
   for (size_t i = 0; i < n; i++) {
     const int t = order[i];
     const Thread* th = s.threadAt(t);
@@ -1000,6 +1066,8 @@ void GuiShell::buildChats(lv_obj_t* content) {
         },
         LV_EVENT_CLICKED, this);
   }
+  RB_ADD(item_loop, lv_tick_elaps(rb_loop));
+  (void)rb_loop;
 }
 
 void GuiShell::buildConversation(lv_obj_t* content) {
@@ -1071,6 +1139,8 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   // Messages & alerts › Jump to oldest unread: where the reading starts.
   const int first_unread = _jump_unread ? (_jump_unread >= n ? 0 : int(n - _jump_unread)) : -1;
   lv_obj_t* jump_to = nullptr;
+  const uint32_t rb_loop = lv_tick_get();
+  RB_ADD(items, n);
   for (size_t i = 0; i < n; i++) {
     const MsgRecord* m = s.msg(seqs[i]);
     if (!m) continue;
@@ -1147,6 +1217,8 @@ void GuiShell::buildConversation(lv_obj_t* content) {
     userText(txt, m->text, m->text_len);
     wrapAt(txt, max_w - 16);   // max_width alone clips a long message to one line (LabelWrap.h)
   }
+  RB_ADD(item_loop, lv_tick_elaps(rb_loop));
+  (void)rb_loop;
   // Resting on the compose bar while it fits, and the whole history in reach
   // once it doesn't (BottomStack.h: bottom alignment alone left an
   // overflowing thread unscrollable, #2113 bench).
@@ -1192,12 +1264,15 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   // At the newest, it follows: the newest message shows. Scrolled up into
   // history, a redraw keeps the reader where they were (Epic D gate). On
   // opening, Jump to oldest unread places that message at the top.
+  const uint32_t rb_layout = lv_tick_get();
   bottomStack(_msg_list);   // lays out the whole screen, the bar included
   if (_keep_scroll >= 0) lv_obj_scroll_to_y(_msg_list, _keep_scroll, LV_ANIM_OFF);
   else if (jump_to) lv_obj_scroll_to_y(_msg_list, lv_obj_get_y(jump_to) - 6, LV_ANIM_OFF);
   else lv_obj_scroll_to_y(_msg_list, LV_COORD_MAX, LV_ANIM_OFF);
   _keep_scroll = -1;
   _jump_unread = 0;   // only on opening
+  RB_ADD(layout, lv_tick_elaps(rb_layout));
+  (void)rb_layout;
 
   // Scrolled up into the history: one tap back to the newest message (owner,
   // #2113 B6 bench). It floats over the list's foot, out of the column.
@@ -1209,7 +1284,10 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   lv_obj_set_style_bg_color(_jump_newest, c(_t.sig), 0);
   lv_obj_set_ext_click_area(_jump_newest, 6);
   lv_obj_center(label(_jump_newest, FontRole::BodySmall, _t.sigInk, "Newest"));
+  const uint32_t rb_layout2 = lv_tick_get();
   lv_obj_update_layout(content);
+  RB_ADD(layout, lv_tick_elaps(rb_layout2));
+  (void)rb_layout2;
   lv_obj_align_to(_jump_newest, _msg_list, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
   lv_obj_add_event_cb(
       _jump_newest,

@@ -129,6 +129,12 @@ void GuiPanel::push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
     // GxEPD2 widens the window to the controller's 8-pixel addressing.
     s_epd.displayWindow(uint16_t(x1), uint16_t(y1), uint16_t(x2 - x1 + 1), uint16_t(y2 - y1 + 1));
     noteRefresh("partial refresh", millis() - t0);
+#ifdef OFFBAND_EINK_TIMING
+    // #2168: whether a smaller window refreshes faster on this panel. The
+    // window as asked; GxEPD2 widens x to the controller's 8-pixel steps.
+    mesh_log_line(MLOG_BOOT, "[gui] eink: partial window %dx%d at %d,%d\n", int(x2 - x1 + 1), int(y2 - y1 + 1),
+                  int(x1), int(y1));
+#endif
   }
 }
 
