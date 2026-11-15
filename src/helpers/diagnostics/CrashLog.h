@@ -172,6 +172,19 @@ void crashLogDump();
 // reads see nothing prior. CLI / settings command on demand.
 void crashLogClear();
 
+// #2165: read access for the TF-card boot record, which writes these to the
+// card so a reboot in the field is kept for reading at home.
+//
+// The previous boot's ring as crashLogBegin() captured it, oldest byte first.
+// Returns 0 when nothing survived: a power loss, a brown-out, a cold start, or
+// a host build. *data is set only when the return is non-zero.
+size_t crashLogPreviousBoot(const char** data);
+// This boot's ring so far, oldest byte first, copied into `out`. Returns the
+// bytes copied, at most `cap`.
+size_t crashLogReadCurrent(char* out, size_t cap);
+// The reset reason of this boot, as the [boot] line prints it.
+int crashLogResetCode();
+
 // How long after boot the deferred re-dump becomes eligible. The delay exists
 // so a host that WAS attached through the reset has time to re-enumerate and
 // settle before the dump lands.
