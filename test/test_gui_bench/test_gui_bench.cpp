@@ -219,11 +219,34 @@ uint32_t g_flushes = 0;
 
 void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
   const uint64_t t0 = nowUs();
+#ifdef GUI_OPT_PACKED_FLUSH
+  // #2168 prototype: straight into the 1-bit buffer, a byte at a time where
+  // the row allows, no call per pixel (rotation 0, the portrait layout).
+  for (lv_coord_t y = area->y1; y <= area->y2; y++) {
+    uint8_t* row = g_epd->buf + uint32_t(y) * (240 / 8);
+    lv_coord_t x = area->x1;
+    while (x <= area->x2) {
+      if ((x & 7) == 0 && x + 7 <= area->x2) {
+        uint8_t b = 0;
+        for (int k = 0; k < 8; k++) b = uint8_t((b << 1) | (einkInk(lv_color_brightness(px[k])) ? 0 : 1));
+        row[x >> 3] = b;
+        px += 8;
+        x += 8;
+      } else {
+        const uint8_t bit = uint8_t(1 << (7 - (x & 7)));
+        if (einkInk(lv_color_brightness(*px++))) row[x >> 3] &= uint8_t(~bit);
+        else row[x >> 3] |= bit;
+        x++;
+      }
+    }
+  }
+#else
   for (lv_coord_t y = area->y1; y <= area->y2; y++) {
     for (lv_coord_t x = area->x1; x <= area->x2; x++) {
       g_epd->drawPixel(x, y, einkInk(lv_color_brightness(*px++)) ? 0 : 1);
     }
   }
+#endif
   g_flush_px += uint32_t(area->x2 - area->x1 + 1) * uint32_t(area->y2 - area->y1 + 1);
   g_flushes++;
   g_pacer.mark(area->x1, area->y1, area->x2, area->y2);
@@ -547,6 +570,7 @@ TEST_F(Bench, ScreensAsTheDeviceSawThem) {
 struct EventResult {
   bool rebuilt;
   uint64_t handle_us;
+  uint64_t created = 0, measures = 0, layouts = 0;
   Frame frame;
   uint32_t rev_before, rev_after;
 };
@@ -558,9 +582,13 @@ EventResult runEvent(void (*ev)(FakeModel&)) {
   r.rev_before = g_model->msgs.revision();
   ev(*g_model);
   r.rev_after = g_model->msgs.revision();
+  resetCounters();
   const uint64_t t0 = nowUs();
   g_shell->updateChats();
   r.handle_us = nowUs() - t0;
+  r.created = g_ctr[C_CREATE].calls;
+  r.measures = g_ctr[C_TXT_SIZE].calls;
+  r.layouts = g_ctr[C_UPDATE_LAYOUT].calls;
   r.rebuilt = screenRebuilt();
   pump(2);
   r.frame = drawNow();
@@ -612,6 +640,82 @@ void evIncomingLong(FakeModel& m) {
 }
 void evFailed(FakeModel& m) { m.msgs.setDelivery(g_own_seq, Delivery::Failed); }
 
+// Home: where each cell sits, so a refresh window in a device capture can be
+// matched to the cell that changed.
+TEST_F(Bench, HomeCellPositions) {
+  start(2, 5, 40, 41);
+  g_shell->showTab(Tab::Home);
+  HomeData d{};
+  snprintf(d.name, sizeof d.name, "Strycher-TDP");
+  snprintf(d.key, sizeof d.key, "A1B2 C3D4");
+  const char* names[6] = {"radio", "heard", "unread", "gps", "battery", "airtime"};
+  snprintf(d.cells[0].value, 16, "910.525");
+  snprintf(d.cells[0].sub, 48, "SF7 BW62.5 CR5");
+  snprintf(d.cells[1].value, 16, "12");
+  snprintf(d.cells[1].sub, 48, "8 rpt 1 room 3 chat");
+  snprintf(d.cells[2].value, 16, "0");
+  snprintf(d.cells[2].sub, 48, "all read");
+  snprintf(d.cells[3].value, 16, "3D");
+  snprintf(d.cells[3].sub, 48, "9 sats");
+  snprintf(d.cells[4].value, 16, "87%%");
+  snprintf(d.cells[4].sub, 48, "4.05 V");
+  snprintf(d.cells[5].value, 16, "0.4%%");
+  snprintf(d.cells[5].sub, 48, "tx, last hour");
+  g_shell->updateHome(d);
+  pump(3);
+  drawNow();
+  for (int i = 0; i < 6; i++) {
+    lv_area_t v, s;
+    lv_obj_get_coords(g_shell->_value[i], &v);
+    lv_obj_get_coords(g_shell->_sub[i], &s);
+    REPORT("homecell|%s|value %d,%d-%d,%d|sub %d,%d-%d,%d\n", names[i], v.x1, v.y1, v.x2, v.y2, s.x1, s.y1, s.x2, s.y2);
+  }
+  // One cell's text changes, as each second's updateHome may: the window.
+  for (int i = 0; i < 6; i++) {
+    HomeData e = d;
+    snprintf(e.cells[i].sub, 48, "%s changed", names[i]);
+    g_shell->updateHome(e);
+    pump(3);
+    const Frame f = drawNow();
+    REPORT("homecell|%s sub changes|window=%dx%d at %d,%d\n", names[i], f.dirty.x2 - f.dirty.x1 + 1,
+           f.dirty.y2 - f.dirty.y1 + 1, f.dirty.x1, f.dirty.y1);
+    g_shell->updateHome(d);
+    pump(3);
+    drawNow();
+  }
+}
+
+#ifdef GUI_OPT_LAZY
+// C: the newest messages on opening, the older ones as the reader reaches the
+// top, without the view jumping, until all 40 are there.
+TEST_F(Bench, LazyLoadsOlderInPlace) {
+  start(2, 40, 60, 41);
+  g_shell->showTab(Tab::Chat);
+  g_shell->openThread(0);
+  pump(3);
+  drawNow();
+  lv_obj_t* list = g_shell->_msg_list;
+  ASSERT_NE(list, nullptr);
+  REPORT("lazy|open|rows=%u\n", unsigned(lv_obj_get_child_cnt(list)));
+  EXPECT_EQ(lv_obj_get_child_cnt(list), 12u);
+  for (int step = 0; step < 4; step++) {
+    // The reader reaches the top: the oldest built row sits at the list's
+    // top edge. Loading the older ones above must leave it right there.
+    lv_obj_t* top = lv_obj_get_child(list, 0);
+    const uint32_t before = lv_obj_get_child_cnt(list);
+    const lv_coord_t edge = list->coords.y1 + lv_obj_get_style_pad_top(list, LV_PART_MAIN);
+    lv_obj_scroll_to_y(list, 0, LV_ANIM_OFF);   // sends SCROLL_END, as a drag's end does
+    lv_obj_update_layout(list);
+    lv_area_t a1;
+    lv_obj_get_coords(top, &a1);
+    REPORT("lazy|scroll to top %d|rows %u -> %u|the old top row is %d px from where the reader left it\n", step,
+           unsigned(before), unsigned(lv_obj_get_child_cnt(list)), int(a1.y1 - edge));
+    EXPECT_EQ(a1.y1, edge);
+  }
+  EXPECT_EQ(lv_obj_get_child_cnt(list), 40u);
+}
+#endif
+
 uint64_t frameHash();
 
 TEST_F(Bench, UpdateMatchesRebuild) {
@@ -638,8 +742,10 @@ TEST_F(Bench, UpdateMatchesRebuild) {
     drawNow();
     const uint64_t rebuilt = frameHash();
     const EinkArea& a = r.frame.dirty;
-    REPORT("update|%s|rebuilt=%d|handle_us=%llu|window=%dx%d at %d,%d|same_as_rebuild=%d\n", st.what,
-           int(r.rebuilt), (unsigned long long)r.handle_us, a.empty() ? 0 : a.x2 - a.x1 + 1,
+    REPORT("update|%s|rebuilt=%d|handle_us=%llu|created=%llu measures=%llu layouts=%llu|window=%dx%d at %d,%d|"
+           "same_as_rebuild=%d\n",
+           st.what, int(r.rebuilt), (unsigned long long)r.handle_us, (unsigned long long)r.created,
+           (unsigned long long)r.measures, (unsigned long long)r.layouts, a.empty() ? 0 : a.x2 - a.x1 + 1,
            a.empty() ? 0 : a.y2 - a.y1 + 1, a.x1, a.y1, int(updated == rebuilt));
     // A thread lays out once, compose bar included, before it scrolls
     // (#2231), so an update and a rebuild land on the same frame.

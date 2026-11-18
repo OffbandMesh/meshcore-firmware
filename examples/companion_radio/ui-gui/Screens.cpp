@@ -207,6 +207,9 @@ void GuiShell::later(void (*fn)(GuiShell*)) {
 void GuiShell::openThread(int thread) {
   _thread = thread;
   _jump_unread = 0;
+#ifdef GUI_OPT_LAZY
+  _lazy_rows = 0;   // a thread opens on its newest messages
+#endif
   if (thread >= 0) {
     _focus_thread = thread;
     // Before threadOpened marks it read: how many to jump back over.
@@ -851,14 +854,40 @@ void GuiShell::updateHome(const HomeData& d) {
   if (_locked || _tab != Tab::Home || !_name) return;
   // LVGL redraws a label only when its text actually changes.
   auto set = [](lv_obj_t* l, const char* s) {
-    if (strcmp(lv_label_get_text(l), s) != 0) lv_label_set_text(l, s);
+    if (strcmp(lv_label_get_text(l), s) != 0) {
+      lv_label_set_text(l, s);
+      return true;
+    }
+    return false;
   };
   set(_name, d.name);
   set(_key, d.key);
+#ifdef OFFBAND_GUI_PERF
+  // #2168: Home refreshed a cell row every ~2 s on the bench. Which cells
+  // change, counted and named at most every 30 s.
+  static uint16_t s_changes[12] = {};
+  static uint32_t s_since = 0;
+  for (int i = 0; i < 6; i++) {
+    if (set(_value[i], d.cells[i].value)) s_changes[2 * i]++;
+    if (set(_sub[i], d.cells[i].sub)) s_changes[2 * i + 1]++;
+  }
+  if (lv_tick_elaps(s_since) >= 30000) {
+    static const char* const kField[12] = {"radio", "radio.sub", "heard", "heard.sub", "unread", "unread.sub",
+                                           "gps",   "gps.sub",   "batt",  "batt.sub",  "air",    "air.sub"};
+    char line[160];
+    size_t k = 0;
+    for (int i = 0; i < 12 && k < sizeof line - 24; i++)
+      if (s_changes[i]) k += size_t(snprintf(line + k, sizeof line - k, " %s=%u", kField[i], unsigned(s_changes[i])));
+    if (k) mesh_log_line(MLOG_BOOT, "[gui] home changes in 30 s:%s\n", line);
+    memset(s_changes, 0, sizeof s_changes);
+    s_since = lv_tick_get();
+  }
+#else
   for (int i = 0; i < 6; i++) {
     set(_value[i], d.cells[i].value);
     set(_sub[i], d.cells[i].sub);
   }
+#endif
   _home_sensors = d.sensors;
   if (_cell_name[5]) set(_cell_name[5], d.sensors ? "SENSORS" : kCellName[5]);
 }
@@ -1158,7 +1187,20 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   _route_shown[0] = 0;
   _model->routeMeta(_thread, _route_shown, sizeof _route_shown);
 #endif
-  for (size_t i = 0; i < n; i++) {
+  size_t from = 0;
+#ifdef GUI_OPT_LAZY
+  {
+    // The newest kLazyFirst, or as many as a redraw had, or back to the
+    // oldest unread when the thread opens there.
+    size_t want = kLazyFirst > _lazy_rows ? kLazyFirst : _lazy_rows;
+    if (first_unread >= 0 && n - size_t(first_unread) > want) want = n - size_t(first_unread);
+    from = n > want ? n - want : 0;
+    _lazy_quiet = false;   // a fresh list: an update that gave up left it set
+    _lazy_rows = uint8_t(n - from);
+    _lazy_first_seq = n ? seqs[from] : 0;
+  }
+#endif
+  for (size_t i = from; i < n; i++) {
     lv_obj_t* wrap = messageRow(_msg_list, seqs[i], channel, th, zone, max_w);
     if (!wrap) continue;
     if (int(i) == first_unread) jump_to = wrap;
@@ -1352,7 +1394,14 @@ void GuiShell::buildConversationTail(lv_obj_t* content, lv_obj_t* jump_to) {
       },
       LV_EVENT_CLICKED, this);
   lv_obj_add_event_cb(
-      _msg_list, [](lv_event_t* e) { static_cast<GuiShell*>(lv_event_get_user_data(e))->showJumpNewest(); },
+      _msg_list,
+      [](lv_event_t* e) {
+        GuiShell* g = static_cast<GuiShell*>(lv_event_get_user_data(e));
+#ifdef GUI_OPT_LAZY
+        g->loadOlder();
+#endif
+        g->showJumpNewest();
+      },
       LV_EVENT_SCROLL_END, this);
   showJumpNewest();
 }
@@ -1939,12 +1988,21 @@ bool GuiShell::conversationInPlace() {
   route[0] = 0;
   _model->routeMeta(_thread, route, sizeof route);
   if (strcmp(route, _route_shown) != 0) return false;
-  uint32_t seqs[kRowsMax];
-  const size_t n = s.threadMessages(_thread, seqs, kRowsMax);
-  if (n == 0) return false;
-  size_t d = 0;   // rows that left the top
-  while (d < _rows && _row_seq[d] != seqs[0]) d++;
-  if (d == _rows) return false;
+  uint32_t all[kRowsMax];
+  const size_t n_all = s.threadMessages(_thread, all, kRowsMax);
+  if (n_all == 0) return false;
+  // The rows shown are the newest messages from `j` on (all of them, unless
+  // older ones are still unbuilt, GUI_OPT_LAZY).
+  size_t j = 0;
+  while (j < n_all && all[j] != _row_seq[0]) j++;
+  size_t d = 0;   // shown rows that left the top of the 40
+  if (j == n_all) {
+    j = 0;
+    while (d < _rows && _row_seq[d] != all[0]) d++;
+    if (d == _rows) return false;
+  }
+  const uint32_t* seqs = all + j;
+  const size_t n = n_all - j;
   const size_t kept = _rows - d;
   if (kept > n) return false;
   for (size_t i = 0; i < kept; i++)
@@ -1961,6 +2019,9 @@ bool GuiShell::conversationInPlace() {
   const int zone = _model->zone();
   const int16_t max_w = (_lay.content_w - 16) * 88 / 100;
   const lv_coord_t keep = readingHistory(_msg_list) ? lv_obj_get_scroll_y(_msg_list) : -1;
+#ifdef GUI_OPT_LAZY
+  _lazy_quiet = true;   // cleared below; a failed step returns into a rebuild
+#endif
   for (size_t i = 0; i < d; i++) lv_obj_del(lv_obj_get_child(_msg_list, 0));
   for (size_t i = 0; i < kept; i++) {
     if (sig[i] == _row_sig[d + i]) continue;
@@ -1977,11 +2038,66 @@ bool GuiShell::conversationInPlace() {
     _row_sig[i] = sig[i];
   }
   _rows = uint8_t(n);
+#ifdef GUI_OPT_LAZY
+  _lazy_rows = _rows;
+  _lazy_first_seq = _row_seq[0];
+#endif
   // As a rebuild leaves it: the reader's place kept, else the newest showing.
   bottomStack(_msg_list);
   lv_obj_scroll_to_y(_msg_list, keep >= 0 ? keep : LV_COORD_MAX, LV_ANIM_OFF);
+#ifdef GUI_OPT_LAZY
+  _lazy_quiet = false;
+#endif
   showJumpNewest();
   return true;
+}
+#endif
+
+#ifdef GUI_OPT_LAZY
+// Scrolled to the top with older messages unbuilt: the next kLazyChunk go in
+// above, and the view stays on the message it showed.
+void GuiShell::loadOlder() {
+  if (!_msg_list || _thread < 0 || _composing || _lazy_quiet) return;
+  struct Quiet {
+    bool& q;
+    explicit Quiet(bool& b) : q(b) { q = true; }
+    ~Quiet() { q = false; }
+  } quiet(_lazy_quiet);
+  if (lv_obj_get_scroll_top(_msg_list) > kReadingHistoryPx) return;
+  const MsgStore& s = _model->store();
+  const Thread* th = s.threadAt(_thread);
+  if (!th) return;
+  uint32_t seqs[40];
+  const size_t n = s.threadMessages(_thread, seqs, 40);
+  size_t f = 0;
+  while (f < n && seqs[f] != _lazy_first_seq) f++;
+  if (f == n || f == 0) return;   // nothing older, or the first row is gone (an update rebuilds)
+  const size_t add = f < kLazyChunk ? f : kLazyChunk;
+  const bool channel = ThreadKind(th->kind) == ThreadKind::Channel;
+  const int zone = _model->zone();
+  const int16_t max_w = (_lay.content_w - 16) * 88 / 100;
+  lv_obj_t* anchor = lv_obj_get_child(_msg_list, 0);
+  const lv_coord_t before = anchor ? anchor->coords.y1 : 0;
+  for (size_t i = 0; i < add; i++) {
+    lv_obj_t* row = messageRow(_msg_list, seqs[f - add + i], channel, th, zone, max_w);
+    if (!row) return;
+    lv_obj_move_to_index(row, int32_t(i));
+  }
+  bottomStack(_msg_list);
+  if (anchor) lv_obj_scroll_to_y(_msg_list, lv_obj_get_scroll_y(_msg_list) + (anchor->coords.y1 - before), LV_ANIM_OFF);
+#ifdef GUI_OPT_INPLACE
+  if (_rows + add <= kRowsMax) {
+    memmove(_row_seq + add, _row_seq, _rows * sizeof _row_seq[0]);
+    memmove(_row_sig + add, _row_sig, _rows * sizeof _row_sig[0]);
+    for (size_t i = 0; i < add; i++) {
+      _row_seq[i] = seqs[f - add + i];
+      _row_sig[i] = rowSig(seqs[f - add + i]);
+    }
+    _rows = uint8_t(_rows + add);
+  }
+#endif
+  _lazy_rows = uint8_t(_lazy_rows + add);
+  _lazy_first_seq = seqs[f - add];
 }
 #endif
 
