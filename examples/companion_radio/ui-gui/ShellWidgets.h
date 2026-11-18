@@ -9,6 +9,7 @@
 
 #include <MeshLog.h>
 #include <helpers/gui/GuiViews.h>
+#include <helpers/gui/LabelWrap.h>
 #include <helpers/gui/hw/GuiFonts.h>
 
 namespace shell {
@@ -63,6 +64,27 @@ inline void userText(lv_obj_t* l, const char* s, size_t len) {
   lv_label_set_text(l, buf);
 }
 inline void userText(lv_obj_t* l, const char* s) { userText(l, s, strlen(s)); }
+
+// userText() into a one-line label, sized from one measure of the text: a
+// label with a fixed size is never asked its size during layout (#2168).
+// Call after the label's font is set.
+inline void lineUserText(lv_obj_t* l, const char* s) {
+  static char buf[offband::gui::kMsgTextMax * 2 + 1];
+  offband::gui::displayText(s, strlen(s), buf, sizeof buf);
+  lv_point_t sz;
+  lv_txt_get_size(&sz, buf, lv_obj_get_style_text_font(l, LV_PART_MAIN),
+                  lv_obj_get_style_text_letter_space(l, LV_PART_MAIN),
+                  lv_obj_get_style_text_line_space(l, LV_PART_MAIN), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_obj_set_size(l, sz.x, sz.y);
+  lv_label_set_text(l, buf);
+}
+
+// userText() into a label that wraps at max_w (LabelWrap.h wrapText).
+inline void wrapUserText(lv_obj_t* l, const char* s, size_t len, lv_coord_t max_w) {
+  static char buf[offband::gui::kMsgTextMax * 2 + 1];
+  offband::gui::displayText(s, len, buf, sizeof buf);
+  offband::gui::wrapText(l, buf, max_w);
+}
 
 // A label held to one line, cut with "…". LVGL only cuts a label whose
 // height is fixed; with a content height it wraps instead (bench, #1501).

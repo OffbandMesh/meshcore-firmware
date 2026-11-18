@@ -351,6 +351,12 @@ void GuiShell::resetNodes() {
 // Focus is drawn as a 2 px signal outline, the same on every item.
 void GuiShell::focusable(lv_obj_t* o) {
   lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+#ifdef GUI_OPT_NO_CLICK_FOCUS
+  // #2168 prototype: a finger doesn't move the focus outline (keys and USR
+  // still do). On e-paper the outline moving at the press was a refresh of
+  // its own before the tap's screen came.
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+#endif
   lv_obj_set_style_outline_color(o, c(_t.sig), LV_STATE_FOCUSED);
   lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUSED);
   lv_obj_set_style_outline_pad(o, -2, LV_STATE_FOCUSED);
@@ -593,7 +599,13 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
             s->rebuild();
           });
         },
+#ifdef GUI_OPT_TAB_ON_PRESS
+        // #2168 prototype: a tab switches when the finger lands, not when it
+        // lifts (about 200 ms later on the bench). A tab can't be dragged.
+        LV_EVENT_PRESSED, this);
+#else
         LV_EVENT_CLICKED, this);
+#endif
   }
   if (active && !(_composing || _set_text || _login || _searching)) lv_group_focus_obj(active);
 }
@@ -1141,11 +1153,36 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   lv_obj_t* jump_to = nullptr;
   const uint32_t rb_loop = lv_tick_get();
   RB_ADD(items, n);
+#ifdef GUI_OPT_INPLACE
+  _rows = 0;
+  _route_shown[0] = 0;
+  _model->routeMeta(_thread, _route_shown, sizeof _route_shown);
+#endif
   for (size_t i = 0; i < n; i++) {
-    const MsgRecord* m = s.msg(seqs[i]);
-    if (!m) continue;
+    lv_obj_t* wrap = messageRow(_msg_list, seqs[i], channel, th, zone, max_w);
+    if (!wrap) continue;
+    if (int(i) == first_unread) jump_to = wrap;
+#ifdef GUI_OPT_INPLACE
+    _row_seq[_rows] = seqs[i];
+    _row_sig[_rows] = rowSig(seqs[i]);
+    _rows++;
+#endif
+  }
+  RB_ADD(item_loop, lv_tick_elaps(rb_loop));
+  (void)rb_loop;
+  buildConversationTail(content, jump_to);
+}
+
+// One message: its meta line and its bubble, appended to `list`. Null if the
+// store no longer holds it.
+lv_obj_t* GuiShell::messageRow(lv_obj_t* list, uint32_t seq, bool channel, const Thread* th, int zone,
+                               int16_t max_w) {
+  const MsgStore& s = _model->store();
+  {
+    const MsgRecord* m = s.msg(seq);
+    if (!m) return nullptr;
     const bool own = m->own != 0;
-    lv_obj_t* wrap = box(_msg_list, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t* wrap = box(list, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_START, own ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
                           own ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
@@ -1153,14 +1190,23 @@ void GuiShell::buildConversation(lv_obj_t* content) {
 
     char when[12], meta[48], line_text[96];
     formatClock(zone, m->time, when, sizeof when, _model->guiPrefs().clock_12h);
-    if (int(i) == first_unread) jump_to = wrap;
-    if (own) deliveryMeta(*m, channel, _model->dmAttempt(seqs[i]), kDmAttempts, meta, sizeof meta);
+    if (own) deliveryMeta(*m, channel, _model->dmAttempt(seq), kDmAttempts, meta, sizeof meta);
     else incomingMeta(m->hops, meta, sizeof meta);
     const char* from = own ? "You" : (channel || ThreadKind(th->kind) == ThreadKind::Room) ? m->sender : th->name;
     metaLine(from, when, meta, line_text, sizeof line_text);
+#ifdef GUI_OPT_LABEL_ORDER
+    // The color before the text: a style set after it measures the text again.
+    lv_obj_t* ml = label(wrap, FontRole::Label, own && Delivery(m->delivery) == Delivery::Failed ? _t.bad : _t.dim);
+  #ifdef GUI_OPT_FIXED_LABEL
+    lineUserText(ml, line_text);
+  #else
+    userText(ml, line_text);
+  #endif
+#else
     lv_obj_t* ml = label(wrap, FontRole::Label, _t.dim);
     userText(ml, line_text);
     if (own && Delivery(m->delivery) == Delivery::Failed) lv_obj_set_style_text_color(ml, c(_t.bad), 0);
+#endif
 
     // The bubble. Modern: filled, rounded, with a squared corner as the tail
     // (LVGL draws one radius for all four corners). Classic: a square box.
@@ -1204,7 +1250,7 @@ void GuiShell::buildConversation(lv_obj_t* content) {
     // A DM that wasn't delivered: hold the bubble to send it again (mockup 6).
     if (failed) {
       lv_obj_add_flag(bub, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_set_user_data(bub, reinterpret_cast<void*>(uintptr_t(seqs[i])));
+      lv_obj_set_user_data(bub, reinterpret_cast<void*>(uintptr_t(seq)));
       lv_obj_add_event_cb(
           bub,
           [](lv_event_t* e) {
@@ -1214,11 +1260,18 @@ void GuiShell::buildConversation(lv_obj_t* content) {
           LV_EVENT_LONG_PRESSED, this);
     }
     lv_obj_t* txt = label(bub, FontRole::BodySmall, ink);
+    // max_width alone clips a long message to one line (LabelWrap.h).
+#if defined(GUI_OPT_LABEL_ORDER) || defined(GUI_OPT_FIXED_LABEL)
+    wrapUserText(txt, m->text, m->text_len, max_w - 16);
+#else
     userText(txt, m->text, m->text_len);
-    wrapAt(txt, max_w - 16);   // max_width alone clips a long message to one line (LabelWrap.h)
+    wrapAt(txt, max_w - 16);
+#endif
+    return wrap;
   }
-  RB_ADD(item_loop, lv_tick_elaps(rb_loop));
-  (void)rb_loop;
+}
+
+void GuiShell::buildConversationTail(lv_obj_t* content, lv_obj_t* jump_to) {
   // Resting on the compose bar while it fits, and the whole history in reach
   // once it doesn't (BottomStack.h: bottom alignment alone left an
   // overflowing thread unscrollable, #2113 bench).
@@ -1864,6 +1917,74 @@ void GuiShell::refreshDraft() {
   lv_obj_scroll_to_view(_caret, LV_ANIM_OFF);
 }
 
+#ifdef GUI_OPT_INPLACE
+// What a row's look depends on beyond its seq: an incoming message never
+// changes; an own one shows its delivery, echoes and DM attempt.
+uint32_t GuiShell::rowSig(uint32_t seq) {
+  const MsgRecord* m = _model->store().msg(seq);
+  if (!m) return 0;
+  if (!m->own) return 1;
+  return 2u | uint32_t(m->delivery) << 8 | uint32_t(m->echoes) << 16 | uint32_t(_model->dmAttempt(seq)) << 24;
+}
+
+// The open conversation brought up to date without a rebuild: rows gone from
+// the top deleted, changed rows replaced, new ones appended. False when the
+// change is one the rows can't absorb; the caller rebuilds.
+bool GuiShell::conversationInPlace() {
+  if (!_msg_list || _rows == 0 || _composing) return false;
+  const MsgStore& s = _model->store();
+  const Thread* th = s.threadAt(_thread);
+  if (!th) return false;
+  char route[sizeof _route_shown];
+  route[0] = 0;
+  _model->routeMeta(_thread, route, sizeof route);
+  if (strcmp(route, _route_shown) != 0) return false;
+  uint32_t seqs[kRowsMax];
+  const size_t n = s.threadMessages(_thread, seqs, kRowsMax);
+  if (n == 0) return false;
+  size_t d = 0;   // rows that left the top
+  while (d < _rows && _row_seq[d] != seqs[0]) d++;
+  if (d == _rows) return false;
+  const size_t kept = _rows - d;
+  if (kept > n) return false;
+  for (size_t i = 0; i < kept; i++)
+    if (seqs[i] != _row_seq[d + i]) return false;
+  bool changed = d > 0 || n > kept;
+  uint32_t sig[kRowsMax];
+  for (size_t i = 0; i < n; i++) {
+    sig[i] = rowSig(seqs[i]);
+    if (i < kept && sig[i] != _row_sig[d + i]) changed = true;
+  }
+  if (!changed) return true;   // another thread, or a read mark: nothing here moved
+
+  const bool channel = ThreadKind(th->kind) == ThreadKind::Channel;
+  const int zone = _model->zone();
+  const int16_t max_w = (_lay.content_w - 16) * 88 / 100;
+  const lv_coord_t keep = readingHistory(_msg_list) ? lv_obj_get_scroll_y(_msg_list) : -1;
+  for (size_t i = 0; i < d; i++) lv_obj_del(lv_obj_get_child(_msg_list, 0));
+  for (size_t i = 0; i < kept; i++) {
+    if (sig[i] == _row_sig[d + i]) continue;
+    lv_obj_t* old = lv_obj_get_child(_msg_list, int32_t(i));
+    lv_obj_t* row = messageRow(_msg_list, seqs[i], channel, th, zone, max_w);
+    if (!row) return false;
+    lv_obj_move_to_index(row, int32_t(i));
+    lv_obj_del(old);
+  }
+  for (size_t i = kept; i < n; i++)
+    if (!messageRow(_msg_list, seqs[i], channel, th, zone, max_w)) return false;
+  for (size_t i = 0; i < n; i++) {
+    _row_seq[i] = seqs[i];
+    _row_sig[i] = sig[i];
+  }
+  _rows = uint8_t(n);
+  // As a rebuild leaves it: the reader's place kept, else the newest showing.
+  bottomStack(_msg_list);
+  lv_obj_scroll_to_y(_msg_list, keep >= 0 ? keep : LV_COORD_MAX, LV_ANIM_OFF);
+  showJumpNewest();
+  return true;
+}
+#endif
+
 void GuiShell::updateChats() {
   if (_locked || _tab != Tab::Chat) return;
   const MsgStore& s = _model->store();
@@ -1876,6 +1997,12 @@ void GuiShell::updateChats() {
   if (_thread >= 0) {
     const Thread* th = s.threadAt(_thread);
     if (th && th->unread) _model->threadOpened(_thread);
+#ifdef GUI_OPT_INPLACE
+    if (conversationInPlace()) {
+      _shown_rev = s.revision();
+      return;
+    }
+#endif
     // More than a few pixels above the bottom means reading history.
     if (readingHistory(_msg_list)) _keep_scroll = lv_obj_get_scroll_y(_msg_list);
   } else if (lv_obj_t* f = lv_group_get_focused(_group)) {
