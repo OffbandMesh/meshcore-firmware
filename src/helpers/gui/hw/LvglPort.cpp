@@ -336,6 +336,27 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   if (press_edge) s_press_ms = queued ? taken_ms : millis();
   #endif
 #endif
+#ifdef OFFBAND_GUI_PERF
+  // #2168 (E): how long a finger stays down in a tap. A screen change waits
+  // for the lift, so this is the part of a tap's delay no code can see.
+  {
+    static uint32_t s_down_ms = 0;
+    static uint8_t s_ups = 0;
+    const uint32_t t = queued ? taken_ms : millis();
+    if (ok && p.pressed && !s_guard.pressed()) s_down_ms = t;
+    if (ok && !p.pressed && s_guard.pressed() && s_down_ms && s_ups < 30) {
+      s_ups++;
+      mesh_log_line(MLOG_BOOT, "[gui] touch up after %lu ms%s\n", (unsigned long)(t - s_down_ms),
+                    queued ? " (caught in a refresh)" : "");
+    }
+  }
+#endif
+#if defined(GUI_PANEL_EINK) && defined(GUI_OPT_TAP_GAP)
+  // #2168 prototype: a tap's screen waits the key gap, not the full one, as
+  // a key's does (#2164). The bench saw taps within a second of a refresh
+  // wait out the rest of its 1000 ms gap.
+  if (ok && p.pressed && !s_guard.pressed()) s_pacer.keyed();
+#endif
   s_guard.update(ok, p.pressed);
   if (ok) {
     if (p.pressed) {

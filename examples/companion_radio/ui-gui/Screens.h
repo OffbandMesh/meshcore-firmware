@@ -312,6 +312,18 @@ private:
   uint32_t rowSig(uint32_t seq);
   bool conversationInPlace();
 #endif
+#ifdef GUI_OPT_LAZY
+  // #2168 prototype: a conversation builds its newest messages only, and the
+  // older ones as the reader scrolls up to them (40 at most, as before).
+  static constexpr uint8_t kLazyFirst = 12;   // built on opening
+  static constexpr uint8_t kLazyChunk = 12;   // added at the top each time
+  uint8_t _lazy_rows = 0;         // rows built; a redraw keeps at least this many
+  uint32_t _lazy_first_seq = 0;   // the oldest row built
+  // Set while the code itself scrolls or rearranges the list: LVGL sends
+  // SCROLL_END for those too, and only a reader's scroll loads older rows.
+  bool _lazy_quiet = false;
+  void loadOlder();
+#endif
   void buildPlaceholder(lv_obj_t* content);
   void buildNodes(lv_obj_t* content);
   lv_obj_t* nodeRow(lv_obj_t* list, const offband::gui::NodeRow& r);
