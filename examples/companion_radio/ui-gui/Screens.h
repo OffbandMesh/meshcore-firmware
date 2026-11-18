@@ -295,6 +295,23 @@ private:
   void buildHome(lv_obj_t* content);
   void buildChats(lv_obj_t* content);
   void buildConversation(lv_obj_t* content);
+  // A conversation's message row, and what follows the list (the scroll, the
+  // compose bar and Newest).
+  lv_obj_t* messageRow(lv_obj_t* list, uint32_t seq, bool channel, const offband::gui::Thread* th, int zone,
+                       int16_t max_w);
+  void buildConversationTail(lv_obj_t* content, lv_obj_t* jump_to);
+#ifdef GUI_OPT_INPLACE
+  // #2168 prototype: the open conversation follows the store in place. Each
+  // shown row's seq and what its look depends on; a change the rows can't
+  // absorb (an evicted row in the middle, the route line) rebuilds.
+  static constexpr uint8_t kRowsMax = 40;
+  uint32_t _row_seq[kRowsMax] = {};
+  uint32_t _row_sig[kRowsMax] = {};
+  uint8_t _rows = 0;
+  char _route_shown[32] = {};
+  uint32_t rowSig(uint32_t seq);
+  bool conversationInPlace();
+#endif
   void buildPlaceholder(lv_obj_t* content);
   void buildNodes(lv_obj_t* content);
   lv_obj_t* nodeRow(lv_obj_t* list, const offband::gui::NodeRow& r);
