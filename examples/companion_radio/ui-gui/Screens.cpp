@@ -367,6 +367,9 @@ void GuiShell::focusable(lv_obj_t* o) {
 }
 
 void GuiShell::rebuild() {
+#ifdef GUI_OPT_ONE_REBUILD
+  _rebuilds++;
+#endif
   SlowStep slow("rebuild tab", _searching ? 10 + int(_tab) : _composing ? 20 + int(_tab) : int(_tab));
 #ifdef OFFBAND_GUI_PERF
   // The same detail as the slow line, plus 100 for an open conversation.

@@ -178,6 +178,14 @@ void __wrap_lv_obj_del(lv_obj_t* o) {
   Scope s(C_DEL);
   __real_lv_obj_del(o);
 }
+// Every rebuild starts by cleaning the screen, so this counts rebuilds, two
+// in one callback included (the marks screenRebuilt() reads can't).
+int g_screen_cleans = 0;
+void __real_lv_obj_clean(lv_obj_t*);
+void __wrap_lv_obj_clean(lv_obj_t* o) {
+  if (o == lv_scr_act()) g_screen_cleans++;
+  __real_lv_obj_clean(o);
+}
 }
 
 void reportCounters(const char* what, uint64_t total_us) {
@@ -360,7 +368,15 @@ public:
   bool saveRadio(const RadioValues&) override { return true; }
   void setupSummary(SetPage, char* out, size_t n) override { snprintf(out, n, "On"); }
   GuiPrefs& guiPrefs() override { return prefs; }
-  void prefsChanged() override {}
+  // With a shell set, as UITask::prefsChanged(): a new Look redraws the
+  // shell at once, through setTheme().
+  GuiShell* shell = nullptr;
+  uint8_t look_shown = 0;
+  void prefsChanged() override {
+    if (!shell || prefs.look == look_shown) return;
+    look_shown = prefs.look;
+    shell->setTheme(themeTokens(kEinkTheme, kDefaultAccentRgb), Look(prefs.look));
+  }
   void savePrefsNow() override {}
   uint16_t screenOffSecs() override { return 60; }
   void setScreenOffSecs(uint16_t) override {}
@@ -844,6 +860,60 @@ TEST_F(Bench, TabHeldRebuildsOnce) {
 #ifdef GUI_OPT_TAB_ON_PRESS
   EXPECT_EQ(same.rebuilds, 0);
 #endif
+}
+
+// A pick from Display's sheet, committed: how many times Setup rebuilds, and
+// whether the frame it leaves is a plain rebuild's.
+struct PickResult {
+  int rebuilds;
+  uint64_t frame, rebuilt_frame;
+};
+uint64_t frameHash();
+PickResult pickOnDisplay(uint8_t row, const char* title, int choice) {
+  g_shell->showTab(Tab::Setup);
+  g_shell->setOpen(SetPage::Display);
+  g_shell->openSetSheet(GuiShell::SetSheet::Pick, row);
+  const char* sub = nullptr;
+  EXPECT_STREQ(g_shell->pickTitle(&sub), title);   // the row is SetupScreens.cpp's
+  g_shell->_ss_cur = choice;
+  g_screen_cleans = 0;
+  g_shell->setSheetCommit();
+  PickResult r{g_screen_cleans, 0, 0};
+  EXPECT_EQ(g_shell->_ss, GuiShell::SetSheet::None);
+  pump(3);
+  lv_obj_invalidate(lv_scr_act());
+  drawNow();
+  r.frame = frameHash();
+  g_shell->rebuild();
+  pump(3);
+  lv_obj_invalidate(lv_scr_act());
+  drawNow();
+  r.rebuilt_frame = frameHash();
+  return r;
+}
+
+// Round 2 on the device (#2168): picking a Look rebuilt Setup twice, back to
+// back, 106 ms each. UITask::prefsChanged() redraws a new Look through
+// setTheme(), and the sheet's commit rebuilt again after it.
+TEST_F(Bench, DisplayPickRebuildsOnce) {
+  start(2, 40, 60, 41);
+  g_model->shell = g_shell;
+  g_model->look_shown = g_model->prefs.look;
+  const int other = (g_model->prefs.look & 1) ? 0 : 1;
+  const PickResult look = pickOnDisplay(1, "Look", other);   // dLook: redraws through setTheme()
+  REPORT("pick|Look|rebuilds=%d\n", look.rebuilds);
+  EXPECT_EQ(g_model->prefs.look & 1, other);
+#ifdef GUI_OPT_ONE_REBUILD
+  EXPECT_EQ(look.rebuilds, 1);
+#else
+  EXPECT_EQ(look.rebuilds, 2);   // the defect as the device showed it
+#endif
+  EXPECT_EQ(look.frame, look.rebuilt_frame);
+  // A pick that changes no Look still rebuilds once, from the commit itself.
+  const PickResult clock = pickOnDisplay(2, "Clock", g_model->prefs.clock_12h ? 0 : 1);   // dClock
+  REPORT("pick|Clock|rebuilds=%d\n", clock.rebuilds);
+  EXPECT_EQ(clock.rebuilds, 1);
+  EXPECT_EQ(clock.frame, clock.rebuilt_frame);
 }
 
 TEST_F(Bench, TapsThroughLvglInput) {

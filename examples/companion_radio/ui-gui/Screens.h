@@ -292,6 +292,11 @@ public:
 
 private:
   void rebuild();
+#ifdef GUI_OPT_ONE_REBUILD
+  // Every rebuild counts, so a caller can tell one already ran under it: a
+  // new Look or rotation rebuilds through prefsChanged() (#2168 prototype).
+  uint32_t _rebuilds = 0;
+#endif
   void buildHome(lv_obj_t* content);
   void buildChats(lv_obj_t* content);
   void buildConversation(lv_obj_t* content);

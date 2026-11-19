@@ -105,7 +105,13 @@ void GuiShell::setBack() {
 
 void GuiShell::setFlag(uint8_t& flag) {
   flag = flag ? 0 : 1;
+#ifdef GUI_OPT_ONE_REBUILD
+  const uint32_t rebuilds = _rebuilds;
   _model->prefsChanged();
+  if (_rebuilds != rebuilds) return;   // it rebuilt already, as a pick's commit can
+#else
+  _model->prefsChanged();
+#endif
   rebuild();
 }
 
@@ -2025,6 +2031,9 @@ void GuiShell::setSheetPress(int i) {
 
 // The sheet's value into the draft; the page redraws with it (in amber).
 void GuiShell::setSheetCommit() {
+#ifdef GUI_OPT_ONE_REBUILD
+  const uint32_t rebuilds = _rebuilds;
+#endif
   RadioValues& n = _radio_now;
   switch (_ss) {
     case SetSheet::Pick:
@@ -2075,5 +2084,10 @@ void GuiShell::setSheetCommit() {
       return;
   }
   closeSetSheet();
+#ifdef GUI_OPT_ONE_REBUILD
+  // A new Look or rotation has already rebuilt Setup, without the sheet,
+  // through prefsChanged(). A second rebuild cost 106 ms on the device.
+  if (_rebuilds != rebuilds) return;
+#endif
   rebuild();
 }
