@@ -716,6 +716,10 @@ TEST_F(Bench, LazyLoadsOlderInPlace) {
 }
 #endif
 
+// The lock screen's message list, and its once-a-second redraw, are gone
+// (#2218); test_gui_lock covers the lock screen that replaced it.
+void golden(const char* name);
+
 uint64_t frameHash();
 
 TEST_F(Bench, UpdateMatchesRebuild) {
@@ -776,6 +780,7 @@ struct TapResult {
   EinkArea press_dirty;
   int rebuilt_after_press_ms;     // -1: not while the finger was down
   int rebuilt_after_release_ms;   // -1: not within 500 ms
+  int rebuilds = 0;               // every rebuild, down and up (the device saw 4 in one hold)
 };
 
 TapResult tap(lv_coord_t x, lv_coord_t y, int hold_ms) {
@@ -789,7 +794,11 @@ TapResult tap(lv_coord_t x, lv_coord_t y, int hold_ms) {
   g_pressed = true;
   for (int t = 0; t < hold_ms; t += 5) {
     pump(1, 5);
-    if (r.rebuilt_after_press_ms < 0 && screenRebuilt()) r.rebuilt_after_press_ms = t + 5;
+    if (screenRebuilt()) {
+      if (r.rebuilt_after_press_ms < 0) r.rebuilt_after_press_ms = t + 5;
+      r.rebuilds++;
+      markScreen();
+    }
   }
   {
     // What a refresh taken now, finger down, would push.
@@ -802,8 +811,9 @@ TapResult tap(lv_coord_t x, lv_coord_t y, int hold_ms) {
   for (int t = 0; t < 500; t += 5) {
     pump(1, 5);
     if (screenRebuilt()) {
-      r.rebuilt_after_release_ms = t + 5;
-      break;
+      if (r.rebuilt_after_release_ms < 0) r.rebuilt_after_release_ms = t + 5;
+      r.rebuilds++;
+      markScreen();
     }
   }
   pump(10, 5);
@@ -813,9 +823,27 @@ TapResult tap(lv_coord_t x, lv_coord_t y, int hold_ms) {
 
 void reportTap(const char* what, int hold, const TapResult& r) {
   const EinkArea& a = r.press_dirty;
-  REPORT("tap|%s|hold=%d|press window=%dx%d at %d,%d|rebuild after press=%d ms|after release=%d ms\n", what, hold,
-         a.empty() ? 0 : a.x2 - a.x1 + 1, a.empty() ? 0 : a.y2 - a.y1 + 1, a.x1, a.y1, r.rebuilt_after_press_ms,
-         r.rebuilt_after_release_ms);
+  REPORT("tap|%s|hold=%d|press window=%dx%d at %d,%d|rebuild after press=%d ms|after release=%d ms|rebuilds=%d\n",
+         what, hold, a.empty() ? 0 : a.x2 - a.x1 + 1, a.empty() ? 0 : a.y2 - a.y1 + 1, a.x1, a.y1,
+         r.rebuilt_after_press_ms, r.rebuilt_after_release_ms, r.rebuilds);
+}
+
+// A tab held as long as the bench's taps (210-650 ms): one rebuild, however
+// long the finger stays; the tab already shown: none (GUI_OPT_TAB_ON_PRESS).
+TEST_F(Bench, TabHeldRebuildsOnce) {
+  start(2, 40, 60, 41);
+  g_shell->showTab(Tab::Chat);
+  for (int hold : {300, 650}) {
+    g_shell->showTab(Tab::Chat);
+    const TapResult r = tap(120, 300, hold);   // Nodes
+    reportTap("hold on Nodes from Chat", hold, r);
+    EXPECT_EQ(r.rebuilds, 1) << hold;
+  }
+  const TapResult same = tap(120, 300, 200);   // Nodes again, already shown
+  reportTap("Nodes while on Nodes", 200, same);
+#ifdef GUI_OPT_TAB_ON_PRESS
+  EXPECT_EQ(same.rebuilds, 0);
+#endif
 }
 
 TEST_F(Bench, TapsThroughLvglInput) {

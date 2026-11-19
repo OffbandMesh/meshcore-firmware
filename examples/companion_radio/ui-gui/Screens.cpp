@@ -591,6 +591,15 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
         [](lv_event_t* e) {
           GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
           self->_pending_tab = Tab(lv_obj_get_index(lv_event_get_target(e)));
+#ifdef GUI_OPT_TAB_ON_PRESS
+          // The rebuild puts a new tab under the finger, and LVGL hands it a
+          // press of its own: on the bench, Setup rebuilt four times in one
+          // hold. The pointer is ignored until the finger lifts, and a tab
+          // that's already shown (and not leaving a conversation) does nothing.
+          if (lv_indev_t* in = lv_indev_get_act()) lv_indev_wait_release(in);
+          if (self->_pending_tab == self->_tab && !(self->_tab == Tab::Chat && self->_thread >= 0) && !self->_locked)
+            return;
+#endif
           self->later([](GuiShell* s) {
             if (s->_pending_tab == Tab::Chat) s->_thread = -1;   // the tab opens on the list
             if (s->_pending_tab == Tab::Nodes && s->_tab != Tab::Nodes) s->resetNodes();
@@ -1192,6 +1201,10 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   {
     // The newest kLazyFirst, or as many as a redraw had, or back to the
     // oldest unread when the thread opens there.
+    // Rows loaded by scrolling up are kept only for a redraw that keeps the
+    // reader's place in history; any other redraw shows the newest (bench:
+    // back from the message screen rebuilt every loaded row, 470-481 ms).
+    if (_keep_scroll < 0) _lazy_rows = 0;
     size_t want = kLazyFirst > _lazy_rows ? kLazyFirst : _lazy_rows;
     if (first_unread >= 0 && n - size_t(first_unread) > want) want = n - size_t(first_unread);
     from = n > want ? n - want : 0;
