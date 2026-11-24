@@ -1,0 +1,80 @@
+// Host tests for the forced-crash sequence (#2268).
+//
+// The sequence resets a bench board on purpose, once per kind of reset, and
+// checks on the next boot that it got the reset it asked for. Its decision is
+// the risky part: a wrong step means the board loops forever on one crash,
+// silently skips one, or never stops. These pin it.
+
+#include <gtest/gtest.h>
+
+#include "helpers/diagnostics/ForcedCrash.h"
+
+using namespace offband;
+
+namespace {
+ForcedCrashState st(uint8_t step, uint8_t attempted) { return ForcedCrashState{step, attempted}; }
+constexpr uint32_t kLater = kForcedCrashDelayMs + 1000;
+}  // namespace
+
+TEST(ForcedCrash, WaitsForTheDelayBeforeActing) {
+  EXPECT_EQ(ForcedCrashAction::Wait, forcedCrashDecide(true, st(0, 0), kForcedCrashDelayMs - 1, false));
+  EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(true, st(0, 0), kForcedCrashDelayMs, false));
+}
+
+TEST(ForcedCrash, StepsAreAttemptedInOrder) {
+  EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(true, st(0, 0), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::TaskWdt, forcedCrashDecide(true, st(1, 0), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::Panic, forcedCrashDecide(true, st(2, 0), kLater, false));
+}
+
+TEST(ForcedCrash, AnAttemptedStepIsReportedBeforeAnythingElse) {
+  // The previous boot tried step 1. This boot must say what reset it got
+  // before trying step 2 -- otherwise a step that didn't work is invisible.
+  for (uint8_t s = 0; s < kForcedCrashSteps; s++) {
+    EXPECT_EQ(ForcedCrashAction::Report, forcedCrashDecide(true, st(s, 1), kLater, false)) << int(s);
+  }
+}
+
+TEST(ForcedCrash, ReportWaitsForTheDelayToo) {
+  EXPECT_EQ(ForcedCrashAction::Wait, forcedCrashDecide(true, st(0, 1), 100, false))
+      << "the report goes out once the log and the rig are up, not in the first millisecond";
+}
+
+TEST(ForcedCrash, StopsAfterTheLastStep) {
+  EXPECT_EQ(ForcedCrashAction::Done, forcedCrashDecide(true, st(kForcedCrashSteps, 0), kLater, false));
+  EXPECT_NE(ForcedCrashAction::Panic, forcedCrashDecide(true, st(kForcedCrashSteps, 0), kLater, false))
+      << "a finished sequence never crashes again";
+}
+
+TEST(ForcedCrash, InvalidStateStartsAtTheFirstStepWithNothingToReport) {
+  // Power-on: RTC memory holds noise, including "attempted" bits and steps
+  // past the end. Neither may be believed.
+  EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(false, st(2, 1), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(false, st(200, 0), kLater, false));
+}
+
+TEST(ForcedCrash, ActsOncePerBoot) {
+  EXPECT_EQ(ForcedCrashAction::Wait, forcedCrashDecide(true, st(0, 0), kLater, true));
+  EXPECT_EQ(ForcedCrashAction::Wait, forcedCrashDecide(true, st(kForcedCrashSteps, 0), kLater, true))
+      << "the completion line prints once, not every loop pass";
+}
+
+TEST(ForcedCrash, EachStepExpectsItsOwnResetKind) {
+  EXPECT_EQ(ForcedResetKind::IntWdt, forcedCrashExpected(1));
+  EXPECT_EQ(ForcedResetKind::TaskWdt, forcedCrashExpected(2));
+  EXPECT_EQ(ForcedResetKind::Panic, forcedCrashExpected(3));
+  EXPECT_EQ(ForcedResetKind::Other, forcedCrashExpected(0));
+  EXPECT_EQ(ForcedResetKind::Other, forcedCrashExpected(4));
+}
+
+TEST(ForcedCrash, EveryStepAndKindHasAName) {
+  for (uint8_t n = 1; n <= kForcedCrashSteps; n++) EXPECT_STRNE("?", forcedCrashStepName(n)) << int(n);
+  EXPECT_STREQ("?", forcedCrashStepName(0));
+  EXPECT_STREQ("INT_WDT", forcedResetKindName(ForcedResetKind::IntWdt));
+  EXPECT_STREQ("OTHER", forcedResetKindName(ForcedResetKind::Other));
+}
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

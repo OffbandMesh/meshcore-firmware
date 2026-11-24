@@ -134,13 +134,26 @@ through `crashLogf`, so it reaches the UART mirror, the retained ring, the TF-ca
   - unbalanced exit is harmless
   
   Each check has a negative test that fails when the check is removed.
-- **Forced-crash command (diag builds only):** `crash intwdt|twdt|panic`.
-  - `intwdt` sets `Activity::ForcedCrash`, disables interrupts and spins.
-  - `twdt` blocks the loop task.
-  - `panic` writes to address 0.
+- **Forced-crash sequence (bench only)**, changed from the CLI command first planned. That
+  command was planned as `crash intwdt|twdt|panic`. Changed during #2268: a BLE companion
+  takes only framed client commands, so a text command would have needed a client change
+  just to run the bench proof.
 
-  It lives in its own CLI provider under `src/helpers/cli/`. A CI check proves it is absent
-  from release envs.
+  Instead, `-D OFFBAND_DIAG_FORCED_CRASH`, set on the bench command line for one flash,
+  makes the board reset itself once per kind, 20 s after each boot:
+  1. an interrupt watchdog, by disabling interrupts and spinning
+  2. a task watchdog, by spinning with interrupts on
+  3. a panic, by a null write
+
+  Then it prints `[forced] sequence complete`. A step counter in RTC memory carries it across
+  the resets, and a power cycle restarts it. Each step runs inside
+  `ResetTraceScope(FORCED_CRASH, step)`, so each next boot must name it. Nobody has to touch
+  the board, and the rig captures every line.
+
+  Two guards keep it out of shipped images:
+  - the source `#error`s without the diag boot beacon
+  - `scripts/check_forced_crash_absent.py`, which has positive and negative tests and runs in
+    config-lint, fails any `platformio.ini` or workflow that sets it, diag ones included
 - **CI check (second Epic):** a `scripts/check_reset_trace.py` invariant fails any ESP32 env
   without the panic-record flags, or any role `main.cpp` without the boot report. It has
   positive and negative tests, and `ci-green` depends on it.
