@@ -3,6 +3,7 @@
 #include "CrashLog.h"          // board-agnostic core + OFFBAND_CRASHLOG_HOST selector
 #include "ResetTrace.h"        // #2263: what each core was doing at the last reset
 #include "PanicRecord.h"       // #2267: and where the last panic was
+#include "ForcedCrash.h"       // #2268: the bench's on-purpose resets
 #include "../../MeshCore.h"    // MainBoard: getResetReason() / getResetReasonString()
 
 #if defined(OFFBAND_CRASHLOG_ESP32)
@@ -48,6 +49,7 @@ void crashLogStandardTick(uint32_t now_ms) {
   // asked for (Gemini review, #2265). Roles that already read the battery feed
   // it with resetTraceSetBattery().
   resetTraceTick(now_ms);
+  forcedCrashTick(now_ms);   // #2268: a no-op unless the bench build sets OFFBAND_DIAG_FORCED_CRASH
   crashLogTick(now_ms);
   // #1074 (F1): every role that ticks here keeps its uptime for the next boot.
   // Before this only the observer did (from heartbeatTick()), so every other
