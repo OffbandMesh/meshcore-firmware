@@ -5,6 +5,7 @@
 
 #include "MyMesh.h"
 #include "helpers/diagnostics/CrashLogStandard.h"   // #472: uniform boot-survival CrashLog
+#include "helpers/diagnostics/ResetTrace.h"         // #2263: what each loop stage was doing at a reset
 // #936 -- boot beacon. This role accepted OFFBAND_BOOT_BEACON and emitted
 // NOTHING: the flag compiled, the env was named _diag, and the instrument was
 // dead. The beacon was wired into examples/companion_radio only, so three of
@@ -1575,10 +1576,19 @@ void loop() {
   }
 #endif
 
-  the_mesh.loop();
-  sensors.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopMesh);   // #2263
+    the_mesh.loop();
+  }
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopSensors);   // #2263
+    sensors.loop();
+  }
 #ifdef DISPLAY_CLASS
-  ui_task.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopUi);   // #2263
+    ui_task.loop();
+  }
 #endif
   rtc_clock.tick();
 

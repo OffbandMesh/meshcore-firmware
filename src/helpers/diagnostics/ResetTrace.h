@@ -30,7 +30,8 @@ namespace offband {
 // What a core is doing. Values are stored in retained memory and compared
 // across boots: append only, never renumber.
 enum class Activity : uint8_t {
-  Idle = 0,
+  Idle = 0,     // no marked step open: printed UNMARKED, not idle -- the core
+                // may well be running unmarked code (Gemini review, #2266)
   Boot,         // setup() before the main loop runs
   LoopMesh,     // the_mesh.loop()
   LoopUi,       // ui_task.loop()
@@ -86,10 +87,19 @@ struct ResetTraceRecord {
   uint16_t vbat_mv;    // last battery reading, 0 = none yet
   uint8_t flags;       // kResetTraceFlag*
   uint8_t cores;       // core slots in use
+  // Work that spans loop passes, so it outlives every scope. Each is its own
+  // byte, written with a single store: a read-modify-write on a shared flags
+  // byte would race between cores and can drop the other bit (Gemini review,
+  // #2266), and RTC memory has no atomic instructions to fix that with.
+  uint8_t tx_on;          // 1 while the radio is transmitting (start to TX-done)
+  uint8_t contacts_open;  // 1 while a sliced contacts save has its temp file open
+  uint16_t reserved;
+  uint32_t tx_since_ms;   // with tx_on: when the transmit started
   ResetTraceCore core[kResetTraceMaxCores];
 };
 
 constexpr uint8_t kResetTraceFlagTaskWdt = 1 << 0;
+constexpr uint8_t kResetTraceFlagsKnown = kResetTraceFlagTaskWdt;
 
 // ---- Pure codec (host-tested) ------------------------------------------------
 
@@ -124,6 +134,12 @@ size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, cha
 void resetTraceTick(uint32_t now_ms);
 void resetTraceSetBattery(uint16_t mv);
 void resetTraceSetFlag(uint8_t flag);
+// LoRa transmit start (true) and TX-done or abort (false). A transmit is the
+// board's biggest current step, so a reset during one points at the supply.
+void resetTraceLoraTx(bool on);
+// The GUI's sliced contacts save: begin (true) and finish (false). A reset
+// between slices is otherwise reported as whatever ran in between.
+void resetTraceContactsSave(bool open);
 
 // The [reset] line this boot printed, for Settings > Debug. "" before boot.
 const char* resetTraceBootLine();

@@ -2,6 +2,7 @@
 #define RADIOLIB_STATIC_ONLY 1
 #include "RadioLibWrappers.h"
 #include "NoiseFloorLog.h"
+#include "../diagnostics/ResetTrace.h"   // #2263: a reset during a transmit is reported as one
 
 using offband::noisefloor::shouldLog;
 namespace noisefloor = offband::noisefloor;
@@ -181,6 +182,9 @@ uint32_t RadioLibWrapper::getEstAirtimeFor(int len_bytes) {
 }
 
 bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
+  // #2263: from here to onSendFinished() the PA may be drawing its peak
+  // current; a reset in that window says so on the next boot.
+  offband::resetTraceLoraTx(true);
   _board->onBeforeTransmit();
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
@@ -190,6 +194,7 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startTransmit(%d)", err);
   idle();   // trigger another startRecv()
   _board->onAfterTransmit();
+  offband::resetTraceLoraTx(false);
   return false;
 }
 
@@ -206,6 +211,7 @@ void RadioLibWrapper::onSendFinished() {
   _radio->finishTransmit();
   _board->onAfterTransmit();
   state = STATE_IDLE;
+  offband::resetTraceLoraTx(false);
 }
 
 int16_t RadioLibWrapper::performChannelScan() {
