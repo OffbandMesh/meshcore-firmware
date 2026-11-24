@@ -18,7 +18,7 @@ namespace offband {
 namespace {
 
 const char* const kActivityNames[] = {
-    "IDLE",        "BOOT",     "LOOP_MESH", "LOOP_UI",  "LOOP_WIFI",  "LOOP_SENSORS", "LOOP_SERIAL",
+    "UNMARKED",    "BOOT",     "LOOP_MESH", "LOOP_UI",  "LOOP_WIFI",  "LOOP_SENSORS", "LOOP_SERIAL",
     "FLASH_WRITE", "NVS_WRITE", "SD_MOUNT", "SD_WRITE", "LORA_TX",    "BLE_NOTIFY",   "FORCED_CRASH",
 };
 static_assert(sizeof(kActivityNames) / sizeof(kActivityNames[0]) == size_t(Activity::kCount),
@@ -108,7 +108,8 @@ const char* resetTraceFileName(uint16_t f) { return f < kRtFileCount ? kFileName
 ResetTraceVerdict resetTraceJudge(const ResetTraceRecord& r, uint32_t this_boot, bool power_on) {
   if (power_on) return ResetTraceVerdict::PowerOn;
   if (r.magic != kResetTraceMagic || r.check != (~kResetTraceMagic ^ r.boot)) return ResetTraceVerdict::NoRecord;
-  if (r.cores == 0 || r.cores > kResetTraceMaxCores || (r.flags & ~kResetTraceFlagTaskWdt) != 0) {
+  if (r.cores == 0 || r.cores > kResetTraceMaxCores || (r.flags & ~kResetTraceFlagsKnown) != 0 || r.tx_on > 1 ||
+      r.contacts_open > 1) {
     return ResetTraceVerdict::Corrupt;
   }
   for (uint8_t i = 0; i < r.cores; i++) {
@@ -161,6 +162,17 @@ size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetT
     put(out, cap, o, " vbat=n/a");
   }
   put(out, cap, o, " twdt=%u", (r.flags & kResetTraceFlagTaskWdt) ? 1u : 0u);
+  if (r.contacts_open) put(out, cap, o, " open=contacts-save");
+  if (r.tx_on) {
+    const int32_t tx_age = int32_t(r.last_ms - r.tx_since_ms);
+    if (tx_age >= 0) {
+      put(out, cap, o, " tx=on+%ldms", (long)tx_age);
+    } else {
+      put(out, cap, o, " tx=on+<tick");
+    }
+  } else {
+    put(out, cap, o, " tx=off");
+  }
   for (uint8_t i = 0; i < r.cores && i < kResetTraceMaxCores; i++) {
     const ResetTraceCore& c = r.core[i];
     put(out, cap, o, " c%u=%s", unsigned(i), resetTraceActivityName(c.activity));
@@ -206,6 +218,10 @@ size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, cha
   s_rec.last_ms = now;
   s_rec.vbat_mv = 0;
   s_rec.flags = 0;
+  s_rec.tx_on = 0;
+  s_rec.contacts_open = 0;
+  s_rec.reserved = 0;
+  s_rec.tx_since_ms = 0;
   s_rec.cores = coreCount();
   for (uint8_t i = 0; i < kResetTraceMaxCores; i++) {
     s_rec.core[i].since_ms = now;
@@ -245,6 +261,20 @@ void resetTraceSetBattery(uint16_t mv) {
 
 void resetTraceSetFlag(uint8_t flag) {
   if (s_started) s_rec.flags |= flag;
+}
+
+void resetTraceLoraTx(bool on) {
+  if (!s_started) return;
+  if (on) {
+    s_rec.tx_since_ms = nowMs();
+    barrier();
+  }
+  *reinterpret_cast<volatile uint8_t*>(&s_rec.tx_on) = on ? 1 : 0;
+}
+
+void resetTraceContactsSave(bool open) {
+  if (!s_started) return;
+  *reinterpret_cast<volatile uint8_t*>(&s_rec.contacts_open) = open ? 1 : 0;
 }
 
 const char* resetTraceBootLine() { return s_line; }

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 #include <esp_heap_caps.h>
+#include <helpers/diagnostics/ResetTrace.h>   // #2263
 #include <helpers/ChannelKeys.h>
 #include <lvgl.h>
 
@@ -2036,7 +2037,9 @@ void UITask::loop() {
 
   // One battery reading a second into the average (#1246), lit or not.
   if ((int32_t)(now - _next_batt_read) >= 0) {
-    _batt.feed(getBattMilliVolts());
+    const uint16_t raw_mv = getBattMilliVolts();
+    _batt.feed(raw_mv);
+    offband::resetTraceSetBattery(raw_mv);   // #2263: the raw reading, for a brown-out's record
     _next_batt_read = now + 1000;
     // #1254: the same reading teaches where this cell's 100% is (Power ›
     // Full charge at). A value set in Settings stands until Learn again.

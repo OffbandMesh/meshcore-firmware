@@ -275,6 +275,62 @@ TEST_F(ResetTrace, FormatNeverOverrunsASmallBuffer) {
   EXPECT_EQ(0u, resetTraceFormat(nullptr, 10, resetTraceTestRecord(), ResetTraceVerdict::Valid, "x", 2));
 }
 
+TEST_F(ResetTrace, AResetDuringATransmitSaysSoWithItsAge) {
+  boot(1, "POWERON", true);
+  resetTraceTestSetClock(1000);
+  resetTraceLoraTx(true);
+  resetTraceTick(1340);
+  EXPECT_TRUE(has(boot(2, "BROWNOUT"), "tx=on+340ms"));
+}
+
+TEST_F(ResetTrace, AFinishedTransmitReadsOff) {
+  boot(1, "POWERON", true);
+  resetTraceLoraTx(true);
+  resetTraceLoraTx(false);
+  const std::string line = boot(2);
+  EXPECT_TRUE(has(line, "tx=off")) << line;
+  EXPECT_FALSE(has(line, "tx=on")) << line;
+}
+
+TEST_F(ResetTrace, AnOpenTransmitIsValidNotCorruption) {
+  boot(1, "POWERON", true);
+  resetTraceLoraTx(true);
+  EXPECT_EQ(ResetTraceVerdict::Valid, resetTraceJudge(resetTraceTestRecord(), 2, false));
+}
+
+TEST_F(ResetTrace, TxOrContactsBytesOutOfRangeAreCorrupt) {
+  boot(1, "POWERON", true);
+  resetTraceTestRecord().tx_on = 2;
+  EXPECT_EQ(ResetTraceVerdict::Corrupt, resetTraceJudge(resetTraceTestRecord(), 2, false));
+  boot(3, "POWERON", true);
+  resetTraceTestRecord().contacts_open = 7;
+  EXPECT_EQ(ResetTraceVerdict::Corrupt, resetTraceJudge(resetTraceTestRecord(), 4, false));
+}
+
+TEST_F(ResetTrace, AResetBetweenContactSlicesSaysTheSaveWasOpen) {
+  boot(1, "POWERON", true);
+  resetTraceContactsSave(true);   // begin; then the loop runs other stages
+  resetTraceEnter(Activity::LoopUi, 0);
+  const std::string line = boot(2);
+  EXPECT_TRUE(has(line, "open=contacts-save")) << line;
+  EXPECT_TRUE(has(line, "c0=LOOP_UI")) << line;
+}
+
+TEST_F(ResetTrace, AFinishedContactsSaveIsNotReportedOpen) {
+  boot(1, "POWERON", true);
+  resetTraceContactsSave(true);
+  resetTraceContactsSave(false);
+  EXPECT_FALSE(has(boot(2), "open=contacts-save"));
+}
+
+TEST_F(ResetTrace, AnUnmarkedCoreSaysUnmarkedNotIdle) {
+  boot(1, "POWERON", true);
+  resetTraceTick(10);
+  const std::string line = boot(2);
+  EXPECT_TRUE(has(line, "c0=UNMARKED")) << line;
+  EXPECT_FALSE(has(line, "IDLE")) << "no marked step open is not the same as idle";
+}
+
 TEST_F(ResetTrace, TheBootLineIsKeptForSettings) {
   boot(1, "POWERON", true);
   EXPECT_TRUE(has(resetTraceBootLine(), "[reset] reason=POWERON boot=1"));

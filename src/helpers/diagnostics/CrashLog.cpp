@@ -4,6 +4,7 @@
 // See CrashLog.h for the full rationale.
 
 #include "CrashLog.h"
+#include "ResetTrace.h"   // #2263: heartbeatTick keeps the observer's trace ticking
 
 // #953: the UART mirror. A plain TX wire -- it does not enumerate, does not
 // need a host, and keeps transmitting straight through the reset that makes
@@ -907,6 +908,7 @@ void loopIterTick() {
 }
 
 void heartbeatTick(uint32_t now_ms) {
+    resetTraceTick(now_ms);   // #2263: the observer's loop doesn't run crashLogStandardTick
     if (now_ms - s_last_hb_ms < 1000) return;
     s_last_hb_ms = now_ms;
 
