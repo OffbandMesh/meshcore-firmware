@@ -9,6 +9,7 @@
 #include "WifiBootstrap.h"
 #include <helpers/diagnostics/CrashLog.h>
 #include <helpers/diagnostics/ResetTrace.h>   // #2263
+#include <helpers/diagnostics/PanicRecord.h>  // #2267
 #include "ObserverPipeline.h"
 #if defined(OFFBAND_CAPLOG_FORWARD)
   #include "ObserverCaplogForward.h"   // #1061: caplog forward to the syslog sink
@@ -71,6 +72,7 @@ void wifiObserverBegin() {
     // crashLogStandardInit(), so it prints the reset trace here too.
     resetTraceBoot(bootCounterValue(), resetReasonString((int)esp_reset_reason()),
                    esp_reset_reason() == ESP_RST_POWERON, nullptr, 0);
+    panicRecordReport();   // #2267
 #endif
 
     // Stage A: reset-reason print.

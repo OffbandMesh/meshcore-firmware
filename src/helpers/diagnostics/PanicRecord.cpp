@@ -1,8 +1,11 @@
 #include "PanicRecord.h"
 
+#include "ResetTrace.h"   // #2267: the panic marks the reset trace
+
 #if defined(ESP32) && defined(OFFBAND_PANIC_RECORD) && defined(__XTENSA__)
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <esp_arduino_version.h>
@@ -11,10 +14,11 @@
 #include <esp_private/panic_internal.h>
 #include <xtensa/xtensa_context.h>
 
-#include <MeshLog.h>
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   #include <esp32-hal.h>   // set_arduino_panic_handler(), arduino_panic_info_t
 #endif
+
+#include "CrashLog.h"
 
 namespace {
 
@@ -33,6 +37,8 @@ struct Record {
 // RTC memory: kept through the panic's reset, lost on power-off.
 RTC_NOINIT_ATTR Record s_rec;
 
+char s_line[kFrames * 11 + 120] = "";
+
 }  // namespace
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -49,6 +55,7 @@ RTC_NOINIT_ATTR Record s_rec;
 // only for a CPU exception; an abort or a watchdog leaves stale values there,
 // and its reason string says which it was.
 static void IRAM_ATTR recordPanic(arduino_panic_info_t* info, void*) {
+  offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);   // #2267
   if (!info) return;
   s_rec.core = info->core;
   s_rec.pc = uint32_t(info->pc);
@@ -86,6 +93,10 @@ extern "C" void __real_esp_panic_handler(panic_info_t* info);
 // plain stores and the stack walk the handler itself uses; nothing that
 // allocates, locks or logs.
 extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
+  // #2267: the handler got this far, so the reset trace can say "the panic
+  // path ran" -- and its absence after an interrupt watchdog says it didn't
+  // (the #2165 case: panic code in flash, flash bus wedged).
+  offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
   if (info) {
     s_rec.core = info->core;
     s_rec.pc = uint32_t(info->addr);
@@ -144,16 +155,44 @@ void panicRecordReport() {
   }
   bt[o] = 0;
   s_rec.reason[sizeof s_rec.reason - 1] = 0;
-  mesh_log_line(MLOG_BOOT, "[panic] core=%d reason=%s pc=0x%08lx cause=%lu vaddr=0x%08lx bt:%s\n", int(s_rec.core),
-                s_rec.reason, (unsigned long)s_rec.pc, (unsigned long)s_rec.cause, (unsigned long)s_rec.vaddr, bt);
+  snprintf(s_line, sizeof s_line, "[panic] core=%d reason=%s pc=0x%08lx cause=%lu vaddr=0x%08lx bt:%s",
+           int(s_rec.core), s_rec.reason, (unsigned long)s_rec.pc, (unsigned long)s_rec.cause,
+           (unsigned long)s_rec.vaddr, bt);
+  // #2267: through CrashLog, so it reaches the UART mirror, the retained ring
+  // and the TF-card record from the shared boot path on every role. The GUI
+  // re-logs panicRecordLine() into MeshLog once capture is on.
+  crashLogf("%s", s_line);
 }
 
+const char* panicRecordLine() { return s_line; }
+
+}  // namespace offband
+
+#elif defined(ESP32) && defined(OFFBAND_PANIC_RECORD)
+
+// #2267: RISC-V ESP32 (C3/C6). The build links --wrap=esp_panic_handler for
+// every ESP32 env, so the wrapper must exist here too. There is no Xtensa
+// frame to walk, so this records only that the panic path ran.
+#include <esp_attr.h>
+#include <esp_private/panic_internal.h>
+
+extern "C" void __real_esp_panic_handler(panic_info_t* info);
+
+extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
+  offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
+  __real_esp_panic_handler(info);
+}
+
+namespace offband {
+void panicRecordReport() {}
+const char* panicRecordLine() { return ""; }
 }  // namespace offband
 
 #else
 
 namespace offband {
 void panicRecordReport() {}
+const char* panicRecordLine() { return ""; }
 }  // namespace offband
 
 #endif

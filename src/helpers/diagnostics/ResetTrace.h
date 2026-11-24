@@ -99,7 +99,11 @@ struct ResetTraceRecord {
 };
 
 constexpr uint8_t kResetTraceFlagTaskWdt = 1 << 0;
-constexpr uint8_t kResetTraceFlagsKnown = kResetTraceFlagTaskWdt;
+// The panic handler reached esp_panic_handler (PanicRecord's wrapper set it).
+// After an interrupt watchdog, its ABSENCE is the evidence: the panic path
+// never ran, which is what a wedged flash/PSRAM bus looks like (#2165).
+constexpr uint8_t kResetTraceFlagPanic = 1 << 1;
+constexpr uint8_t kResetTraceFlagsKnown = kResetTraceFlagTaskWdt | kResetTraceFlagPanic;
 
 // ---- Pure codec (host-tested) ------------------------------------------------
 
@@ -134,6 +138,11 @@ size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, cha
 void resetTraceTick(uint32_t now_ms);
 void resetTraceSetBattery(uint16_t mv);
 void resetTraceSetFlag(uint8_t flag);
+// The same, safe to call from a panic or watchdog ISR: IRAM-resident on
+// ESP32 and a plain store, so it never fetches from flash (Gemini review,
+// #2267). Like resetTraceSetFlag it does nothing before resetTraceBoot() has
+// run, so a panic that early prints its [panic] line beside panic_ran=0.
+void resetTraceSetFlagFromIsr(uint8_t flag);
 // LoRa transmit start (true) and TX-done or abort (false). A transmit is the
 // board's biggest current step, so a reset during one points at the supply.
 void resetTraceLoraTx(bool on);

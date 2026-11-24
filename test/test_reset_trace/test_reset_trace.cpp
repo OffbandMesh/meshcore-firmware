@@ -323,6 +323,16 @@ TEST_F(ResetTrace, AFinishedContactsSaveIsNotReportedOpen) {
   EXPECT_FALSE(has(boot(2), "open=contacts-save"));
 }
 
+TEST_F(ResetTrace, ThePanicFlagSaysWhetherThePanicPathRan) {
+  // After an interrupt watchdog, panic_ran=0 is the evidence that the panic
+  // code never ran -- the wedged-flash case on #2165.
+  boot(1, "POWERON", true);
+  EXPECT_TRUE(has(boot(2), "panic_ran=0"));
+  resetTraceSetFlagFromIsr(kResetTraceFlagPanic);   // what the panic wrapper calls
+  EXPECT_TRUE(has(boot(3, "PANIC"), "panic_ran=1"));
+  EXPECT_EQ(ResetTraceVerdict::Valid, resetTraceJudge(resetTraceTestRecord(), 4, false));
+}
+
 TEST_F(ResetTrace, AnUnmarkedCoreSaysUnmarkedNotIdle) {
   boot(1, "POWERON", true);
   resetTraceTick(10);

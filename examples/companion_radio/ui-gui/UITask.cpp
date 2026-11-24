@@ -187,9 +187,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _display = display;
   _sensors = sensors;
   _prefs = node_prefs;
-  // Diag builds: where the last crash happened, into the log the card keeps
-  // (#1730). Nothing when there was no crash, or in a build without it.
-  offband::panicRecordReport();
+  // The [reset] and [panic] lines were printed by the shared boot path
+  // (#2263/#2267), before MeshLog capture was on. Re-log them here so the
+  // capture -- and the SD diag log that copies it (#1730) -- keeps them.
+  if (offband::resetTraceBootLine()[0]) mesh_log_line(MLOG_BOOT, "%s\n", offband::resetTraceBootLine());
+  if (offband::panicRecordLine()[0]) mesh_log_line(MLOG_BOOT, "%s\n", offband::panicRecordLine());
 #ifdef PIN_SD_CS
   // A card has worked here before: an empty slot shows red from boot (owner
   // pick A, 2026-10-21). Before the mesh loop's first SD poll.

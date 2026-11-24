@@ -7,6 +7,7 @@
 
 #if defined(OFFBAND_CRASHLOG_ESP32)
   #include <Arduino.h>
+  #include <esp_idf_version.h>
   #include <freertos/FreeRTOS.h>
   #include <freertos/task.h>
 #elif defined(OFFBAND_CRASHLOG_NRF52)
@@ -162,6 +163,7 @@ size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetT
     put(out, cap, o, " vbat=n/a");
   }
   put(out, cap, o, " twdt=%u", (r.flags & kResetTraceFlagTaskWdt) ? 1u : 0u);
+  put(out, cap, o, " panic_ran=%u", (r.flags & kResetTraceFlagPanic) ? 1u : 0u);
   if (r.contacts_open) put(out, cap, o, " open=contacts-save");
   if (r.tx_on) {
     const int32_t tx_age = int32_t(r.last_ms - r.tx_since_ms);
@@ -263,6 +265,18 @@ void resetTraceSetFlag(uint8_t flag) {
   if (s_started) s_rec.flags |= flag;
 }
 
+#if defined(OFFBAND_CRASHLOG_ESP32)
+  #define RT_IRAM IRAM_ATTR
+#else
+  #define RT_IRAM
+#endif
+
+void RT_IRAM resetTraceSetFlagFromIsr(uint8_t flag) {
+  if (!s_started) return;
+  volatile uint8_t* f = reinterpret_cast<volatile uint8_t*>(&s_rec.flags);
+  *f = uint8_t(*f | flag);
+}
+
 void resetTraceLoraTx(bool on) {
   if (!s_started) return;
   if (on) {
@@ -307,6 +321,17 @@ void resetTraceExit(const ResetTraceSaved& saved) {
   barrier();
   c.since_ms = saved.since_ms;
 }
+
+#if defined(OFFBAND_CRASHLOG_ESP32) && defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+}  // namespace offband
+// #2267: IDF 5 calls this from the task watchdog's ISR before it panics, so
+// the trace records which watchdog fired. IDF 4.4 has no such hook; there the
+// reset reason (TASK_WDT) and the [panic] reason carry it.
+extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) {
+  offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagTaskWdt);
+}
+namespace offband {
+#endif
 
 #ifdef OFFBAND_CRASHLOG_HOST
 ResetTraceRecord& resetTraceTestRecord() { return s_rec; }

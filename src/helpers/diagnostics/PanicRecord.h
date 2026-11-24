@@ -12,13 +12,21 @@
 //
 //   xtensa-esp32s3-elf-addr2line -pfiaC -e firmware.elf 0x4200abcd 0x...
 //
-// Diag builds only (OFFBAND_PANIC_RECORD, with the linker wrap). Xtensa ESP32
-// parts only; elsewhere both calls compile to nothing.
+// Every ESP32 build since #2267: [esp32_base] sets OFFBAND_PANIC_RECORD and
+// the linker wrap. It was the two T-Deck envs only, so the R8 that reset on
+// 2026-11-23 had none. Xtensa parts record the PC and backtrace; RISC-V parts
+// (C3) only mark the reset trace that the panic path ran. Elsewhere both
+// calls compile to nothing.
 
 namespace offband {
 
-// Writes the record left by the last panic to the log, once, then clears it.
-// Call after MeshLog capture is on, so the line is kept.
+// Writes the record left by the last panic through crashLogf, once, then
+// clears it. Called from the shared boot path (crashLogStandardInit and the
+// observer's begin), right after the [reset] line (#2267).
 void panicRecordReport();
+
+// The [panic] line this boot printed, "" if none. The GUI re-logs it into
+// MeshLog once capture is on, so the SD diag log keeps it.
+const char* panicRecordLine();
 
 }  // namespace offband
