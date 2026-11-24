@@ -2,6 +2,7 @@
 #include "CrashLogStandard.h"
 #include "CrashLog.h"          // board-agnostic core + OFFBAND_CRASHLOG_HOST selector
 #include "ResetTrace.h"        // #2263: what each core was doing at the last reset
+#include "PanicRecord.h"       // #2267: and where the last panic was
 #include "../../MeshCore.h"    // MainBoard: getResetReason() / getResetReasonString()
 
 #if defined(OFFBAND_CRASHLOG_ESP32)
@@ -36,6 +37,7 @@ void crashLogStandardInit(mesh::MainBoard& board, const char* role_tag) {
   const bool power_on = false;   // the header check rejects power-up noise
 #endif
   resetTraceBoot(bootCounterValue(), resetReasonProvider(), power_on, nullptr, 0);
+  panicRecordReport();   // #2267: the [panic] PC and backtrace, if the last boot panicked
   crashLogf("[boot] %s up; reset=%s", role_tag ? role_tag : "node", resetReasonProvider());
 }
 
