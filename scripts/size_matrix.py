@@ -71,6 +71,10 @@ _IN_NAME = re.compile(r"^ (\.\S+)\s*$")
 _STOP = ("Discarded input sections", "Allocating common", "Memory Configuration")
 _ERR = re.compile(r"(error:|Error \d|fatal error|undefined reference|was not declared|no matching function|"
                   r"overflowed|Exception:|Traceback|\*\*\* \[)", re.I)
+# The two ways an image too big for its slot fails: ld's region check, and
+# PlatformIO's program-size check against the app partition.
+_OVERFLOW = re.compile(r"region `[^']+' overflowed by|will not fit in region|"
+                       r"program size \(\d+ bytes\) is greater than maximum allowed", re.I)
 
 
 # ── map parsing ───────────────────────────────────────────────────────────────
@@ -189,7 +193,10 @@ def build_one(tree, out, env):
     mp = os.path.join(bdir, "firmware.map")
     if os.path.isfile(mp):
         shutil.copyfile(mp, os.path.join(out, env + ".map"))
-        if image is None:
+        # An image that overflows its slot has no firmware.bin, and its size is the
+        # measurement wanted, so it is read from the map and marked estimated. Any
+        # other failed link can leave a partial map, which is not a size at all.
+        if image is None and _OVERFLOW.search(text):
             image = loaded_bytes(open(mp, encoding="utf-8", errors="replace").read())
             estimated = image is not None
     ram = re.findall(r"RAM:\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d+) bytes\)", text)
@@ -231,8 +238,12 @@ def _redacted_tail(text, n=15):
     """The last lines of pio output, without any line that carries a define: on this
     host the local ini can hold credentials, and `pio project metadata` prints every
     env's defines."""
-    keep = [l for l in text.splitlines() if "-D" not in l and "define" not in l.lower()]
+    keep = [l for l in text.splitlines() if "-D" not in l and not _SECRETISH.search(l)]
     return "\n".join(keep[-n:])
+
+
+# Lines that name a define or a credential are dropped whole from any tail.
+_SECRETISH = re.compile(r"define|password|passwd|secret|token|psk|api.?key", re.I)
 
 
 def install_packages(tree, envs):
