@@ -131,6 +131,9 @@ def main():
         tail = sm._redacted_tail("Processing A\n  %s\n  \"defines\": [\"X=1\"]\nError: boom\n" % secret)
         expect("hunter2" not in tail and "defines" not in tail and "Error: boom" in tail,
                "a failure tail never prints a define (got %r)" % tail)
+        tail = sm._redacted_tail("Connecting\n[Error] auth failed, password hunter2\nToken: abc\nError: boom\n")
+        expect("hunter2" not in tail and "abc" not in tail and "Error: boom" in tail,
+               "a failure tail drops a line naming a credential, define or not (got %r)" % tail)
 
         built = []
         sm.build_one = lambda tree, out, env: built.append(env)
@@ -165,6 +168,31 @@ def main():
         r = sm.build_one(tree, tree, "A_repeater")
         expect(not r["ok"] and r["image"] is None,
                "the stale image is gone before the build, so a failed build has none (got %r)" % r["image"])
+
+        # The failed build itself writes a map. Only an overflow makes it a size.
+        mp = os.path.join(bdir, "firmware.map")
+
+        def failed_link(log_text):
+            def run(cmd, **kw):
+                with open(mp, "w") as fh:
+                    fh.write(MAP)
+                kw["stdout"].write(log_text)
+                return Done(1)
+            return run
+
+        sm.subprocess.run = failed_link("*** [checkprogsize] pioarduino-build.py: The system cannot find the file\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is None, "a failed link that left a map is not a size, unless it overflowed (got %r)"
+               % r["image"])
+        sm.subprocess.run = failed_link("ld: region `iram0_0_seg' overflowed by 1024 bytes\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is not None and r["image_estimated"],
+               "an image that overflows its region is measured from its map, marked estimated (got %r)" % r["image"])
+        sm.subprocess.run = failed_link("Error: The program size (1405009 bytes) is greater than maximum "
+                                        "allowed (1310720 bytes)\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is not None and r["image_estimated"],
+               "an image over its app partition is measured from its map, marked estimated (got %r)" % r["image"])
     finally:
         sm.subprocess.run = real_run
         shutil.rmtree(tree)
