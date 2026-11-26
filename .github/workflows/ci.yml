@@ -239,6 +239,11 @@ jobs:
       - name: Library-archiving link check self-test
         run: python scripts/test_check_lib_archive_links.py
 
+      # #2303. merge-bin.py runs merged_image.py on every merged release image;
+      # this proves the check fails a QIO bootloader and misplaced parts. BLOCKS.
+      - name: Merged release image check self-test
+        run: python scripts/test_merged_image.py
+
       # #2274. Every PlatformIO install names one exact version, so a PlatformIO
       # release can't change every build without a commit here. Both steps BLOCK.
       - name: PlatformIO pin guard self-test
