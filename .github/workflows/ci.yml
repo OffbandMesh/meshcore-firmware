@@ -233,6 +233,16 @@ jobs:
       - name: The root radio preset is the US standard and only allowlisted variants override it
         run: python scripts/check_root_radio_preset.py
 
+      # #2304. Every ESP32 env builds on the one platform [esp32_base] pins, with
+      # library archiving on. An env that sets its own platform is how the tree
+      # once ran two frameworks; one that turns archiving off links every library
+      # object again. Both steps BLOCK.
+      - name: One-platform guard self-test
+        run: python scripts/test_check_esp32_platform.py
+
+      - name: Every ESP32 env is on the pinned platform, with lib_archive on
+        run: python scripts/check_esp32_platform.py
+
       # #2302. check_lib_archive_links.py runs on built images (both ways), so only
       # its parsing and comparison logic is tested here. BLOCKS.
       - name: Library-archiving link check self-test
