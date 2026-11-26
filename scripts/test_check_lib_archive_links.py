@@ -165,6 +165,12 @@ def main():
     other_off = [OFF + "/lib0e1/OtherLib/WiFi.cpp.o"]
     bw, bc, rv = chk.split_reviewed([], [(chk.object_key(other_off[0], OFF), 1)], [], other_off, OFF)
     expect(bc and not rv, "the same file name from another library is not reviewed (got %r)" % rv)
+    two = [OFF + "/lib0e1/WiFi/WiFi.cpp.o", OFF + "/lib0e1/WiFi/extra/WiFi.cpp.o"]
+    k = chk.object_key(two[0], OFF)
+    expect(k == chk.object_key(two[1], OFF), "two same-named objects in one library share a key")
+    bw, bc, rv = chk.split_reviewed([], [(k, 1)], [], two, OFF)
+    expect(bc == [(k, 1)] and not rv,
+           "a shared key with one unreviewed object behind it stays a finding (got %r)" % rv)
     reg_off = [OFF + "/lib0e1/SomeLib/Registrar.cpp.o"]
     bw, bc, rv = chk.split_reviewed([], [(chk.object_key(reg_off[0], OFF), 1)], [], reg_off, OFF)
     expect(bc == [(("lib0e1", "Registrar.cpp.o"), 1)] and not rv, "an unlisted drop stays a finding")
