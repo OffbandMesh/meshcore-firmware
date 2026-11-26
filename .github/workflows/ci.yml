@@ -224,6 +224,11 @@ jobs:
       - name: The root radio preset is the US standard and only allowlisted variants override it
         run: python scripts/check_root_radio_preset.py
 
+      # #2302. check_lib_archive_links.py runs on built images (both ways), so only
+      # its parsing and comparison logic is tested here. BLOCKS.
+      - name: Library-archiving link check self-test
+        run: python scripts/test_check_lib_archive_links.py
+
       # #2274. Every PlatformIO install names one exact version, so a PlatformIO
       # release can't change every build without a commit here. Both steps BLOCK.
       - name: PlatformIO pin guard self-test

@@ -38,11 +38,11 @@ public:
     pinMode(PIN_VBAT_READ, INPUT);
    #if ESP_ARDUINO_VERSION_MAJOR < 3
     // adcAttachPin() was REMOVED in Arduino-ESP32 3.x and does not exist in that
-    // core at all. It is still needed on the 2.x core that [esp32_base] pins
-    // (platformio/espressif32@6.11.0), but [esp32c6_base] OVERRIDES the platform
-    // to pioarduino 53.03.13-1, which ships core 3.1.3 -- there the symbol is
-    // absent and analogRead()/analogReadMilliVolts() bind the pin themselves, so
-    // the call is both unavailable and unnecessary.
+    // core at all. It was needed on the 2.x core that [esp32_base] pinned until
+    // #2302 moved every ESP32 env to pioarduino 55.03.311 (core 3.3.11). On 3.x
+    // the symbol is absent and analogRead()/analogReadMilliVolts() bind the pin
+    // themselves, so the call is both unavailable and unnecessary. The guard is
+    // kept so the code still builds on a 2.x core.
     //
     // This stayed latent because no C6 variant defined PIN_VBAT_READ: xiao_c6,
     // lilygo_tlora_c6, m5stack_unit_c6l and meshsmith_photon_esp32c6 all lack a
