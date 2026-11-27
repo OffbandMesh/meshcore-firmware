@@ -124,15 +124,19 @@ const char* resetTraceActivityName(uint8_t activity);   // "?" when out of range
 const char* resetTraceFileName(uint16_t file);           // "?" when out of range
 
 // Formats the "[reset] ..." line (no trailing newline). Returns its length.
+// `safeboot_sleeps` (#2310): how many SafeBoot sleeps came between the reset and
+// this boot. Non-zero adds " safeboot_sleeps=N", so a reader knows the reason
+// was carried across a hold rather than read from this boot's chip state.
 size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetTraceVerdict v,
-                        const char* reason, uint32_t this_boot);
+                        const char* reason, uint32_t this_boot, uint16_t safeboot_sleeps = 0);
 
 // ---- Runtime ----------------------------------------------------------------
 
 // Reads the record the previous boot left, formats the [reset] line into `out`
 // (and logs it through crashLogf), then starts this boot's record. Call once,
 // right after crashLogBegin(). Returns the line length.
-size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, char* out, size_t cap);
+size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, char* out, size_t cap,
+                      uint16_t safeboot_sleeps = 0);
 
 // Keeps last_ms current. Cheap; call every loop.
 void resetTraceTick(uint32_t now_ms);

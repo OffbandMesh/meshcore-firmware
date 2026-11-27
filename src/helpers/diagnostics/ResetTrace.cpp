@@ -127,7 +127,7 @@ ResetTraceVerdict resetTraceJudge(const ResetTraceRecord& r, uint32_t this_boot,
 }
 
 size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetTraceVerdict v, const char* reason,
-                        uint32_t this_boot) {
+                        uint32_t this_boot, uint16_t safeboot_sleeps) {
   if (!out || cap == 0) return 0;
   out[0] = 0;
   size_t o = 0;
@@ -137,6 +137,8 @@ size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetT
   } else {
     put(out, cap, o, " boot=n/a");
   }
+  // #2310: the reason came from before a SafeBoot hold, not from this boot's chip.
+  if (safeboot_sleeps) put(out, cap, o, " safeboot_sleeps=%u", unsigned(safeboot_sleeps));
   switch (v) {
     case ResetTraceVerdict::PowerOn:
       put(out, cap, o, " no record (power was off)");
@@ -200,9 +202,10 @@ size_t resetTraceFormat(char* out, size_t cap, const ResetTraceRecord& r, ResetT
 
 // ---- runtime ----
 
-size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, char* out, size_t cap) {
+size_t resetTraceBoot(uint32_t this_boot, const char* reason, bool power_on, char* out, size_t cap,
+                      uint16_t safeboot_sleeps) {
   const ResetTraceVerdict v = resetTraceJudge(s_rec, this_boot, power_on);
-  const size_t n = resetTraceFormat(s_line, sizeof s_line, s_rec, v, reason, this_boot);
+  const size_t n = resetTraceFormat(s_line, sizeof s_line, s_rec, v, reason, this_boot, safeboot_sleeps);
   crashLogf("%s", s_line);
   size_t copied = 0;
   if (out && cap) {
