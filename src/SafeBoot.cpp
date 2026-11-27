@@ -20,6 +20,7 @@
 #include "MeshLog.h"
 #include "helpers/SafeBootWake.h"   // #1687: how the sleep ends, and what the log says
 #include "helpers/SafeBootGps.h"    // #2032: the GPS goes off before a hold
+#include "helpers/SafeBootHold.h"   // #2310: the reset that started a hold survives it
 #if defined(SAFEBOOT_SSD1306_I2C_ADDR)
   #include <Wire.h>
   #include "helpers/SafeBootDisplay.h"   // #1889: the panel sleeps before SafeBoot decides
@@ -137,6 +138,8 @@ bool g_settled = false;
 bool g_wokeFromSafeBoot = false;
 bool g_lastResetUnclean = false;
 uint16_t g_bootBattMv = 0;
+int g_heldReason = -1;      // #2310: the reset that started the hold this boot ended
+uint16_t g_heldSleeps = 0;
 } // namespace
 
 // ===========================================================================
@@ -955,6 +958,10 @@ void SafeBoot::checkAndMaybeSleep()
     }
 
     if (proceed) {
+        // #2310: read the reason the hold started with before the state is cleared.
+        // This boot's own reason is only SafeBoot's last sleep.
+        g_heldReason = offband::safeBootHeldReason(st.reserved, st.attempts);
+        g_heldSleeps = (g_heldReason >= 0) ? st.attempts : 0;
         // Reset persisted state: we made it through.
         PersistedState clear = {};
         clear.magic = SAFE_BOOT_MAGIC;
@@ -989,6 +996,11 @@ void SafeBoot::checkAndMaybeSleep()
     next.attempts = (uint16_t)((st.attempts >= 0xFFFE) ? st.attempts : (st.attempts + 1));
     next.last_vbat_mv = mv;
     next.flags = (uint16_t)(g_lastResetUnclean ? 1u : 0u);
+#if defined(ESP32)
+    // #2310: the first sleep of a hold records why the board reset; later sleeps keep it.
+    // nRF52's state packs into 8 bits and drops this word, so it stays out of scope there.
+    next.reserved = offband::safeBootHoldOnSleep(st.reserved, st.attempts, (uint32_t)esp_reset_reason());
+#endif
     storePersisted(next);
 
 #if defined(NRF52_PLATFORM)
@@ -1073,4 +1085,14 @@ bool SafeBoot::lastResetWasUnclean()
 uint16_t SafeBoot::bootBattMilliVolts()
 {
     return g_bootBattMv;
+}
+
+int SafeBoot::heldResetReason()
+{
+    return g_heldReason;
+}
+
+uint16_t SafeBoot::heldSleeps()
+{
+    return g_heldSleeps;
 }
