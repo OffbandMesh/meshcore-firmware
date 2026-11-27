@@ -34,6 +34,112 @@
 
 extern MyMesh the_mesh;
 
+#ifdef OFFBAND_BATT_PROBE
+#include <Wire.h>
+#include <helpers/power/BatteryChips.h>
+
+// The T-Deck Pro battery probe (#2144, A1 #2311): what the BQ27220 gauge and
+// the BQ25896 charger hold, read at boot and every 60 s and logged, so the
+// reader (A2) and the charger ruling (plan §9 choice 3) rest on the chips'
+// real values. Diag envs only.
+//
+// Read-only: every read writes only a register pointer, and no setting on
+// either chip is written. Beyond the pointers, the gauge gets one command, its
+// documented DEVICE_NUMBER query to the Control register, at boot only; it
+// changes no setting. Everything runs on the board Wire from the UI loop, the
+// same task and bus as touch and the keyboard (plan row 3). Each sample logs
+// how long its reads held the loop (us=).
+namespace {
+using namespace offband::power;
+
+bool gaugeWord(uint8_t cmd, uint16_t* out) {
+  Wire.beginTransmission(kGaugeAddr);
+  Wire.write(cmd);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(int(kGaugeAddr), 2) != 2) return false;
+  uint8_t b[2];
+  b[0] = uint8_t(Wire.read());
+  b[1] = uint8_t(Wire.read());
+  *out = le16(b);
+  return true;
+}
+
+bool gaugeDeviceNumber(uint16_t* out) {
+  Wire.beginTransmission(kGaugeAddr);
+  Wire.write(kGaugeControl);
+  Wire.write(uint8_t(kGaugeCtlDeviceNumber & 0xFF));
+  Wire.write(uint8_t(kGaugeCtlDeviceNumber >> 8));
+  if (Wire.endTransmission() != 0) return false;
+  delay(2);   // the answer is ready about 1 ms after the query
+  return gaugeWord(kGaugeMacData, out);
+}
+
+size_t chargerRegs(uint8_t* r) {
+  Wire.beginTransmission(kChargerAddr);
+  Wire.write(uint8_t(0x00));
+  if (Wire.endTransmission(false) != 0) return 0;
+  const size_t n = Wire.requestFrom(int(kChargerAddr), int(kChargerRegCount));
+  for (size_t i = 0; i < n; i++) r[i] = uint8_t(Wire.read());
+  return n;
+}
+
+void logBatteryProbe(bool at_boot) {
+  if (at_boot) {
+    uint16_t dev = 0;
+    const bool ok = gaugeDeviceNumber(&dev);
+    mesh_log_line(MLOG_BOOT, "[batt] gauge id %s dev=0x%04x (want 0x%04x)\n", ok ? "ok" : "NO ANSWER",
+                  unsigned(dev), unsigned(kGaugeDeviceNumber));
+  }
+
+  const uint32_t t0 = micros();
+  uint16_t op = 0, mv = 0, cur = 0, avg = 0, soc = 0, rem = 0, fcc = 0, des = 0, temp = 0, bst = 0;
+  const bool g = gaugeWord(kGaugeOperationStatus, &op) && gaugeWord(kGaugeVoltage, &mv) &&
+                 gaugeWord(kGaugeCurrent, &cur) && gaugeWord(kGaugeAverageCurrent, &avg) &&
+                 gaugeWord(kGaugeStateOfCharge, &soc) && gaugeWord(kGaugeRemaining, &rem) &&
+                 gaugeWord(kGaugeFullCharge, &fcc) && gaugeWord(kGaugeDesignCapacity, &des) &&
+                 gaugeWord(kGaugeTemperature, &temp) && gaugeWord(kGaugeBatteryStatus, &bst);
+  if (!g) {
+    mesh_log_line(MLOG_BOOT, "[batt] gauge read FAILED at 0x%02x\n", unsigned(kGaugeAddr));
+  } else {
+    const GaugeOpStatus o = decodeGaugeOpStatus(op);
+    const GaugeBattStatus b = decodeGaugeBattStatus(bst);
+    const int16_t dc = gaugeDeciCelsius(temp);
+    mesh_log_line(MLOG_BOOT,
+                  "[batt] gauge mv=%u ma=%d avg_ma=%d soc=%u rem=%u fcc=%u design=%u temp=%s%d.%dC "
+                  "op=0x%04x sec=%s initcomp=%d cfgupd=%d bs=0x%04x dsg=%d pres=%d fc=%d fd=%d\n",
+                  unsigned(mv), int(int16_t(cur)), int(int16_t(avg)), unsigned(soc), unsigned(rem),
+                  unsigned(fcc), unsigned(des), dc < 0 ? "-" : "", (dc < 0 ? -dc : dc) / 10,
+                  (dc < 0 ? -dc : dc) % 10, unsigned(op),
+                  gaugeSecName(o.sec), int(o.initcomp), int(o.cfgupdate), unsigned(bst), int(b.dsg),
+                  int(b.battpres), int(b.fc), int(b.fd));
+  }
+
+  uint8_t r[kChargerRegCount] = {};
+  const size_t n = chargerRegs(r);
+  const uint32_t us = micros() - t0;   // all the reads, before any logging
+  const ChargerState c = decodeCharger(r, n);
+  if (!c.valid) {
+    mesh_log_line(MLOG_BOOT, "[batt] chg read FAILED at 0x%02x (%u of %u bytes)\n", unsigned(kChargerAddr),
+                  unsigned(n), unsigned(kChargerRegCount));
+    return;
+  }
+  mesh_log_line(MLOG_BOOT,
+                "[batt] chg pg=%d vbus=%u(%s) vbus_gd=%d chrg=%s ichgr=%u ilim=%u%s ichg=%u vreg=%u sysmin=%u "
+                "pre=%u term=%u wd=%us adc=%s chg_en=%d hiz=%d otg=%d batfet_off=%d fault=0x%02x\n",
+                int(c.power_good), unsigned(c.vbus_stat), chargerVbusName(c.vbus_stat), int(c.vbus_gd),
+                chargerChrgName(c.chrg_stat), unsigned(c.ichgr_ma), unsigned(c.ilim_ma),
+                c.ilim_pin ? "+pin" : "", unsigned(c.ichg_ma),
+                unsigned(c.vreg_mv), unsigned(c.sysmin_mv), unsigned(c.iprechg_ma), unsigned(c.iterm_ma),
+                unsigned(c.watchdog_s), c.adc_continuous ? "cont" : "oneshot", int(c.chg_enabled), int(c.hiz),
+                int(c.otg), int(c.batfet_disabled), unsigned(c.faults));
+  char hex[kChargerRegCount * 3 + 1];
+  for (size_t i = 0; i < kChargerRegCount; i++) snprintf(hex + i * 3, 4, " %02x", r[i]);
+  mesh_log_line(MLOG_BOOT, "[batt] chg adc batv=%u sysv=%u vbusv=%u us=%lu raw00-14:%s\n", unsigned(c.batv_mv),
+                unsigned(c.sysv_mv), unsigned(c.vbusv_mv), (unsigned long)us, hex);
+}
+}  // namespace
+#endif
+
 // The battery scale's ends, as in ui-new: empty here, full from the learned or
 // pinned prefs value (#1254) or this.
 #ifndef BATT_MIN_MILLIVOLTS
@@ -244,6 +350,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   #endif
   _shell.setHardwareKeyboard(_kb_ok);   // only a flag before the shell is built
   if (_kb_ok) s_keyboard.setBacklight(keyboardBacklightFor(_screen == ScreenState::On));
+#endif
+#ifdef OFFBAND_BATT_PROBE
+  logBatteryProbe(true);
 #endif
 #ifdef PIN_TRACKBALL_UP
   s_trackball.begin(PIN_TRACKBALL_UP, PIN_TRACKBALL_DOWN, PIN_TRACKBALL_LEFT, PIN_TRACKBALL_RIGHT);
@@ -1985,6 +2094,14 @@ void UITask::notify(UIEventType t) {
 void UITask::loop() {
   if (!_gui_ok) return;
   const uint32_t now = millis();
+
+#ifdef OFFBAND_BATT_PROBE
+  static uint32_t s_next_batt = 60000;
+  if (int32_t(now - s_next_batt) >= 0) {
+    s_next_batt = now + 60000;
+    logBatteryProbe(false);
+  }
+#endif
 
 #ifdef OFFBAND_GUI_PERF
   // #1472: the longest gap between two loop passes. Frame time can't see a
