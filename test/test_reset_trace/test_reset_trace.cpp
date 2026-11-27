@@ -275,6 +275,30 @@ TEST_F(ResetTrace, FormatNeverOverrunsASmallBuffer) {
   EXPECT_EQ(0u, resetTraceFormat(nullptr, 10, resetTraceTestRecord(), ResetTraceVerdict::Valid, "x", 2));
 }
 
+// #2310: the WR8 on 2026-11-27 browned out, SafeBoot held it for one sleep, and the
+// boot after said "Wake from deep sleep". The reason a hold carries must be marked
+// as carried, and a boot that was never held must not grow the field.
+TEST_F(ResetTrace, AHeldBootSaysHowManySafeBootSleepsCameBetween) {
+  boot(1, "POWERON", true);
+  char out[256];
+  resetTraceBoot(2, "BROWNOUT", false, out, sizeof out, 1);
+  const std::string line(out);
+  EXPECT_TRUE(has(line, "[reset] reason=BROWNOUT boot=2 safeboot_sleeps=1 prev_boot=1")) << line;
+}
+
+TEST_F(ResetTrace, ABootThatWasNotHeldHasNoSafeBootField) {
+  boot(1, "POWERON", true);
+  const std::string line = boot(2, "BROWNOUT");
+  EXPECT_FALSE(has(line, "safeboot_sleeps")) << line;
+}
+
+TEST_F(ResetTrace, TheSleepCountShowsEvenWhenThereIsNoRecord) {
+  // The hold is a fact about this boot, whatever the record says about the last one.
+  char out[256];
+  resetTraceBoot(5, "INT_WDT", false, out, sizeof out, 3);
+  EXPECT_TRUE(has(out, "safeboot_sleeps=3")) << out;
+}
+
 TEST_F(ResetTrace, AResetDuringATransmitSaysSoWithItsAge) {
   boot(1, "POWERON", true);
   resetTraceTestSetClock(1000);

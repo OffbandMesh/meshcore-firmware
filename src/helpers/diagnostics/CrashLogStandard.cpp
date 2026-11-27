@@ -5,6 +5,7 @@
 #include "PanicRecord.h"       // #2267: and where the last panic was
 #include "ForcedCrash.h"       // #2268: the bench's on-purpose resets
 #include "../../MeshCore.h"    // MainBoard: getResetReason() / getResetReasonString()
+#include "../../SafeBoot.h"    // #2310: how many sleeps a SafeBoot hold took
 
 #if defined(OFFBAND_CRASHLOG_ESP32)
   #include <esp_system.h>      // esp_reset_reason(): tells a power-on apart
@@ -37,7 +38,9 @@ void crashLogStandardInit(mesh::MainBoard& board, const char* role_tag) {
 #else
   const bool power_on = false;   // the header check rejects power-up noise
 #endif
-  resetTraceBoot(bootCounterValue(), resetReasonProvider(), power_on, nullptr, 0);
+  // #2310: after a SafeBoot hold, the board's reason is the reset that started the
+  // hold, and the line says how many sleeps it was carried across.
+  resetTraceBoot(bootCounterValue(), resetReasonProvider(), power_on, nullptr, 0, SafeBoot::heldSleeps());
   panicRecordReport();   // #2267: the [panic] PC and backtrace, if the last boot panicked
   crashLogf("[boot] %s up; reset=%s", role_tag ? role_tag : "node", resetReasonProvider());
 }
