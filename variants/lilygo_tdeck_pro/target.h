@@ -8,6 +8,9 @@
 #include <helpers/AutoDiscoverRTCClock.h>
 #include <helpers/SensorManager.h>
 #include <helpers/sensors/EnvironmentSensorManager.h>
+#if ENV_INCLUDE_GPS
+  #include <helpers/sensors/MicroNMEALocationProvider.h>
+#endif
 #ifdef DISPLAY_CLASS
   #ifdef OFFBAND_GUI
     #include <helpers/gui/hw/GuiPanel.h>   // the e-paper GuiPanel (#2009)

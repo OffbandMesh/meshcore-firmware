@@ -109,6 +109,11 @@ def test_catches_half_declared_bus():
     expect(any("missing required" in p and "PIN_GPS_TX" in p for p in probs),
            "GPS RX without TX is reported")
 
+    # #2358: an input-only GPS port (the module's TX alone) is a complete bus.
+    probs = problems_for({"PIN_GPS_TX": "44"})
+    expect(not any("missing required" in p for p in probs),
+           "GPS TX alone (input-only port) is not reported as incomplete")
+
 
 def test_catches_stale_group_table():
     print("catches: bus-shaped pins matching no known group")
