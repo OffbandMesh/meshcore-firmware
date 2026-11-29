@@ -13,6 +13,12 @@
 #include <esp_debug_helpers.h>
 #include <esp_private/panic_internal.h>
 #include <xtensa/xtensa_context.h>
+#include <xtensa/corebits.h>
+#if __has_include(<esp_memory_utils.h>)
+#include <esp_memory_utils.h>          // ESP-IDF 5: esp_stack_ptr_is_sane, esp_ptr_executable
+#else
+#include <soc/soc_memory_types.h>      // ESP-IDF 4.4
+#endif
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   #include <esp32-hal.h>   // set_arduino_panic_handler(), arduino_panic_info_t
@@ -22,13 +28,15 @@
 
 namespace {
 
-constexpr uint32_t kMagic = 0x50414E43;   // "PANC"
+constexpr uint32_t kMagic = 0x50414E44;   // "PAND": the layout changed, an older record is not read as one
 constexpr int kFrames = 16;
 
 struct Record {
   uint32_t magic;
   int32_t core;
   uint32_t pc, cause, vaddr;
+  uint32_t sp;          // the faulting frame's a1, the first thing a corrupt stack shows
+  uint32_t corrupt;     // 1: the walk stopped at a frame it could not trust
   uint32_t frames;
   uint32_t bt[kFrames];
   char reason[40];
@@ -37,7 +45,16 @@ struct Record {
 // RTC memory: kept through the panic's reset, lost on power-off.
 RTC_NOINIT_ATTR Record s_rec;
 
-char s_line[kFrames * 11 + 120] = "";
+// Plain DRAM: a boot clears it. Set on the first entry so a fault inside the
+// walk below re-enters the handler without overwriting the record of the
+// crash that started it (#2263: a nested fault in this walk once replaced
+// the original with the walk's own address).
+volatile bool s_entered = false;
+
+char s_line[kFrames * 11 + 160] = "";
+
+// A return address carries the call's window in its top bits.
+inline uint32_t codeAddr(uint32_t pc) { return (pc & 0x3FFFFFFF) | 0x40000000; }
 
 }  // namespace
 
@@ -97,34 +114,49 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
   // path ran" -- and its absence after an interrupt watchdog says it didn't
   // (the #2165 case: panic code in flash, flash bus wedged).
   offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
-  if (info) {
+  if (info && !s_entered) {
+    s_entered = true;
     s_rec.core = info->core;
     s_rec.pc = uint32_t(info->addr);
     s_rec.cause = 0;
     s_rec.vaddr = 0;
-    s_rec.frames = 0;
+    s_rec.sp = 0;
+    s_rec.corrupt = 0;
     s_rec.reason[0] = 0;
     if (info->reason) {
       size_t i = 0;
       for (; i + 1 < sizeof s_rec.reason && info->reason[i]; i++) s_rec.reason[i] = info->reason[i];
       s_rec.reason[i] = 0;
     }
+    // The fault address alone, and the record complete, before any walk: if
+    // the walk faults, this is what the next boot reports.
+    s_rec.bt[0] = s_rec.pc;
+    s_rec.frames = 1;
     const XtExcFrame* f = static_cast<const XtExcFrame*>(info->frame);
     if (f) {
       s_rec.cause = uint32_t(f->exccause);
       s_rec.vaddr = uint32_t(f->excvaddr);
+      s_rec.sp = uint32_t(f->a1);
+      s_rec.bt[0] = uint32_t(f->pc);
+    }
+    s_rec.magic = kMagic;
+    if (f) {
       esp_backtrace_frame_t bt = {};
       bt.pc = uint32_t(f->pc);
       bt.sp = uint32_t(f->a1);
       bt.next_pc = uint32_t(f->a0);
       bt.exc_frame = f;
-      s_rec.bt[s_rec.frames++] = bt.pc;
-      while (s_rec.frames < uint32_t(kFrames) && bt.next_pc && esp_backtrace_get_next_frame(&bt)) {
+      // The same test ESP-IDF's printer makes before its first step: the
+      // step reads below sp, so a wild sp faults inside this handler.
+      bool sane = esp_stack_ptr_is_sane(bt.sp) &&
+                  (esp_ptr_executable(reinterpret_cast<void*>(codeAddr(bt.pc))) ||
+                   s_rec.cause == EXCCAUSE_INSTR_PROHIBITED);
+      while (sane && s_rec.frames < uint32_t(kFrames) && bt.next_pc) {
+        sane = esp_backtrace_get_next_frame(&bt);
         s_rec.bt[s_rec.frames++] = bt.pc;
       }
+      s_rec.corrupt = sane ? 0 : 1;
     }
-    if (s_rec.frames == 0) s_rec.bt[s_rec.frames++] = s_rec.pc;   // no frame: the fault address alone
-    s_rec.magic = kMagic;
   }
   __real_esp_panic_handler(info);
 }
@@ -144,9 +176,8 @@ void panicRecordReport() {
   size_t o = 0;
   const uint32_t n = s_rec.frames <= uint32_t(kFrames) ? s_rec.frames : uint32_t(kFrames);
   for (uint32_t i = 0; i < n && o + 12 < sizeof bt; i++) {
-    // A return address carries the call's window in its top bits: put the
-    // code region's back, as ESP-IDF's backtrace printer does.
-    const uint32_t pc = (s_rec.bt[i] & 0x3FFFFFFF) | 0x40000000;
+    // Put the code region's bits back, as ESP-IDF's backtrace printer does.
+    const uint32_t pc = codeAddr(s_rec.bt[i]);
     static const char kHex[] = "0123456789abcdef";
     bt[o++] = ' ';
     bt[o++] = '0';
@@ -155,9 +186,9 @@ void panicRecordReport() {
   }
   bt[o] = 0;
   s_rec.reason[sizeof s_rec.reason - 1] = 0;
-  snprintf(s_line, sizeof s_line, "[panic] core=%d reason=%s pc=0x%08lx cause=%lu vaddr=0x%08lx bt:%s",
+  snprintf(s_line, sizeof s_line, "[panic] core=%d reason=%s pc=0x%08lx cause=%lu vaddr=0x%08lx sp=0x%08lx bt:%s%s",
            int(s_rec.core), s_rec.reason, (unsigned long)s_rec.pc, (unsigned long)s_rec.cause,
-           (unsigned long)s_rec.vaddr, bt);
+           (unsigned long)s_rec.vaddr, (unsigned long)s_rec.sp, bt, s_rec.corrupt ? " |<-CORRUPTED" : "");
   // #2267: through CrashLog, so it reaches the UART mirror, the retained ring
   // and the TF-card record from the shared boot path on every role. The GUI
   // re-logs panicRecordLine() into MeshLog once capture is on.
