@@ -187,7 +187,13 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           if (found) {
             pkt->markDoNotRetransmit();  // packet was for this node, so don't retransmit
           } else {
-            MESH_DEBUG_PRINTLN("%s recv matches no peers, src_hash=%02X", getLogDateTime(), (uint32_t)src_hash);
+            // #2333: count it, and say what was lost. A TXT_MSG here is usually a DM from a
+            // sender who does not hold our key yet (Feature #2327). One line per dropped
+            // packet, at debug level only, so a busy mesh cannot flood the log.
+            n_recv_unknown_peer++;
+            MESH_DEBUG_PRINTLN("%s recv matches no peers, type=%u src_hash=%02X len=%u (unknown_peer=%lu)",
+                               getLogDateTime(), (uint32_t)pkt->getPayloadType(), (uint32_t)src_hash,
+                               (uint32_t)pkt->payload_len, (unsigned long)n_recv_unknown_peer);
           }
         }
         action = routeRecvPacket(pkt);

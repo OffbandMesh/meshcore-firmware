@@ -28,6 +28,10 @@ class Mesh : public Dispatcher {
   RTCClock* _rtc;
   RNG* _rng;
   MeshTables* _tables;
+  // #2333: datagrams addressed to us whose sender matched no peer, so they could not be
+  // decrypted and were dropped. Usually a DM from someone who does not hold our key
+  // (Feature #2327); the per-packet line is in onRecvPacket.
+  uint32_t n_recv_unknown_peer = 0;
 
   void removeSelfFromPath(Packet* packet);
   void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
@@ -180,6 +184,7 @@ public:
   LocalIdentity self_id;
 
   RNG* getRNG() const { return _rng; }
+  uint32_t getNumRecvUnknownPeer() const { return n_recv_unknown_peer; }   // #2333
   RTCClock* getRTCClock() const { return _rtc; }
 
   Packet* createAdvert(const LocalIdentity& id, const uint8_t* app_data=NULL, size_t app_data_len=0);
