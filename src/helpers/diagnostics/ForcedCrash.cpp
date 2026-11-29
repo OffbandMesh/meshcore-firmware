@@ -2,6 +2,7 @@
 #include "ForcedCrash.h"
 
 #include "CrashLog.h"
+#include "PanicRecord.h"
 #include "ResetTrace.h"
 
 #if defined(OFFBAND_DIAG_FORCED_CRASH) && !defined(OFFBAND_BOOT_BEACON) && !defined(OFFBAND_CRASHLOG_HOST)
@@ -28,7 +29,9 @@ ForcedCrashAction forcedCrashDecide(bool state_valid, const ForcedCrashState& s,
   switch (step) {
     case 0: return ForcedCrashAction::IntWdt;
     case 1: return ForcedCrashAction::TaskWdt;
-    default: return ForcedCrashAction::Panic;
+    case 2: return ForcedCrashAction::Panic;
+    case 3: return ForcedCrashAction::BadSp;
+    default: return ForcedCrashAction::BadSpNested;
   }
 }
 
@@ -36,8 +39,19 @@ ForcedResetKind forcedCrashExpected(uint8_t n) {
   switch (n) {
     case 1: return ForcedResetKind::IntWdt;
     case 2: return ForcedResetKind::TaskWdt;
-    case 3: return ForcedResetKind::Panic;
+    case 3:
+    case 4:
+    case 5: return ForcedResetKind::Panic;
     default: return ForcedResetKind::Other;
+  }
+}
+
+bool forcedCrashRecordOk(uint8_t n, bool have, bool corrupt, bool pc_ok) {
+  switch (n) {
+    case 3: return have && pc_ok && !corrupt;   // a clean stack walks to the end
+    case 4: return have && pc_ok && corrupt;    // the bad sp is refused, and said so
+    case 5: return have && pc_ok;               // the walk faulted; the first record stands
+    default: return true;
   }
 }
 
@@ -55,6 +69,8 @@ const char* forcedCrashStepName(uint8_t n) {
     case 1: return "interrupt watchdog";
     case 2: return "task watchdog";
     case 3: return "panic";
+    case 4: return "panic, bad stack pointer";
+    case 5: return "panic, walk faults in the handler";
     default: return "?";
   }
 }
@@ -86,6 +102,19 @@ void store(uint8_t step, uint8_t attempted) {
   s_state.magic = kMagic;
   __sync_synchronize();
 }
+
+// The deliberate fault, in a function of its own so the next boot can tell
+// "the record names the fault" from "the record names the recorder".
+[[noreturn]] __attribute__((noinline)) void faultHere() {
+  *reinterpret_cast<volatile uint32_t*>(0) = 0xDEAD;
+  for (;;) {}
+}
+constexpr uint32_t kFaultSpan = 64;   // faultHere is a few instructions; the store is near its start
+
+bool pcInFault(uint32_t pc) {
+  const uint32_t f = uint32_t(reinterpret_cast<uintptr_t>(&faultHere));
+  return pc >= f && pc < f + kFaultSpan;
+}
 }  // namespace
 
 void forcedCrashTick(uint32_t now_ms) {
@@ -98,8 +127,19 @@ void forcedCrashTick(uint32_t now_ms) {
     const uint8_t n = uint8_t(st.step + 1);
     const ForcedResetKind want = forcedCrashExpected(n);
     const ForcedResetKind got = thisBootKind();
+    bool ok = want == got;
+    if (want == ForcedResetKind::Panic && panicRecordWalks()) {
+      uint32_t pc = 0;
+      bool corrupt = false;
+      const bool have = panicRecordReported(&pc, &corrupt);
+      const bool rec_ok = forcedCrashRecordOk(n, have, corrupt, pcInFault(pc));
+      crashLogf("[forced] step %u record: %s pc=0x%08lx in_fault=%d corrupt=%d -> %s", unsigned(n),
+                have ? "present" : "MISSING", (unsigned long)pc, int(pcInFault(pc)), int(corrupt),
+                rec_ok ? "PASS" : "FAIL");
+      ok = ok && rec_ok;
+    }
     crashLogf("[forced] step %u %s: expected %s, got %s -> %s", unsigned(n), forcedCrashStepName(n),
-              forcedResetKindName(want), forcedResetKindName(got), want == got ? "PASS" : "FAIL");
+              forcedResetKindName(want), forcedResetKindName(got), ok ? "PASS" : "FAIL");
     st.step = n;   // moves on either way: a FAIL is reported, never retried forever
     st.attempted = 0;
     store(st.step, st.attempted);
@@ -120,6 +160,12 @@ void forcedCrashTick(uint32_t now_ms) {
     store(n, 0);
     return;
   }
+  if ((a == ForcedCrashAction::BadSp || a == ForcedCrashAction::BadSpNested) && !panicRecordWalks()) {
+    crashLogf("[forced] step %u %s: SKIPPED, this chip's panic record has no frame walk", unsigned(n),
+              forcedCrashStepName(n));
+    store(n, 0);
+    return;
+  }
 
   store(st.step, 1);   // attempted: the next boot checks what reset it got
   crashLogf("[forced] step %u of %u: %s in 1 s", unsigned(n), unsigned(kForcedCrashSteps), forcedCrashStepName(n));
@@ -131,10 +177,15 @@ void forcedCrashTick(uint32_t now_ms) {
       for (;;) {}
     case ForcedCrashAction::TaskWdt:
       for (;;) {}   // interrupts on: the tick runs, the loop task never yields
+    case ForcedCrashAction::BadSp:
+      panicRecordInjectBadSp(1);
+      faultHere();
+    case ForcedCrashAction::BadSpNested:
+      panicRecordInjectBadSp(2);
+      faultHere();
     case ForcedCrashAction::Panic:
     default:
-      *reinterpret_cast<volatile uint32_t*>(0) = 0xDEAD;
-      for (;;) {}
+      faultHere();
   }
 }
 

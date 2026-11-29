@@ -53,6 +53,17 @@ volatile bool s_entered = false;
 
 char s_line[kFrames * 11 + 160] = "";
 
+// What this boot's report printed, for the forced-crash check.
+bool s_reported = false;
+uint32_t s_reported_pc = 0;
+bool s_reported_corrupt = false;
+
+#ifdef OFFBAND_DIAG_FORCED_CRASH
+// The stack pointer the WR8's walk faulted on, 2026-11-29 (#2355).
+constexpr uint32_t kBadSp = 0x80382D1C;
+volatile uint8_t s_inject = 0;
+#endif
+
 // A return address carries the call's window in its top bits.
 inline uint32_t codeAddr(uint32_t pc) { return (pc & 0x3FFFFFFF) | 0x40000000; }
 
@@ -133,24 +144,32 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
     s_rec.bt[0] = s_rec.pc;
     s_rec.frames = 1;
     const XtExcFrame* f = static_cast<const XtExcFrame*>(info->frame);
+#ifdef OFFBAND_DIAG_FORCED_CRASH
+    const uint8_t inject = s_inject;
+#else
+    constexpr uint8_t inject = 0;
+#endif
+    const uint32_t sp = f ? (inject ? kBadSp : uint32_t(f->a1)) : 0;
     if (f) {
       s_rec.cause = uint32_t(f->exccause);
       s_rec.vaddr = uint32_t(f->excvaddr);
-      s_rec.sp = uint32_t(f->a1);
+      s_rec.sp = sp;
       s_rec.bt[0] = uint32_t(f->pc);
     }
     s_rec.magic = kMagic;
     if (f) {
       esp_backtrace_frame_t bt = {};
       bt.pc = uint32_t(f->pc);
-      bt.sp = uint32_t(f->a1);
+      bt.sp = sp;
       bt.next_pc = uint32_t(f->a0);
       bt.exc_frame = f;
       // The same test ESP-IDF's printer makes before its first step: the
       // step reads below sp, so a wild sp faults inside this handler.
-      bool sane = esp_stack_ptr_is_sane(bt.sp) &&
-                  (esp_ptr_executable(reinterpret_cast<void*>(codeAddr(bt.pc))) ||
-                   s_rec.cause == EXCCAUSE_INSTR_PROHIBITED);
+      // (inject 2: bypassed on the bench, to prove the re-entry guard.)
+      bool sane = inject == 2 ||
+                  (esp_stack_ptr_is_sane(bt.sp) &&
+                   (esp_ptr_executable(reinterpret_cast<void*>(codeAddr(bt.pc))) ||
+                    s_rec.cause == EXCCAUSE_INSTR_PROHIBITED));
       while (sane && s_rec.frames < uint32_t(kFrames) && bt.next_pc) {
         sane = esp_backtrace_get_next_frame(&bt);
         s_rec.bt[s_rec.frames++] = bt.pc;
@@ -172,6 +191,9 @@ void panicRecordReport() {
   // RTC memory holds whatever it powered up with; a record that can't be
   // one isn't reported as a crash.
   if (!plausible) return;
+  s_reported = true;
+  s_reported_pc = s_rec.pc;
+  s_reported_corrupt = s_rec.corrupt != 0;
   char bt[kFrames * 11 + 1];
   size_t o = 0;
   const uint32_t n = s_rec.frames <= uint32_t(kFrames) ? s_rec.frames : uint32_t(kFrames);
@@ -197,6 +219,22 @@ void panicRecordReport() {
 
 const char* panicRecordLine() { return s_line; }
 
+bool panicRecordWalks() { return true; }
+
+bool panicRecordReported(uint32_t* pc, bool* corrupt) {
+  if (pc) *pc = s_reported_pc;
+  if (corrupt) *corrupt = s_reported_corrupt;
+  return s_reported;
+}
+
+void panicRecordInjectBadSp(uint8_t mode) {
+#ifdef OFFBAND_DIAG_FORCED_CRASH
+  s_inject = mode;
+#else
+  (void)mode;
+#endif
+}
+
 }  // namespace offband
 
 #elif defined(ESP32) && defined(OFFBAND_PANIC_RECORD)
@@ -217,6 +255,9 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
 namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
+bool panicRecordWalks() { return false; }
+bool panicRecordReported(uint32_t*, bool*) { return false; }
+void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
 
 #else
@@ -224,6 +265,9 @@ const char* panicRecordLine() { return ""; }
 namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
+bool panicRecordWalks() { return false; }
+bool panicRecordReported(uint32_t*, bool*) { return false; }
+void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
 
 #endif

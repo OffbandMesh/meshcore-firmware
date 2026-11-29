@@ -25,6 +25,37 @@ TEST(ForcedCrash, StepsAreAttemptedInOrder) {
   EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(true, st(0, 0), kLater, false));
   EXPECT_EQ(ForcedCrashAction::TaskWdt, forcedCrashDecide(true, st(1, 0), kLater, false));
   EXPECT_EQ(ForcedCrashAction::Panic, forcedCrashDecide(true, st(2, 0), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::BadSp, forcedCrashDecide(true, st(3, 0), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::BadSpNested, forcedCrashDecide(true, st(4, 0), kLater, false));
+  EXPECT_EQ(ForcedCrashAction::Done, forcedCrashDecide(true, st(5, 0), kLater, false));
+}
+
+// #2355: steps 3-5 pass only when the record names the deliberate fault.
+TEST(ForcedCrash, CleanPanicRecordMustWalkToTheEnd) {
+  EXPECT_TRUE(forcedCrashRecordOk(3, true, false, true));
+  EXPECT_FALSE(forcedCrashRecordOk(3, true, true, true)) << "a clean stack reported CORRUPTED";
+  EXPECT_FALSE(forcedCrashRecordOk(3, true, false, false)) << "the record names something else";
+  EXPECT_FALSE(forcedCrashRecordOk(3, false, false, true)) << "no record at all";
+}
+
+TEST(ForcedCrash, BadStackRecordMustSayCorrupted) {
+  EXPECT_TRUE(forcedCrashRecordOk(4, true, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(4, true, false, true)) << "the bad sp was walked as if sane";
+  EXPECT_FALSE(forcedCrashRecordOk(4, true, true, false));
+  EXPECT_FALSE(forcedCrashRecordOk(4, false, true, true));
+}
+
+TEST(ForcedCrash, NestedFaultMustLeaveTheFirstRecord) {
+  EXPECT_TRUE(forcedCrashRecordOk(5, true, false, true));
+  EXPECT_TRUE(forcedCrashRecordOk(5, true, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, false))
+      << "the record names the walk, as on the WR8: the guard failed";
+  EXPECT_FALSE(forcedCrashRecordOk(5, false, false, true));
+}
+
+TEST(ForcedCrash, WatchdogStepsHaveNoRecordRule) {
+  EXPECT_TRUE(forcedCrashRecordOk(1, false, false, false));
+  EXPECT_TRUE(forcedCrashRecordOk(2, false, false, false));
 }
 
 TEST(ForcedCrash, AnAttemptedStepIsReportedBeforeAnythingElse) {
@@ -63,8 +94,10 @@ TEST(ForcedCrash, EachStepExpectsItsOwnResetKind) {
   EXPECT_EQ(ForcedResetKind::IntWdt, forcedCrashExpected(1));
   EXPECT_EQ(ForcedResetKind::TaskWdt, forcedCrashExpected(2));
   EXPECT_EQ(ForcedResetKind::Panic, forcedCrashExpected(3));
+  EXPECT_EQ(ForcedResetKind::Panic, forcedCrashExpected(4));
+  EXPECT_EQ(ForcedResetKind::Panic, forcedCrashExpected(5));
   EXPECT_EQ(ForcedResetKind::Other, forcedCrashExpected(0));
-  EXPECT_EQ(ForcedResetKind::Other, forcedCrashExpected(4));
+  EXPECT_EQ(ForcedResetKind::Other, forcedCrashExpected(6));
 }
 
 TEST(ForcedCrash, EveryStepAndKindHasAName) {
