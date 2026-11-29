@@ -239,7 +239,19 @@ def load_registry() -> dict:
 # ---------------------------------------------------------------------------
 PS_ENUMERATE = r"""
 $ErrorActionPreference = 'Stop'
-Get-PnpDevice -Class Ports -PresentOnly | Where-Object { $_.Status -eq 'OK' } | ForEach-Object {
+$ports = @(Get-PnpDevice -Class Ports -PresentOnly | Where-Object { $_.Status -eq 'OK' })
+# #2356: every port's parent in ONE call. One Get-PnpDeviceProperty per port cost
+# about 1 s each, ~12 s for 12 ports against the 15 s timeout below, so a busy host
+# refused every flash. A port the batch misses falls back to its own lookup.
+# SilentlyContinue, not Stop: one bad id must not discard the rest of the batch.
+$parents = @{}
+if ($ports.Count -gt 0) {
+    try {
+        Get-PnpDeviceProperty -InstanceId @($ports.InstanceId) -KeyName 'DEVPKEY_Device_Parent' -ErrorAction SilentlyContinue |
+            ForEach-Object { $parents[$_.InstanceId] = $_.Data }
+    } catch { }
+}
+$ports | ForEach-Object {
     $name = $_.FriendlyName
     $did  = $_.DeviceID
     $com  = ''
@@ -263,7 +275,10 @@ Get-PnpDevice -Class Ports -PresentOnly | Where-Object { $_.Status -eq 'OK' } | 
     # and the parent lookup returns another port-path.
     $serial = ''
     try {
-        $parent = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data
+        $parent = $parents[$_.InstanceId]
+        if ($null -eq $parent) {
+            $parent = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data
+        }
         if ($parent -is [array]) { $parent = $parent[0] }
         if ("$parent" -match '\\([^\\]+)$') {
             $tail = $matches[1]
