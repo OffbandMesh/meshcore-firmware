@@ -5,6 +5,13 @@
 
 #include <Wire.h>
 
+#if ENV_INCLUDE_GPS && defined(ESP32) && !defined(PIN_GPS_RX)
+#include <driver/gpio.h>        // GPIO_IS_VALID_OUTPUT_GPIO
+#include <soc/gpio_reg.h>       // #2358: the input-only GPS port's TX readback
+#include <soc/gpio_sig_map.h>
+#include <soc/soc_caps.h>
+#endif
+
 #if ENV_PIN_SDA && ENV_PIN_SCL
 #define TELEM_WIRE &Wire1  // Use Wire1 as the I2C bus for Environment Sensors
 #else
@@ -891,17 +898,45 @@ void EnvironmentSensorManager::autoBaudStep() {
 }
 #endif  // ESP32
 
+#if defined(ESP32) && !defined(PIN_GPS_RX)
+// #2358: the pad, if any, that the GPIO matrix routes UART1's TX signal to.
+// -1 means none, which is what an input-only GPS port must show.
+static int uart1TxPad() {
+  for (int pin = 0; pin < SOC_GPIO_PIN_COUNT; pin++) {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) continue;
+    const uint32_t sel = REG_GET_FIELD(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * pin, GPIO_FUNC0_OUT_SEL);
+    if (sel == U1TXD_OUT_IDX) return pin;
+  }
+  return -1;
+}
+#endif
+
 void EnvironmentSensorManager::initBasicGPS() {
 
-  Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX);
-
   #ifdef GPS_BAUD_RATE
-  Serial1.begin(GPS_BAUD_RATE);
-  _gps_baud = GPS_BAUD_RATE;
+  const uint32_t baud = GPS_BAUD_RATE;
   #else
-  Serial1.begin(9600);
-  _gps_baud = 9600;
+  const uint32_t baud = 9600;
   #endif
+
+#if defined(ESP32) && !defined(PIN_GPS_RX)
+  // #2358: input only. A board that defines no module RX pin (PIN_GPS_RX, the
+  // ESP32's TX to the module) must never drive one. On the T-Deck Pro that line
+  // is GPIO43, the side-port log, and the module disables its own RX under the
+  // frame errors the log causes (plan row 6), so nothing is ever sent to it.
+  // TX is passed as -1 explicitly: with no pins at all, the core routes UART1
+  // to its default RX1/TX1, and TX1 on the S3 is GPIO16 (the e-paper's reset).
+  // The test is preprocessor-visible PIN_GPS_RX: a -D flag or a variant.h pin
+  // (both reach this file). A board that defines it only in its target.h would
+  // land here silently; the log line below says "input only" so a capture shows it.
+  Serial1.begin(baud, SERIAL_8N1, PIN_GPS_TX, -1);
+  MESH_DEBUG_PRINTLN("GPS: UART1 input only, RX GPIO%d at %lu; UART1 TX on pad %d (-1 = none)",
+                     (int)PIN_GPS_TX, (unsigned long)baud, uart1TxPad());
+#else
+  Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX);
+  Serial1.begin(baud);
+#endif
+  _gps_baud = baud;
 
   // Try to detect if GPS is physically connected to determine if we should expose the setting
   _location->begin();

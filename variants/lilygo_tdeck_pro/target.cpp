@@ -15,7 +15,20 @@ WRAPPER_CLASS radio_driver(radio, board);
 
 ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
+#if ENV_INCLUDE_GPS
+// #2358: the MIA-M10Q on UART1, input only (RX GPIO44; plan §3.1).
+//
+// No enable pin is given to the provider (pin_en = -1), and that is deliberate.
+// Its constructor drives pin_en during static init, before board.begin() and
+// while GPIO43 (the log line, which also feeds the module's RX) is driven, and
+// its stop() would cut GPS_EN with GPIO43 still attached. The module must never
+// see a driven pin while it is unpowered (MIA-M10Q data sheet, hardware backup).
+// TDeckProBoard keeps the module powered; cutting it safely is #2359's power call.
+MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1);
+EnvironmentSensorManager sensors(nmea);
+#else
 EnvironmentSensorManager sensors;
+#endif
 
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display;
