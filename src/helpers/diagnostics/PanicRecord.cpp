@@ -58,9 +58,10 @@ bool s_reported = false;
 uint32_t s_reported_pc = 0;
 bool s_reported_corrupt = false;
 
-#ifdef OFFBAND_DIAG_FORCED_CRASH
-// The stack pointer the WR8's walk faulted on, 2026-11-29 (#2355).
+// The stack pointer the WR8's walk faulted on, 2026-11-29 (#2355). Used
+// only by the bench build's injection, referenced (as dead code) by every build.
 constexpr uint32_t kBadSp = 0x80382D1C;
+#ifdef OFFBAND_DIAG_FORCED_CRASH
 volatile uint8_t s_inject = 0;
 #endif
 
