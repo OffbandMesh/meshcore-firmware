@@ -10,5 +10,6 @@ reason: >-
   capture needs to know what they mean and which ones point to a fault, so the
   support-logs guide gains a section on reading them. The other changes owners
   will notice are less Wi-Fi traffic per cycle (one join instead of two) and
-  broker connections made only while Wi-Fi is up. Neither needs any action, and
-  there are no new commands or settings. Nothing changes on the wire.
+  extra broker connections made only in persistent Wi-Fi mode (#2352), which
+  the guide also explains. Neither needs any action, and there are no new
+  commands or settings. Nothing changes on the wire.

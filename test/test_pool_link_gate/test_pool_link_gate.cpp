@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "helpers/wifi_observer/PoolLinkGate.h"
+#include "helpers/wifi_telemetry/TelCoalesce.h"  // #2352: telPoolLinkUp
 
 using namespace offband;
 
@@ -34,6 +35,44 @@ TEST(PoolLinkGate, BurstCycleSequence) {
     EXPECT_EQ(want[i], linkAction(link[i], was)) << "pass " << i;
     was = link[i];
   }
+}
+
+// #2352: the pool runs only with Wi-Fi up in persistent mode.
+TEST(PoolLinkGate, PersistentWifiIsTheOnlyLinkUp) {
+  EXPECT_TRUE(telPoolLinkUp(true, true));
+}
+
+TEST(PoolLinkGate, BurstSessionIsNotALinkForThePool) {
+  // The R2-SAW crash B case: Wi-Fi is up for a burst, persistent mode is off.
+  EXPECT_FALSE(telPoolLinkUp(true, false));
+  EXPECT_FALSE(telPoolLinkUp(false, true));   // persistent grant, Wi-Fi not up yet
+  EXPECT_FALSE(telPoolLinkUp(false, false));
+}
+
+TEST(PoolLinkGate, BurstCyclesNeverStartAClient) {
+  // Ten burst sessions in burst mode: the worker must never Drive, so no
+  // client is started and none is stopped mid-handshake.
+  bool was = false;
+  for (int cycle = 0; cycle < 10; cycle++) {
+    for (bool wifi : {true, true, false}) {
+      const bool up = telPoolLinkUp(wifi, false);
+      EXPECT_NE(LinkAction::Drive, linkAction(up, was)) << "cycle " << cycle;
+      EXPECT_NE(LinkAction::PauseAll, linkAction(up, was)) << "cycle " << cycle;
+      was = up;
+    }
+  }
+}
+
+TEST(PoolLinkGate, PersistentGrantExpiringPausesOnce) {
+  // Persistent on: Drive. The grant expires while Wi-Fi is still up: one
+  // PauseAll, then Hold through the following bursts.
+  bool was = false;
+  EXPECT_EQ(LinkAction::Drive, linkAction(telPoolLinkUp(true, true), was));
+  was = true;
+  EXPECT_EQ(LinkAction::PauseAll, linkAction(telPoolLinkUp(true, false), was));
+  was = false;
+  EXPECT_EQ(LinkAction::Hold, linkAction(telPoolLinkUp(true, false), was));
+  EXPECT_EQ(LinkAction::Hold, linkAction(telPoolLinkUp(false, false), was));
 }
 
 TEST(PoolLinkGate, PoolCausedDisconnectIsNotAFailure) {

@@ -594,9 +594,13 @@ static void wifi_telemetry_loop() {
     // its own timer, so the link state goes to the pool every iteration, up or
     // down: without it a slot enabled at boot connected before WiFi existed and
     // asserted in lwIP, a crash loop.
-    const bool wifi_up = (WiFi.status() == WL_CONNECTED);
-    offband::repeaterMqttPool().setLinkUp(wifi_up);
-    if (wifi_up) offband::repeaterMqttPool().loop(millis());
+    // #2352: and only in persistent mode. A burst session ends before a wss
+    // handshake can finish, so a client started in one was stopped mid-handshake
+    // and its task deleted every cycle (crash B, IDLE1 stack canary on R2-SAW).
+    const bool pool_up = offband::telPoolLinkUp(WiFi.status() == WL_CONNECTED,
+                                             g_tel_persistent_until_ms != 0);
+    offband::repeaterMqttPool().setLinkUp(pool_up);
+    if (pool_up) offband::repeaterMqttPool().loop(millis());
 #endif
 
     // Issue #86: deferred reboot check. Set by PatioRemoteCallbacks::rebootAfter
