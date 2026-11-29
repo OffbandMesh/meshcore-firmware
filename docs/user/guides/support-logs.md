@@ -108,6 +108,13 @@ How to read them:
   `BEACON_TIMEOUT` or `4WAY_HANDSHAKE_TIMEOUT` are worth reporting.
 - **A climbing `short=` count** means sessions keep ending within 2 s of joining.
   Report it with the capture.
+- **Lines starting `[mqtt]`, `[broker]` or `[rot]`** come from the extra broker
+  connections. They appear only while the repeater is in persistent Wi-Fi mode
+  (`wifi persistent`). In burst mode the repeater does not open those
+  connections, because a burst session ends before a secure connection can be
+  set up. Mesh packets heard in burst mode wait in the repeater's queue and are
+  sent once persistent mode is on; if the queue fills first, the oldest are
+  dropped.
 
 ### 3. Review and share the smallest useful report
 

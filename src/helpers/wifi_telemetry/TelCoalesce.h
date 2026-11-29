@@ -34,4 +34,15 @@ inline bool telHoldLinkForOther(uint32_t now, bool other_enabled, bool other_act
   return until_due <= (int32_t)window_ms;
 }
 
+// #2352: what a telemetry repeater reports to the pool as "the link". The pool
+// runs only while Wi-Fi is up AND persistent mode is on. A burst session is
+// seconds long, shorter than a wss handshake, so a client started in one never
+// connected and was stopped mid-handshake every cycle. Each stop also deleted
+// the client's esp-mqtt task, cleaned up on a 1,024-byte idle-task stack. R2-SAW
+// panicked on that path (IDLE1 stack canary) after 445 such cycles. Packets
+// still queue to the ring in burst mode and drain once persistent mode is on.
+inline bool telPoolLinkUp(bool wifi_up, bool persistent) {
+  return wifi_up && persistent;
+}
+
 }  // namespace offband
