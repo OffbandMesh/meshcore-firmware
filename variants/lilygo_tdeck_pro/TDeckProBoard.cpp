@@ -2,7 +2,9 @@
 #include "TDeckProBoard.h"
 
 #include <MeshLog.h>
+#include <helpers/BootBeacon.h>
 #include <helpers/LogMirrorUart.h>
+#include "esp_system.h"
 #include <helpers/sensors/SharedPadGpsPower.h>
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -66,9 +68,30 @@ void holdLow(gpio_num_t pad) {
 }  // namespace
 
 void TDeckProGpsPower::powerAtBoot() {
+  // #2364: GPS_EN as the reset left it, before anything this boot drives it. Off and
+  // Power save hold it low, and a chip reset then stops driving it while the boot ROM
+  // transmits on GPIO43 into the module's RX. Two readings: the pad exactly as the reset
+  // left it (gpio_get_level reads the input register and changes nothing), then with
+  // the ESP32's own pulls off, the #2324 probe's method, which shows the board's pull.
+  const gpio_num_t en = (gpio_num_t)PIN_GPS_EN;
+  const int as_left = gpio_get_level(en);
+  gpio_set_direction(en, GPIO_MODE_INPUT);
+  gpio_pullup_dis(en);
+  gpio_pulldown_dis(en);
+  delayMicroseconds(500);
+  const int pulls_off = gpio_get_level(en);
+
   pinMode(PIN_GPS_EN, OUTPUT);
   digitalWrite(PIN_GPS_EN, HIGH);
   _powered = true;
+
+  // To the rig through the beacon's raw UART0 path, which is up before anything else,
+  // and to the caplog. The module is powered again by now, so GPIO43 is safe to use.
+  char line[96];
+  snprintf(line, sizeof line, "[gps] GPS_EN after reset: as_left=%d pulls_off=%d reset_reason=%d",
+           as_left, pulls_off, (int)esp_reset_reason());
+  OFFBAND_BEACON(line);
+  mesh_log_line(MLOG_DEBUG, "%s\n", line);
 }
 
 void TDeckProGpsPower::run(bool on) {
