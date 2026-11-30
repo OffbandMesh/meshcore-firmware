@@ -30,6 +30,8 @@ In `variants/lilygo_tdeck_pro/target.cpp`, with comments removed:
 
 In `variants/lilygo_tdeck_pro/platformio.ini`, with `;` comments removed:
 - `[LilyGo_TDeck_Pro_hw]` defines `PERSISTANT_GPS` in its build_flags;
+- it defines `DEFAULT_GPS_ENABLED=1`, so a fresh install starts On on every build
+  (owner, 2026-11-30, #2360), and no section sets it to anything else;
 - every `[env:...]` extends that section and pulls in its build_flags, so a new env
   cannot leave the flag behind;
 - nothing unflags it.
@@ -54,8 +56,17 @@ HW_SECTION = "LilyGo_TDeck_Pro_hw"
 HW_FLAGS_REF = "${%s.build_flags}" % HW_SECTION
 _PERSIST = re.compile(r"-D\s*PERSISTANT_GPS\b")
 _PERSIST_NAME = re.compile(r"\bPERSISTANT_GPS\b")
+# Every definition's value: `-D DEFAULT_GPS_ENABLED=1` gives "1", a bare define gives "".
+_DEFAULT_ON = re.compile(r"-D\s*DEFAULT_GPS_ENABLED\b(?:=(\S*))?")
+_DEFAULT_ON_NAME = re.compile(r"\bDEFAULT_GPS_ENABLED\b")
 _SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
-_KEY = re.compile(r"^(\w+)\s*=(.*)$")
+# PlatformIO keys can carry dots and dashes (`board_build.partitions`).
+_KEY = re.compile(r"^([\w.\-]+)\s*=(.*)$")
+# PlatformIO's configparser takes `;` as a comment only at the start of a line or after
+# whitespace, so `-D X="a;b"` keeps its value. Match that, not a blind split.
+_COMMENT = re.compile(r"(?:^|\s);.*$")
+# Every key a define can reach the compiler through.
+_FLAG_KEYS = ("build_flags", "build_src_flags")
 
 # Every construction, however it is written: `T name(args);`, `T name{args};`,
 # `T name = T(args);`, `new T(args)`, `T(args)` as an argument. A bare type name with
@@ -137,7 +148,7 @@ def ini_sections(text):
     """
     sections, cur, key = {}, None, None
     for raw in text.splitlines():
-        line = raw.split(";", 1)[0].rstrip()
+        line = _COMMENT.sub("", raw).rstrip()
         m = _SECTION.match(line)
         if m:
             cur, key = m.group(1).strip(), None
@@ -162,10 +173,22 @@ def check_ini(text, label=INI):
     if hw is None:
         findings.append("%s: no [%s] section, so PERSISTANT_GPS could not be confirmed"
                         % (label, HW_SECTION))
-    elif not _PERSIST.search(hw.get("build_flags", "")):
-        findings.append(
-            "%s: [%s] does not define PERSISTANT_GPS, so every boot cuts the GPS power "
-            "and the module cold-starts" % (label, HW_SECTION))
+    else:
+        if not _PERSIST.search(hw.get("build_flags", "")):
+            findings.append(
+                "%s: [%s] does not define PERSISTANT_GPS, so every boot cuts the GPS power "
+                "and the module cold-starts" % (label, HW_SECTION))
+        if not any(v == "1" for v in _DEFAULT_ON.findall(hw.get("build_flags", ""))):
+            findings.append(
+                "%s: [%s] does not define DEFAULT_GPS_ENABLED=1, so a fresh install "
+                "starts with GPS Off instead of On" % (label, HW_SECTION))
+    for name, keys in sections.items():
+        for flag_key in _FLAG_KEYS:
+            for value in _DEFAULT_ON.findall(keys.get(flag_key, "")):
+                if value != "1":
+                    findings.append(
+                        "[%s] in %s sets DEFAULT_GPS_ENABLED=%s in %s; every T-Deck Pro "
+                        "build starts On (=1)" % (name, label, value or "<empty>", flag_key))
     envs = [s for s in sections if s.startswith("env:")]
     if not envs:
         findings.append("%s: no [env:...] found, so no build line could be confirmed" % label)
@@ -180,6 +203,8 @@ def check_ini(text, label=INI):
     for name, keys in sections.items():
         if _PERSIST_NAME.search(keys.get("build_unflags", "")):
             findings.append("[%s] in %s unflags PERSISTANT_GPS" % (name, label))
+        if _DEFAULT_ON_NAME.search(keys.get("build_unflags", "")):
+            findings.append("[%s] in %s unflags DEFAULT_GPS_ENABLED" % (name, label))
     return findings
 
 
@@ -199,7 +224,7 @@ def main():
             print("  - %s" % line, file=sys.stderr)
         return 1
     print("OK: the T-Deck Pro's GPS provider holds no enable pin and powers through %s; "
-          "every env keeps PERSISTANT_GPS." % POWER_OBJECT)
+          "every env keeps PERSISTANT_GPS and starts On." % POWER_OBJECT)
     return 0
 
 
