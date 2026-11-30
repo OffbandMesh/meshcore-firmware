@@ -34,6 +34,9 @@ What has been checked, and how:
 | Touch | On a T-Deck Pro V1.1 with the CST3530 touch chip: taps landed where touched, in every corner; taps made while the screen was still changing were kept; a drag stopped when the finger lifted; a hold opened the LoRa details. |
 | Keyboard | Not yet checked on a radio. The key layout and modifiers are tested in CI against the keycaps' layout; a press of every key on a T-Deck Pro V1.1 is the next check. |
 | Radio | On a T-Deck Pro V1.1, it powered up and read the noise floor. Sending and receiving not yet tested. |
+| GPS On | On a T-Deck Pro V1.1: a position 13 seconds after start, and 49 seconds on a later start, in the same spot. |
+| GPS turned off and on | On a T-Deck Pro V1.1: the GPS powered off and back on cleanly. Its next position took 35 minutes (see step 6). |
+| GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
 
 ## Before you start
 
@@ -120,7 +123,7 @@ up, to unlock. Typing on the lock screen does nothing. You return
 to the screen you were on, and a message you were writing is kept. The front-light follows
 the GUI's brightness setting.
 
-### 4. Add a channel
+### 5. Add a channel
 
 In **Chats**, tap **+**. Add Channel offers the same four choices as the Offband client:
 **Create a Private Channel**, **Join a Private Channel**, **Join the Public Channel** and
@@ -128,9 +131,38 @@ In **Chats**, tap **+**. Add Channel offers the same four choices as the Offband
 to share. Joining one asks for its name, then its key. To message a node, open it in
 **Nodes**.
 
+### 6. Choose how the GPS runs
+
+The GPS can be **Off**, **On** or in **Power save**, and it starts **On**. To change it on
+the radio, open **Settings › Node** and tap **GPS**: each tap moves to the next setting, from
+Off to On to Power save and back to Off. You can also choose it in the client's location
+settings.
+
+- **On** keeps the GPS powered. On the radio we tested, the first position after start took
+  between 13 seconds and a minute.
+- **Off** turns the GPS's power off. Set the radio's position by hand in
+  **Settings › Node › Position** instead.
+- **Power save** turns the GPS on to get a position, then off for an hour before the next
+  try. The client can change the wait, down to five minutes. A try gives up after three
+  minutes the first time, and after 90 seconds from then on. If tries keep failing, the wait
+  grows, up to eight hours.
+
+**Why On is the default.** On the radio we tested, turning the GPS off lost the satellite
+data it keeps to find a position quickly. Its next position took 35 minutes, in the same
+spot where it otherwise took 13 seconds. A Power save try gives up long before that, so on
+a T-Deck Pro, Power save may not get a position at all. It stays available while this is
+looked into.
+
+**On the diagnostic images, the side-port log stops while the GPS is off.** The GPS and the
+log on the side connector share a pin. Before the log stops, it prints
+`[gps] power off: P6 log dark until GPS is on again`. When it is back, it prints
+`[gps] power on: P6 log was dark` and how long, in milliseconds. Lines in between are not
+sent on the side connector; the USB log still has them. With the GPS set to Off, the
+side-port log stays dark until the GPS is turned on again.
+
 ## Not yet supported
 
-GPS, the battery gauge and charging status, the motion sensor, the light sensor, the SD
+The battery gauge and charging status, the motion sensor, the light sensor, the SD
 card, 4G and audio are not used by this image. Each is planned as its own
 feature. Touch works only on units with the CST3530 touch chip; V1.1 also shipped with a
 CST328, which this image does not drive.
@@ -145,4 +177,9 @@ CST328, which this image does not drive.
 - **The keyboard does nothing.** The diagnostic log says `keyboard none` at start-up when
   the keyboard chip didn't answer; report it with that log. Touch and the BOOT button
   still work.
+- **No position for a long time after the GPS was off or in Power save.** On the radio we
+  tested, the GPS started from scratch after its power was off, and took 35 minutes to find
+  a position. Set it to On, give it a view of the sky, and wait.
+- **The side-port log stops.** Check the GPS setting: the side-port log is dark whenever
+  the GPS is off, and between Power save tries (step 6). The USB log carries on.
 - **You need the factory firmware back.** Restore the backup you took before flashing.
