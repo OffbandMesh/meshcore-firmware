@@ -1,0 +1,18 @@
+schema_version: 1
+issue: 2346
+impact: none
+reason: >-
+  The T-Deck Pro ships only as diagnostic images. Its guide is still the
+  unpublished draft at
+  docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, which moves into
+  docs/user/ when a release carries a non-diagnostic T-Deck Pro image. This Epic
+  adds a GPS section to that draft (step 6). The section covers the three modes
+  and how to pick them on the radio or from the client. It says GPS starts On,
+  and why: on the unit tested, a power cut cost the GPS 35 minutes to its next
+  position. It also says that on a diagnostic image the side-port log is dark
+  while the GPS is off, and quotes the two lines that bracket the gap. The
+  catalog entry (features.yml, tdeck-pro) now names the GPS default, and its
+  evidence names the two flags. No published guide changes. The GUI's GPS row
+  also became a three-mode picker on builds with Power save. Only the T-Deck
+  Pro has Power save, and the HV4 TFT, R8 and T-Deck GUI rows stay the same
+  on/off toggle, so no published guide for those boards changes either.
