@@ -934,14 +934,14 @@ void MqttBrokerPool::workerLoop() {
         // ("tcpip_send_msg_wait_sem ... Invalid mbox", a boot crash loop).
         {
             const bool up = link_up_.load();
-            const LinkAction act = linkAction(up, link_was_up_);
+            const PoolLinkAction act = poolLinkAction(up, link_was_up_);
             link_was_up_ = up;
-            if (act == LinkAction::PauseAll) {
+            if (act == PoolLinkAction::PauseAll) {
                 for (uint8_t s = 0; s < OFFBAND_MAX_BROKERS; ++s) {
                     if (!reconciling_[s] && brokers_[s].isConfigured()) brokers_[s].pauseClient();
                 }
             }
-            if (act != LinkAction::Drive) continue;
+            if (act != PoolLinkAction::Drive) continue;
         }
 
         // Periodic drive for all configured, non-reconciling slots. tryConnect
