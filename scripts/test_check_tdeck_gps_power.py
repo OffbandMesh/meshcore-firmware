@@ -26,7 +26,10 @@ def expect(condition, label):
 GOOD = "MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1, &board.gps_power);\n"
 
 
-def ini(hw_name="LilyGo_TDeck_Pro_hw", hw_flags="  -D PERSISTANT_GPS=1\n",
+HW_OK = "  -D PERSISTANT_GPS=1\n  -D DEFAULT_GPS_ENABLED=1\n"
+
+
+def ini(hw_name="LilyGo_TDeck_Pro_hw", hw_flags=HW_OK,
         env_extends="LilyGo_TDeck_Pro_hw",
         env_flags="  ${LilyGo_TDeck_Pro_hw.build_flags}\n  -D EXTRA=1\n", extra=""):
     """A platformio.ini shaped like the T-Deck Pro's, one piece swappable per test."""
@@ -85,14 +88,47 @@ def main():
            "an extern declaration is not a construction")
 
     print("ini: catches")
-    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400\n"))
+    on = "  -D DEFAULT_GPS_ENABLED=1\n"
+    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400\n" + on))
     expect(any("does not define PERSISTANT_GPS" in x for x in f), "a base without the flag is reported")
 
-    f = chk.check_ini(ini(hw_flags="  ; -D PERSISTANT_GPS=1\n"))
+    f = chk.check_ini(ini(hw_flags="  ; -D PERSISTANT_GPS=1\n" + on))
     expect(any("does not define PERSISTANT_GPS" in x for x in f), "a commented-out flag does not count")
 
-    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400 ; -D PERSISTANT_GPS=1\n"))
+    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400 ; -D PERSISTANT_GPS=1\n" + on))
     expect(any("does not define PERSISTANT_GPS" in x for x in f), "an inline-commented flag does not count")
+
+    persist = "  -D PERSISTANT_GPS=1\n"
+    f = chk.check_ini(ini(hw_flags=persist))
+    expect(any("does not define DEFAULT_GPS_ENABLED=1" in x for x in f),
+           "a base without DEFAULT_GPS_ENABLED is reported")
+
+    f = chk.check_ini(ini(hw_flags=persist + "  -D DEFAULT_GPS_ENABLED=0\n"))
+    expect(any("DEFAULT_GPS_ENABLED=0" in x for x in f) and
+           any("does not define DEFAULT_GPS_ENABLED=1" in x for x in f),
+           "DEFAULT_GPS_ENABLED=0 on the base is reported twice over (got %r)" % (f,))
+
+    f = chk.check_ini(ini(env_flags="  ${LilyGo_TDeck_Pro_hw.build_flags}\n  -D DEFAULT_GPS_ENABLED=0\n"))
+    expect(any("sets DEFAULT_GPS_ENABLED=0" in x for x in f), "an env overriding it to 0 is reported")
+
+    f = chk.check_ini(ini(hw_flags=persist + "  ; -D DEFAULT_GPS_ENABLED=1\n"))
+    expect(any("does not define DEFAULT_GPS_ENABLED=1" in x for x in f),
+           "a commented-out DEFAULT_GPS_ENABLED does not count")
+
+    f = chk.check_ini(ini(extra="build_src_flags =\n  -D DEFAULT_GPS_ENABLED=0\n"))
+    expect(any("in build_src_flags" in x for x in f), "an override in build_src_flags is reported")
+
+    f = chk.check_ini(ini(env_flags="  ${LilyGo_TDeck_Pro_hw.build_flags}\n"
+                                    "  -D NOTE=\"a;b\" -D DEFAULT_GPS_ENABLED=0\n"))
+    expect(any("sets DEFAULT_GPS_ENABLED=0" in x for x in f),
+           "a `;` inside a value doesn't hide a later flag on the line")
+
+    f = chk.check_ini(ini(extra="board_build.partitions = x.csv\nbuild_src_flags =\n  -D DEFAULT_GPS_ENABLED=0\n"))
+    expect(any("in build_src_flags" in x for x in f),
+           "a dotted key is its own key, and the next key is still read")
+
+    f = chk.check_ini(ini(extra="build_unflags =\n  -D DEFAULT_GPS_ENABLED\n"))
+    expect(any("unflags DEFAULT_GPS_ENABLED" in x for x in f), "an env that unflags DEFAULT_GPS_ENABLED is reported")
 
     f = chk.check_ini(ini(env_extends="esp32_base"))
     expect(any("does not extend" in x for x in f), "an env that skips the base is reported")
@@ -106,12 +142,13 @@ def main():
     f = chk.check_ini(ini(hw_name="Other_hw"))
     expect(any("no [LilyGo_TDeck_Pro_hw] section" in x for x in f), "a missing base section fails closed")
 
-    f = chk.check_ini("[LilyGo_TDeck_Pro_hw]\nbuild_flags =\n  -D PERSISTANT_GPS=1\n")
+    f = chk.check_ini("[LilyGo_TDeck_Pro_hw]\nbuild_flags =\n" + HW_OK)
     expect(any("no [env:...]" in x for x in f), "a file with no env fails closed")
 
     print("ini: allows")
     expect(chk.check_ini(ini()) == [], "the shipped shape is clean")
-    expect(chk.check_ini(ini(hw_flags="  -DPERSISTANT_GPS=1\n")) == [], "-DPERSISTANT_GPS with no space counts")
+    expect(chk.check_ini(ini(hw_flags="  -DPERSISTANT_GPS=1\n  -DDEFAULT_GPS_ENABLED=1\n")) == [],
+           "-DNAME with no space counts, for both flags")
 
     print("the real tree")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
