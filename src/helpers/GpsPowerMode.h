@@ -262,6 +262,19 @@ inline uint8_t gpsStoredModeForPick(GpsMode m, uint8_t current_stored) {
   return (uint8_t)m;
 }
 
+// #2361: what a settings write must do to the GPS, given what is in effect and what the
+// screen hands back. A new mode goes through setGpsMode(), which stores both fields and
+// applies them, interval included. A new interval alone only needs applying. Never both:
+// one write, one apply, one re-arm of the power machine.
+enum class GpsPrefsWrite : uint8_t { None, Mode, Interval };
+
+inline GpsPrefsWrite gpsPrefsWrite(GpsMode now_mode, GpsMode want_mode, uint32_t now_secs,
+                                   uint32_t want_secs) {
+  if (want_mode != now_mode) return GpsPrefsWrite::Mode;
+  if (want_secs != now_secs) return GpsPrefsWrite::Interval;
+  return GpsPrefsWrite::None;
+}
+
 // ---- the machine ----------------------------------------------------------------------
 
 struct GpsPowerAction {

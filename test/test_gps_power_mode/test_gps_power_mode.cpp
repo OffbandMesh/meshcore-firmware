@@ -668,6 +668,30 @@ TEST(GpsPowerMode, AWaitSpanningTheMillisRolloverStillEnds) {
       << "no attempt after the rollover -- GPS would stay dark until a reboot";
 }
 
+// ---- the GUI's settings write (#2361) ---------------------------------------------------
+
+// A new mode goes through setGpsMode(), whatever else changed with it: that one call
+// stores both fields and applies the interval too.
+TEST(GpsPrefsWrite, ANewModeIsAModeWrite) {
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::On, GpsMode::PowerSave, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::PowerSave, GpsMode::Off, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::Off, GpsMode::On, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::On, GpsMode::Off, 60, 300))
+      << "mode and interval together must be one write, not a mode write plus an apply";
+}
+
+TEST(GpsPrefsWrite, ANewIntervalAloneIsOnlyApplied) {
+  EXPECT_EQ(GpsPrefsWrite::Interval, gpsPrefsWrite(GpsMode::PowerSave, GpsMode::PowerSave, 60, 300));
+  EXPECT_EQ(GpsPrefsWrite::Interval, gpsPrefsWrite(GpsMode::Off, GpsMode::Off, 300, 10));
+}
+
+// The Privacy and Contacts pages write the same struct: with nothing about GPS changed,
+// GPS is left alone, so their taps don't re-arm the power machine or rewrite the prefs.
+TEST(GpsPrefsWrite, NothingChangedTouchesNothing) {
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_EQ(GpsPrefsWrite::None, gpsPrefsWrite(m, m, 60, 60)) << gpsModeName(m);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
