@@ -34,8 +34,8 @@ What has been checked, and how:
 | Touch | On a T-Deck Pro V1.1 with the CST3530 touch chip: taps landed where touched, in every corner; taps made while the screen was still changing were kept; a drag stopped when the finger lifted; a hold opened the LoRa details. |
 | Keyboard | Not yet checked on a radio. The key layout and modifiers are tested in CI against the keycaps' layout; a press of every key on a T-Deck Pro V1.1 is the next check. |
 | Radio | On a T-Deck Pro V1.1, it powered up and read the noise floor. Sending and receiving not yet tested. |
-| GPS On | On a T-Deck Pro V1.1: a position 13 seconds after start, and 49 seconds on a later start, in the same spot. |
-| GPS turned off and on | On a T-Deck Pro V1.1: the GPS powered off and back on cleanly. Its next position took 35 minutes (see step 6). |
+| GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
+| GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
 
 ## Before you start
@@ -139,17 +139,19 @@ Off to On to Power save and back to Off. You can also choose it in the client's 
 settings.
 
 - **On** keeps the GPS powered. On the radio we tested, the first position after start took
-  between 13 seconds and a minute.
+  between about 13 seconds and a minute.
 - **Off** turns the GPS's power off. Set the radio's position by hand in
   **Settings › Node › Position** instead.
 - **Power save** turns the GPS on to get a position, then off for an hour before the next
   try. The client can change the wait, down to five minutes. A try gives up after three
   minutes the first time, and after 90 seconds from then on. If tries keep failing, the wait
-  grows, up to eight hours.
+  grows, up to eight hours, and drops back to the normal wait as soon as a try gets a
+  position.
 
-**Why On is the default.** On the radio we tested, turning the GPS off lost the satellite
-data it keeps to find a position quickly. Its next position took 35 minutes, in the same
-spot where it otherwise took 13 seconds. A Power save try gives up long before that, so on
+**Why On is the default.** On the radio we tested, cutting the GPS's power for just a fifth
+of a second lost the satellite data it keeps to find a position quickly. Its next position
+took 35 minutes, in the same spot where it otherwise took about 13 seconds. Off and Power
+save cut the power for far longer than that. A Power save try gives up long before that, so on
 a T-Deck Pro, Power save may not get a position at all. It stays available while this is
 looked into.
 
@@ -178,8 +180,8 @@ CST328, which this image does not drive.
   the keyboard chip didn't answer; report it with that log. Touch and the BOOT button
   still work.
 - **No position for a long time after the GPS was off or in Power save.** On the radio we
-  tested, the GPS started from scratch after its power was off, and took 35 minutes to find
-  a position. Set it to On, give it a view of the sky, and wait.
+  tested, the GPS started from scratch after its power was cut for a fifth of a second, and
+  took 35 minutes to find a position. Set it to On, give it a view of the sky, and wait.
 - **The side-port log stops.** Check the GPS setting: the side-port log is dark whenever
   the GPS is off, and between Power save tries (step 6). The USB log carries on.
 - **You need the factory firmware back.** Restore the backup you took before flashing.
