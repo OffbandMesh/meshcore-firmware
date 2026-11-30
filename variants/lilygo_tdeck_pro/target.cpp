@@ -23,8 +23,10 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
 // while GPIO43 (the log line, which also feeds the module's RX) is driven, and
 // its stop() would cut GPS_EN with GPIO43 still attached. The module must never
 // see a driven pin while it is unpowered (MIA-M10Q data sheet, hardware backup).
-// TDeckProBoard keeps the module powered; cutting it safely is #2359's power call.
-MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1);
+// #2359: the power goes through board.gps_power instead, the provider's power
+// object, which sequences the pads around GPS_EN. scripts/check_tdeck_gps_power.py
+// fails the build line if this ever passes an enable pin.
+MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1, &board.gps_power);
 EnvironmentSensorManager sensors(nmea);
 #else
 EnvironmentSensorManager sensors;
