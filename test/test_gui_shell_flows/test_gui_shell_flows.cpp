@@ -131,8 +131,14 @@ public:
   void setScreenOffSecs(uint16_t) override {}
   bool buzzerOn() override { return false; }
   void setBuzzerOn(bool) override {}
-  NodeSettings nodeSettings() override { return NodeSettings{}; }
-  void setNodeSettings(const NodeSettings&) override {}
+  // Node: what the page reads, and every write it makes (as UITask applies them).
+  NodeSettings node{};
+  std::vector<NodeSettings> node_set;
+  NodeSettings nodeSettings() override { return node; }
+  void setNodeSettings(const NodeSettings& s) override {
+    node_set.push_back(s);
+    node = s;
+  }
   void radioStats(RadioStats* out) override { *out = RadioStats{}; }
   size_t sensorReadings(SensorReading*, size_t) override { return 0; }
   int sensorCount() override { return 0; }
@@ -345,6 +351,79 @@ protected:
     return lv_obj_get_scroll_bottom(shell->_msg_list);
   }
 };
+
+// ------------------------------------------------------------ GPS mode (#2361)
+
+// Settings > Node, with GPS in `mode` and Power save built in or not.
+class GpsRow : public Gui {
+protected:
+  void openNode(offband::GpsMode mode, bool power_save) {
+    model->node.gps_mode = mode;
+    model->node.gps_on = mode != offband::GpsMode::Off;
+    model->node.gps_power_save = power_save;
+    model->node.gps_secs = 60;
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Node);
+    pump();
+  }
+  // A tap on the GPS row, and the mode it wrote.
+  offband::GpsMode tapGps() {
+    const size_t before = model->node_set.size();
+    EXPECT_TRUE(tap("GPS")) << "Node has no GPS row";
+    EXPECT_EQ(model->node_set.size(), before + 1) << "a tap on GPS wrote nothing";
+    return model->node.gps_mode;
+  }
+};
+
+// The T-Deck Pro: the row names the mode, and a tap goes On, Power save, Off, On.
+TEST_F(GpsRow, WithPowerSaveTheRowCyclesTheThreeModes) {
+  openNode(offband::GpsMode::On, true);
+  EXPECT_TRUE(labelOf("On")) << "the row doesn't name the mode";
+  EXPECT_EQ(tapGps(), offband::GpsMode::PowerSave);
+  EXPECT_TRUE(labelOf("Power save"));
+  EXPECT_EQ(tapGps(), offband::GpsMode::Off);
+  EXPECT_TRUE(labelOf("Off"));
+  EXPECT_FALSE(model->node.gps_on) << "Off left gps_on set";
+  EXPECT_EQ(tapGps(), offband::GpsMode::On);
+  EXPECT_TRUE(model->node.gps_on);
+}
+
+// Power save drives the rows that only ask on or off as On: the position comes from GPS.
+TEST_F(GpsRow, PowerSaveCountsAsOnForThePositionRow) {
+  openNode(offband::GpsMode::PowerSave, true);
+  EXPECT_TRUE(labelOf("Power save"));
+  EXPECT_TRUE(labelOf("From GPS")) << "Power save showed the position as set here";
+}
+
+// The HV4 TFT and R8 GUI builds: no Power save, so the row stays the toggle it was.
+TEST_F(GpsRow, WithoutPowerSaveItIsTheOldToggle) {
+  openNode(offband::GpsMode::On, false);
+  EXPECT_FALSE(labelOf("On")) << "a toggle build shows a mode name";
+  EXPECT_EQ(tapGps(), offband::GpsMode::Off);
+  EXPECT_EQ(tapGps(), offband::GpsMode::On);
+  EXPECT_EQ(tapGps(), offband::GpsMode::Off);
+  for (const NodeSettings& w : model->node_set)
+    EXPECT_NE(w.gps_mode, offband::GpsMode::PowerSave) << "Power save offered where nothing runs it";
+  EXPECT_FALSE(shows("Power save"));
+}
+
+// A stored Power save on a build without it (a downgrade): one tap turns GPS off.
+TEST_F(GpsRow, WithoutPowerSaveAStoredPowerSaveGoesOff) {
+  openNode(offband::GpsMode::PowerSave, false);
+  EXPECT_EQ(tapGps(), offband::GpsMode::Off);
+}
+
+// Other Node rows don't touch the mode.
+TEST_F(GpsRow, OtherRowsLeaveTheModeAlone) {
+  openNode(offband::GpsMode::PowerSave, true);
+  NodeSettings s = model->nodeSettings();
+  s.gps_secs = 300;
+  model->setNodeSettings(s);
+  shell->rebuild();
+  pump();
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+  EXPECT_TRUE(labelOf("Power save"));
+}
 
 // ------------------------------------------------------------ Bluetooth PIN
 

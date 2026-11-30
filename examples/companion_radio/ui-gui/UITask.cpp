@@ -1172,7 +1172,13 @@ NodeSettings UITask::nodeSettings() {
   NodeSettings s{};
   if (!_prefs) return s;
   snprintf(s.name, sizeof s.name, "%s", _prefs->node_name);
-  s.gps_on = _prefs->gps_enabled;
+#if ENV_INCLUDE_GPS == 1
+  s.gps_mode = the_mesh.gpsMode();   // #2361: the stored mode, resolved as the badge reads it
+  s.gps_power_save = MyMesh::gpsPowerSaveAvailable();
+#else
+  s.gps_mode = _prefs->gps_enabled ? offband::GpsMode::On : offband::GpsMode::Off;
+#endif
+  s.gps_on = s.gps_mode != offband::GpsMode::Off;
   s.gps_secs = _prefs->gps_interval;
   if (_sensors) {   // the fix while there is one, else the position set here
     s.lat_e6 = int32_t(lround(_sensors->node_lat * 1e6));
@@ -1196,8 +1202,12 @@ NodeSettings UITask::nodeSettings() {
 void UITask::setNodeSettings(const NodeSettings& s) {
   if (!_prefs) return;
   if (s.name[0]) snprintf(_prefs->node_name, sizeof _prefs->node_name, "%s", s.name);
-  const bool gps_changed = (_prefs->gps_enabled != 0) != s.gps_on || _prefs->gps_interval != s.gps_secs;
+#if ENV_INCLUDE_GPS == 1
+  const offband::GpsPrefsWrite gps_write =
+      offband::gpsPrefsWrite(the_mesh.gpsMode(), s.gps_mode, _prefs->gps_interval, s.gps_secs);
+#else
   _prefs->gps_enabled = s.gps_on ? 1 : 0;
+#endif
   _prefs->gps_interval = s.gps_secs;
   if (_sensors && !s.gps_on && latOk(s.lat_e6) && lonOk(s.lon_e6)) {   // with GPS on, the fix wins
     _sensors->node_lat = s.lat_e6 / 1e6;
@@ -1212,9 +1222,11 @@ void UITask::setNodeSettings(const NodeSettings& s) {
   _prefs->autoadd_config = s.auto_bits;
   _prefs->autoadd_max_hops = s.auto_hops > 64 ? 64 : s.auto_hops;
 #if ENV_INCLUDE_GPS == 1
-  if (gps_changed) the_mesh.applyGpsPrefs();
-#else
-  (void)gps_changed;
+  // #2361: a new mode through setGpsMode(), as the badge does: it writes gps_enabled and
+  // the mode byte together (Off keeps the byte, so Off then On returns to Power save),
+  // saves, and applies. A new interval alone just applies.
+  if (gps_write == offband::GpsPrefsWrite::Mode) the_mesh.setGpsMode(s.gps_mode);
+  else if (gps_write == offband::GpsPrefsWrite::Interval) the_mesh.applyGpsPrefs();
 #endif
   _prefs_dirty = true;
 }

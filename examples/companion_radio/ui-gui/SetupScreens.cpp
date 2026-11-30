@@ -552,7 +552,13 @@ void GuiShell::buildNodePage(lv_obj_t* content) {
   keySummary(_model->selfKey(), v, sizeof v);
   setRow(body, nKey, "Public key", nullptr, v, kRo, false, false, false);
   setSection(body, "Location");
-  setRow(body, nGps, "GPS", "Position from the receiver", nullptr, kTog, s.gps_on, false, false);
+  // #2361: Off, On or Power save where this build runs Power save (the T-Deck Pro); an
+  // on/off toggle everywhere else, as before.
+  if (s.gps_power_save)
+    setRow(body, nGps, "GPS", "Position from the receiver", offband::gpsModeName(s.gps_mode), kVal, false, false,
+           false);
+  else
+    setRow(body, nGps, "GPS", "Position from the receiver", nullptr, kTog, s.gps_on, false, false);
   positionText(s.lat_e6, s.lon_e6, v, sizeof v);
   // With GPS on, the position comes from the fix; set here only with it off.
   setRow(body, nPos, "Position", s.gps_on ? "From GPS" : "Set here", v, s.gps_on ? kRo : kNav, false, false, false);
@@ -1006,7 +1012,11 @@ void GuiShell::setRowPressed(uint8_t id) {
     switch (id) {
       case nName: openSetText(); break;
       case nGps:
-        s.gps_on = !s.gps_on;
+        // #2361: the next mode, Power save only where the build runs it, so without it
+        // this is the old toggle. Every tap writes: setGpsMode() re-arms the power
+        // machine, which is the way out of a long Power-save backoff (#1557).
+        s.gps_mode = offband::nextGpsMode(s.gps_mode, s.gps_power_save);
+        s.gps_on = s.gps_mode != offband::GpsMode::Off;
         _model->setNodeSettings(s);
         rebuild();
         break;
