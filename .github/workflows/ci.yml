@@ -508,6 +508,13 @@ jobs:
       - name: Bench capture survives an unprintable line
         run: python scripts/test_cap_serial_emit.py
 
+      # #2375: --usb-serial / --reconnect / --wall-clock let the one redacting capture
+      # tool run a soak across device resets. Runs main() against a fake pyserial
+      # that loses the port once; fails if a loss ends a --reconnect capture, if a
+      # loss is silently survived without the flag, or if redaction is skipped.
+      - name: Bench capture follows a device across a reset
+        run: python scripts/test_cap_serial_soak.py
+
       # #1211: SafeBoot's battery lines go through MeshLog, so a bench rig reading
       # the raw UART log mirror sees them, and the low-battery path lets the
       # mirror finish its line before the board sleeps.

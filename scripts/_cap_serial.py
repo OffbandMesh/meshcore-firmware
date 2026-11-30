@@ -91,8 +91,107 @@ def _port_vid(port):
     return None
 
 
+def _port_serial(port):
+    """USB serial number of the given port, or None if it has none or is unknown."""
+    try:
+        from serial.tools import list_ports
+        for p in list_ports.comports():
+            if p.device == port:
+                return getattr(p, "serial_number", None) or None
+    except Exception:
+        pass
+    return None
+
+
+def _port_present(port):
+    """True while `port` is in the live port list (or the list cannot be read)."""
+    try:
+        from serial.tools import list_ports
+        return any(p.device == port for p in list_ports.comports())
+    except Exception:
+        return True   # cannot tell: never invent a loss
+
+
+def reopen_dtr(dtr_on, forced, vid):
+    """DTR/RTS state for a reopen (#2375).
+
+    Carry the state the capture had, except never assert it unforced on a UART
+    bridge (the #386 rule at first open): DTR can reset a CP210x/CH34x board, and
+    the port that came back is checked afresh, not assumed to be the same kind.
+    """
+    if forced:
+        return True
+    return dtr_on and vid not in _UART_BRIDGE_VIDS
+
+
 def _now_stamp():
     return time.strftime("%Y%m%d-%H%M%S", time.localtime())
+
+
+def _norm_serial(sn):
+    """A USB serial number as compared here: upper case, no colons or spaces.
+
+    An ESP32-S3's USB-Serial/JTAG reports its MAC as the serial, which tools print
+    with colons, pyserial without, so both spellings must match.
+    """
+    return (sn or "").upper().replace(":", "").replace(" ", "")
+
+
+def find_port_by_usb_serial(sn, ports=None):
+    """The device name of the port whose USB serial number is `sn`, or None.
+
+    #2375: a native-USB board can come back under a different COM port after a
+    reset, so a soak capture that must follow it across resets names it by serial.
+    `ports` is an iterable of pyserial ListPortInfo-like objects; omitted, the
+    live port list is used.
+    """
+    want = _norm_serial(sn)
+    if not want:
+        return None
+    if ports is None:
+        try:
+            from serial.tools import list_ports
+            ports = list_ports.comports()
+        except Exception:
+            return None
+    for p in ports:
+        if _norm_serial(getattr(p, "serial_number", None)) == want:
+            return p.device
+    return None
+
+
+def wait_and_reopen(locate, open_port, deadline, sleep=time.sleep, now=time.time):
+    """Wait for the device to come back and reopen it, for --reconnect (#2375).
+
+    locate()        -> the device name to try now, or None while it is absent
+    open_port(name) -> an open port; raises while the device is still settling
+    deadline        -> stop waiting at this time (None: wait indefinitely)
+
+    Returns (port_object, name), or (None, None) when the deadline passes first.
+    Opening can fail for a moment after the port reappears (Windows enumerates it
+    before the driver accepts an open), so a failed open is retried, not fatal.
+    """
+    while deadline is None or now() < deadline:
+        name = locate()
+        if name:
+            try:
+                return open_port(name), name
+            except Exception:
+                pass
+        sleep(0.2)
+    return None, None
+
+
+def wall_clock_prefix(t=None):
+    """Host local time to the millisecond, `HH:MM:SS.mmm`, for --wall-clock.
+
+    #2375: the device prints only its own millis, which cannot be lined up with
+    the router's syslog or Home Assistant without a host clock on each line.
+    """
+    if t is None:
+        t = time.time()
+    ms = int((t % 1) * 1000)
+    return time.strftime("%H:%M:%S", time.localtime(t)) + ".%03d" % ms
 
 
 TESTER_INSTRUCTIONS = """\
@@ -138,6 +237,17 @@ def main(argv=None):
     ap.add_argument("--send-wait", type=float, default=3.0, metavar="SECS",
                     help="Seconds to wait after opening before the first --send, so boot output "
                          "and the auto-DTR fallback settle first (default 3).")
+    # #2375: the three options an unattended soak capture needs. All off by default.
+    ap.add_argument("--usb-serial", default=None, metavar="SN",
+                    help="Pick the port by USB serial number instead of --port, and find it "
+                         "again by serial after a reset (colons and case ignored).")
+    ap.add_argument("--reconnect", action="store_true",
+                    help="When the port disappears (reset, re-enumeration, replug), log a "
+                         "[[port lost]] line, wait for the device and reopen it, instead of "
+                         "stopping. For soak captures that must see the boot after a reset.")
+    ap.add_argument("--wall-clock", action="store_true",
+                    help="Prefix every logged line with host local time, HH:MM:SS.mmm, so the "
+                         "capture lines up with router and Home Assistant logs.")
     # Back-compat: allow the old positional form `_cap_serial.py PORT SECS DTR`.
     ap.add_argument("pos", nargs="*", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -155,9 +265,29 @@ def main(argv=None):
     except ImportError:
         sys.exit("ERROR: pyserial not installed. Run: pip install pyserial")
 
-    port = args.port or autodetect_port()
+    if args.usb_serial:
+        port = find_port_by_usb_serial(args.usb_serial)
+        if not port and args.reconnect:
+            # Absent at start is the same case as absent after a reset: wait for it.
+            print("[[no port with USB serial %s yet -- waiting for it]]" % args.usb_serial)
+            deadline = None if args.secs is None else time.time() + args.secs
+            while not port and (deadline is None or time.time() < deadline):
+                time.sleep(0.2)
+                port = find_port_by_usb_serial(args.usb_serial)
+        if not port:
+            sys.exit("ERROR: no serial port with USB serial %s." % args.usb_serial)
+    else:
+        port = args.port or autodetect_port()
     if not port:
         sys.exit("ERROR: no serial port given and none auto-detected. Pass --port COMx.")
+    if args.reconnect and not args.usb_serial:
+        # A port NAME cannot be followed: a native-USB board can come back under
+        # another one. Follow the device's serial number when it has one.
+        args.usb_serial = _port_serial(port)
+        if args.usb_serial:
+            print("[[--reconnect follows USB serial %s]]" % args.usb_serial)
+        else:
+            print("[[%s reports no USB serial -- --reconnect can only reopen that name]]" % port)
 
     # #1514: best-effort UTF-8 on the console, so a node name with an emoji DISPLAYS
     # (mangled at worst) instead of being dropped. This is the cosmetic half; emit()
@@ -179,6 +309,16 @@ def main(argv=None):
 
     if args.secs is None:
         print(TESTER_INSTRUCTIONS)
+
+    def open_port(name, dtr):
+        p = serial.Serial()
+        p.port = name
+        p.baudrate = args.baud
+        p.timeout = 0.3
+        p.dtr = dtr
+        p.rts = dtr
+        p.open()
+        return p
 
     s = serial.Serial()
     s.port = port
@@ -212,6 +352,8 @@ def main(argv=None):
 
     def emit(line):
         line = redact(line)
+        if args.wall_clock:
+            line = "[%s] %s" % (wall_clock_prefix(), line)
         # #1514: the FILE first, and the console second and unable to raise.
         #
         # A node name carrying an emoji ended a live bench capture: print() hit a cp1252
@@ -244,7 +386,21 @@ def main(argv=None):
               % (len(pending), args.send_wait, args.send_delay))
 
     t0 = time.time()
+    deadline = None if args.secs is None else t0 + args.secs
     buf = b""
+
+    def locate():
+        if args.usb_serial:
+            return find_port_by_usb_serial(args.usb_serial)
+        return port if _port_present(port) else None
+
+    # A lost port does not always raise: a stale handle can read b"" forever. Under
+    # --reconnect, check every PRESENCE_CHECK_S that the device is still listed, so a
+    # vanished port is caught even when no read ever fails. Presence, not silence:
+    # a quiet device is not a lost one.
+    PRESENCE_CHECK_S = 2.0
+    next_presence = time.time() + PRESENCE_CHECK_S
+
     try:
         while args.secs is None or (time.time() - t0) < args.secs:
             if pending and next_send is not None and time.time() >= next_send:
@@ -253,7 +409,39 @@ def main(argv=None):
                 s.write((cmd + "\r").encode("utf-8"))
                 s.flush()
                 next_send = time.time() + args.send_delay if pending else None
-            chunk = s.read(4096)
+            try:
+                chunk = s.read(4096)
+                if args.reconnect and time.time() >= next_presence:
+                    next_presence = time.time() + PRESENCE_CHECK_S
+                    if locate() != port:
+                        raise serial.SerialException("no longer listed as %s" % port)
+            except (serial.SerialException, OSError) as e:
+                if not args.reconnect:
+                    raise
+                # #2375: a reset or re-enumeration. Keep the partial line, say so in
+                # the log, and follow the device back. The boot after a reset is the
+                # line a soak capture exists to see.
+                if buf:
+                    emit(buf.decode("utf-8", "replace").rstrip())
+                    buf = b""
+                emit("[[port lost on %s: %s -- waiting for the device]]" % (port, e))
+                try:
+                    s.close()
+                except Exception:
+                    pass
+                s, name = wait_and_reopen(
+                    locate,
+                    lambda n: open_port(n, reopen_dtr(dtr_on, args.dtr, _port_vid(n))),
+                    deadline)
+                if s is None:
+                    emit("[[device did not come back before the capture ended]]")
+                    s = serial.Serial()   # closed placeholder for the finally below
+                    break
+                port = name
+                dtr_on = s.dtr
+                next_presence = time.time() + PRESENCE_CHECK_S
+                emit("[[port reopened on %s]]" % port)
+                continue
             if chunk:
                 got_any = True
                 buf += chunk
