@@ -1,6 +1,31 @@
 #include <Arduino.h>
 #include "target.h"
 
+// #2362: the GPS wiring, checked by the compiler itself. A define can reach this build
+// from places no config reader sees (an extra_script's CPPDEFINES, a response file, a
+// forced -include), so check_tdeck_gps_power.py also requires these guards to be here.
+#if defined(PIN_GPS_RX)
+#error "T-Deck Pro: PIN_GPS_RX must not be defined. It is the module's RX, GPIO43, the boot ROM's and the log mirror's TX (#2358, plan P6)."
+#endif
+#if !defined(ENV_INCLUDE_GPS) || ENV_INCLUDE_GPS != 1
+#error "T-Deck Pro: ENV_INCLUDE_GPS must be 1 (#2362)."
+#endif
+#if !defined(PIN_GPS_TX) || PIN_GPS_TX != 44
+#error "T-Deck Pro: PIN_GPS_TX must be 44, the module's TX into UART1 RX (#2358)."
+#endif
+#if !defined(GPS_BAUD_RATE) || GPS_BAUD_RATE != 38400
+#error "T-Deck Pro: GPS_BAUD_RATE must be 38400, the module's factory rate (#2351)."
+#endif
+#if !defined(PERSISTANT_GPS)
+#error "T-Deck Pro: PERSISTANT_GPS must be defined, or every boot cuts the GPS power (#2359)."
+#endif
+#if !defined(OFFBAND_GPS_POWER_SAVE)
+#error "T-Deck Pro: OFFBAND_GPS_POWER_SAVE must be defined, so the GPS row offers Power save (#2361)."
+#endif
+#if !defined(DEFAULT_GPS_ENABLED) || DEFAULT_GPS_ENABLED != 1
+#error "T-Deck Pro: DEFAULT_GPS_ENABLED must be 1, so a fresh install starts On (#2360)."
+#endif
+
 TDeckProBoard board;
 
 // The radio and the e-paper panel are on the same SPI pins, and a pin routes
