@@ -7,6 +7,14 @@
 // what had just called into Wi-Fi. This line closes that gap. It is on in every
 // build that carries the Wi-Fi telemetry transport, not an opt-in.
 //
+// The events arrive on the Arduino WiFi event task, which has little stack. So
+// that task formats nothing (#2377): it applies the event to the track and
+// queues a fixed record holding a snapshot of it. loopTask drains the queue in
+// WifiMqttTransport::loop(), formats each record and sends it through MeshLog,
+// so the line reaches the capture ring and caplog forward as well as the
+// console. The snapshot is taken at the event, so a begin() or end() that runs
+// on loopTask before the drain cannot change the line's timings.
+//
 // Pure: no Arduino, host-tested in test/test_wifi_event_log.
 #pragma once
 
@@ -14,32 +22,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
-namespace offband {
+#include "../FixedEventQueue.h"                 // #2377: shared with BrokerEventLog
+#include "../wifi_observer/WifiDisconnectReason.h"  // #2377: the one reason table
 
-// 802.11 and ESP-IDF station disconnect reasons. A name only for codes we can
-// state exactly; anything else prints as its number alone, never a wrong label.
-inline const char* wifiReasonName(uint8_t r) {
-    switch (r) {
-        case 1:   return "UNSPECIFIED";
-        case 2:   return "AUTH_EXPIRE";
-        case 3:   return "AUTH_LEAVE";
-        case 4:   return "ASSOC_EXPIRE";
-        case 5:   return "ASSOC_TOOMANY";
-        case 6:   return "NOT_AUTHED";
-        case 7:   return "NOT_ASSOCED";
-        case 8:   return "ASSOC_LEAVE";
-        case 15:  return "4WAY_HANDSHAKE_TIMEOUT";
-        case 16:  return "GROUP_KEY_UPDATE_TIMEOUT";
-        case 23:  return "802_1X_AUTH_FAILED";
-        case 200: return "BEACON_TIMEOUT";
-        case 201: return "NO_AP_FOUND";
-        case 202: return "AUTH_FAIL";
-        case 203: return "ASSOC_FAIL";
-        case 204: return "HANDSHAKE_TIMEOUT";
-        case 205: return "CONNECTION_FAIL";
-        default:  return nullptr;
-    }
-}
+namespace offband {
 
 enum class WifiEv : uint8_t { StaStart, StaConnected, GotIp, LostIp, Disconnected, StaStop };
 
@@ -99,7 +85,7 @@ inline int formatWifiEvent(char* buf, size_t n, WifiEv ev, uint32_t now,
     auto at   = [&]() -> char*  { return room() ? buf + len : buf + n - 1; };
     auto add  = [&](int w) { if (w > 0) len += w; };
     if (ev == WifiEv::Disconnected) {
-        const char* nm = wifiReasonName(reason);
+        const char* nm = wifiDisconnectReasonName(reason);
         if (nm != nullptr) add(snprintf(at(), room(), " reason=%u(%s)", (unsigned)reason, nm));
         else               add(snprintf(at(), room(), " reason=%u", (unsigned)reason));
     }
@@ -115,6 +101,60 @@ inline int formatWifiEvent(char* buf, size_t n, WifiEv ev, uint32_t now,
     add(snprintf(at(), room(), " joins=%lu short=%lu",
                  (unsigned long)t.joins, (unsigned long)t.short_sessions));
     return len;
+}
+
+// One queued station event: everything the line needs, captured on the event
+// task. No pointers, no strings.
+struct WifiEventRecord {
+    uint32_t       at_ms  = 0;
+    WifiEventTrack track;          // after this event was applied
+    WifiEv         ev     = WifiEv::StaStart;
+    uint8_t        reason = 0;     // Disconnected only
+    int8_t         rssi   = 0;     // StaConnected only, dBm
+};
+
+// Applies the event to the live track and returns the record to queue.
+inline WifiEventRecord wifiEventCapture(WifiEventTrack& t, WifiEv ev, uint32_t now,
+                                        uint8_t reason, int rssi) {
+    wifiEventApply(t, ev, now);
+    WifiEventRecord r;
+    r.at_ms  = now;
+    r.track  = t;
+    r.ev     = ev;
+    r.reason = reason;
+    r.rssi   = static_cast<int8_t>(rssi < -128 ? -128 : (rssi > 127 ? 127 : rssi));
+    return r;
+}
+
+inline int formatWifiEventRecord(char* buf, size_t n, const WifiEventRecord& r) {
+    return formatWifiEvent(buf, n, r.ev, r.at_ms, r.track, r.reason, r.rssi);
+}
+
+// mesh_log_line() stamps each line with the drain time, so the line carries no
+// timestamp of its own. A record drained later than this after its event gets
+// "(queued <ms>ms)" appended instead, so the event's own time can be recovered:
+// the broker log's rule (MqttBrokerPool.cpp, kBrokerEventLagReportMs).
+constexpr uint32_t kWifiEventLagReportMs = 50;
+
+// The queueing delay to report for a record, or 0 to report none. Signed: the
+// event task on the other core can stamp a record after the drain sampled now,
+// which reads as a small negative lag, not a ~49-day unsigned wrap.
+inline uint32_t wifiEventQueuedMs(uint32_t now, uint32_t at_ms) {
+    const int32_t lag = static_cast<int32_t>(now - at_ms);
+    return lag > static_cast<int32_t>(kWifiEventLagReportMs) ? static_cast<uint32_t>(lag) : 0;
+}
+
+// A join, an address, a leave and a stop per burst, plus the start: five a
+// session. 16 holds three back-to-back sessions between two loop passes.
+constexpr size_t kWifiEventQueueDepth = 16;
+
+using WifiEventQueue = FixedEventQueue<WifiEventRecord, kWifiEventQueueDepth>;
+
+// The single process-wide queue. The WiFi event task pushes; the telemetry
+// transport drains it on loopTask.
+inline WifiEventQueue& wifiEventQueue() {
+    static WifiEventQueue q;
+    return q;
 }
 
 }  // namespace offband

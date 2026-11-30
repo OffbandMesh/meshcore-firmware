@@ -16,15 +16,18 @@
 
 namespace offband {
 
-enum class LinkAction : uint8_t {
+enum class PoolLinkAction : uint8_t {
   Drive,     // link up: run the normal connect / backoff / rotation drive
   Hold,      // link down and was down: start nothing
   PauseAll,  // link just went down: stop every running client, start nothing
 };
 
-inline LinkAction linkAction(bool link_up, bool link_was_up) {
-  if (link_up) return LinkAction::Drive;
-  return link_was_up ? LinkAction::PauseAll : LinkAction::Hold;
+// Named Pool* (#2377): offband::LinkAction is the telemetry transport's
+// link state machine (wifi_telemetry/LinkStateMachine.h). One name, two
+// enums, was an ODR violation and kept the two headers out of one TU.
+inline PoolLinkAction poolLinkAction(bool link_up, bool link_was_up) {
+  if (link_up) return PoolLinkAction::Drive;
+  return link_was_up ? PoolLinkAction::PauseAll : PoolLinkAction::Hold;
 }
 
 // A disconnect the pool caused by pausing a client is not a failure: it must

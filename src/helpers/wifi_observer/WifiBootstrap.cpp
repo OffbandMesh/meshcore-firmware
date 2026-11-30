@@ -1,6 +1,7 @@
 // src/helpers/wifi_observer/WifiBootstrap.cpp
 #include "WifiBootstrap.h"
 #include "WifiObserverConfig.h"
+#include "WifiDisconnectReason.h"   // #2377: the one reason table
 #include "../prefs/PrefsRead.h"   // #899: prefStr() -- isKey-guarded optional read
 
 #ifdef OFFBAND_OBSERVER_BLE_COMPANION
@@ -51,27 +52,13 @@ void WifiBootstrap::deriveApSsid(const uint8_t* mac_bytes, char* out,
 }
 
 // -------------------------------------------------------------------------
-// #696: STA disconnect-reason table. Pure + host-testable; deliberately
-// NOT a full mirror of WIFI_REASON_* -- only the codes that actually
-// discriminate a field failure, so the string table stays small on a
-// flash-constrained observer. Unknown codes return nullptr and the
+// #696: STA disconnect-reason name. The table itself lives in
+// WifiDisconnectReason.h, shared with the telemetry transport's [WIFI] line
+// (#2377), so there is one list of codes. Unknown codes return nullptr and the
 // caller prints the raw number (never a wrong label).
 // -------------------------------------------------------------------------
 const char* WifiBootstrap::disconnectReasonName(uint8_t reason) {
-    switch (reason) {
-        case 2:   return "AUTH_EXPIRE";
-        case 4:   return "ASSOC_EXPIRE";
-        case 15:  return "4WAY_HANDSHAKE_TIMEOUT";  // PSK rejected by AP
-        case 200: return "BEACON_TIMEOUT";
-        case 201: return "NO_AP_FOUND";             // SSID never matched a
-                                                    // scan result meeting the
-                                                    // auth threshold
-        case 202: return "AUTH_FAIL";
-        case 203: return "ASSOC_FAIL";
-        case 204: return "HANDSHAKE_TIMEOUT";
-        case 205: return "CONNECTION_FAIL";
-        default:  return nullptr;
-    }
+    return wifiDisconnectReasonName(reason);
 }
 
 // -------------------------------------------------------------------------
