@@ -12,6 +12,7 @@
 #include "helpers/config/WifiConfigProvider.h"
 #include "helpers/config/ConfigDispatch.h"
 #include "helpers/wifi_observer/WifiBootstrap.h"
+#include "helpers/wifi_observer/WifiDisconnectReason.h"   // #2377: the shared table
 
 using offband::handleClearWifi;
 using offband::WifiBootstrap;
@@ -76,6 +77,19 @@ TEST(WifiReason, UnknownCodesReturnNullSoCallersPrintTheNumber) {
   // callers fall back to printing the raw number, which stays truthful.
   EXPECT_EQ(nullptr, WifiBootstrap::disconnectReasonName(99));
   EXPECT_EQ(nullptr, WifiBootstrap::disconnectReasonName(255));
+}
+
+TEST(WifiReason, ObserverAndTelemetryShareOneTable) {
+  // #2377: WifiBootstrap delegates to the one table the telemetry [WIFI] line
+  // uses. Every code, named or not, must give the identical answer.
+  for (int code = 0; code <= 255; code++) {
+    const char* a = WifiBootstrap::disconnectReasonName((uint8_t)code);
+    const char* b = offband::wifiDisconnectReasonName((uint8_t)code);
+    EXPECT_EQ(a, b) << "code " << code;
+  }
+  // The station-leave code R2-SAW's router reported, absent from the old
+  // observer list, is now named on the observer too.
+  EXPECT_STREQ("ASSOC_LEAVE", WifiBootstrap::disconnectReasonName(8));
 }
 
 TEST(WifiReason, ZeroIsTheNoEventYetSentinel) {

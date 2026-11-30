@@ -4,35 +4,50 @@
 #include <gtest/gtest.h>
 #include "helpers/wifi_observer/PoolLinkGate.h"
 #include "helpers/wifi_telemetry/TelCoalesce.h"  // #2352: telPoolLinkUp
+// #2377: the transport's link state machine in the SAME translation unit. Its
+// offband::LinkAction and the pool's gate used to share that name; this include
+// is the build-time check that they no longer collide.
+#include "helpers/wifi_telemetry/LinkStateMachine.h"
+
+#include <type_traits>
 
 using namespace offband;
 
+TEST(PoolLinkGate, PoolGateAndTransportStateMachineAreDistinctTypes) {
+  static_assert(!std::is_same<PoolLinkAction, LinkAction>::value,
+                "the pool's gate and the transport's state machine must not share a type");
+  // Both are usable side by side: the transport's actions still exist...
+  EXPECT_NE(static_cast<int>(LinkAction::StartWifi), static_cast<int>(LinkAction::Teardown));
+  // ...and so do the pool's.
+  EXPECT_EQ(PoolLinkAction::Drive, poolLinkAction(true, true));
+}
+
 TEST(PoolLinkGate, LinkUpDrives) {
-  EXPECT_EQ(LinkAction::Drive, linkAction(true, false));  // rising edge
-  EXPECT_EQ(LinkAction::Drive, linkAction(true, true));
+  EXPECT_EQ(PoolLinkAction::Drive, poolLinkAction(true, false));  // rising edge
+  EXPECT_EQ(PoolLinkAction::Drive, poolLinkAction(true, true));
 }
 
 TEST(PoolLinkGate, NoLinkStartsNothing) {
   // The boot case behind the crash loop: the pool starts before WiFi, so the
   // first passes see a link that has never been up.
-  EXPECT_EQ(LinkAction::Hold, linkAction(false, false));
+  EXPECT_EQ(PoolLinkAction::Hold, poolLinkAction(false, false));
 }
 
 TEST(PoolLinkGate, LosingTheLinkPausesEveryClientOnce) {
-  EXPECT_EQ(LinkAction::PauseAll, linkAction(false, true));
+  EXPECT_EQ(PoolLinkAction::PauseAll, poolLinkAction(false, true));
   // The next pass, still down, only holds; the pause is not repeated.
-  EXPECT_EQ(LinkAction::Hold, linkAction(false, false));
+  EXPECT_EQ(PoolLinkAction::Hold, poolLinkAction(false, false));
 }
 
 TEST(PoolLinkGate, BurstCycleSequence) {
   // A repeater's WiFi burst: down at boot, up, down, up again.
   const bool link[] = {false, false, true, true, false, false, true};
-  const LinkAction want[] = {LinkAction::Hold, LinkAction::Hold, LinkAction::Drive,
-                             LinkAction::Drive, LinkAction::PauseAll, LinkAction::Hold,
-                             LinkAction::Drive};
+  const PoolLinkAction want[] = {PoolLinkAction::Hold, PoolLinkAction::Hold, PoolLinkAction::Drive,
+                             PoolLinkAction::Drive, PoolLinkAction::PauseAll, PoolLinkAction::Hold,
+                             PoolLinkAction::Drive};
   bool was = false;
   for (size_t i = 0; i < sizeof(link) / sizeof(link[0]); i++) {
-    EXPECT_EQ(want[i], linkAction(link[i], was)) << "pass " << i;
+    EXPECT_EQ(want[i], poolLinkAction(link[i], was)) << "pass " << i;
     was = link[i];
   }
 }
@@ -56,8 +71,8 @@ TEST(PoolLinkGate, BurstCyclesNeverStartAClient) {
   for (int cycle = 0; cycle < 10; cycle++) {
     for (bool wifi : {true, true, false}) {
       const bool up = telPoolLinkUp(wifi, false);
-      EXPECT_NE(LinkAction::Drive, linkAction(up, was)) << "cycle " << cycle;
-      EXPECT_NE(LinkAction::PauseAll, linkAction(up, was)) << "cycle " << cycle;
+      EXPECT_NE(PoolLinkAction::Drive, poolLinkAction(up, was)) << "cycle " << cycle;
+      EXPECT_NE(PoolLinkAction::PauseAll, poolLinkAction(up, was)) << "cycle " << cycle;
       was = up;
     }
   }
@@ -67,12 +82,12 @@ TEST(PoolLinkGate, PersistentGrantExpiringPausesOnce) {
   // Persistent on: Drive. The grant expires while Wi-Fi is still up: one
   // PauseAll, then Hold through the following bursts.
   bool was = false;
-  EXPECT_EQ(LinkAction::Drive, linkAction(telPoolLinkUp(true, true), was));
+  EXPECT_EQ(PoolLinkAction::Drive, poolLinkAction(telPoolLinkUp(true, true), was));
   was = true;
-  EXPECT_EQ(LinkAction::PauseAll, linkAction(telPoolLinkUp(true, false), was));
+  EXPECT_EQ(PoolLinkAction::PauseAll, poolLinkAction(telPoolLinkUp(true, false), was));
   was = false;
-  EXPECT_EQ(LinkAction::Hold, linkAction(telPoolLinkUp(true, false), was));
-  EXPECT_EQ(LinkAction::Hold, linkAction(telPoolLinkUp(false, false), was));
+  EXPECT_EQ(PoolLinkAction::Hold, poolLinkAction(telPoolLinkUp(true, false), was));
+  EXPECT_EQ(PoolLinkAction::Hold, poolLinkAction(telPoolLinkUp(false, false), was));
 }
 
 TEST(PoolLinkGate, PoolCausedDisconnectIsNotAFailure) {

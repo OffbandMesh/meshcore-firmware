@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2377
+impact: updated
+guides:
+  - docs/user/guides/support-logs.md
+reason: >-
+  The [WIFI] station-event lines on a Wi-Fi telemetry repeater went to the USB
+  console only. They now also go into the capture log while capture is on, so
+  a caplog download or caplog forward carries them, and a field repeater's
+  Wi-Fi history can be read without a USB cable. The support-logs guide says
+  where the lines appear. The observer's `wifi status` now also names a few
+  more disconnect reasons, such as reason 8, because both use one reason
+  table. There are no new commands or settings, and nothing changes on the
+  wire.

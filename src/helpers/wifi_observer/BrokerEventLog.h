@@ -33,9 +33,7 @@
 //
 // Dependency-free apart from the ESP32 spinlock, so it builds under [env:native].
 
-#if defined(ARDUINO) && defined(ESP_PLATFORM)
-  #include <freertos/FreeRTOS.h>
-#endif
+#include "../FixedEventQueue.h"   // #2377: the queue, shared with the [WIFI] event log
 
 namespace offband {
 
@@ -670,66 +668,11 @@ inline size_t formatBrokerEvent(const BrokerEvent& e, const char* host,
     return (static_cast<size_t>(n) < cap) ? static_cast<size_t>(n) : cap - 1;
 }
 
-// Fixed-capacity FIFO of broker events. push() may be called from any task;
-// pop() and takeDropped() are called by the single drain on loopTask.
+// Fixed-capacity FIFO of broker events: the shared FixedEventQueue (#2377).
+// push() may be called from any task; pop() and takeDropped() are called by the
+// single drain on loopTask.
 template <size_t N>
-class BrokerEventQueue {
-    static_assert(N > 0 && N <= 255, "capacity must fit the uint8_t indices");
-
-public:
-    // Returns false and counts a drop when the queue is full. The newest record
-    // is the one dropped, so the order of what was already queued is preserved.
-    bool push(const BrokerEvent& e) {
-        lock();
-        bool ok = count_ < N;
-        if (ok) {
-            buf_[static_cast<uint8_t>((head_ + count_) % N)] = e;
-            ++count_;
-        } else if (dropped_ != UINT32_MAX) {
-            ++dropped_;
-        }
-        unlock();
-        return ok;
-    }
-
-    bool pop(BrokerEvent& out) {
-        lock();
-        bool ok = count_ > 0;
-        if (ok) {
-            out = buf_[head_];
-            head_ = static_cast<uint8_t>((head_ + 1) % N);
-            --count_;
-        }
-        unlock();
-        return ok;
-    }
-
-    // Returns the drops accumulated since the last call and resets the count.
-    uint32_t takeDropped() {
-        lock();
-        uint32_t d = dropped_;
-        dropped_ = 0;
-        unlock();
-        return d;
-    }
-
-    static constexpr size_t capacity() { return N; }
-
-private:
-#if defined(ARDUINO) && defined(ESP_PLATFORM)
-    portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
-    void lock()   { portENTER_CRITICAL(&mux_); }
-    void unlock() { portEXIT_CRITICAL(&mux_); }
-#else
-    void lock()   {}
-    void unlock() {}
-#endif
-
-    BrokerEvent buf_[N];
-    uint8_t     head_    = 0;
-    uint8_t     count_   = 0;
-    uint32_t    dropped_ = 0;
-};
+using BrokerEventQueue = FixedEventQueue<BrokerEvent, N>;
 
 constexpr size_t kBrokerEventQueueDepth = 48;
 

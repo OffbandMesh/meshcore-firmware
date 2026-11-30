@@ -5,6 +5,9 @@
 #include <cstring>
 #include <string>
 #include "helpers/wifi_telemetry/WifiEventLog.h"
+#include "helpers/wifi_observer/BrokerEventLog.h"   // #2377: shares FixedEventQueue
+
+#include <type_traits>
 
 using namespace offband;
 
@@ -16,14 +19,31 @@ static std::string fmt(WifiEv ev, uint32_t now, const WifiEventTrack& t, uint8_t
 
 TEST(WifiEventLog, StationLeavingIsNamed) {
   // The router's reason for every R2-SAW leave: the station left on its own.
-  EXPECT_STREQ("ASSOC_LEAVE", wifiReasonName(8));
-  EXPECT_STREQ("AUTH_LEAVE", wifiReasonName(3));
-  EXPECT_STREQ("4WAY_HANDSHAKE_TIMEOUT", wifiReasonName(15));
-  EXPECT_STREQ("BEACON_TIMEOUT", wifiReasonName(200));
+  EXPECT_STREQ("ASSOC_LEAVE", wifiDisconnectReasonName(8));
+  EXPECT_STREQ("AUTH_LEAVE", wifiDisconnectReasonName(3));
+  EXPECT_STREQ("4WAY_HANDSHAKE_TIMEOUT", wifiDisconnectReasonName(15));
+  EXPECT_STREQ("BEACON_TIMEOUT", wifiDisconnectReasonName(200));
+}
+
+TEST(WifiEventLog, TheLineUsesTheSharedReasonTable) {
+  // #2377: one table. Every code the shared table names appears in the line
+  // under exactly that name, so the line and `wifi status` cannot disagree.
+  WifiEventTrack t;
+  for (int code = 0; code <= 255; code++) {
+    const char* nm = wifiDisconnectReasonName((uint8_t)code);
+    const std::string s = fmt(WifiEv::Disconnected, 5000, t, (uint8_t)code);
+    if (nm != nullptr) {
+      EXPECT_NE(std::string::npos, s.find("(" + std::string(nm) + ")")) << code << ": " << s;
+    } else {
+      EXPECT_EQ(std::string::npos, s.find("reason=" + std::to_string(code) + "(")) << s;
+    }
+  }
 }
 
 TEST(WifiEventLog, UnknownReasonPrintsNumberOnly) {
-  EXPECT_EQ(nullptr, wifiReasonName(99));
+  EXPECT_EQ(nullptr, wifiDisconnectReasonName(99));
+  EXPECT_EQ(nullptr, wifiDisconnectReasonName(0));
+  EXPECT_EQ(nullptr, wifiDisconnectReasonName(255));
   WifiEventTrack t;
   const std::string s = fmt(WifiEv::Disconnected, 5000, t, 99);
   EXPECT_NE(std::string::npos, s.find(" reason=99 ")) << s;
@@ -89,6 +109,93 @@ TEST(WifiEventLog, TruncatesSafelyInATinyBuffer) {
   EXPECT_EQ('\0', b[sizeof(b) - 1]);     // and stays terminated
   EXPECT_EQ(0, formatWifiEvent(nullptr, 10, WifiEv::GotIp, 0, t, 0, 0));
   EXPECT_EQ(0, formatWifiEvent(b, 0, WifiEv::GotIp, 0, t, 0, 0));
+}
+
+// ---- #2377: the queued record -------------------------------------------
+
+TEST(WifiEventRecord, CaptureAppliesTheEventAndSnapshotsTheTrack) {
+  WifiEventTrack live;
+  live.begin_ms = 1000;
+  const WifiEventRecord r = wifiEventCapture(live, WifiEv::StaConnected, 1500, 0, -61);
+  EXPECT_EQ(1u, live.joins);            // the live track moved
+  EXPECT_EQ(1u, r.track.joins);         // and the record holds that state
+  EXPECT_EQ(1500u, r.at_ms);
+  EXPECT_EQ(-61, r.rssi);
+}
+
+TEST(WifiEventRecord, ALaterBeginDoesNotChangeAQueuedLine) {
+  // The record is formatted on loopTask a pass later. A begin() in between
+  // must not rewrite the timings of an event that happened before it.
+  WifiEventTrack live;
+  live.begin_ms = 1000;
+  const WifiEventRecord r = wifiEventCapture(live, WifiEv::Disconnected, 1800, 8, 0);
+  live.begin_ms = 9000;   // the next session starts before the drain
+  char b[200];
+  formatWifiEventRecord(b, sizeof(b), r);
+  const std::string s = b;
+  EXPECT_NE(std::string::npos, s.find("since_begin=800ms")) << s;
+  EXPECT_NE(std::string::npos, s.find("reason=8(ASSOC_LEAVE)")) << s;
+}
+
+TEST(WifiEventRecord, RecordFormatsTheSameAsTheDirectLine) {
+  WifiEventTrack live;
+  live.begin_ms = 100;
+  live.end_ms = 50;
+  const WifiEventRecord r = wifiEventCapture(live, WifiEv::GotIp, 700, 0, 0);
+  char a[200], b[200];
+  formatWifiEventRecord(a, sizeof(a), r);
+  formatWifiEvent(b, sizeof(b), WifiEv::GotIp, 700, live, 0, 0);
+  EXPECT_STREQ(b, a);
+}
+
+TEST(WifiEventRecord, QueueingDelayIsReportedOnlyWhenItMatters) {
+  // mesh_log_line() stamps the drain time. A record drained promptly reports
+  // nothing; a late one reports how late, so the event time can be recovered.
+  EXPECT_EQ(0u, wifiEventQueuedMs(1000, 1000));
+  EXPECT_EQ(0u, wifiEventQueuedMs(1050, 1000));      // at the threshold: not reported
+  EXPECT_EQ(51u, wifiEventQueuedMs(1051, 1000));
+  EXPECT_EQ(0u, wifiEventQueuedMs(1000, 1003));      // stamped after the drain sampled now
+  EXPECT_EQ(100u, wifiEventQueuedMs(40, 0xFFFFFFFFu - 59));   // across the millis() wrap
+}
+
+TEST(WifiEventRecord, RssiOutsideInt8IsClampedNotWrapped) {
+  WifiEventTrack t;
+  EXPECT_EQ(-128, wifiEventCapture(t, WifiEv::StaConnected, 1, 0, -300).rssi);
+  EXPECT_EQ(127, wifiEventCapture(t, WifiEv::StaConnected, 2, 0, 300).rssi);
+}
+
+TEST(WifiEventQueue, HoldsThreeSessionsAndCountsTheOverflow) {
+  WifiEventQueue q;
+  WifiEventTrack t;
+  // Five events a session: start, assoc, address, leave, stop.
+  const WifiEv session[] = {WifiEv::StaStart, WifiEv::StaConnected, WifiEv::GotIp,
+                            WifiEv::Disconnected, WifiEv::StaStop};
+  uint32_t now = 0;
+  for (int s = 0; s < 3; s++)
+    for (WifiEv e : session) EXPECT_TRUE(q.push(wifiEventCapture(t, e, ++now, 8, -60)));
+  EXPECT_TRUE(q.push(wifiEventCapture(t, WifiEv::StaStart, ++now, 0, 0)));   // 16th fits
+  EXPECT_FALSE(q.push(wifiEventCapture(t, WifiEv::StaConnected, ++now, 0, 0)));
+  EXPECT_FALSE(q.push(wifiEventCapture(t, WifiEv::GotIp, ++now, 0, 0)));
+  EXPECT_EQ(2u, q.takeDropped());   // the drain reports this as its own line
+  EXPECT_EQ(0u, q.takeDropped());   // and only once
+  WifiEventRecord r;
+  ASSERT_TRUE(q.pop(r));
+  EXPECT_EQ(1u, r.at_ms);           // oldest first; the newest were the ones dropped
+  EXPECT_EQ(WifiEv::StaStart, r.ev);
+}
+
+TEST(FixedEventQueue, SharedByTheBrokerLog) {
+  // #2377: one queue implementation. The broker log's queue is this template.
+  static_assert(std::is_same<BrokerEventQueue<4>, FixedEventQueue<BrokerEvent, 4>>::value,
+                "BrokerEventQueue must be the shared FixedEventQueue");
+  FixedEventQueue<int, 2> q;
+  EXPECT_TRUE(q.push(1));
+  EXPECT_TRUE(q.push(2));
+  EXPECT_FALSE(q.push(3));
+  int v = 0;
+  EXPECT_TRUE(q.pop(v));
+  EXPECT_EQ(1, v);
+  EXPECT_EQ(1u, q.takeDropped());
 }
 
 int main(int argc, char** argv) {
