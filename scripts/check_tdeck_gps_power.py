@@ -15,6 +15,12 @@ So the T-Deck target builds the provider with `pin_en = -1` and hands the power 
 other check. The board just back-feeds its GPS each time it turns it off. Nothing
 else would catch it.
 
+Once the power goes through `board.gps_power`, the core's `initBasicGPS()` start-then-
+stop at boot is a real power cut too, and on tdeck-pro-1 one cut cost the module its
+time and satellites: 35 minutes to a fix instead of 13 s (#2364). `PERSISTANT_GPS`
+is the core's switch that skips that stop. Dropping it compiles and boots, and every
+boot is a cold start.
+
 What it checks
 --------------
 In `variants/lilygo_tdeck_pro/target.cpp`, with comments removed:
@@ -22,7 +28,13 @@ In `variants/lilygo_tdeck_pro/target.cpp`, with comments removed:
   argument) and `&board.gps_power` as the power object (the 5th);
 - there is at least one, since the variant enables GPS.
 
-Fails closed: a missing file, or no construction found, is reported.
+In `variants/lilygo_tdeck_pro/platformio.ini`, with `;` comments removed:
+- `[LilyGo_TDeck_Pro_hw]` defines `PERSISTANT_GPS` in its build_flags;
+- every `[env:...]` extends that section and pulls in its build_flags, so a new env
+  cannot leave the flag behind;
+- nothing unflags it.
+
+Fails closed: a missing file, no construction found, or no env found is reported.
 
 Run:  python scripts/check_tdeck_gps_power.py
 Exit: 0 clean, 1 on any finding.
@@ -36,7 +48,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_no_rtc_autodiscover import strip_comments  # noqa: E402
 
 TARGET = os.path.join("variants", "lilygo_tdeck_pro", "target.cpp")
+INI = os.path.join("variants", "lilygo_tdeck_pro", "platformio.ini")
 POWER_OBJECT = "&board.gps_power"
+HW_SECTION = "LilyGo_TDeck_Pro_hw"
+HW_FLAGS_REF = "${%s.build_flags}" % HW_SECTION
+_PERSIST = re.compile(r"-D\s*PERSISTANT_GPS\b")
+_PERSIST_NAME = re.compile(r"\bPERSISTANT_GPS\b")
+_SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+_KEY = re.compile(r"^(\w+)\s*=(.*)$")
 
 # Every construction, however it is written: `T name(args);`, `T name{args};`,
 # `T name = T(args);`, `new T(args)`, `T(args)` as an argument. A bare type name with
@@ -111,21 +130,76 @@ def check_source(text, label=TARGET):
     return findings
 
 
+def ini_sections(text):
+    """{section: {key: value}} for a PlatformIO ini, `;` comments removed.
+
+    A key's value runs over its indented continuation lines, as PlatformIO reads it.
+    """
+    sections, cur, key = {}, None, None
+    for raw in text.splitlines():
+        line = raw.split(";", 1)[0].rstrip()
+        m = _SECTION.match(line)
+        if m:
+            cur, key = m.group(1).strip(), None
+            sections.setdefault(cur, {})
+            continue
+        if cur is None or not line.strip():
+            continue
+        km = _KEY.match(line)
+        if km and not raw[:1].isspace():
+            key = km.group(1)
+            sections[cur][key] = km.group(2).strip()
+        elif key is not None:
+            sections[cur][key] += "\n" + line.strip()
+    return sections
+
+
+def check_ini(text, label=INI):
+    """Return findings for the variant's platformio.ini; empty means clean."""
+    findings = []
+    sections = ini_sections(text)
+    hw = sections.get(HW_SECTION)
+    if hw is None:
+        findings.append("%s: no [%s] section, so PERSISTANT_GPS could not be confirmed"
+                        % (label, HW_SECTION))
+    elif not _PERSIST.search(hw.get("build_flags", "")):
+        findings.append(
+            "%s: [%s] does not define PERSISTANT_GPS, so every boot cuts the GPS power "
+            "and the module cold-starts" % (label, HW_SECTION))
+    envs = [s for s in sections if s.startswith("env:")]
+    if not envs:
+        findings.append("%s: no [env:...] found, so no build line could be confirmed" % label)
+    for env in envs:
+        keys = sections[env]
+        if keys.get("extends", "").strip() != HW_SECTION:
+            findings.append("[%s] in %s does not extend %s, so it may not get PERSISTANT_GPS"
+                            % (env, label, HW_SECTION))
+        if HW_FLAGS_REF not in keys.get("build_flags", ""):
+            findings.append("[%s] in %s does not pull in %s, so it does not get PERSISTANT_GPS"
+                            % (env, label, HW_FLAGS_REF))
+    for name, keys in sections.items():
+        if _PERSIST_NAME.search(keys.get("build_unflags", "")):
+            findings.append("[%s] in %s unflags PERSISTANT_GPS" % (name, label))
+    return findings
+
+
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, TARGET)
-    if not os.path.isfile(path):
-        print("FAIL: %s not found" % TARGET, file=sys.stderr)
-        return 1
-    with open(path, encoding="utf-8") as f:
-        findings = check_source(f.read())
+    findings = []
+    for rel, check in ((TARGET, check_source), (INI, check_ini)):
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            print("FAIL: %s not found" % rel, file=sys.stderr)
+            return 1
+        with open(path, encoding="utf-8") as f:
+            findings += check(f.read())
     if findings:
         print("FAIL: the T-Deck Pro's GPS power path:", file=sys.stderr)
         for line in findings:
             print("  - %s" % line, file=sys.stderr)
         return 1
-    print("OK: the T-Deck Pro's GPS provider holds no enable pin and powers through %s."
-          % POWER_OBJECT)
+    print("OK: the T-Deck Pro's GPS provider holds no enable pin and powers through %s; "
+          "every env keeps PERSISTANT_GPS." % POWER_OBJECT)
     return 0
 
 
