@@ -204,11 +204,14 @@ jobs:
       # #2359. The T-Deck Pro's GPS RX shares a pad with the log line. Its provider must
       # hold no enable pin: the constructor drives it during static init, and stop()
       # cuts it with the pad still driven, back-feeding an unpowered module. The power
-      # goes through board.gps_power, which sequences the pads. Both steps BLOCK.
+      # goes through board.gps_power, which sequences the pads. #2362 adds the build
+      # flags every T-Deck Pro env must get (GPS, Power save, 38400, the On default,
+      # PIN_GPS_TX=44) and forbids PIN_GPS_RX, which would drive GPIO43, the log line.
+      # Both steps BLOCK.
       - name: T-Deck Pro GPS power guard self-test
         run: python scripts/test_check_tdeck_gps_power.py
 
-      - name: The T-Deck Pro's GPS provider holds no enable pin
+      - name: The T-Deck Pro's GPS provider holds no enable pin; its envs keep the GPS flags
         run: python scripts/check_tdeck_gps_power.py
 
       # #2286. The repeater defers the core's boot-time image confirmation so the
@@ -824,7 +827,8 @@ jobs:
   # [env:native_kiss_modem], the latter excluded from the former via test_ignore), and a
   # hardcoded `pio test -e native` silently skipped the second one -- the same "looks
   # covered, isn't" failure this job exists to end. Any future env with `platform = native`
-  # is picked up automatically.
+  # is picked up automatically, as PlatformIO itself resolves it: set directly or inherited
+  # through `extends` (#2362).
   native-tests:
     runs-on: ubuntu-latest
     steps:
@@ -851,12 +855,17 @@ jobs:
         run: |
           set -euo pipefail
           envs=$(python - <<'PY'
-          import configparser
-          cfg = configparser.ConfigParser(strict=False)
-          cfg.read('platformio.ini')
-          names = [s.split(':', 1)[1] for s in cfg.sections()
-                   if s.startswith('env:')
-                   and cfg.get(s, 'platform', fallback='').strip() == 'native']
+          import json
+          import subprocess
+
+          # #2362: PlatformIO's own resolved config, so `extends`, `${...}` and every
+          # extra_configs file count exactly as they do for a build. Reading the ini
+          # by hand missed the lit-panel rigs (native_gui_shell_lit and two more),
+          # which inherit `platform = native` and were never run here.
+          out = subprocess.run(['pio', 'project', 'config', '--json-output'],
+                               check=True, capture_output=True, text=True).stdout
+          names = [s.split(':', 1)[1] for s, opts in json.loads(out)
+                   if s.startswith('env:') and dict(opts).get('platform') == 'native']
           print(' '.join(sorted(names)))
           PY
           )
