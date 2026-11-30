@@ -26,6 +26,16 @@ def expect(condition, label):
 GOOD = "MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1, &board.gps_power);\n"
 
 
+def ini(hw_name="LilyGo_TDeck_Pro_hw", hw_flags="  -D PERSISTANT_GPS=1\n",
+        env_extends="LilyGo_TDeck_Pro_hw",
+        env_flags="  ${LilyGo_TDeck_Pro_hw.build_flags}\n  -D EXTRA=1\n", extra=""):
+    """A platformio.ini shaped like the T-Deck Pro's, one piece swappable per test."""
+    return ("; header comment\n[%s]\nextends = esp32_base\nbuild_flags =\n"
+            "  ${esp32_base.build_flags}\n%s\n"
+            "[env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag]\nextends = %s\n"
+            "build_flags =\n%s%s" % (hw_name, hw_flags, env_extends, env_flags, extra))
+
+
 def main():
     print("catches")
     f = chk.check_source(
@@ -74,10 +84,41 @@ def main():
     expect(chk.check_source("extern MicroNMEALocationProvider nmea;\n" + GOOD) == [],
            "an extern declaration is not a construction")
 
+    print("ini: catches")
+    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400\n"))
+    expect(any("does not define PERSISTANT_GPS" in x for x in f), "a base without the flag is reported")
+
+    f = chk.check_ini(ini(hw_flags="  ; -D PERSISTANT_GPS=1\n"))
+    expect(any("does not define PERSISTANT_GPS" in x for x in f), "a commented-out flag does not count")
+
+    f = chk.check_ini(ini(hw_flags="  -D GPS_BAUD_RATE=38400 ; -D PERSISTANT_GPS=1\n"))
+    expect(any("does not define PERSISTANT_GPS" in x for x in f), "an inline-commented flag does not count")
+
+    f = chk.check_ini(ini(env_extends="esp32_base"))
+    expect(any("does not extend" in x for x in f), "an env that skips the base is reported")
+
+    f = chk.check_ini(ini(env_flags="  ${esp32_base.build_flags}\n"))
+    expect(any("does not pull in" in x for x in f), "an env that drops the base flags is reported")
+
+    f = chk.check_ini(ini(extra="build_unflags =\n  -D PERSISTANT_GPS\n"))
+    expect(any("unflags PERSISTANT_GPS" in x for x in f), "an env that unflags it is reported")
+
+    f = chk.check_ini(ini(hw_name="Other_hw"))
+    expect(any("no [LilyGo_TDeck_Pro_hw] section" in x for x in f), "a missing base section fails closed")
+
+    f = chk.check_ini("[LilyGo_TDeck_Pro_hw]\nbuild_flags =\n  -D PERSISTANT_GPS=1\n")
+    expect(any("no [env:...]" in x for x in f), "a file with no env fails closed")
+
+    print("ini: allows")
+    expect(chk.check_ini(ini()) == [], "the shipped shape is clean")
+    expect(chk.check_ini(ini(hw_flags="  -DPERSISTANT_GPS=1\n")) == [], "-DPERSISTANT_GPS with no space counts")
+
     print("the real tree")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, chk.TARGET), encoding="utf-8") as fh:
         expect(chk.check_source(fh.read()) == [], "the T-Deck Pro target is clean")
+    with open(os.path.join(root, chk.INI), encoding="utf-8") as fh:
+        expect(chk.check_ini(fh.read()) == [], "the T-Deck Pro platformio.ini is clean")
 
     print()
     if FAILURES:
