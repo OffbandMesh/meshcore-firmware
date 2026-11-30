@@ -6437,6 +6437,15 @@ void MyMesh::gpsPowerLoop() {
     _gps_wait_ms = 0;
   }
 
+  // #2359: logged BEFORE the power is applied. On a board whose GPS shares a pad with
+  // the log line, switching it off darkens the log, and this line is the reason and
+  // the planned wait for that gap.
+  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
+    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
+                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
+                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
+  }
+
   const int8_t want = a.gps_on ? 1 : 0;
   if (want != _gps_applied) {
     _gps_applied = want;
@@ -6455,11 +6464,6 @@ void MyMesh::gpsPowerLoop() {
       mesh_log_line(MLOG_ERROR, "[gps] state drift: want=%d hardware=%d\n", (int)want,
                     snap.active ? 1 : 0);
     }
-  }
-  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
-    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
-                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
-                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
   }
 }
 #endif

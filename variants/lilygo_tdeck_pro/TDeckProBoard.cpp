@@ -1,6 +1,17 @@
 #include <Arduino.h>
 #include "TDeckProBoard.h"
 
+#include <MeshLog.h>
+#include <helpers/LogMirrorUart.h>
+#include <helpers/sensors/SharedPadGpsPower.h>
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "esp_rom_gpio.h"
+#include "hal/uart_ll.h"
+#include "rom/gpio.h"
+#include "soc/gpio_sig_map.h"
+#include "soc/io_mux_reg.h"
+
 void TDeckProBoard::begin() {
   ESP32Board::begin();
 
@@ -18,15 +29,107 @@ void TDeckProBoard::begin() {
   digitalWrite(P_LORA_EN, HIGH);
 
   // UART0 TX (GPIO43) also feeds the GPS's RX, and the boot ROM and the log
-  // mirror both transmit on it. The GPS is kept powered, as LilyGo's own
-  // firmware does, so that pin never drives an unpowered module.
-  pinMode(PIN_GPS_EN, OUTPUT);
-  digitalWrite(PIN_GPS_EN, HIGH);
+  // mirror both transmit on it. The GPS starts powered, as LilyGo's own
+  // firmware does, so that pin never drives an unpowered module. Turning it off
+  // later goes through gps_power's sequence (#2359).
+  gps_power.powerAtBoot();
 
   // Off from boot: the 4G modem, the panel's front-light and the keyboard
   // backlight. The GUI build takes the front-light over once it starts.
   for (int off : {PIN_MODEM_EN, PIN_DISPLAY_FRONTLIGHT, PIN_KEYBOARD_LED}) {
     pinMode(off, OUTPUT);
     digitalWrite(off, LOW);
+  }
+}
+
+// --- #2359: the GPS's power, sequenced (plan §3.2) ---------------------------
+
+namespace {
+constexpr gpio_num_t kLogTxPad = GPIO_NUM_43;   // U0TXD, and the module's RX
+constexpr gpio_num_t kGpsRxPad = GPIO_NUM_44;   // UART1 RX, from the module's TX
+constexpr uint32_t kSettleMs = 200;             // the #2341 probe's delay, clean on this board
+
+// UART0's transmitter fully idle: FIFO empty AND the shift register done with its
+// last byte, read from the hardware (the #2350 probe's check). Bounded; a stuck
+// transmitter must not hang the loop.
+void waitLogTxIdle() {
+  for (uint32_t guard = 4000000; guard; guard--)
+    if (uart_ll_is_tx_idle(UART_LL_GET_HW(0))) return;
+}
+
+void holdLow(gpio_num_t pad) {
+  gpio_pullup_dis(pad);
+  gpio_pulldown_dis(pad);
+  gpio_set_level(pad, 0);                       // level first, so the pad never drives high
+  gpio_set_direction(pad, GPIO_MODE_OUTPUT);
+}
+}  // namespace
+
+void TDeckProGpsPower::powerAtBoot() {
+  pinMode(PIN_GPS_EN, OUTPUT);
+  digitalWrite(PIN_GPS_EN, HIGH);
+  _powered = true;
+}
+
+void TDeckProGpsPower::run(bool on) {
+  size_t n = 0;
+  const offband::PadStep* steps = on ? offband::sharedPadOnSteps(n) : offband::sharedPadOffSteps(n);
+  for (size_t i = 0; i < n; i++) {
+    switch (steps[i]) {
+      case offband::PadStep::LogDarkLine:
+        mesh_log_line(MLOG_DEBUG, "[gps] power off: P6 log dark until GPS is on again\n");
+        break;
+      case offband::PadStep::DrainLog:
+#if defined(OFFBAND_LOG_MIRROR_ACTIVE)
+        offband_log_mirror_flush();
+#endif
+        waitLogTxIdle();
+        break;
+      case offband::PadStep::DetachLogTx:
+        // Off the IO mux's U0TXD function. The UART keeps shifting bytes to nowhere,
+        // which is why the window's lines are dropped, by design (plan §3.2).
+        gpio_reset_pin(kLogTxPad);
+        break;
+      case offband::PadStep::DetachGpsRx:
+        // What the core's own pin detach does (esp32-hal-uart.c, _uartDetachPins):
+        // UART1 RX is fed a constant idle high, so it sees no break.
+        esp_rom_gpio_connect_in_signal(GPIO_FUNC_IN_HIGH, U1RXD_IN_IDX, false);
+        gpio_reset_pin(kGpsRxPad);
+        break;
+      case offband::PadStep::HoldPadsLow:
+        holdLow(kLogTxPad);
+        holdLow(kGpsRxPad);
+        break;
+      case offband::PadStep::PowerOff:
+        digitalWrite(PIN_GPS_EN, LOW);
+        _powered = false;
+        _dark_since_ms = millis();
+        break;
+      case offband::PadStep::PowerOn:
+        digitalWrite(PIN_GPS_EN, HIGH);
+        _powered = true;
+        break;
+      case offband::PadStep::Settle:
+        delay(kSettleMs);
+        break;
+      case offband::PadStep::AttachGpsRx:
+        // What the core's own pin attach does (_uartAttachPins). The core still
+        // records GPIO44 as UART1's RX, so its view stays true.
+        gpio_set_direction(kGpsRxPad, GPIO_MODE_INPUT);
+        uart_set_pin(UART_NUM_1, UART_PIN_NO_CHANGE, kGpsRxPad, UART_PIN_NO_CHANGE,
+                     UART_PIN_NO_CHANGE);
+        break;
+      case offband::PadStep::AttachLogTx:
+        // Straight through the IO mux, as the boot ROM leaves it (the #2341 probe's
+        // restore, clean on this board).
+        gpio_set_direction(kLogTxPad, GPIO_MODE_INPUT_OUTPUT);
+        PIN_FUNC_SELECT(IO_MUX_GPIO43_REG, FUNC_U0TXD_U0TXD);
+        PIN_INPUT_ENABLE(IO_MUX_GPIO43_REG);
+        break;
+      case offband::PadStep::LogBackLine:
+        mesh_log_line(MLOG_DEBUG, "[gps] power on: P6 log was dark %lu ms\n",
+                      (unsigned long)(millis() - _dark_since_ms));
+        break;
+    }
   }
 }

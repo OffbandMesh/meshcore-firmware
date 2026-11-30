@@ -201,6 +201,16 @@ jobs:
       - name: Boards with no RTC chip declare their clock instead of probing for one
         run: python scripts/check_no_rtc_autodiscover.py
 
+      # #2359. The T-Deck Pro's GPS RX shares a pad with the log line. Its provider must
+      # hold no enable pin: the constructor drives it during static init, and stop()
+      # cuts it with the pad still driven, back-feeding an unpowered module. The power
+      # goes through board.gps_power, which sequences the pads. Both steps BLOCK.
+      - name: T-Deck Pro GPS power guard self-test
+        run: python scripts/test_check_tdeck_gps_power.py
+
+      - name: The T-Deck Pro's GPS provider holds no enable pin
+        run: python scripts/check_tdeck_gps_power.py
+
       # #2286. The repeater defers the core's boot-time image confirmation so the
       # bootloader can still roll back a bad OTA image. Losing the override, or a C++
       # override the linker never matches, builds clean and silently disarms the
