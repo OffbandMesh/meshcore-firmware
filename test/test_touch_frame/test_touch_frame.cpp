@@ -1013,6 +1013,54 @@ TEST(TouchQueue, ClearEmptiesItButKeepsTheDropCount) {
   EXPECT_TRUE(p.pressed);
 }
 
+// #1764: the drag meter the T-Deck diag image logs. It must count a steady
+// drag's rate and travel, and must not call a tap a drag.
+TEST(DragMeter, ADragReportsItsRateTravelAndLargestStep) {
+  DragMeter m;
+  m.begin(100, 200, 1000);
+  for (int i = 1; i <= 10; i++) m.move(100, uint16_t(200 - 6 * i), uint32_t(1000 + 30 * i));
+  const DragMeter::Summary s = m.end();
+  EXPECT_EQ(s.ms, 300u);
+  EXPECT_EQ(s.reads, 11);
+  EXPECT_EQ(s.moved_reads, 10);
+  EXPECT_EQ(s.dx, 0);
+  EXPECT_EQ(s.dy, -60);
+  EXPECT_EQ(s.path, 60);
+  EXPECT_EQ(s.max_step, 6);
+  EXPECT_EQ(s.reads_per_s, 36);
+  EXPECT_TRUE(DragMeter::isDrag(s));
+  EXPECT_FALSE(m.active()) << "end() leaves it idle";
+}
+
+TEST(DragMeter, AHeldFingerThatNeverMovesShowsZeroMovedReads) {
+  DragMeter m;   // what a chip that repeats one point while the finger slides would log
+  m.begin(50, 50, 0);
+  for (int i = 1; i <= 20; i++) m.move(50, 50, uint32_t(30 * i));
+  const DragMeter::Summary s = m.end();
+  EXPECT_EQ(s.moved_reads, 0);
+  EXPECT_EQ(s.path, 0);
+  EXPECT_TRUE(DragMeter::isDrag(s)) << "600 ms held is logged: the zero travel is the finding";
+}
+
+TEST(DragMeter, NegativeAQuickTapIsNotADrag) {
+  DragMeter m;
+  m.begin(10, 10, 0);
+  m.move(11, 10, 30);
+  m.move(11, 11, 60);
+  const DragMeter::Summary s = m.end();
+  EXPECT_FALSE(DragMeter::isDrag(s));
+}
+
+TEST(DragMeter, NegativeMovesAndEndWithoutABeginAreIgnored) {
+  DragMeter m;
+  m.move(5, 5, 10);
+  const DragMeter::Summary s = m.end();
+  EXPECT_EQ(s.reads, 0);
+  EXPECT_EQ(s.ms, 0u);
+  EXPECT_EQ(s.reads_per_s, 0);
+  EXPECT_FALSE(DragMeter::isDrag(s));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
