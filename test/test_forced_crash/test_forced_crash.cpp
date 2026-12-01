@@ -46,8 +46,9 @@ TEST(ForcedCrash, BadStackRecordMustSayCorrupted) {
 }
 
 TEST(ForcedCrash, NestedFaultMustLeaveTheFirstRecord) {
-  EXPECT_TRUE(forcedCrashRecordOk(5, true, false, true));
   EXPECT_TRUE(forcedCrashRecordOk(5, true, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, true))
+      << "the walk faulted but the record says the stack was clean";
   EXPECT_FALSE(forcedCrashRecordOk(5, true, false, false))
       << "the record names the walk, as on the WR8: the guard failed";
   EXPECT_FALSE(forcedCrashRecordOk(5, false, false, true));
