@@ -336,8 +336,7 @@ void GuiShell::buildSetupList(lv_obj_t* content) {
     lv_obj_set_style_pad_row(list, GuiShell::kCardGap, 0);
     lv_obj_set_style_pad_column(list, GuiShell::kCardGap, 0);
   }
-  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+  makeScrollable(list);
   const int16_t tile_w = (_lay.content_w - 16 - GuiShell::kCardGap) / 2;
   char v[48];
   for (size_t i = 0; i < kPages; i++) {
@@ -424,8 +423,7 @@ void GuiShell::buildRadioPage(lv_obj_t* content) {
   lv_obj_t* body = box(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_OFF);
+  makeScrollable(body);
 
   const RadioValues& w = _radio_was;
   const RadioValues& n = _radio_now;
