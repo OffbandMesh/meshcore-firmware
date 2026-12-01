@@ -104,6 +104,10 @@ static void IRAM_ATTR recordPanic(arduino_panic_info_t* info, void*) {
     s_rec.bt[s_rec.frames++] = info->backtrace[i];
   }
   if (s_rec.frames == 0) s_rec.bt[s_rec.frames++] = s_rec.pc;   // no frame: the fault address alone
+  s_rec.sp = 0;   // the core's struct carries no frame, so no stack pointer to keep
+  // #2355: the core makes the same sanity test before its walk and says when it
+  // stopped at a frame it could not trust.
+  s_rec.corrupt = info->backtrace_corrupt ? 1 : 0;
   s_rec.magic = kMagic;
 }
 
@@ -223,7 +227,9 @@ void panicRecordReport() {
 
 const char* panicRecordLine() { return s_line; }
 
-bool panicRecordWalks() { return true; }
+// On Arduino 3 the core walks before calling us, so the bench's bad-stack
+// injection cannot reach that walk: the steps that rely on it are skipped.
+bool panicRecordWalks() { return ESP_ARDUINO_VERSION_MAJOR < 3; }
 
 bool panicRecordReported(uint32_t* pc, bool* corrupt) {
   if (pc) *pc = s_reported_pc;
@@ -246,15 +252,31 @@ void panicRecordInjectBadSp(uint8_t mode) {
 // #2267: RISC-V ESP32 (C3/C6). The build links --wrap=esp_panic_handler for
 // every ESP32 env, so the wrapper must exist here too. There is no Xtensa
 // frame to walk, so this records only that the panic path ran.
+#include <esp_arduino_version.h>
 #include <esp_attr.h>
 #include <esp_private/panic_internal.h>
 
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+// The C6 envs build on Arduino 3, whose core defines __wrap_esp_panic_handler
+// itself (as #2293 found on Xtensa), so a second one is a link error. The
+// core's wrapper calls a registered handler instead.
+#include <esp32-hal.h>   // set_arduino_panic_handler()
+
+static void IRAM_ATTR markPanic(arduino_panic_info_t*, void*) {
+  offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
+}
+
+__attribute__((constructor)) static void registerPanicMark() {
+  set_arduino_panic_handler(markPanic, nullptr);
+}
+#else
 extern "C" void __real_esp_panic_handler(panic_info_t* info);
 
 extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
   offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
   __real_esp_panic_handler(info);
 }
+#endif
 
 namespace offband {
 void panicRecordReport() {}
