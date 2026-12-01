@@ -156,6 +156,9 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
       s_rec.vaddr = uint32_t(f->excvaddr);
       s_rec.sp = sp;
       s_rec.bt[0] = uint32_t(f->pc);
+      // Corrupt until the walk finishes: a fault inside the walk never comes
+      // back to clear it, and the next boot still says the stack was bad.
+      s_rec.corrupt = 1;
     }
     s_rec.magic = kMagic;
     if (f) {

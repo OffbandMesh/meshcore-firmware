@@ -21,7 +21,8 @@
 //                keep the fault and say CORRUPTED
 //        step 5: the same, with the walk's sanity test bypassed, so the walk
 //                faults inside the handler as it did on the WR8; the record
-//                must still be the first crash, not the walk's
+//                must still be the first crash, not the walk's, and say
+//                CORRUPTED
 //      Steps 3-5 PASS only if the [panic] record names the deliberate fault,
 //      not an address inside the recorder. Steps 4-5 are skipped, and said
 //      so, on a chip whose record has no frame walk (RISC-V).

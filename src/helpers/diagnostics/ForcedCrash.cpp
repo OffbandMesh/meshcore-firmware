@@ -50,7 +50,7 @@ bool forcedCrashRecordOk(uint8_t n, bool have, bool corrupt, bool pc_ok) {
   switch (n) {
     case 3: return have && pc_ok && !corrupt;   // a clean stack walks to the end
     case 4: return have && pc_ok && corrupt;    // the bad sp is refused, and said so
-    case 5: return have && pc_ok;               // the walk faulted; the first record stands
+    case 5: return have && pc_ok && corrupt;    // the walk faulted; the first record stands, marked
     default: return true;
   }
 }
