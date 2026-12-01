@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Deck sticky keys mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Offband theme tokens and screen parts, as in the Epic J compose mockups. Static markup. */
+:root{
+  --bg:#0F1412; --bg2:#161C19; --bg3:#1D2521; --line:#34403A; --line2:#232C28;
+  --ink:#EFF3E8; --ink2:#BAC4B5; --dim:#7C8B82; --sig:#7BEFA8; --sigInk:#0F1412;
+  --wash:rgba(123,239,168,.09); --warn:#FFA552; --bad:#FF7A6E; --r:6px;
+  --sans:'Barlow Condensed',sans-serif; --mono:'JetBrains Mono',monospace;
+  --page:#0a0d0c; --pageInk:#cfd6cc;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--pageInk);font-family:var(--sans);padding:24px 16px 48px}
+h1{font-size:26px;font-weight:600;color:var(--ink)}
+h3{font-size:18px;font-weight:600;color:var(--sig);margin:28px 0 10px}
+.lede{font-size:16px;color:var(--dim);margin:6px 0 8px;max-width:1000px}
+.lede b{color:var(--ink2)}
+.q{font-size:15px;color:var(--ink2);max-width:1000px;margin:8px 0;line-height:1.35}
+.q b{color:var(--warn)}
+.grid{display:flex;flex-wrap:wrap;gap:28px}
+.card{width:400px;max-width:100%}
+.card h2{font-size:18px;font-weight:600;color:var(--ink)}
+.card .n{font-family:var(--mono);font-size:12px;color:var(--sig);margin-right:6px}
+.card p{font-size:14px;color:var(--ink2);margin:4px 0 10px;line-height:1.3;min-height:54px}
+.card ul{font-size:13px;color:var(--dim);margin:10px 0 0 16px;line-height:1.35}
+.card ul b{color:var(--ink2)}
+.dev{width:400px;max-width:100%;aspect-ratio:4/3;border:1px solid #2a332f;border-radius:10px;overflow:hidden;background:#000}
+.scr{width:320px;height:240px;transform:scale(1.25);transform-origin:0 0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.sb{height:20px;flex:none;background:var(--bg2);border-bottom:1px solid var(--line2);display:flex;align-items:center;
+  padding:0 6px;font-family:var(--mono);font-size:10px;color:var(--ink2);gap:5px}
+.sb .clk{color:var(--ink);font-weight:600} .sb .right{margin-left:auto;display:flex;align-items:center;gap:5px}
+.sd{width:9px;height:11px;display:inline-block;background:var(--sig);clip-path:polygon(35% 0,100% 0,100% 100%,0 100%,0 30%)}
+.bodyr{flex:1;min-height:0;display:flex}
+.rail{width:48px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--bg2)}
+.rail div{flex:1;display:flex;align-items:center;justify-content:center;font-size:8px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-left:2px solid transparent}
+.rail div.on{color:var(--sig);background:var(--wash);border-left-color:var(--sig);font-weight:600}
+.ct{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative}
+.ph{display:flex;align-items:center;gap:4px;height:28px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2);font-size:14px;font-weight:600}
+.ph .bk{color:var(--sig);font-weight:400}
+.sec{font-family:var(--mono);font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:6px 8px 2px}
+.row{display:flex;align-items:center;min-height:26px;padding:0 8px;border-bottom:1px solid var(--line2);font-size:12px}
+.row .nm{color:var(--ink)} .row .sub{display:block;font-size:9px;color:var(--dim)}
+.row .v{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink2)}
+.row.new{background:var(--wash);outline:1px dashed var(--sig);outline-offset:-1px}
+.tog{margin-left:auto;width:24px;height:13px;border-radius:7px;background:var(--line);position:relative;flex:none}
+.tog::after{content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:var(--ink2)}
+.tog.on{background:var(--sig)} .tog.on::after{left:13px;background:var(--sigInk)}
+.ch{display:flex;align-items:center;gap:4px;height:28px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2);font-size:13px}
+.ch .bk{color:var(--sig);font-size:15px;margin-right:2px} .ch .to{color:var(--dim)} .ch .cnt{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--dim)}
+.draft{margin:4px 8px 0;border:1px solid var(--sig);background:var(--wash);border-radius:var(--r);padding:5px 7px;font-size:13px;line-height:1.25;flex:1;min-height:0}
+.caret{display:inline-block;width:1px;height:12px;background:var(--sig);vertical-align:-2px;margin-left:1px}
+.chips{display:flex;gap:4px;margin:4px 8px 4px;flex:none}
+.chips div{height:22px;border:1px solid var(--line);border-radius:12px;padding:0 6px;font-size:11px;color:var(--ink2);display:flex;align-items:center;white-space:nowrap}
+.hint{height:20px;flex:none;border-top:1px solid var(--line2);display:flex;align-items:center;gap:10px;padding:0 8px;
+  font-family:var(--mono);font-size:9px;color:var(--dim)}
+.hint b{color:var(--ink2);font-weight:600}
+.mod{margin-left:auto;display:flex;gap:4px}
+.mod span{border:1px solid var(--sig);color:var(--sig);border-radius:3px;padding:0 4px;font-weight:600}
+.mod span.lock{background:var(--sig);color:var(--sigInk)}
+.copy{font-family:var(--mono);font-size:12px;color:var(--ink);background:#141a17;border:1px solid var(--line2);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>Epic Q: sticky Shift and Sym on the T-Deck (#1740)</h1>
+<p class="lede">The T-Deck's landscape screen (class B), shown at 1.25×, in the Offband theme. Figures are examples. A tester asked for it: today a period needs Sym and M held together, two small keys side by side. <b>Off by default</b>: with it off the keyboard types exactly as now. The logic behind it is built and host-tested (Sym or Shift tapped once applies to the next key; tapped twice locks; a third tap unlocks; holding works as today). <b>Nothing on screen is built until you pick.</b></p>
+
+<div class="grid">
+
+<div class="card"><h2><span class="n">1</span>Placement A: Display › Keyboard</h2><p>A new Keyboard section at the foot of Display, next to the other things about the device's hardware. Shown only when the T-Deck's keyboard answered on the bus.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right"><span class="sd"></span>▂▄▆ ✱ 87%</span></div>
+<div class="bodyr"><div class="rail"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+<div class="ct">
+<div class="ph"><span class="bk">‹</span>Display</div>
+<div class="sec">Screen</div>
+<div class="row"><span class="nm">Brightness</span><span class="v">80%</span></div>
+<div class="row"><span class="nm">Dim after</span><span class="v">30 s</span></div>
+<div class="row"><span class="nm">Screen off</span><span class="v">2 min</span></div>
+<div class="sec">Keyboard</div>
+<div class="row new"><span class="nm">Sticky Shift and Sym<span class="sub">Tap once for the next key, twice to lock</span></span><span class="tog"></span></div>
+</div></div></div></div>
+<ul><li>The page already scrolls; the new section sits below Screen.</li><li>Turning it on switches the keyboard to raw mode at once. If the keyboard's firmware doesn't answer in raw mode, the row turns amber and reads <b>Not supported by this keyboard</b>, and typing stays as it is.</li></ul></div>
+
+<div class="card"><h2><span class="n">2</span>Placement B: Messages &amp; alerts › Messaging</h2><p>The same row with the messaging options, where typing happens. Shown only with the keyboard present.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right"><span class="sd"></span>▂▄▆ ✱ 87%</span></div>
+<div class="bodyr"><div class="rail"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+<div class="ct">
+<div class="ph"><span class="bk">‹</span>Messages &amp; alerts</div>
+<div class="sec">Messaging</div>
+<div class="row"><span class="nm">Clear path on max retry<span class="sub">After 3 failed sends</span></span><span class="tog on"></span></div>
+<div class="row"><span class="nm">Jump to oldest unread<span class="sub">Open chats at first unread</span></span><span class="tog"></span></div>
+<div class="row new"><span class="nm">Sticky Shift and Sym<span class="sub">Tap once for the next key, twice to lock</span></span><span class="tog"></span></div>
+</div></div></div></div>
+<ul><li>Same behavior and the same "not supported" state as A.</li><li>Landscape rows carry no hint line (class B), so on the T-Deck the second line shows only if the row is given the two-line form A uses.</li></ul></div>
+
+<div class="card"><h2><span class="n">3</span>Compose: what's latched shows in the foot line</h2><p>With the setting on, a latched modifier shows at the right of the compose foot line: outlined for the next key only, filled when locked. Nothing shows when none is latched, or with the setting off.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right"><span class="sd"></span>▂▄▆ ✱ 87%</span></div>
+<div class="bodyr"><div class="rail"><div>Home</div><div class="on">Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+<div class="ct">
+<div class="ch"><span class="bk">‹</span><span class="to">To</span><span>OB-Ridge</span><span class="cnt">24/160</span></div>
+<div class="draft">At the gate in 20 min. 4<span class="caret"></span></div>
+<div class="chips"><div>On my way</div><div>Copy that</div><div>Check-in OK</div></div>
+<div class="hint"><span><b>Enter</b> send</span><span><b>⌫</b> on empty: back</span><span class="mod"><span>⇧</span><span class="lock">SYM</span></span></div>
+</div></div></div></div>
+<ul><li>Shown here: Shift for the next key (outlined), Sym locked (filled) for typing digits.</li><li>The same marks show in every text field that has the foot line (search, names, login).</li><li>No change to the status bar.</li></ul></div>
+
+</div>
+
+<h3>For the owner</h3>
+<p class="q"><b>Placement: A (Display › Keyboard) or B (Messages &amp; alerts › Messaging).</b> And <b>3 as drawn, yes or no</b>.</p>
+<p class="q">New on-screen text, exactly as it would ship: <span class="copy">Keyboard</span> (section, A only), <span class="copy">Sticky Shift and Sym</span>, <span class="copy">Tap once for the next key, twice to lock</span>, <span class="copy">Not supported by this keyboard</span>, and the marks <span class="copy">⇧</span> and <span class="copy">SYM</span>. Nothing else changes wording.</p>
+<p class="q">Not yet known: whether the testers' keyboards answer in raw mode. LilyGo's current keyboard firmware has it; the round-10 diag image tests it on their units (#1730).</p>
+</body></html>
