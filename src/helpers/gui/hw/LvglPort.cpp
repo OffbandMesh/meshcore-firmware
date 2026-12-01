@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>   // esp_ptr_external_ram()
 #include <lvgl.h>
+#include <stdio.h>
 
 #include "../GuiLayout.h"
 #ifdef GUI_PANEL_EINK
@@ -313,6 +314,65 @@ void lvglNoteKey() {
 #endif
 }
 
+#ifdef OFFBAND_GUI_PERF
+// Diag builds (#1764): one line per press that was meant as a drag. Beyond
+// the meter's rate and travel it says what LVGL did with it: whether it ever
+// chose something to scroll, and what the finger landed on. A drag on an
+// object that isn't clickable, with no scrollable ancestor, finds nothing to
+// scroll (the lists Epic T #1785 made clickable).
+static DragMeter s_drag;
+static bool s_drag_scrolled = false;
+static bool s_drag_seen_act = false;
+static char s_drag_act[40] = "";
+static uint8_t s_drag_lines = 0;
+static constexpr uint8_t kDragMaxLines = 60;
+
+static void dragMeterRead(uint16_t x, uint16_t y) {
+  const uint32_t now = millis();
+  if (!s_drag.active()) {
+    s_drag.begin(x, y, now);
+    s_drag_scrolled = false;
+    s_drag_seen_act = false;
+    snprintf(s_drag_act, sizeof s_drag_act, "none");
+  } else {
+    s_drag.move(x, y, now);
+  }
+  if (!s_indev) return;
+  if (lv_indev_get_scroll_obj(s_indev)) s_drag_scrolled = true;
+  // LVGL sets the pressed object after it takes the first pressed read, so it
+  // is read on the next one.
+  lv_obj_t* act = s_indev->proc.types.pointer.act_obj;
+  if (!s_drag_seen_act && act) {
+    s_drag_seen_act = true;
+    // Generations up to the first ancestor that could scroll vertically: the
+    // SCROLLABLE flag (on by default on nearly everything) and content beyond
+    // its top or bottom, as LVGL's own scroll search requires. -1: none.
+    int range_up = -1;
+    int gen = 0;
+    for (lv_obj_t* o = act; o && gen < 16; o = lv_obj_get_parent(o), gen++) {
+      if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) &&
+          (lv_obj_get_scroll_top(o) > 0 || lv_obj_get_scroll_bottom(o) > 0)) {
+        range_up = gen;
+        break;
+      }
+    }
+    snprintf(s_drag_act, sizeof s_drag_act, "click=%d scroll_range_up=%d",
+             int(lv_obj_has_flag(act, LV_OBJ_FLAG_CLICKABLE)), range_up);
+  }
+}
+
+static void dragMeterRelease() {
+  if (!s_drag.active()) return;
+  const DragMeter::Summary s = s_drag.end();
+  if (!DragMeter::isDrag(s) || s_drag_lines >= kDragMaxLines) return;
+  s_drag_lines++;
+  mesh_log_line(MLOG_BOOT,
+                "[gui] drag ms=%lu reads=%u rps=%u moved=%u net=%d,%d path=%u max_step=%u lvgl_scrolled=%d act %s\n",
+                (unsigned long)s.ms, unsigned(s.reads), unsigned(s.reads_per_s), unsigned(s.moved_reads), int(s.dx),
+                int(s.dy), unsigned(s.path), unsigned(s.max_step), int(s_drag_scrolled), s_drag_act);
+}
+#endif
+
 static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   (void)drv;
   TouchPoint p{};
@@ -387,8 +447,14 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
       s_last.x = lv_coord_t(x);
       s_last.y = lv_coord_t(y);
       s_any_touch = true;
+#ifdef OFFBAND_GUI_PERF
+      dragMeterRead(x, y);
+#endif
     }
   }
+#ifdef OFFBAND_GUI_PERF
+  if (!s_guard.pressed()) dragMeterRelease();
+#endif
   data->point = s_last;
   data->state = s_guard.pressed() ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }

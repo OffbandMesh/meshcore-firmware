@@ -3,6 +3,45 @@
 namespace offband {
 namespace gui {
 
+static uint16_t absDiff(uint16_t a, uint16_t b) { return a > b ? uint16_t(a - b) : uint16_t(b - a); }
+static uint16_t satAdd(uint16_t a, uint16_t b) { return uint32_t(a) + b > 0xFFFF ? 0xFFFF : uint16_t(a + b); }
+
+void DragMeter::begin(uint16_t x, uint16_t y, uint32_t ms) {
+  *this = DragMeter();
+  _active = true;
+  _x0 = _x = x;
+  _y0 = _y = y;
+  _t0 = _t = ms;
+  _reads = 1;
+}
+
+void DragMeter::move(uint16_t x, uint16_t y, uint32_t ms) {
+  if (!_active) return;
+  const uint16_t step = satAdd(absDiff(x, _x), absDiff(y, _y));
+  if (step) _moved = _moved < 0xFFFF ? uint16_t(_moved + 1) : _moved;
+  _path = satAdd(_path, step);
+  if (step > _max_step) _max_step = step;
+  if (_reads < 0xFFFF) _reads++;
+  _x = x;
+  _y = y;
+  _t = ms;
+}
+
+DragMeter::Summary DragMeter::end() {
+  Summary s{};
+  if (!_active) return s;
+  s.ms = _t - _t0;
+  s.reads = _reads;
+  s.moved_reads = _moved;
+  s.dx = int16_t(int32_t(_x) - _x0);
+  s.dy = int16_t(int32_t(_y) - _y0);
+  s.path = _path;
+  s.max_step = _max_step;
+  s.reads_per_s = s.ms ? uint16_t(uint32_t(_reads) * 1000u / s.ms) : 0;
+  *this = DragMeter();
+  return s;
+}
+
 Gt911Frame parseGt911(uint8_t status, const uint8_t* point, size_t len, TouchPoint* out) {
   if (!(status & 0x80)) return Gt911Frame::NotReady;
   const uint8_t count = status & 0x0F;

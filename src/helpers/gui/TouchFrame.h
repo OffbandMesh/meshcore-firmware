@@ -272,5 +272,42 @@ struct TouchMapping {
 // Applies the mapping and clamps the result into the panel.
 void mapTouch(const TouchMapping& m, uint16_t* x, uint16_t* y);
 
+// One press, from the first pressed read to the release, measured for the
+// diag log (#1764: a drag that doesn't scroll on the T-Deck). It answers the
+// two questions the code can't: does the chip keep reporting a moving finger
+// often enough, and does the point actually move between reads. Points are
+// as LVGL gets them (mapped and rotated).
+class DragMeter {
+public:
+  // A press began at (x, y).
+  void begin(uint16_t x, uint16_t y, uint32_t ms);
+  // A pressed read at (x, y). Ignored when no press began.
+  void move(uint16_t x, uint16_t y, uint32_t ms);
+  bool active() const { return _active; }
+
+  struct Summary {
+    uint32_t ms;          // first read to last read
+    uint16_t reads;       // pressed reads, the first included
+    uint16_t moved_reads; // reads whose point differed from the one before
+    int16_t dx, dy;       // net, last minus first
+    uint16_t path;        // sum of each read's |dx| + |dy|
+    uint16_t max_step;    // the largest single read's |dx| + |dy|
+    uint16_t reads_per_s; // reads over ms, 0 when ms is 0
+  };
+  // The press ended: its summary, and the meter is idle again. A summary of
+  // all zeros when no press began.
+  Summary end();
+
+  // Whether a press is worth a log line: long enough or far enough to have
+  // been meant as a drag, not a tap. LVGL starts a scroll after 10 px.
+  static bool isDrag(const Summary& s) { return s.ms >= 150 || s.path >= 10; }
+
+private:
+  bool _active = false;
+  uint16_t _x0 = 0, _y0 = 0, _x = 0, _y = 0;
+  uint32_t _t0 = 0, _t = 0;
+  uint16_t _reads = 0, _moved = 0, _path = 0, _max_step = 0;
+};
+
 }  // namespace gui
 }  // namespace offband
