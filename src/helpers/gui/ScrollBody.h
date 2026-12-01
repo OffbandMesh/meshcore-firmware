@@ -13,6 +13,16 @@
 namespace offband {
 namespace gui {
 
+// Turns a column the GUI built with box() into a list a finger can drag:
+// scrollable and clickable both (#1786, carried for #1764). Chats, Nodes,
+// the Nodes search, the compose draft, the Setup list and the Radio page
+// were scrollable only, so a drag that began between rows, or on a part of
+// a row that isn't itself clickable, found nothing.
+inline void makeScrollable(lv_obj_t* o) {
+  lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_OFF);
+}
+
 inline lv_obj_t* scrollBody(lv_obj_t* parent) {
   lv_obj_t* body = lv_obj_create(parent);
   lv_obj_remove_style_all(body);

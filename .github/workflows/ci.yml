@@ -572,6 +572,12 @@ jobs:
       - name: GUI styles on children a layout may not build
         run: python scripts/test_gui_child_styles.py
 
+      # #1764 (rule from #1786): a scrolling list must be clickable too, or a drag that
+      # starts on a read-only part finds nothing to scroll; and none places its overflow
+      # above the top edge with LV_FLEX_ALIGN_END/CENTER unless bottomStack() fixes it.
+      - name: GUI scrolling lists can be dragged
+        run: python scripts/test_gui_scroll_lists.py
+
       # #1865: adding a channel from the client wrote it over Public. cmdSetChannel
       # refuses a different channel into an occupied slot; this keeps it wired.
       - name: Channel slot guard wired into cmdSetChannel

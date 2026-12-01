@@ -9,6 +9,7 @@
 #include <helpers/gui/LabelWrap.h>
 #include <helpers/gui/LookMap.h>
 #include <helpers/gui/LvRestyle.h>
+#include <helpers/gui/ScrollBody.h>
 #include <helpers/gui/SignalLevel.h>
 #include <helpers/gui/hw/GuiFonts.h>
 
@@ -1132,8 +1133,7 @@ void GuiShell::buildChats(lv_obj_t* content) {
     }
     return;
   }
-  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+  makeScrollable(list);
   lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
 
   char preview[96];
@@ -1618,8 +1618,7 @@ void GuiShell::buildCompose(lv_obj_t* scr) {
   lv_obj_set_style_radius(_draft_box, _look.radius, 0);
   lv_obj_set_style_pad_hor(_draft_box, 7, 0);
   lv_obj_set_style_pad_ver(_draft_box, 5, 0);
-  lv_obj_add_flag(_draft_box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scrollbar_mode(_draft_box, LV_SCROLLBAR_MODE_OFF);
+  makeScrollable(_draft_box);
   _draft_label = label(_draft_box, FontRole::Body, _t.ink);
   lv_obj_set_width(_draft_label, LV_PCT(100));
   lv_label_set_long_mode(_draft_label, LV_LABEL_LONG_WRAP);
@@ -2774,8 +2773,7 @@ void GuiShell::buildNodes(lv_obj_t* content) {
                  "Nodes appear as their adverts are heard. Send an advert from Home so others find you.", nullptr);
     }
   } else {
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+    makeScrollable(list);
     // Near the end of what's built, build the next batch.
     lv_obj_add_event_cb(
         list,
@@ -3013,8 +3011,7 @@ void GuiShell::buildSearch(lv_obj_t* scr) {
   _search_list = box(scr, _lay.content_w, bottom - top);
   lv_obj_set_pos(_search_list, 0, top);
   lv_obj_set_flex_flow(_search_list, LV_FLEX_FLOW_COLUMN);
-  lv_obj_add_flag(_search_list, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_scrollbar_mode(_search_list, LV_SCROLLBAR_MODE_OFF);
+  makeScrollable(_search_list);
 
   if (_search_kb) buildKeyboard(scr);
   if (_search_wheel) buildWheel(scr);
