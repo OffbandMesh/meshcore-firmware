@@ -49,7 +49,7 @@ RTC_NOINIT_ATTR Record s_rec;
 // walk below re-enters the handler without overwriting the record of the
 // crash that started it (#2263: a nested fault in this walk once replaced
 // the original with the walk's own address).
-volatile bool s_entered = false;
+bool s_entered = false;
 
 char s_line[kFrames * 11 + 160] = "";
 
@@ -67,6 +67,16 @@ volatile uint8_t s_inject = 0;
 
 // A return address carries the call's window in its top bits.
 inline uint32_t codeAddr(uint32_t pc) { return (pc & 0x3FFFFFFF) | 0x40000000; }
+
+// Called last, once the record is complete with its magic set. The reason is
+// often a string in flash, and a panic with the flash bus wedged faults on
+// reading it; the record then keeps everything but the reason.
+inline void IRAM_ATTR copyReason(const char* reason) {
+  if (!reason) return;
+  size_t i = 0;
+  for (; i + 1 < sizeof s_rec.reason && reason[i]; i++) s_rec.reason[i] = reason[i];
+  s_rec.reason[i] = 0;
+}
 
 }  // namespace
 
@@ -94,11 +104,6 @@ static void IRAM_ATTR recordPanic(arduino_panic_info_t* info, void*) {
   s_rec.cause = cause;
   s_rec.vaddr = vaddr;
   s_rec.reason[0] = 0;
-  if (info->reason) {
-    size_t i = 0;
-    for (; i + 1 < sizeof s_rec.reason && info->reason[i]; i++) s_rec.reason[i] = info->reason[i];
-    s_rec.reason[i] = 0;
-  }
   s_rec.frames = 0;
   for (unsigned i = 0; i < info->backtrace_len && s_rec.frames < uint32_t(kFrames); i++) {
     s_rec.bt[s_rec.frames++] = info->backtrace[i];
@@ -109,6 +114,7 @@ static void IRAM_ATTR recordPanic(arduino_panic_info_t* info, void*) {
   // stopped at a frame it could not trust.
   s_rec.corrupt = info->backtrace_corrupt ? 1 : 0;
   s_rec.magic = kMagic;
+  copyReason(info->reason);
 }
 
 // Registered before setup() runs, so a crash during boot is recorded as the
@@ -130,8 +136,8 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
   // path ran" -- and its absence after an interrupt watchdog says it didn't
   // (the #2165 case: panic code in flash, flash bus wedged).
   offband::resetTraceSetFlagFromIsr(offband::kResetTraceFlagPanic);
-  if (info && !s_entered) {
-    s_entered = true;
+  // Test-and-set, so two cores panicking together can't both write the record.
+  if (info && !__atomic_test_and_set(&s_entered, __ATOMIC_ACQUIRE)) {
     s_rec.core = info->core;
     s_rec.pc = uint32_t(info->addr);
     s_rec.cause = 0;
@@ -139,11 +145,6 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
     s_rec.sp = 0;
     s_rec.corrupt = 0;
     s_rec.reason[0] = 0;
-    if (info->reason) {
-      size_t i = 0;
-      for (; i + 1 < sizeof s_rec.reason && info->reason[i]; i++) s_rec.reason[i] = info->reason[i];
-      s_rec.reason[i] = 0;
-    }
     // The fault address alone, and the record complete, before any walk: if
     // the walk faults, this is what the next boot reports.
     s_rec.bt[0] = s_rec.pc;
@@ -184,6 +185,7 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
       }
       s_rec.corrupt = sane ? 0 : 1;
     }
+    copyReason(info->reason);
   }
   __real_esp_panic_handler(info);
 }
