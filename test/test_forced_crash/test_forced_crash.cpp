@@ -32,31 +32,41 @@ TEST(ForcedCrash, StepsAreAttemptedInOrder) {
 
 // #2355: steps 3-5 pass only when the record names the deliberate fault.
 TEST(ForcedCrash, CleanPanicRecordMustWalkToTheEnd) {
-  EXPECT_TRUE(forcedCrashRecordOk(3, true, false, true));
-  EXPECT_FALSE(forcedCrashRecordOk(3, true, true, true)) << "a clean stack reported CORRUPTED";
-  EXPECT_FALSE(forcedCrashRecordOk(3, true, false, false)) << "the record names something else";
-  EXPECT_FALSE(forcedCrashRecordOk(3, false, false, true)) << "no record at all";
+  EXPECT_TRUE(forcedCrashRecordOk(3, true, false, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(3, true, true, true, true)) << "a clean stack reported CORRUPTED";
+  EXPECT_FALSE(forcedCrashRecordOk(3, true, false, false, true)) << "the record names something else";
+  EXPECT_FALSE(forcedCrashRecordOk(3, false, false, true, true)) << "no record at all";
 }
 
 TEST(ForcedCrash, BadStackRecordMustSayCorrupted) {
-  EXPECT_TRUE(forcedCrashRecordOk(4, true, true, true));
-  EXPECT_FALSE(forcedCrashRecordOk(4, true, false, true)) << "the bad sp was walked as if sane";
-  EXPECT_FALSE(forcedCrashRecordOk(4, true, true, false));
-  EXPECT_FALSE(forcedCrashRecordOk(4, false, true, true));
+  EXPECT_TRUE(forcedCrashRecordOk(4, true, true, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(4, true, false, true, true)) << "the bad sp was walked as if sane";
+  EXPECT_FALSE(forcedCrashRecordOk(4, true, true, false, true));
+  EXPECT_FALSE(forcedCrashRecordOk(4, false, true, true, true));
 }
 
 TEST(ForcedCrash, NestedFaultMustLeaveTheFirstRecord) {
-  EXPECT_TRUE(forcedCrashRecordOk(5, true, true, true));
-  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, true))
+  EXPECT_TRUE(forcedCrashRecordOk(5, true, true, true, true));
+  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, true, true))
       << "the walk faulted but the record says the stack was clean";
-  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, false))
+  EXPECT_FALSE(forcedCrashRecordOk(5, true, false, false, true))
       << "the record names the walk, as on the WR8: the guard failed";
-  EXPECT_FALSE(forcedCrashRecordOk(5, false, false, true));
+  EXPECT_FALSE(forcedCrashRecordOk(5, false, false, true, true));
+}
+
+// #2355, WR8 bench 2026-12-02: step 5 printed "reason=" empty and still
+// passed, because the walk faulted before the reason was copied. Every panic
+// step now needs the reason.
+TEST(ForcedCrash, PanicRecordMustKeepItsReason) {
+  EXPECT_FALSE(forcedCrashRecordOk(3, true, false, true, false)) << "a clean panic lost its reason";
+  EXPECT_FALSE(forcedCrashRecordOk(4, true, true, true, false)) << "a refused walk lost the reason";
+  EXPECT_FALSE(forcedCrashRecordOk(5, true, true, true, false))
+      << "the walk faulted and the reason went with it, as on the WR8";
 }
 
 TEST(ForcedCrash, WatchdogStepsHaveNoRecordRule) {
-  EXPECT_TRUE(forcedCrashRecordOk(1, false, false, false));
-  EXPECT_TRUE(forcedCrashRecordOk(2, false, false, false));
+  EXPECT_TRUE(forcedCrashRecordOk(1, false, false, false, false));
+  EXPECT_TRUE(forcedCrashRecordOk(2, false, false, false, false));
 }
 
 TEST(ForcedCrash, AnAttemptedStepIsReportedBeforeAnythingElse) {

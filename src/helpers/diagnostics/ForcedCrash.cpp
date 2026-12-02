@@ -46,11 +46,11 @@ ForcedResetKind forcedCrashExpected(uint8_t n) {
   }
 }
 
-bool forcedCrashRecordOk(uint8_t n, bool have, bool corrupt, bool pc_ok) {
+bool forcedCrashRecordOk(uint8_t n, bool have, bool corrupt, bool pc_ok, bool has_reason) {
   switch (n) {
-    case 3: return have && pc_ok && !corrupt;   // a clean stack walks to the end
-    case 4: return have && pc_ok && corrupt;    // the bad sp is refused, and said so
-    case 5: return have && pc_ok && corrupt;    // the walk faulted; the first record stands, marked
+    case 3: return have && pc_ok && has_reason && !corrupt;   // a clean stack walks to the end
+    case 4: return have && pc_ok && has_reason && corrupt;    // the bad sp is refused, and said so
+    case 5: return have && pc_ok && has_reason && corrupt;    // the walk faulted; the first record stands, marked
     default: return true;
   }
 }
@@ -131,11 +131,12 @@ void forcedCrashTick(uint32_t now_ms) {
     if (want == ForcedResetKind::Panic && panicRecordWalks()) {
       uint32_t pc = 0;
       bool corrupt = false;
-      const bool have = panicRecordReported(&pc, &corrupt);
-      const bool rec_ok = forcedCrashRecordOk(n, have, corrupt, pcInFault(pc));
-      crashLogf("[forced] step %u record: %s pc=0x%08lx in_fault=%d corrupt=%d -> %s", unsigned(n),
-                have ? "present" : "MISSING", (unsigned long)pc, int(pcInFault(pc)), int(corrupt),
-                rec_ok ? "PASS" : "FAIL");
+      bool has_reason = false;
+      const bool have = panicRecordReported(&pc, &corrupt, &has_reason);
+      const bool rec_ok = forcedCrashRecordOk(n, have, corrupt, pcInFault(pc), has_reason);
+      crashLogf("[forced] step %u record: %s pc=0x%08lx in_fault=%d corrupt=%d reason=%d -> %s",
+                unsigned(n), have ? "present" : "MISSING", (unsigned long)pc, int(pcInFault(pc)),
+                int(corrupt), int(has_reason), rec_ok ? "PASS" : "FAIL");
       ok = ok && rec_ok;
     }
     crashLogf("[forced] step %u %s: expected %s, got %s -> %s", unsigned(n), forcedCrashStepName(n),
