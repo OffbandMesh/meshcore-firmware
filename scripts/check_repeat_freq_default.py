@@ -141,6 +141,22 @@ def mhz_to_khz(text):
     return int(round(float(text) * 1000.0))
 
 
+def is_native_platform(platform):
+    """True for PlatformIO's host platform, version spec and whitespace tolerated.
+
+    `platform` arrives as the raw option text, so it may carry a version the way any
+    PlatformIO package reference can -- `native`, `native@^1.2.3`, `native @ ~1.1.3`.
+    Compare the package NAME, which is the part before the '@'.
+
+    A platform given as a URL or a local path is deliberately NOT recognized here. It
+    then falls through and the env is judged like any other, which for a host shell
+    means a loud failure asking for a frequency rather than a silent skip. That is the
+    safe direction for a guard whose job is to catch a silently lost feature: a false
+    alarm gets looked at, a false pass does not.
+    """
+    return platform.split("@")[0].strip() == "native"
+
+
 def in_ranges(khz, ranges):
     return any(lo <= khz <= hi for lo, hi in ranges)
 
@@ -148,7 +164,8 @@ def in_ranges(khz, ranges):
 def evaluate(envs, default_ranges, known_mismatches):
     """The whole decision, as a pure function so it can be tested without PlatformIO.
 
-    `envs` is a sequence of (name, build_src_filter, build_flags) strings. Returns
+    `envs` is a sequence of (name, build_src_filter, build_flags, platform)
+    strings. Returns
     (checked, fatal, known_by_freq) -- the same shape main() reports.
     """
     checked = 0
@@ -159,11 +176,26 @@ def evaluate(envs, default_ranges, known_mismatches):
     known_by_freq = {}
     seen_known_freqs = set()
 
-    for name, src_filter, flags in envs:
+    for name, src_filter, flags, platform in envs:
         if COMPANION_MARKER not in src_filter:
             continue
 
         freq_match = re.search(r"-D\s*LORA_FREQ\s*=\s*([0-9.]+)", flags)
+
+        # A host env compiles the companion sources to run them on the development
+        # machine -- the native GUI shells, for one. It has no radio, so it ships on no
+        # frequency and can enable no repeat flag; demanding a -D LORA_FREQ of it would
+        # be demanding a frequency for a program that never transmits.
+        #
+        # The skip is on PLATFORM rather than on a name pattern, so a host env added
+        # under a new name needs no change here. It is also the NARROWEST skip that
+        # does the job: a native env that DOES resolve a frequency is still judged,
+        # because `platform = native` is how a LoRa node on an embedded Linux board
+        # would be built too, and such a node transmits. Only the combination
+        # "host platform AND ships no frequency" is a host shell.
+        if is_native_platform(platform) and not freq_match:
+            continue
+
         if not freq_match:
             fatal.append(
                 "%s: compiles the companion role but resolves no LORA_FREQ. An env "
@@ -277,6 +309,7 @@ def main():
                 section[4:],
                 flatten(opts.get("build_src_filter")),
                 flatten(opts.get("build_flags")),
+                flatten(opts.get("platform")),
             )
         )
 

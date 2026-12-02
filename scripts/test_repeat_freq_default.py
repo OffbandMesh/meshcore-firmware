@@ -45,8 +45,8 @@ def check(label, condition, detail=""):
         failures.append(label)
 
 
-def env(name, flags, src=COMPANION):
-    return (name, src, flags)
+def env(name, flags, src=COMPANION, platform="espressif32"):
+    return (name, src, flags, platform)
 
 
 # --- the parsers -----------------------------------------------------------------
@@ -146,6 +146,67 @@ checked, fatal, _ = chk.evaluate(
     [env("a_companion_radio_ble", "-D MAX_CONTACTS=350")], DEFAULTS, {}
 )
 check("a companion env with no LORA_FREQ is fatal", len(fatal) == 1, "fatal=%r" % fatal)
+
+# A HOST env is the one exception to the line above, and a real one: the native GUI
+# shells (platform = native) compile the companion sources to run on a development
+# machine. They have no radio and resolve no LORA_FREQ, and before they were skipped
+# they turned this check red on a tree where nothing was actually wrong.
+checked, fatal, _ = chk.evaluate(
+    [env("native_gui_shell", "-std=c++17", platform="native")], DEFAULTS, {}
+)
+check("a host env with no LORA_FREQ is skipped, not fatal", not fatal, "fatal=%r" % fatal)
+check("and it is not counted as checked", checked == 0, "checked=%d" % checked)
+
+# The skip takes BOTH halves. `platform = native` is also how a LoRa node on an embedded
+# Linux board gets built, and that node transmits -- so a native env that ships a
+# frequency is judged like any other. Without this, the skip would be a way for a real
+# radio to dodge the one check that catches a silently lost feature.
+checked, fatal, _ = chk.evaluate(
+    [env("native_sbc_companion", "-D LORA_FREQ=915.0", platform="native")], DEFAULTS, {}
+)
+check("a native env that SHIPS a frequency is still judged", len(fatal) == 1,
+      "fatal=%r" % fatal)
+check("and it is counted as checked", checked == 1, "checked=%d" % checked)
+
+# A device env on an unlisted frequency stays fatal, with the platform stated outright
+# rather than left to the fixture default.
+checked, fatal, _ = chk.evaluate(
+    [env("a_companion_radio_ble", "-D LORA_FREQ=915.0", platform="espressif32")],
+    DEFAULTS, {},
+)
+check("a device env is still judged", len(fatal) == 1, "fatal=%r" % fatal)
+
+# ...and so does a device env with no frequency at all. Asserted here with an explicit
+# device platform, so the case cannot be read as resting on the fixture default.
+checked, fatal, _ = chk.evaluate(
+    [env("a_companion_radio_ble", "-D MAX_CONTACTS=350", platform="espressif32")],
+    DEFAULTS, {},
+)
+check("a device env with no LORA_FREQ is fatal, platform stated", len(fatal) == 1,
+      "fatal=%r" % fatal)
+
+# The platform text is a package reference, so it can carry a version the way any
+# PlatformIO package can. Matching the bare string would turn CI red on a host env that
+# merely pins its toolchain.
+print("evaluate -- platform spellings:")
+
+check("bare native", chk.is_native_platform("native"))
+check("version-pinned native", chk.is_native_platform("native@^1.2.3"))
+check("spaced version spec", chk.is_native_platform("native @ ~1.1.3"))
+check("surrounding whitespace", chk.is_native_platform("  native  "))
+check("a device platform is not native", not chk.is_native_platform("espressif32"))
+check("a pinned device platform is not native",
+      not chk.is_native_platform("espressif32@6.4.0"))
+check("no platform option at all is not native", not chk.is_native_platform(""))
+# Substring matches must not count: these are different platforms.
+check("nativesim is not native", not chk.is_native_platform("nativesim"))
+check("linux_native is not native", not chk.is_native_platform("linux_native"))
+
+checked, fatal, _ = chk.evaluate(
+    [env("native_gui_lock", "-std=c++17", platform="native@^1.2.3")], DEFAULTS, {}
+)
+check("a version-pinned host env is skipped, not fatal",
+      not fatal and checked == 0, "fatal=%r checked=%d" % (fatal, checked))
 
 checked, fatal, _ = chk.evaluate(
     [env("a_companion_radio_ble", "-D LORA_FREQ=nonsense")], DEFAULTS, {}
