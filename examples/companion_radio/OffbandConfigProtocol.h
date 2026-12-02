@@ -161,10 +161,10 @@ inline bool isValidUiRotation(uint8_t deg) {
 // were added and then MISLED a session into filing an epic against the wrong range.
 // Do not restate the range in prose here -- grep the constants, or run the guard.
 //
-//   TAKEN on this branch: 0x01-0x17, plus 0x1A/0x1B (rotation, #1990).
-//   CLAIMED ELSEWHERE, UNMERGED: 0x18/0x19 -- OFFBAND_UI_CHNOTIFY_GET/SET on
-//     epic/606-channel-notify (#606), commit b66a1cfa, 2026-11-03. DO NOT REUSE.
-//   NEXT FREE: 0x1C.   0x7F is the error code, never reallocate.
+//   NEXT FREE: the "Next free sub-code" line at the end of the OFFBAND_UI_* constants.
+//   0x7F is the error code, never reallocate.
+//   (#2432: this note used to name a next-free value and an unmerged claim itself, and
+//   both went stale -- it said 0x1C was next free long after 0x1C-0x1D had merged.)
 //
 // ALLOCATION IS MERGE-ORDERED, AND THAT IS NOT A FORMALITY. #1990 first took 0x18/0x19
 // and collided head-on with #606. Both claims were invisible to every obvious check:
@@ -384,7 +384,32 @@ constexpr uint8_t OFFBAND_UI_INFO_GET     = 0x1C;   // #1994: the capability adv
 // continues a local CLI reply that a RESP_CODE_CLI_REPLY (29) frame started. A request
 // carrying this sub-code is answered [0xC5][0x7F][0x05]. Not sent yet.
 constexpr uint8_t OFFBAND_UI_CLI_REPLY_CONT = 0x1D; // #2215: RESERVED, not sent yet
-// Next free sub-code: 0x1E. 0x7F is OFFBAND_UI_ERR and is not available.
+// #2432: RESERVED for single-key DM introductions (Feature #2327, owner ruling option (b),
+// 2026-12-02). Contract reconciled with the client (meshcore-client#1267) on #2327.
+// Gated on OFFBAND_INFO_TAG_DM_INTRO (0x09). Not implemented yet.
+//
+//   DMINTRO_GET    [0xC5][0x1E]                    -> [0xC5][0x1E][mode][signal]
+//   DMINTRO_SET    [0xC5][0x1F][mode][signal]      -> [0xC5][0x1F][mode][signal]  (echo)
+//     mode:   0 off, 1 ask (default), 2 auto      recipient: hold-and-ask, or add on arrival
+//     signal: 0 off (default), 1 on               sender: client opts in to 0x20/0x21.
+//             Resets to 0 on every new connection, so a stock client is never sent them.
+//   INTRO_HELD     [0xC5][0x20][ack:4 LE]          radio -> client, UNSOLICITED
+//   INTRO_REVOKED  [0xC5][0x21][ack:4 LE][reason]  radio -> client, UNSOLICITED
+//     reason: 1 queue full or per-sender cap, 2 expired, 3 declined, 4 blocked,
+//             5 recipient has introductions off
+//   INTRO_DECLINE  [0xC5][0x22][pubkey:32]         -> [0xC5][0x22][pubkey:32]  (echo)
+//
+// `ack` is the same 4-byte expected ACK RESP_CODE_SENT carries for that send. Delivery
+// needs no new frame: the ordinary PUSH_CODE_SEND_CONFIRMED for that ack resolves it.
+// There is deliberately NO radio-side refusal of a held message's retry: a bare
+// [0xC5][0x7F] names no sub-code, so the client would pin it on whatever settings write
+// was outstanding (reconciliation on #2327).
+constexpr uint8_t OFFBAND_UI_DMINTRO_GET    = 0x1E; // #2432: RESERVED, not implemented yet
+constexpr uint8_t OFFBAND_UI_DMINTRO_SET    = 0x1F; // #2432: RESERVED, not implemented yet
+constexpr uint8_t OFFBAND_UI_INTRO_HELD     = 0x20; // #2432: RESERVED, radio -> client only
+constexpr uint8_t OFFBAND_UI_INTRO_REVOKED  = 0x21; // #2432: RESERVED, radio -> client only
+constexpr uint8_t OFFBAND_UI_INTRO_DECLINE  = 0x22; // #2432: RESERVED, not implemented yet
+// Next free sub-code: 0x23. 0x7F is OFFBAND_UI_ERR and is not available.
 
 // === 0xC5 0x1C CAPABILITY ADVERT TAGS (#1994) ================================
 //
@@ -422,8 +447,11 @@ constexpr uint8_t OFFBAND_INFO_TAG_CLI_REMOTE       = 0x07;  // #2211, len 0; RE
 // #2215: RESERVED. This radio continues a long local CLI reply in 0xC5 0x1D frames, on a
 // connection whose client requested this advert. Not emitted yet.
 constexpr uint8_t OFFBAND_INFO_TAG_CLI_REPLY_CONT   = 0x08;  // #2215, len 0; RESERVED, not emitted yet
+// #2432: RESERVED. This radio sends and accepts single-key DM introductions and, once the
+// client opts in with 0xC5 0x1F, emits 0xC5 0x20/0x21 (Feature #2327). Not emitted yet.
+constexpr uint8_t OFFBAND_INFO_TAG_DM_INTRO         = 0x09;  // #2432, len 0; value via 0x1E/0x1F
 constexpr uint8_t OFFBAND_INFO_TAG_CONTINUE         = 0xFF;  // #1994, len 1; resume cursor
-// Next free tag: 0x09. 0x00 is not a valid tag.
+// Next free tag: 0x0A. 0x00 is not a valid tag.
 //
 // EMITTING 0x04 AND 0x05 (#2068, not implemented by this change):
 //   0x04 only when the LIVE DISPLAY DRIVER reports a usable display. NOT #ifdef
