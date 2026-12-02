@@ -73,9 +73,9 @@ const char* forcedCrashStepName(uint8_t step_1based);
 // Pure: whether the [panic] record this boot reported is the one step n's
 // deliberate fault should leave. `have` = a record was reported; `pc_ok` =
 // its PC is in the fault function; `corrupt` = it carries the CORRUPTED
-// marker. Steps that are not panics always pass here (the reset kind is
-// their whole check). Host-tested.
-bool forcedCrashRecordOk(uint8_t step_1based, bool have, bool corrupt, bool pc_ok);
+// marker; `has_reason` = it kept the panic's reason. Steps that are not
+// panics always pass here (the reset kind is their whole check). Host-tested.
+bool forcedCrashRecordOk(uint8_t step_1based, bool have, bool corrupt, bool pc_ok, bool has_reason);
 
 // Call every loop pass. A no-op unless OFFBAND_DIAG_FORCED_CRASH is set.
 void forcedCrashTick(uint32_t now_ms);
