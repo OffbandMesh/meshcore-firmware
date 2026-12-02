@@ -83,6 +83,34 @@ TEST(AckEviction, ANonPositiveSizeCannotProduceANegativeIndex) {
   EXPECT_EQ(0, ackSlotAfter(0, 1)) << "a one-slot table evicts on every send";
 }
 
+// #2331: a held message's slot is pinned so later sends can't reuse it before its accept ACK.
+TEST(AckSlotPinning, NoPinsIsThePlainNextSlot) {
+  for (int i = 0; i < 8; i++) EXPECT_EQ(ackSlotAfterSkipping(i, 8, 0u), ackSlotAfter(i, 8));
+}
+
+TEST(AckSlotPinning, SkipsAPinnedSlot) {
+  EXPECT_EQ(ackSlotAfterSkipping(2, 8, 1u << 3), 4);
+  EXPECT_EQ(ackSlotAfterSkipping(2, 8, (1u << 3) | (1u << 4)), 5);
+}
+
+TEST(AckSlotPinning, WrapsPastPinnedSlotsAtTheEnd) {
+  EXPECT_EQ(ackSlotAfterSkipping(6, 8, (1u << 7) | (1u << 0)), 1);
+}
+
+TEST(AckSlotPinning, CanReturnTheCurrentSlotWhenItIsTheOnlyFreeOne) {
+  const uint32_t all_but_5 = 0xFFu & ~(1u << 5);
+  EXPECT_EQ(ackSlotAfterSkipping(5, 8, all_but_5), 5);
+}
+
+TEST(AckSlotPinning, EverySlotPinnedFallsBackToThePlainNextSlot) {
+  EXPECT_EQ(ackSlotAfterSkipping(3, 8, 0xFFu), 4) << "a send is never refused for want of a slot";
+}
+
+TEST(AckSlotPinning, BadSizeIsSafe) {
+  EXPECT_EQ(ackSlotAfterSkipping(3, 0, 0u), 0);
+  EXPECT_EQ(ackSlotAfterSkipping(3, -1, 0u), 0);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
