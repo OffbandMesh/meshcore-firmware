@@ -132,6 +132,7 @@ Owner's ruling, §9 decision 2: every shipped 4 MB ESP32 build moves to one part
 | **D5 · Docs:** the release-facing change, written for users, including the downgrade path E1 established (§9 decision 3) and the boards checked by build and size only (§9 decision 6); the `docs/changes/` record. Copy is the owner's to approve. | 1 |
 | **D6 · Epic verification:** the full CI matrix is green, plus D2 and D4. | 1 |
 | **D7 · Push, PR.** It merges after E1 to E6 pass (§4). | 1 |
+| **D8 · C6 Wi-Fi OTA ([#2391](https://github.com/OffbandMesh/meshcore-firmware/issues/2391)):** found on the bench in E3. Every C6 repeater and room server had `DISABLE_WIFI_OTA=1`, an upstream setting from the first day of C6 support with no stated reason. So none of the 12 compiled Wi-Fi OTA, while every classic, S3 and C3 one did. Owner's ruling, 2026-12-02: C6 repeaters get Wi-Fi. The flag goes from the five C6 variants, `${esp32_ota.lib_deps}` goes into each C6 repeater and room server that lacked it, and config-lint fails any ESP32 env with `ADMIN_PASSWORD` that doesn't compile OTA. The cost is the Wi-Fi stack: about +790 KB per C6 repeater image, measured on each env against its slot. | 2 |
 
 ### Epic E: HARDWARE CHECKS ([#2207](https://github.com/OffbandMesh/meshcore-firmware/issues/2207))
 
