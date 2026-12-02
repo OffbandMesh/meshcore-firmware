@@ -660,6 +660,12 @@ private:
   void revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why);
   void deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldIntro& h);
   size_t releaseHeldIntros(const ContactInfo& from);
+  // #2331 (sending side): contacts known to hold our key, and the introduced first attempt.
+  offband::intro_dm::ProvenSet<> _proven;
+  bool introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const;
+  int sendIntroduction(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
+                       uint32_t& expected_ack, uint32_t& est_timeout);
+  bool handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, uint8_t extra_len);
   NodePrefs _prefs;
   uint32_t pending_login;
   uint32_t pending_status;
@@ -867,7 +873,13 @@ private:
     unsigned long msg_sent;
     uint32_t ack;
     ContactInfo* contact;
+    // #2331: held by a recipient awaiting acceptance. A pinned slot isn't reused by later
+    // sends, so the accept ACK hours later still matches. Cleared by the delivery ACK, a
+    // revoke, or the 24 h hold time.
+    bool pinned = false;
+    unsigned long pinned_at = 0;
   };
+  uint32_t pinnedAckSlots() const;
   #define EXPECTED_ACK_TABLE_SIZE 8
   AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE]; // circular table
   int next_ack_idx;
