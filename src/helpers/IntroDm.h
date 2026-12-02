@@ -147,5 +147,40 @@ inline Receipt classify(uint32_t incoming, uint32_t expected) {
   return Receipt::None;
 }
 
+// ---- Proven contacts (#2327 C1) ---------------------------------------------------
+//
+// Contacts we have received something decryptable from: a DM, an ACK, a path return.
+// Any of those means they hold our key, so a DM to them needs no introduction. RAM only,
+// a ring that overwrites its oldest entry. After a reboot it starts empty, and the first
+// DM to each contact goes out as an introduction again. That costs nothing with an
+// Offband recipient, which delivers an introduction from a known contact as an ordinary
+// DM. A stock-firmware recipient discards it, and the DM arrives on the first plain
+// retry instead.
+template <size_t N = 32>
+class ProvenSet {
+  static_assert(N >= 1, "at least one entry");
+  static constexpr size_t kPrefix = 8;   // collisions are harmless: a false "proven" sends plain
+  uint8_t _keys[N][kPrefix];
+  size_t _used = 0;
+  size_t _next = 0;
+
+public:
+  ProvenSet() { memset(_keys, 0, sizeof(_keys)); }
+
+  bool contains(const uint8_t* key) const {
+    for (size_t i = 0; i < _used; i++) if (memcmp(_keys[i], key, kPrefix) == 0) return true;
+    return false;
+  }
+
+  void add(const uint8_t* key) {
+    if (key == nullptr || contains(key)) return;
+    memcpy(_keys[_next], key, kPrefix);
+    _next = (_next + 1) % N;
+    if (_used < N) _used++;
+  }
+
+  size_t size() const { return _used; }
+};
+
 }  // namespace intro_dm
 }  // namespace offband
