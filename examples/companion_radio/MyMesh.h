@@ -72,6 +72,7 @@
 #include <helpers/BaseSerialInterface.h>
 #include <helpers/IdentityStore.h>
 #include <helpers/BlockStore.h>   // #241: portable pubkey block list (receive-side)
+#include <helpers/IntroHold.h>    // #2330: held single-key DM introductions
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/StaticPoolPacketManager.h>
 #include <target.h>
@@ -420,6 +421,9 @@ protected:
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onContactPathUpdated(const ContactInfo &contact) override;
   ContactInfo* processAck(const uint8_t *data) override;
+  // #2330 (Feature #2327): a single-key DM introduction arrives as an ANON_REQ.
+  void onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const mesh::Identity& sender,
+                      uint8_t* data, size_t len) override;
   void queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt, uint32_t sender_timestamp,
                     const uint8_t *extra, int extra_len, const char *text);
 
@@ -656,6 +660,19 @@ private:
 
   DataStore* _store;
   BlockStore _blocks;   // #241: blocked pubkeys (in-memory; persisted via load/saveBlocks)
+
+  // #2330 (Feature #2327): introductions held until the user adds their sender. RAM only;
+  // a reboot loses them, and the sender's own 24 h timer ends its "awaiting acceptance".
+  offband::intro_dm::HeldIntros<> _held_intros;
+  unsigned long _next_intro_expiry_check = 0;
+  // The sender-side opt-in (0xC5 0x1F signal). Per connection: reset on every CMD_APP_START,
+  // so a stock client after an Offband one is never sent 0xC5 0x20/0x21.
+  bool _intro_signal = false;
+  void sendIntroReceipt(const mesh::Identity& to, const uint8_t* path, uint8_t path_len,
+                        uint32_t value, int reason);
+  void revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why);
+  void deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldIntro& h);
+  size_t releaseHeldIntros(const ContactInfo& from);
   NodePrefs _prefs;
   uint32_t pending_login;
   uint32_t pending_status;
