@@ -30,6 +30,18 @@ reason: >-
   documentation, not docs/user, and is where this belongs: the audience is
   whoever next adds a surface that reports a version, and the point of the
   section is that they no longer have to know to call anything.
+  One evidence pin in docs/user/features.yml moved, and it is worth the
+  reviewer's eye because it is the only place the public manual touches this
+  change. The firmware-install entry pinned the ui-new splash call quoting
+  FIRMWARE_VERSION as its attribution argument; that argument is now
+  MESHCORE_VERSION. The guide's prose is unchanged and still correct: line 125
+  claims the second boot-screen line reads "on MeshCore <version>", and it
+  renders identically, because the component was already trimming
+  FIRMWARE_VERSION at the first dash to recover the base. What changed is that
+  it is handed the base directly instead of deriving it. The replacement pin
+  names the macro, so feeding the composed version to that field again would
+  break the pin and force a review -- stronger evidence for the same claim, not
+  a weakening of it.
   The identity half of this problem -- that client_version duplicates the
   firmware version and names neither Offband nor the role -- is #2385 and
   carries its own record when it lands. That one does change what an operator
