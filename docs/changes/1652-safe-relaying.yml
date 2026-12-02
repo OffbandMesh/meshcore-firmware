@@ -1,0 +1,18 @@
+schema_version: 1
+issue: 1652
+impact: updated
+guides:
+  - docs/user/guides/companion-off-grid-repeat.md
+  - docs/user/index.md
+reason: >-
+  User-visible behavior changes, and nothing documented Off-Grid Repeat before this.
+  910.525 MHz joins the list of frequencies on which a companion may relay, which is
+  what lets a US node on the shipped default enable the feature at all (#1519) -- that
+  is a setting users were being refused. Two new behaviors also need stating: a repeat
+  grant is now cleared at boot if the node has since been retuned to a frequency that
+  does not permit relaying, which a user would otherwise experience as the switch
+  turning itself off; and a relaying companion no longer forwards an advert past 8
+  hops. A new guide covers all three, says the setting is reachable only from the
+  client because a companion image has no text console, and records that an older
+  client refuses 910.525 from its own hardcoded list with no node-side workaround
+  (#1776). Linked from index.md so it is navigable.

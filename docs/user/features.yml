@@ -231,6 +231,29 @@ features:
         contains: ['constexpr int kRegionsPeerIdx = -2;']
       - path: variants/heltec_v4/platformio.ini
         contains: ['-D OFFBAND_NEIGHBORS_REPORT=1', '+<helpers/wifi_observer/NeighborsCli.cpp>']
+  - id: companion-off-grid-repeat
+    title: Let a companion relay other nodes' traffic
+    coverage: documented
+    guide: guides/companion-off-grid-repeat.md
+    roles: [companion]
+    boards: [heltec_v3, heltec_v4, rak4631]
+    availability: {channel: development, verified_releases: []}
+    verification: >-
+      The permitted frequency list, the advert hop cap and the stale-grant clear are
+      checked against source and the native suite (test_client_repeat_policy, 25 cases),
+      with Heltec_v3, heltec_v4, heltec_v4 TFT GUI, RAK_4631 and heltec_v4_repeater
+      builds. NOT verified on hardware and NOT verified on the air: no relay was observed
+      forwarding a packet, and the 8-hop advert cap was not exercised by a real 8-hop
+      path. The client-side refusal described in the guide was reproduced by the owner on
+      a device; the firmware-side fix for it is not independently confirmed end to end,
+      because the client still carries its own list (#1776). Not in any release.
+    evidence:
+      - path: src/helpers/ClientRepeatPolicy.h
+        contains: ['{ 910525, 910525 },', 'static const uint8_t ADVERT_HOP_CAP = 8;', 'inline bool shouldClearStaleRepeat(bool repeat_enabled, float stored_mhz) {']
+      - path: examples/companion_radio/MyMesh.cpp
+        contains: ['if (client_repeat::shouldClearStaleRepeat(_prefs.isRepeatEn(), _prefs.freq)) {', '"[repeat] disabled: %u kHz is not an allowed repeat frequency\n"', 'return client_repeat::isValidFreq(f);']
+      - path: scripts/check_repeat_freq_default.py
+        contains: ['def is_native_platform(platform):']
   - id: repeater-flood-delivery
     title: Get more messages past a busy repeater
     coverage: documented
