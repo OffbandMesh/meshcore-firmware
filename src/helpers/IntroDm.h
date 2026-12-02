@@ -147,6 +147,28 @@ inline Receipt classify(uint32_t incoming, uint32_t expected) {
   return Receipt::None;
 }
 
+// Does an incoming ACK value answer this expected ack at all, and how? Delivered is the
+// plain value. An empty slot (expected 0) matches nothing.
+enum class AckMatch : uint8_t { None, Delivered, Held, Revoked };
+
+inline AckMatch matchAck(uint32_t incoming, uint32_t expected) {
+  if (expected == 0) return AckMatch::None;
+  if (incoming == expected) return AckMatch::Delivered;
+  switch (classify(incoming, expected)) {
+    case Receipt::Held: return AckMatch::Held;
+    case Receipt::Revoked: return AckMatch::Revoked;
+    default: return AckMatch::None;
+  }
+}
+
+// WHY A DIRECT-SENT INTRODUCTION'S REPLY MUST NOT UPDATE THE ROUTE. Every reply to an
+// introduction -- held, revoked, or the delivery ACK on accept -- is a flooded path return
+// carrying the path the introduction ARRIVED on. A direct packet arrives with no path, so
+// that reply carries zero hops, and BaseChatMesh::onContactPathRecv replaces the sender's
+// route with it unconditionally. A good multi-hop route would become "neighbour", and every
+// DM after it would go nowhere until the path was reset. The sender records that the
+// introduction went direct, and keeps its route when the reply comes.
+
 // ---- Proven contacts (#2327 C1) ---------------------------------------------------
 //
 // Contacts we have received something decryptable from: a DM, an ACK, a path return.
