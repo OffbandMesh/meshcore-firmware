@@ -252,6 +252,14 @@ jobs:
       - name: Every ESP32 repeater, room server and sensor compiles Wi-Fi OTA
         run: python scripts/check_esp32_ota.py
 
+      # #2435. `ota end` and `ota status` are on every CommonCLI build, so the open
+      # MeshCore-OTA network can be shut without a reboot. Both steps BLOCK.
+      - name: OTA CLI placement guard self-test
+        run: python scripts/test_check_ota_cli_placement.py
+
+      - name: ota end and ota status are outside every ENABLE_WIFI_TELEMETRY block
+        run: python scripts/check_ota_cli_placement.py
+
       # #2274. Every PlatformIO install names one exact version, so a PlatformIO
       # release can't change every build without a commit here. Both steps BLOCK.
       - name: PlatformIO pin guard self-test
