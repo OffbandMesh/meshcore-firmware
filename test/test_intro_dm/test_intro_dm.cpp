@@ -166,6 +166,23 @@ TEST(IntroDm, AReceiptForAnotherMessageDoesNotMatch) {
   EXPECT_EQ(classify(revokedAck(0x1111u), 0x2222u), Receipt::None);
 }
 
+TEST(IntroDm, ProvenSetRemembersAndRingsOverTheOldest) {
+  ProvenSet<2> p;
+  uint8_t a[PUB_KEY_SIZE] = {1}, b[PUB_KEY_SIZE] = {2}, c[PUB_KEY_SIZE] = {3};
+  EXPECT_FALSE(p.contains(a));
+  p.add(a); p.add(b);
+  EXPECT_TRUE(p.contains(a));
+  EXPECT_TRUE(p.contains(b));
+  p.add(a);                       // already there: no new slot used
+  EXPECT_EQ(p.size(), 2u);
+  p.add(c);                       // full: overwrites the oldest, a
+  EXPECT_FALSE(p.contains(a));
+  EXPECT_TRUE(p.contains(b));
+  EXPECT_TRUE(p.contains(c));
+  p.add(nullptr);                 // ignored
+  EXPECT_EQ(p.size(), 2u);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
