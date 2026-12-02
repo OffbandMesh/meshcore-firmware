@@ -68,6 +68,35 @@ enum class HoldResult : uint8_t {
   Invalid,       // bad arguments; drop
 };
 
+// Uptime in seconds that never wraps with the 32-bit millisecond clock. getMillis()/1000
+// drops back to zero every 49.7 days, and expire() reads a clock that went backwards as
+// "no time passed", so a hold straddling the wrap would outlive its 24 h by weeks.
+// Accumulates the unsigned millisecond difference instead. It must be fed at least once
+// per wrap; the companion feeds it every minute.
+class UptimeSecs {
+  uint32_t _last_ms = 0;
+  uint32_t _rem_ms = 0;
+  uint32_t _secs = 0;
+  bool _started = false;
+
+public:
+  uint32_t update(uint32_t now_ms) {
+    if (!_started) {
+      _started = true;
+      _last_ms = now_ms;
+      _secs = now_ms / 1000;
+      _rem_ms = now_ms % 1000;
+      return _secs;
+    }
+    const uint32_t d = now_ms - _last_ms;   // unsigned: correct across the wrap
+    _last_ms = now_ms;
+    _secs += d / 1000;
+    _rem_ms += d % 1000;
+    if (_rem_ms >= 1000) { _secs++; _rem_ms -= 1000; }
+    return _secs;
+  }
+};
+
 template <size_t N = OFFBAND_INTRO_HELD, size_t PerSender = OFFBAND_INTRO_PER_SENDER>
 class HeldIntros {
   static_assert(N >= 1, "at least one held introduction");
@@ -128,6 +157,22 @@ public:
     if (path_bytes > 0) memcpy(h.path, path, path_bytes);
     h.used = true;
     return HoldResult::Held;
+  }
+
+  // Call `visit(key)` once for each distinct sender with something held, so a client that
+  // connects after the hold can still be offered them. Returns how many senders.
+  template <typename F>
+  size_t forEachSender(F&& visit) const {
+    size_t n = 0;
+    for (size_t i = 0; i < N; i++) {
+      if (!_slots[i].used) continue;
+      bool seen = false;
+      for (size_t j = 0; j < i && !seen; j++) seen = _slots[j].used && sameKey(_slots[j], _slots[i].pub_key);
+      if (seen) continue;
+      visit(_slots[i].pub_key);
+      n++;
+    }
+    return n;
   }
 
   // The sender is now a contact: hand every held message from them to `deliver`, oldest

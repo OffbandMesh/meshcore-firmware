@@ -1249,7 +1249,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
     return;
   }
 
-  const uint32_t now = (uint32_t)(_ms->getMillis() / 1000UL);   // uptime seconds; see loop()
+  const uint32_t now = _intro_clock.update((uint32_t)_ms->getMillis());   // uptime seconds; see loop()
   switch (_held_intros.hold(sender.pub_key, d, ack, packet->path, in_path_len, pathBytes(in_path_len), now)) {
     case HoldResult::Held: {
       ContactInfo ci;
@@ -5621,6 +5621,15 @@ void MyMesh::checkSerialInterface() {
       csReport();                                           // #1299
 #endif
       _iter_started = false;
+      // #2330: a held introduction is offered as a new contact when it arrives, but only to
+      // a client connected at that moment. Offer each held sender again after a contacts
+      // sync, so a client that connected later can still accept. Best effort: a refused
+      // push is offered again on the next sync.
+      _held_intros.forEachSender([&](const uint8_t* key) {
+        ContactInfo ci;
+        introContactFor(ci, key);
+        writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+      });
     }
   //} else if (!_serial->isWriteBusy()) {
   //  checkConnections();    // TODO - deprecate the 'Connections' stuff
@@ -5710,7 +5719,7 @@ void MyMesh::loop() {
     _next_intro_expiry_check = futureMillis(60000);
     // Uptime, not the RTC: a companion that boots unset and then has its clock set by the
     // app would see years pass at once and expire everything it held.
-    _held_intros.expire((uint32_t)(_ms->getMillis() / 1000UL), offband::intro_dm::kDefaultHoldSecs,
+    _held_intros.expire(_intro_clock.update((uint32_t)_ms->getMillis()), offband::intro_dm::kDefaultHoldSecs,
                         [&](const offband::intro_dm::HeldIntro& h) {
                           revokeHeld(h, offband::intro_dm::RevokeReason::Expired);
                         });
