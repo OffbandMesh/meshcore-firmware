@@ -36,7 +36,7 @@ bool panicRecordWalks();
 
 // What panicRecordReport() reported this boot: false if there was no
 // plausible record. For the forced-crash bench check (#2268, #2355).
-bool panicRecordReported(uint32_t* pc, bool* corrupt);
+bool panicRecordReported(uint32_t* pc, bool* corrupt, bool* has_reason);
 
 // Bench builds only (OFFBAND_DIAG_FORCED_CRASH), a no-op otherwise: the next
 // panic's walk is handed the bad stack pointer the WR8 crashed with instead

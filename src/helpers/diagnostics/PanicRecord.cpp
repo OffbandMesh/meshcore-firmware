@@ -57,6 +57,7 @@ char s_line[kFrames * 11 + 160] = "";
 bool s_reported = false;
 uint32_t s_reported_pc = 0;
 bool s_reported_corrupt = false;
+bool s_reported_reason = false;
 
 // The stack pointer the WR8's walk faulted on, 2026-11-29 (#2355). Used
 // only by the bench build's injection, referenced (as dead code) by every build.
@@ -76,6 +77,18 @@ inline void IRAM_ATTR copyReason(const char* reason) {
   size_t i = 0;
   for (; i + 1 < sizeof s_rec.reason && reason[i]; i++) s_rec.reason[i] = reason[i];
   s_rec.reason[i] = 0;
+}
+
+// The first panic's reason, held until it is copied. A walk that faults never
+// returns to copy it, so the re-entry it causes copies it instead (#2355: the
+// WR8 bench, 2026-12-02, showed step 5 with an empty reason). Taken before
+// copying, so a copy that itself faults re-enters with nothing left to copy.
+const char* s_pending_reason = nullptr;
+
+inline void IRAM_ATTR takeReason() {
+  const char* r = s_pending_reason;
+  s_pending_reason = nullptr;
+  copyReason(r);
 }
 
 }  // namespace
@@ -166,6 +179,7 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
       s_rec.corrupt = 1;
     }
     s_rec.magic = kMagic;
+    s_pending_reason = info->reason;
     if (f) {
       esp_backtrace_frame_t bt = {};
       bt.pc = uint32_t(f->pc);
@@ -185,7 +199,11 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
       }
       s_rec.corrupt = sane ? 0 : 1;
     }
-    copyReason(info->reason);
+    takeReason();
+  } else {
+    // A fault inside the walk above lands here: the record stands, and the
+    // reason the walk never got back to copy is copied now.
+    takeReason();
   }
   __real_esp_panic_handler(info);
 }
@@ -218,6 +236,7 @@ void panicRecordReport() {
   }
   bt[o] = 0;
   s_rec.reason[sizeof s_rec.reason - 1] = 0;
+  s_reported_reason = s_rec.reason[0] != 0;
   snprintf(s_line, sizeof s_line, "[panic] core=%d reason=%s pc=0x%08lx cause=%lu vaddr=0x%08lx sp=0x%08lx bt:%s%s",
            int(s_rec.core), s_rec.reason, (unsigned long)s_rec.pc, (unsigned long)s_rec.cause,
            (unsigned long)s_rec.vaddr, (unsigned long)s_rec.sp, bt, s_rec.corrupt ? " |<-CORRUPTED" : "");
@@ -233,9 +252,10 @@ const char* panicRecordLine() { return s_line; }
 // injection cannot reach that walk: the steps that rely on it are skipped.
 bool panicRecordWalks() { return ESP_ARDUINO_VERSION_MAJOR < 3; }
 
-bool panicRecordReported(uint32_t* pc, bool* corrupt) {
+bool panicRecordReported(uint32_t* pc, bool* corrupt, bool* has_reason) {
   if (pc) *pc = s_reported_pc;
   if (corrupt) *corrupt = s_reported_corrupt;
+  if (has_reason) *has_reason = s_reported_reason;
   return s_reported;
 }
 
@@ -284,7 +304,7 @@ namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
 bool panicRecordWalks() { return false; }
-bool panicRecordReported(uint32_t*, bool*) { return false; }
+bool panicRecordReported(uint32_t*, bool*, bool*) { return false; }
 void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
 
@@ -294,7 +314,7 @@ namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
 bool panicRecordWalks() { return false; }
-bool panicRecordReported(uint32_t*, bool*) { return false; }
+bool panicRecordReported(uint32_t*, bool*, bool*) { return false; }
 void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
 
