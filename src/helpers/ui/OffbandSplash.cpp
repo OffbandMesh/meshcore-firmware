@@ -166,9 +166,12 @@ void drawSplash(DisplayDriver& display, const SplashInfo& info) {
   char line[40];
   const char* mc = info.meshcore_ver ? info.meshcore_ver : "";
   if (*mc == 'v' || *mc == 'V') mc++;
-  // FIRMWARE_VERSION is "1.2.3-abcdef"; show the release, not the commit hash.
-  // Four of the six call sites strdup'd and trimmed this by hand -- doing it here
-  // is the point of having one component.
+  // Show the release, not whatever follows a dash. Four of the six call sites
+  // strdup'd and trimmed this by hand -- doing it here is the point of having one
+  // component. #2383: every caller now passes MESHCORE_VERSION ("v1.17.0"), which
+  // has nothing after the dash, so this is a no-op in practice; kept because it is
+  // the guard that makes a wrong macro render as "on MeshCore 1.7.1" rather than
+  // as a whole composed version string on the attribution line.
   int mc_len = 0;
   while (mc[mc_len] && mc[mc_len] != '-') mc_len++;
   snprintf(line, sizeof(line), "on MeshCore %.*s", mc_len, mc);

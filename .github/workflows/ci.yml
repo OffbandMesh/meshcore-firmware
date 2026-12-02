@@ -124,6 +124,30 @@ jobs:
       - name: CoreScope /neighbors golden report
         run: python scripts/test_neighbors_golden.py
 
+      # #2383. FIRMWARE_VERSION is composed at BUILD time
+      # (scripts/offband_version.py), so every surface reports the same
+      # Offband-first string whether or not it calls a helper. The first half of
+      # this covers the composition -- OB-first, SHA-first when tagless, the #222
+      # build tag, and a too-long string failing the build rather than truncating
+      # on a device. The second half runs over the tree and asserts each surface
+      # points at the right macro.
+      #
+      # That second half is the one that matters. The composition was never the
+      # bug: four call sites used the macro raw while the correct string lived
+      # behind a function, so the whole observer fleet published "v1.17.0" to
+      # CoreScope for two months (#1311) and nothing failed. Verified to bite --
+      # run against the pre-fix tree it reports 7 failures, including that one.
+      - name: Build-time version composition and surface guard
+        run: python scripts/test_offband_version.py
+
+      # #2383. An env that does not run inject_offband_version.py compiles,
+      # links, and ships an image reporting the role header's host-build
+      # fallback. Nothing fails. With ~679 envs across ~114 variant files, and a
+      # new board added by copying a neighbouring section, that is a one-line
+      # omission with no symptom -- the same argument as the #199 NimBLE rule.
+      - name: Every device env injects the version
+        run: python scripts/check_version_injection.py
+
       # #1619 (epic #1618, Feature #1599). MAX_FRAME_SIZE is 176: a protocol constant and
       # the frame BUFFER size. It is NOT what a link delivers -- a BLE notification
       # carries the negotiated ATT MTU minus 3, and the stack SILENTLY CLIPS a larger

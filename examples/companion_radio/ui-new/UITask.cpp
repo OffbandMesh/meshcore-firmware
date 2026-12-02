@@ -124,7 +124,9 @@ public:
 #ifdef OFFBAND_UI_TRACE
     offband::crashLogf("[ui] SplashScreen.render() at %lu", (unsigned long)millis());
 #endif
-    offband::SplashInfo si( nullptr, FIRMWARE_VERSION, FIRMWARE_BUILD_DATE );
+    // #2383: MESHCORE_VERSION, not FIRMWARE_VERSION. This field renders as
+    // "on MeshCore <v>" -- the MIT attribution -- so it wants the base alone.
+    offband::SplashInfo si( nullptr, MESHCORE_VERSION, FIRMWARE_BUILD_DATE );
     offband::drawSplash(display, si);
 
     return 1000;

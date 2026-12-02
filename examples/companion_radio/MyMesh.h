@@ -38,8 +38,22 @@
 #define FIRMWARE_BUILD_DATE "9 Aug 2026"
 #endif
 
+// The MeshCore base this tree is forked from, and the SINGLE SOURCE of it:
+// scripts/offband_version.py reads THIS line to compose FIRMWARE_VERSION at
+// build time. Keep the "vX.Y.Z" form, and keep all four role headers in step.
+#ifndef MESHCORE_VERSION
+#define MESHCORE_VERSION "v1.17.0"
+#endif
+
+// #2383: FIRMWARE_VERSION is the COMPOSED version the device reports --
+// Offband first, MeshCore second ("1.7.1-1.17.0", owner's #1391 ruling) --
+// and scripts/inject_offband_version.py injects it on every device build.
+//
+// Host test builds run no extra_script, so they land on this fallback. It must
+// NOT be a bare MeshCore version: that is exactly the silent failure #2383
+// removed, where a surface reported "v1.17.0" and read as stock MeshCore.
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "v1.17.0"
+#define FIRMWARE_VERSION "host-" MESHCORE_VERSION
 #endif
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)

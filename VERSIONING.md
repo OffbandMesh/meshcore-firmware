@@ -16,8 +16,49 @@ identity to a specific upstream release and resets at every rebase. Pattern B
 keeps a monotonic fork-version counter that survives upstream rebases --
 better for a fork with feature lines that outlive multiple upstream releases.
 
-The two versions (upstream + fork) are exposed separately in MQTT, CLI, and
-firmware identifiers. Neither one alone identifies a build; both together do.
+Neither version alone identifies a build; both together do. So every surface
+that reports "what firmware is this" reports both, as one string, Offband
+first.
+
+## How the version is produced (#2383)
+
+**`FIRMWARE_VERSION` is the reported version, already composed, at build time.**
+It is not an input to a function that builds one.
+
+| Macro | Value | Who uses it |
+|---|---|---|
+| `FIRMWARE_VERSION` | `1.7.1-1.17.0` | every surface that reports the firmware: the CLI (`ver` / `version`), the companion device-info field, the observer's MQTT payload, the repeater's HA telemetry and MQTT pool, the repeater's over-the-air owner-info reply |
+| `MESHCORE_VERSION` | `v1.17.0` | the few surfaces that mean MeshCore's number specifically: the splash's `on MeshCore <v>` MIT attribution, and the GUI's `meshcore` field next to its `offband` one |
+
+Both are emitted by `scripts/inject_offband_version.py`, which runs as a
+PlatformIO `pre:` extra_script on every build — so `pio run -e <env>` and a
+release build produce the same macro. The composition rules live in
+`scripts/offband_version.py` and are tested by `scripts/test_offband_version.py`,
+which also guards each surface against pointing at the wrong macro.
+
+Rules the composition keeps:
+
+- **Offband first** (owner's ruling, #1391).
+- **A missing Offband stamp is loud.** With no `offband-v*` tag reachable, the
+  Offband half is the short SHA — never a bare MeshCore number, which would
+  read as a stock release.
+- **The `OFFBAND_BUILD_TAG` suffix survives** (#222), so a flag-only variant
+  self-identifies.
+- **It fits.** The companion device-info field is 20 bytes. A composed string
+  that would not fit **fails the build**, rather than truncating on a device
+  into something that reads like a real version.
+
+Role headers keep `#ifndef` fallbacks for host test builds, which run no
+extra_script. `MESHCORE_VERSION` there is the single source of the base version;
+the `FIRMWARE_VERSION` fallback is deliberately `host-…` and never a bare
+MeshCore number.
+
+**Why this is worth a section.** Before #2383 the macro held the MeshCore base
+plus a commit hash, and the composed string was built on the device, at runtime,
+by a helper. Four reporting surfaces used the macro raw and so published
+MeshCore's version as though it were Offband's — including every observer's MQTT
+payload, for two months (#1311). Composing at build time means a surface cannot
+be wrong by omission.
 
 ## Tag schemes
 

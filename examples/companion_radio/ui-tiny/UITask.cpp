@@ -40,9 +40,10 @@ class SplashScreen : public UIScreen {
 
 public:
   SplashScreen(UITask* task) : _task(task) {
-    // strip off dash and commit hash by changing dash to null terminator
-    // e.g: v1.2.3-abcdef -> v1.2.3
-    const char *ver = FIRMWARE_VERSION;
+    // #2383: MESHCORE_VERSION -- _version_info is handed to SplashInfo as the
+    // `meshcore_ver` field, which renders as "on MeshCore <v>". Already just
+    // "vX.Y.Z", so the dash-strip below is a no-op kept for safety.
+    const char *ver = MESHCORE_VERSION;
     const char *dash = strchr(ver, '-');
 
     int len = dash ? dash - ver : strlen(ver);

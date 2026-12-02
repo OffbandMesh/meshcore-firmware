@@ -13,7 +13,6 @@
 #include <helpers/ClockSanity.h>  // #607: owner-path clock sets + audit log
 #include <helpers/ClientRepeatPolicy.h>  // #1653: the repeat frequency rule, host-tested
 #include "helpers/CdcConsoleFlush.h"   // #1035: right-flush (ZLP) for the USB-Serial-JTAG console
-#include "helpers/OffbandVersion.h"   // #1391: shared OB-first <ob>-<stock> version string (CLI == device-info)
 // #1621: ble_frame::bleSafeFrame() -- the frame bound a builder may use when the link
 // it will be delivered over is not known yet (offline-queued frames).
 #include <helpers/BleFrameSizing.h>
@@ -2602,16 +2601,6 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 #endif
 }
 
-// #154/#1391: companion-API firmware-version string the client shows in its "Firmware"
-// row. Delegates to the shared offbandVersionString() so this device-info field and the
-// CLI (`ver`/`version`) report IDENTICALLY: OB-first "<offband>-<meshcore>" (e.g.
-// "1.5.0-1.17.0"); the short git SHA stands in for the tag on a tagless build, so it
-// never silently collapses to a bare stock version (owner directive #1391). The #222
-// OFFBAND_BUILD_TAG suffix is preserved inside the shared helper.
-static const char* offbandClientVersion() {
-  return offbandVersionString(FIRMWARE_VERSION);
-}
-
 #ifdef OFFBAND_OBSERVER
 // Emit one Offband-config scalar reply frame: [0]=RESP code, [1]=sub-type,
 // [2..]=NUL-terminated text (truncated to the frame).
@@ -3836,7 +3825,15 @@ void MyMesh::handleCmdFrame(size_t len) {
     i += 12;
     StrHelper::strzcpy((char *)&out_frame[i], board.getManufacturerName(), 40);
     i += 40;
-    StrHelper::strzcpy((char *)&out_frame[i], offbandClientVersion(), 20);  // #154
+    // #154/#1391/#2383: the version the client shows in its "Firmware" row. The
+    // macro IS the composed OB-first string ("1.7.1-1.17.0"), so this field, the
+    // CLI (`ver`/`version`) and the observer's MQTT payload cannot disagree --
+    // there is no helper any of them can be built without calling.
+    //
+    // The 20 here is load-bearing and known to the build: scripts/offband_version.py
+    // fails the build if the composed string would not fit, rather than letting it
+    // truncate into something that reads like a real version. Widen both together.
+    StrHelper::strzcpy((char *)&out_frame[i], FIRMWARE_VERSION, 20);  // #154
     i += 20;
     out_frame[i++] = _prefs.isRepeatEn() ? 1 : 0;   // v9+
     out_frame[i++] = _prefs.path_hash_mode;  // v10+
