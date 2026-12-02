@@ -11,6 +11,7 @@
 #include "helpers/diagnostics/CrashLog.h"
 #include "helpers/StreamAbandonReport.h"   // #1316: the rate limit + wording, unit-tested
 #include <helpers/ClockSanity.h>  // #607: owner-path clock sets + audit log
+#include <helpers/ClientRepeatPolicy.h>  // #1653: the repeat frequency rule, host-tested
 #include "helpers/CdcConsoleFlush.h"   // #1035: right-flush (ZLP) for the USB-Serial-JTAG console
 #include "helpers/OffbandVersion.h"   // #1391: shared OB-first <ob>-<stock> version string (CLI == device-info)
 // #1621: ble_frame::bleSafeFrame() -- the frame bound a builder may use when the link
@@ -1411,8 +1412,18 @@ bool MyMesh::filterRecvFloodPacket(mesh::Packet* packet) {
   return false;
 }
 
+// #1654: repeat brings its own advert limiting with it. Without this a relaying
+// companion carries a periodic advert to the protocol ceiling where a repeater stops it
+// at 8 hops -- the one flood limiter that actually fires in a default build of either
+// role. See helpers/ClientRepeatPolicy.h for why adverts and only adverts.
 bool MyMesh::allowPacketForward(const mesh::Packet* packet) {
-  return _prefs.isRepeatEn();
+  if (!_prefs.isRepeatEn()) return false;
+  if (client_repeat::advertHopCapReached(packet->isRouteFlood(),
+                                         packet->getPayloadType() == PAYLOAD_TYPE_ADVERT,
+                                         packet->getPathHashCount())) {
+    return false;
+  }
+  return true;
 }
 
 void MyMesh::sendFloodScoped(const TransportKey& scope, mesh::Packet* pkt, uint32_t delay_millis) {
@@ -2324,6 +2335,21 @@ void MyMesh::begin(bool has_display) {
   _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
 
+  // #1655: a persisted repeat flag must not outlive the frequency it was granted on.
+  // The frequency is checked when repeat is SET and never when a packet is forwarded, so
+  // without this a node keeps relaying across a firmware update that narrowed the allowed
+  // list. Deliberately after the freq constrain above, so the value tested is bounded.
+  // The clear is PERSISTED: leaving it set on flash would re-enable relaying silently the
+  // next time the list widened, which is the same stale-grant problem one update later.
+  if (client_repeat::shouldClearStaleRepeat(_prefs.isRepeatEn(), _prefs.freq)) {
+    _prefs.setRepeatEn(false);
+    mesh_log_line(MLOG_BOOT, "[repeat] disabled: %u kHz is not an allowed repeat frequency\n",
+                  (unsigned)client_repeat::freqMhzToKhz(_prefs.freq));
+    if (!savePrefs()) {
+      mesh_log_line(MLOG_ERROR, "[repeat] could not persist the disable; it is off for this boot only\n");
+    }
+  }
+
   // #428: restore caplog capture across reboot. Done here -- right after loadPrefs and
   // as early as the persisted flag is knowable -- so the sink is live before the mesh /
   // radio / interface boot diagnostics that follow, and they land in the capture ring.
@@ -2517,6 +2543,7 @@ uint32_t MyMesh::getBLEPin() {
   return _active_ble_pin;
 }
 
+
 // The PIN with none set: a random one each boot on a display board left at
 // the default 123456 (the display shows it), otherwise the build's.
 uint32_t MyMesh::unsetBlePin() {
@@ -2549,26 +2576,13 @@ bool MyMesh::setBlePin(uint32_t pin) {
   return true;
 }
 
-struct FreqRange {
-  uint32_t lower_freq, upper_freq;
-};
 
-static FreqRange repeat_freq_ranges[] = {
-  #ifdef ALLOWED_REPEAT_FREQ_RANGE
-  ALLOWED_REPEAT_FREQ_RANGE
-  #else
-  { 433000, 433000 },
-  { 869495, 869495 },
-  { 918000, 918000 }
-  #endif
-};
 
+// #1653: the table and the predicate moved to helpers/ClientRepeatPolicy.h so they can
+// be unit-tested natively (test/test_client_repeat_policy). This method stays as a thin
+// forwarder: the name is upstream's and the call site below is unchanged.
 bool MyMesh::isValidClientRepeatFreq(uint32_t f) const {
-  for (int i = 0; i < sizeof(repeat_freq_ranges)/sizeof(repeat_freq_ranges[0]); i++) {
-    auto r = &repeat_freq_ranges[i];
-    if (f >= r->lower_freq && f <= r->upper_freq) return true;
-  }
-  return false;
+  return client_repeat::isValidFreq(f);
 }
 
 void MyMesh::startInterface(BaseSerialInterface &serial) {
@@ -4936,8 +4950,10 @@ void MyMesh::handleCmdFrame(size_t len) {
   } else if (cmd_frame[0] == CMD_GET_ALLOWED_REPEAT_FREQ) {
     int i = 0;
     out_frame[i++] = RESP_ALLOWED_REPEAT_FREQ;
-    for (int k = 0; k < sizeof(repeat_freq_ranges)/sizeof(repeat_freq_ranges[0]) && i + 8 < sizeof(out_frame); k++) {
-      auto r = &repeat_freq_ranges[k];
+    size_t range_count = 0;
+    const client_repeat::FreqRange* ranges = client_repeat::allowedRanges(&range_count);
+    for (size_t k = 0; k < range_count && i + 8 < sizeof(out_frame); k++) {
+      const client_repeat::FreqRange* r = &ranges[k];
       memcpy(&out_frame[i], &r->lower_freq, 4); i += 4;
       memcpy(&out_frame[i], &r->upper_freq, 4); i += 4;
     }
