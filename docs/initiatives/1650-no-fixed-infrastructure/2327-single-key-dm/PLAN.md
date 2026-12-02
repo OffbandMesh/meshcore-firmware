@@ -135,7 +135,7 @@ A, then B, then C, then D. B needs A's codec and tests. C needs B, because there
 | **Epic verification** | Owner | Each Epic's proof is on hardware; you approve each PR. |
 | **Owner steps during the run** | None until D1, where you confirm the stock Android app's behavior. | The firmware and rig steps are mine. |
 | **Stops** | Any failed verification, any stock-interop surprise, any change to a wire format already shipped. | These are the Feature's two hard constraints. |
-| **Flash** | 8 | Two bench companions × (B5, C4, D1, D2). The stock companion is flashed once with stock firmware outside this budget, on its own approval. |
+| **Flash** | None in the grant | A plan grant's flash budget can name only one device (`grant.py` requires `flash.device`), and this Feature needs two bench companions, ESP32 and nRF52, plus one stock companion. Each flash is approved by you for that device with `dw-approve flash`, as every other plan here does. Expect about 8 for the two companions across B5, C4, D1 and D2, and 1 for the stock companion. |
 
 The Epics are #2329 (A), #2330 (B), #2331 (C) and #2332 (D). Epic A's tasks are #2333–#2336. Epics B–D get their tasks filed when each starts.
 
@@ -145,7 +145,7 @@ The Epics are #2329 (A), #2330 (B), #2331 (C) and #2332 (D). Epic A's tasks are 
   "chain": true,
   "verification": { "mode": "owner" },
   "merge": { "budget": 4, "basis": "one merge per Epic, A through D (section 3)" },
-  "flash": { "budget": 8, "basis": "two bench companions flashed for each of B5, C4, D1 and D2 (section 3)" },
+  "flash": null,
   "reset": null,
   "expires_after_hours": 168
 }
