@@ -278,6 +278,25 @@ void mesh_log_print(uint8_t level, const char* fmt, ...) {
   if (!echoed) Serial.write(reinterpret_cast<const uint8_t*>(text), strlen(text));
 }
 
+void mesh_console_line(uint8_t level, const char* fmt, ...) {
+  char text[MLOG_LINE_MAX];
+  va_list args;
+  va_start(args, fmt);
+  const int m = vsnprintf(text, sizeof(text), fmt, args);
+  va_end(args);
+  if (m < 0) return;
+
+  // The same capture decision mesh_log_line() makes, so the two cannot drift.
+  const bool captured = meshLogRoute(level, g_max_level, g_meshLogEnabled, kMeshLogUart0).capture;
+  mesh_log_line(level, "%s", text);
+  if (meshLogNeedsDirectConsole(captured, g_meshLogMirror)) {
+    const size_t n = strlen(text);
+    if (Serial.availableForWrite() >= (int)n) {
+      Serial.write(reinterpret_cast<const uint8_t*>(text), n);
+    }
+  }
+}
+
 void meshLogDrainUart() {
   offband_log_mirror_flush();
 }
