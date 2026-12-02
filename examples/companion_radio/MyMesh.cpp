@@ -1286,8 +1286,44 @@ bool MyMesh::handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, u
       }
       MESH_DEBUG_PRINTLN("[intro] revoked by %02X%02X ack=%08X reason=%u", from.id.pub_key[0], from.id.pub_key[1],
                          (unsigned)e.ack, (uint32_t)reason);
+#ifdef OFFBAND_GUI
+      if (_gui_ack_seq[i]) {   // the on-device thread shows it failed, not sending forever
+        _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Failed);
+        _gui_store_flash.ringChanged(_ms->getMillis());
+        guiStoreChanged(_gui_ack_seq[i]);
+        _gui_ack_seq[i] = 0;
+      }
+#endif
       e.ack = 0;          // that message is over: free the slot
       e.pinned = false;
+    }
+    return true;
+  }
+  return false;
+}
+
+// A path-return ACK that answers an introduction we sent DIRECT. Returns true if it was one
+// and has been handled -- receipt or delivery -- without touching the contact's route.
+bool MyMesh::handleDirectIntroReply(ContactInfo& from, const uint8_t* extra, uint8_t extra_len) {
+  using namespace offband::intro_dm;
+  if (extra == NULL || extra_len < 4) return false;
+  uint32_t value;
+  memcpy(&value, extra, 4);
+  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
+    const AckTableEntry& e = expected_ack_table[i];
+    if (!e.intro_direct) continue;
+    const AckMatch m = matchAck(value, e.intro_ack);
+    if (m == AckMatch::None) continue;
+    MESH_DEBUG_PRINTLN("[intro] reply to a direct introduction from %02X%02X: route kept",
+                       from.id.pub_key[0], from.id.pub_key[1]);
+    if (e.ack == 0) {
+      // Already settled (delivered or revoked): a repeat or a straggler. Nothing to do,
+      // and above all no route change.
+    } else if (m == AckMatch::Delivered) {
+      // No send timer to cancel: sendIntroduction() never arms BaseChatMesh's.
+      processAck(extra);
+    } else {
+      handleIntroReceipt(from, extra, extra_len);
     }
     return true;
   }
@@ -2148,15 +2184,23 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
       return false;  // DON'T send reciprocal path!
     }
   }
+  // #2331: a reply to an introduction sent direct carries an empty path. Act on it, but
+  // keep the route we already have (IntroDm.h, matchAck).
+  if (extra_type == PAYLOAD_TYPE_ACK && handleDirectIntroReply(contact, extra, extra_len)) {
+    return false;   // no reciprocal path: theirs was never learned from this packet
+  }
   // #2331: a held or revoked receipt for an introduction rides in an ACK extra. Consume it
   // here, where extra_len is known, and let the base update the path without treating it
   // as delivery. A receipt is NOT proof they hold our key: they answered from the key the
   // introduction carried, and haven't added us yet, so a plain DM still wouldn't decrypt.
   if (extra_type == PAYLOAD_TYPE_ACK && handleIntroReceipt(contact, extra, extra_len)) {
-    return BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, 0, NULL, 0);
+    BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, 0, NULL, 0);
+    return false;   // no reciprocal path: they hold no contact for us yet, and would drop it
   }
-  // #2331: any other path return comes from a node that holds us as a contact.
-  _proven.add(contact.id.pub_key);
+  // #2331: a path return carrying no ACK comes from a node that holds us as a contact. One
+  // carrying an ACK proves that only if the ACK is ours, and processAck() adds it then. An
+  // unmatched one may be a late held or revoked receipt, which proves nothing.
+  if (extra_type != PAYLOAD_TYPE_ACK) _proven.add(contact.id.pub_key);
   // let base class handle received path and data
   return BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, extra_type, extra, extra_len);
 }
@@ -5916,6 +5960,7 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
                                 bool cli_data, bool* flood, uint32_t* expected_ack, uint32_t* est_timeout) {
   uint32_t ack = 0, timeout = 0;
   int result;
+  bool introduced = false;
   if (cli_data) {
     // The node's RTC, not the caller's timestamp, so replay protection isn't tripped.
     timestamp = getRTCClock()->getCurrentTimeUnique();
@@ -5923,6 +5968,7 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
   } else if (introEligible(to, attempt, text)) {
     // #2331: attempt 0 to a contact that may not hold our key goes as an introduction.
     result = sendIntroduction(to, timestamp, attempt, text, ack, timeout);
+    introduced = true;
   } else {
     result = sendMessage(to, timestamp, attempt, text, ack, timeout);
   }
@@ -5965,6 +6011,11 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     // one flag test when caplog is off. `contact` points into the fixed contacts[] array
     // and cannot dangle; after a reuse it may name a different contact, which is
     // acceptable in a diagnostic line.
+    // #2331: a held receipt can pin the very slot next_ack_idx already points at, after
+    // the skip at the end of the previous send. Step past it before writing.
+    if (pinnedAckSlots() & (1u << next_ack_idx)) {
+      next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
+    }
     const offband::AckEviction evict = offband::ackEvictionOn(
         expected_ack_table[next_ack_idx].ack,
         (uint32_t) expected_ack_table[next_ack_idx].msg_sent,
@@ -5983,6 +6034,8 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     expected_ack_table[next_ack_idx].ack = ack;
     expected_ack_table[next_ack_idx].contact = &to;
     expected_ack_table[next_ack_idx].pinned = false;   // a fresh send is never held yet
+    expected_ack_table[next_ack_idx].intro_direct = introduced && result == MSG_SEND_SENT_DIRECT;
+    expected_ack_table[next_ack_idx].intro_ack = ack;
     // #2331: skip slots pinned by held introductions, so their accept ACK still matches.
     next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
   }

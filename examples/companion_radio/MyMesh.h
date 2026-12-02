@@ -878,7 +878,14 @@ private:
     // revoke, or the 24 h hold time.
     bool pinned = false;
     unsigned long pinned_at = 0;
+    // #2331: this was an introduction sent DIRECT. Its replies carry an empty path, which
+    // must not replace the contact's route (IntroDm.h, matchAck).
+    bool intro_direct = false;
+    // The ack this slot was written with. Unlike `ack` it isn't cleared when the message is
+    // settled, so a late or repeated reply to a direct introduction is still recognized.
+    uint32_t intro_ack = 0;
   };
+  bool handleDirectIntroReply(ContactInfo& from, const uint8_t* extra, uint8_t extra_len);
   uint32_t pinnedAckSlots() const;
   #define EXPECTED_ACK_TABLE_SIZE 8
   AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE]; // circular table
