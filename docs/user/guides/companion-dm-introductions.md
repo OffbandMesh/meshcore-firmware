@@ -78,6 +78,10 @@ as you add them.
   and at most **2** from one sender. Wait for them to deal with the ones already held.
 - **Not accepted: introductions off.** They have set `dm.intro` to off. Ask them to add
   you, or exchange adverts.
+- **Adding the sender fails with "contacts full".** When your contact list is full,
+  adding someone whose introduction is waiting replaces your oldest repeater that isn't
+  a favourite. It never replaces a person. If you have no such repeater, the add fails
+  and the message stays waiting. Remove a contact, then add the sender again.
 - **The new contact is called `intro-…`.** An introduction carries no name. Rename them,
   or wait to hear their advert.
 
