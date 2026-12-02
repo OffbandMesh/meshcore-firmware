@@ -60,7 +60,7 @@ Each Epic gets one PR and ends with a verification task. Points are per task.
 |---|---|
 | **A1 · Visible drop:** a MeshLog line and a `dm_unknown_sender` counter at `Mesh.cpp:189-191`, so a capture shows a DM from an unknown sender being dropped. Checked by a native test and one rig capture. | 2 |
 | **A2 · Pure codec `src/helpers/IntroDm.h`:** encode and decode the introduced-DM plaintext (`timestamp · sub-type · flags · text`), the 130-character limit, and the ACK hash. The hash is computed over `timestamp · flags · text`, the same bytes a plain DM of that attempt would hash, so the recipient's normal ACK code produces it. The sub-type is a `static_assert`ed constant in `0x04–0x1F`: below `' '`, not 0, and clear of the repeater's anonymous types 1–3 (D13). Unit tests: positive (round-trip, the ACK matches the plain-DM formula for the same attempt) and negative (oversize, wrong sub-type, truncated, a sub-type a repeater would read as a login). | 3 |
-| **A3 · Failing tests that reproduce D6 and D11:** a native mesh test where a DM from an unknown sender is dropped, and where an `ANON_REQ` to a stock companion is ignored. They're marked as the before-state and flip when B lands. | 3 |
+| **A3 · Mesh harness, then before-state tests:** the native env compiles neither `Mesh.cpp` nor `Dispatcher.cpp`, and it links no-op crypto (`platformio.ini:274-300`), so no test can reach the receive path today. Build a dedicated native env that links the real `Mesh`, `Dispatcher` and `Identity` against `test/mocks_realcrypto`, following the `native_mac_align` pattern. Then add tests that reproduce D6 (an unknown-sender DM is dropped and counted, A1) and D11 (an `ANON_REQ` decrypted and discarded, A5), each with a negative twin. They're marked as the before-state and flip when B lands. Grown from 3 points (#2335). | 5 |
 | **A5 · Count the discarded `ANON_REQ`:** a counter and a debug-level line where a companion decrypts an `ANON_REQ` and the base no-op discards it (D11). Its test lands with A3's harness. | 1 |
 | **A4 · Epic verification** | 1 |
 
@@ -80,7 +80,7 @@ Each Epic gets one PR and ends with a verification task. Points are per task.
 | Task | Pts |
 |---|---|
 | **C1 · "Proven" set:** a RAM set of contacts we have received anything decryptable from (a DM, an ACK, a response, a path return). Any of those means they hold our key. It's lost on reboot, which only costs one extra introduction. | 2 |
-| **C2 · Attempt mapping in `cmdSendDirect`:** attempt 0 to an unproven chat contact, with a text that fits and `dm.intro` not `off`, goes as an introduced DM. Later attempts go as plain `TXT_MSG` **only if no held receipt has arrived**. Once one arrives, the radio refuses further attempts for that message with a "held" result, so a client that missed the signal can't resend it. Each attempt keeps its own expected-ACK slot, as today (`MyMesh.cpp:5607-5610`). A held message's slot is **pinned**, so later sends can't evict it before the accept ACK arrives (#999). | 3 |
+| **C2 · Attempt mapping in `cmdSendDirect`:** attempt 0 to an unproven chat contact, with a text that fits and `dm.intro` not `off`, goes as an introduced DM. Later attempts go as plain `TXT_MSG` **only if no held receipt has arrived**. Once one arrives, the Offband client stops retrying on its own. The radio does **not** refuse a held message's retry: a bare `[0xC5][0x7F]` names no sub-code, so the client would pin it on whatever settings write was outstanding (reconciled with the client on #2327, `meshcore_connector.dart:576-588`). Each attempt keeps its own expected-ACK slot, as today (`MyMesh.cpp:5607-5610`). A held message's slot is **pinned**, so later sends can't evict it before the accept ACK arrives (#999). | 3 |
 | **C3 · Receipt handling:** match `ack ⊕ kHeldMask` and `ack ⊕ kRevokedMask` against the expected-ACK table, and push the section 3a frames. The reason byte is read in the path-return handler (`onContactPathRecv`), which has `extra_len`, and **never inside `processAck()`**: that takes a bare pointer, and the plain-ACK path hands it a 4-byte stack value, so reading a fifth byte there would overread (Gemini review, 2026-12-02). The held message's slot stays pinned until a delivery ACK, a revoke, or the sender's hold timer ends it. | 3 |
 | **C4 · Epic verification:** Offband to Offband without a key (held, then delivered on accept, and held, then revoked on decline), Offband to stock firmware with a key (no held receipt, so it arrives on the first plain retry), and a stock client on the sending radio (sees today's states only). | 2 |
 
@@ -105,16 +105,20 @@ Each Epic gets one PR and ends with a verification task. Points are per task.
 
 `kHeldMask` and `kRevokedMask` are fixed, distinct, non-zero constants in `IntroDm.h`. A stock sender finds no match for either and ignores it (D17).
 
-**To the client** (Offband client only), two push frames under the existing 0xC5 surface. Sub-code numbers are allocated when the change merges (shared-enum rule):
+**To the client** (Offband client only). The values are reserved in `OffbandConfigProtocol.h` by #2432 (PR #2433), and the frame layouts there are authoritative. This contract was reconciled with the client (meshcore-client#1267) on #2327:
 
-| Frame | Payload | Client does |
-|---|---|---|
-| `[0xC5][INTRO_HELD]` | `ack:4` | Shows **awaiting acceptance**, stops its retry timer and failure marking for that message |
-| `[0xC5][INTRO_REVOKED]` | `ack:4`, `reason:1` | Shows **not accepted**, with the reason |
+| Value | Frame | Direction | Use |
+|---|---|---|---|
+| tag `0x09` | `OFFBAND_INFO_TAG_DM_INTRO`, len 0 | in the 0xC5 0x1C advert | This radio sends and accepts introductions. The client gates the feature on it |
+| `0x1E` | `[0xC5][0x1E]` → `[0xC5][0x1E][mode][signal]` | client → radio | Read `dm.intro` (0 off, 1 ask, 2 auto) and the opt-in |
+| `0x1F` | `[0xC5][0x1F][mode][signal]` → echo | client → radio | Set them. `signal` resets to 0 on every new connection |
+| `0x20` | `[0xC5][0x20][ack:4 LE]` | radio → client, unsolicited | **INTRO_HELD**: show awaiting acceptance, stop the retry timer and failure marking |
+| `0x21` | `[0xC5][0x21][ack:4 LE][reason]` | radio → client, unsolicited | **INTRO_REVOKED**: show not accepted. Reason 1 full or per-sender cap, 2 expired, 3 declined, 4 blocked, 5 recipient has introductions off |
+| `0x22` | `[0xC5][0x22][pubkey:32]` → echo | client → radio (recipient) | **INTRO_DECLINE**: drop that sender's held messages and send a revoke |
 
-Delivery needs no new frame: the ordinary `PUSH_CODE_SEND_CONFIRMED` for that `ack` resolves it.
+`ack` is the same 4-byte expected ACK `RESP_CODE_SENT` carries, so the client looks it up in the maps it already keeps. Delivery needs no new frame: the ordinary `PUSH_CODE_SEND_CONFIRMED` for that `ack` resolves it. A recipient-side "list held introductions" request was considered and left out: the existing `PUSH_CODE_NEW_ADVERT` already tells the client who is waiting.
 
-**Opt-in, so a stock client is never surprised:** the radio sends these frames, and refuses further attempts for a held message, only after the connected client has enabled the held-state signal with a 0xC5 set command. That command is gated on the Offband capability advert (0xC5 0x1C). With a stock client connected, the radio behaves as today: no new frames, plain retries allowed, and a held message may show failed. That's today's behavior, not a new defect.
+**Opt-in, so a stock client is never surprised:** the radio sends `0x20`/`0x21` only after the connected client sets `signal=1` with `0x1F`. The client does that after connecting, only when the advert carries tag `0x09`. With a stock client connected, the radio behaves as today: no new frames, plain retries allowed, and a held message may show failed. That's today's behavior, not a new defect.
 
 **Hold timer on the sender:** the client's awaiting-acceptance state ends after the same hold time the recipient uses (choice 7), as **not accepted (expired)**. This covers the one case where no revoke can be sent: the recipient rebooted and lost its queue.
 
