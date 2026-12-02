@@ -11,7 +11,6 @@
 #include "TxtDataHelpers.h"
 #include <RTClib.h>
 #include "MeshLog.h"   // serial-capture sink control (#395 caplog verbs)
-#include "OffbandVersion.h"   // #1391: shared OB-first <ob>-<stock> version string (ver == version)
 // #1060: `caplog forward` and the forward fields of `caplog status`, shared with
 // the observer. With OFFBAND_CAPLOG_FORWARD the role provides caplogForwarder()
 // and caplogForwardLinkUp(); nothing else of its WiFi stack is needed here.
@@ -657,7 +656,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       // (OB-first <ob>-<stock>, SHA when tagless), matching the companion device-info
       // field the client displays. The full sha/branch/build-date remain on the serial
       // boot banner (main.cpp) for deep diagnostics.
-      snprintf(reply, 160, "%s", offbandVersionString(_callbacks->getFirmwareVer()));  // reply[160] CLI contract
+      // #2383: no wrapper -- getFirmwareVer() returns FIRMWARE_VERSION, which IS that
+      // string, composed at build time. There is no longer a path that reports the
+      // bare MeshCore base here.
+      snprintf(reply, 160, "%s", _callbacks->getFirmwareVer());  // reply[160] CLI contract
       // #213: the in-handler keepalive moved to a file-scope constructor
       // (_xwire_keepalive_ctor near top of this file). The constructor
       // approach works on every platform; the in-handler line was
@@ -751,7 +753,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       bool s = _callbacks->formatFileSystem();
       sprintf(reply, "File system erase: %s", s ? "OK" : "Err");
     } else if (memcmp(command, "ver", 3) == 0) {
-      snprintf(reply, 160, "%s", offbandVersionString(_callbacks->getFirmwareVer()));  // #1391: identical to 'version'
+      snprintf(reply, 160, "%s", _callbacks->getFirmwareVer());  // #1391: identical to 'version'. #2383: composed at build time
     } else if (memcmp(command, "board", 5) == 0) {
       sprintf(reply, "%s", _board->getManufacturerName());
     } else if (memcmp(command, "sensor get ", 11) == 0) {

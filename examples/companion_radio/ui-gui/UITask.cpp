@@ -279,7 +279,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   // only after an unclean reset.
   {
     char version[48], reset_line[48] = "";
-    bootVersionLine(FIRMWARE_VERSION, offband::offbandShortVersion(), version, sizeof version);
+    // #2383: the first argument is bootVersionLine's `meshcore` parameter, so
+    // it takes MESHCORE_VERSION; the Offband half is the splash's own form.
+    bootVersionLine(MESHCORE_VERSION, offband::offbandShortVersion(), version, sizeof version);
     const uint8_t attempt = board.safeBootAttempt();
     const uint32_t code = board.getResetReason();
     if (uncleanBoot(code, attempt)) bootLine(attempt, board.safeBootLimit(), code, reset_line, sizeof reset_line);
@@ -1341,7 +1343,11 @@ void UITask::deviceInfo(DeviceInfo* d) {
   snprintf(d->offband, sizeof d->offband, "%s",
            strncmp(OFFBAND_VERSION, "offband-", 8) == 0 ? OFFBAND_VERSION + 8 : OFFBAND_VERSION);
 #endif
-  snprintf(d->meshcore, sizeof d->meshcore, "%s", FIRMWARE_VERSION);
+  // #2383: the field is named `meshcore` and shown next to `offband` above, so
+  // it is the base alone. It used to be FIRMWARE_VERSION, which was the base
+  // plus a commit hash -- right by accident, and wrong the moment that macro
+  // became the composed Offband-first string.
+  snprintf(d->meshcore, sizeof d->meshcore, "%s", MESHCORE_VERSION);
 #if defined(OFFBAND_GIT_SHA) && defined(OFFBAND_BUILD_DATE)
   buildText(OFFBAND_GIT_SHA, OFFBAND_BUILD_DATE, d->build, sizeof d->build);
 #endif

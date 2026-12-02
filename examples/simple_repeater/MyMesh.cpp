@@ -612,6 +612,10 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
       return reply_offset;
     }
   } else if (payload[0] == REQ_TYPE_GET_OWNER_INFO) {
+    // #2383: this goes out OVER THE AIR, and until the version was composed at
+    // build time it reported the MeshCore base plus a commit hash -- so anyone
+    // querying an Offband repeater was told it was stock MeshCore. It now
+    // reports Offband-first, with no call site change needed.
     sprintf((char *) &reply_data[4], "%s\n%s\n%s", FIRMWARE_VERSION, _prefs.node_name, _prefs.owner_info);
     return 4 + strlen((char *) &reply_data[4]);
   }

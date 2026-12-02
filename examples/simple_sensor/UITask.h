@@ -15,7 +15,9 @@ class UITask {
   void renderCurrScreen();
 public:
   UITask(DisplayDriver& display) : _display(&display) { _next_read = _next_refresh = 0; }
-  void begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version);
+  // #2383: see the note in examples/simple_repeater/UITask.h -- this is the
+  // splash's "on MeshCore <v>" attribution, so it takes MESHCORE_VERSION.
+  void begin(NodePrefs* node_prefs, const char* build_date, const char* meshcore_version);
 
   void loop();
 };

@@ -143,20 +143,24 @@ build_firmware() {
   # e.g: RAK_4631_Repeater-v1.0.0-SHA
   FIRMWARE_FILENAME="$1-${FIRMWARE_VERSION_STRING}"
 
-  # #691: the COMPILED FIRMWARE_VERSION define must be the MESHCORE BASE
-  # version, not the Offband tag -- offbandClientVersion() renders
-  # "<offband>-<meshcore>" from OFFBAND_VERSION (git describe) + this define,
-  # and injecting the tag here made release images report "1.3.0-1.3.0".
-  # Single-source the base from the role header's #ifndef fallback (all role
-  # headers carry the same value; the companion header is canonical).
-  MESHCORE_BASE_VERSION=$(sed -n 's/.*#define FIRMWARE_VERSION[[:space:]]*"\(v[^"]*\)".*/\1/p' examples/companion_radio/MyMesh.h | head -1)
-  if [ -z "$MESHCORE_BASE_VERSION" ]; then
-    echo "cannot resolve MeshCore base version from examples/companion_radio/MyMesh.h"
-    exit 1
-  fi
+  # #2383: this script NO LONGER defines FIRMWARE_VERSION.
+  #
+  # scripts/inject_offband_version.py owns it, because it runs as a PlatformIO
+  # `pre:` extra_script on every build -- including a bare `pio run -e <env>`,
+  # which is this project's documented build command. Composing the version
+  # here would mean a release image and a developer's local image reported
+  # differently, which is the "correct only sometimes" problem #2383 removed,
+  # relocated rather than fixed. Two definitions would also collide.
+  #
+  # What used to be here: a sed of the role header for the MeshCore base, glued
+  # to the commit hash (#691). The injection script does that single-sourcing
+  # now, and composes the Offband half in with it.
+  #
+  # $FIRMWARE_VERSION (the Offband tag, set by .github/workflows/release.yml)
+  # is still required above, and still names the OUTPUT FILES.
 
-  # add firmware version info to end of existing platformio build flags in environment vars
-  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"' -DFIRMWARE_VERSION='\"${MESHCORE_BASE_VERSION}-${COMMIT_HASH}\"'"
+  # add firmware build date to end of existing platformio build flags in environment vars
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"'"
 
   # disable debug flags if requested
   disable_debug_flags

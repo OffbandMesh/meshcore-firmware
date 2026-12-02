@@ -731,10 +731,20 @@ void setup() {
   // backing storage here must outlive the observer (static buffer +
   // macro-defined strings = effectively process-lifetime).
   //
-  // CLIENT_VERSION macro was vendored from EastMesh but is no longer
-  // defined post-MqttUplink retirement. Using FIRMWARE_VERSION for both
-  // firmware_version and client_version fields until a project-specific
-  // CLIENT_VERSION is established (filed as follow-up).
+  // #2383: FIRMWARE_VERSION is the composed Offband-first string
+  // ("1.7.1-1.17.0"), so what CoreScope stores for this observer now matches
+  // what the CLI and the companion device-info field report. Until #2383 this
+  // macro was the MeshCore base plus a commit hash, and the whole observer
+  // fleet published "v1.17.0" -- indistinguishable from stock (#1311).
+  //
+  // Deliberately the raw macro and NOT a helper: the observer keeps these as
+  // BORROWED pointers for process lifetime, so it cannot hold the result of a
+  // function returning a shared static buffer. That constraint is why this
+  // surface was the one left behind, and composing at build time removes it.
+  //
+  // client_version carries the same value: the CLIENT_VERSION macro was
+  // vendored from EastMesh and is no longer defined post-MqttUplink
+  // retirement. A project-specific one is still a follow-up.
   static char observer_device_id[65];
   offband::bytesToHexUpper(the_mesh.self_id.pub_key, PUB_KEY_SIZE,
                              observer_device_id, sizeof(observer_device_id));

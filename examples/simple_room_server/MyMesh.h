@@ -30,8 +30,16 @@
   #define FIRMWARE_BUILD_DATE   "9 Aug 2026"
 #endif
 
+// The MeshCore base. Kept in step with the other three role headers; the
+// companion one is what scripts/offband_version.py reads (#2383).
+#ifndef MESHCORE_VERSION
+  #define MESHCORE_VERSION   "v1.17.0"
+#endif
+
+// #2383: the COMPOSED Offband-first version, injected per build. The fallback
+// is for host test builds only and is deliberately not a bare MeshCore number.
 #ifndef FIRMWARE_VERSION
-  #define FIRMWARE_VERSION   "v1.17.0"
+  #define FIRMWARE_VERSION   "host-" MESHCORE_VERSION
 #endif
 
 #ifndef LORA_FREQ

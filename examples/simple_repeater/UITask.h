@@ -18,7 +18,11 @@ class UITask {
   void renderCurrScreen();
 public:
   UITask(mesh::MainBoard& board, DisplayDriver& display) : _board(&board), _display(&display) { _next_read = _next_refresh = 0; }
-  void begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version);
+  // #2383: `meshcore_version`, not `firmware_version`. It is stored as
+  // _mc_version and rendered as the splash's "on MeshCore <v>" attribution,
+  // so it takes MESHCORE_VERSION -- the base alone, never the composed
+  // Offband-first string. The old name is how the wrong macro got passed.
+  void begin(NodePrefs* node_prefs, const char* build_date, const char* meshcore_version);
 
   void loop();
 };

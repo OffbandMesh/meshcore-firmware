@@ -37,9 +37,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
     _display->turnOn();
   }
 
-  // strip off dash and commit hash by changing dash to null terminator
-  // e.g: v1.2.3-abcdef -> v1.2.3
-  char *version = strdup(FIRMWARE_VERSION);
+  // The MeshCore base, shown on the home screen alongside the build date.
+  // #2383: MESHCORE_VERSION is already just "vX.Y.Z", so the dash-strip below
+  // is now a no-op kept for safety rather than the load-bearing step it was
+  // when this read FIRMWARE_VERSION and that macro carried a commit hash.
+  char *version = strdup(MESHCORE_VERSION);
   char *dash = strchr(version, '-');
   if (dash) {
     *dash = 0;
@@ -256,7 +258,8 @@ void UITask::renderCurrScreen() {
   } else if ((millis() - ui_started_at) < BOOT_SCREEN_MILLIS) { // boot screen
     // #822: the one shared splash. _version_info is "<mc ver> (<build date>)";
     // the component takes the two apart rather than re-deriving them here.
-    offband::SplashInfo si( nullptr, FIRMWARE_VERSION, FIRMWARE_BUILD_DATE );
+    // #2383: MESHCORE_VERSION -- this field renders as "on MeshCore <v>".
+    offband::SplashInfo si( nullptr, MESHCORE_VERSION, FIRMWARE_BUILD_DATE );
     offband::drawSplash(*_display, si);
   } else {  // home screen
     // node name
