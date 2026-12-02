@@ -150,6 +150,22 @@ TEST(IntroDm, AckInputRefusesShortBuffer) {
   EXPECT_EQ(ackInput(ack, sizeof(ack), d), 0u);
 }
 
+TEST(IntroDm, ReceiptValuesAreDistinctAndRoundTrip) {
+  for (uint32_t ack : {0u, 1u, 0xDEADBEEFu, 0xFFFFFFFFu, kHeldMask, kRevokedMask}) {
+    EXPECT_NE(heldAck(ack), ack);
+    EXPECT_NE(revokedAck(ack), ack);
+    EXPECT_NE(heldAck(ack), revokedAck(ack));
+    EXPECT_EQ(classify(heldAck(ack), ack), Receipt::Held);
+    EXPECT_EQ(classify(revokedAck(ack), ack), Receipt::Revoked);
+    EXPECT_EQ(classify(ack, ack), Receipt::None) << "the plain ACK is delivery, not a receipt";
+  }
+}
+
+TEST(IntroDm, AReceiptForAnotherMessageDoesNotMatch) {
+  EXPECT_EQ(classify(heldAck(0x1111u), 0x2222u), Receipt::None);
+  EXPECT_EQ(classify(revokedAck(0x1111u), 0x2222u), Receipt::None);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
