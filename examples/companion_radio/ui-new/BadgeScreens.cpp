@@ -2366,7 +2366,8 @@ void GpsScreen::act() {
     // way out of a four-hour backoff for someone standing outside wondering why their
     // badge has given up, and it is why the counter exists at all.
     the_mesh.setGpsMode(offband::nextGpsMode(the_mesh.gpsMode(),
-                                             MyMesh::gpsPowerSaveAvailable()));
+                                             MyMesh::gpsPowerSaveAvailable()),
+                        "badge GPS screen");
     _task->notify(UIEventType::ack);
     return;
   }

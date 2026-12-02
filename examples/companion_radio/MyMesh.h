@@ -536,12 +536,21 @@ public:
   // Writes BOTH fields: gps_enabled keeps meaning on-or-off for every reader that knows
   // nothing about modes, and the mode byte records how it runs while on. Picking Off
   // leaves that byte alone so Off-then-On returns to Power save (#1555).
-  void setGpsMode(offband::GpsMode m) {
-    _prefs.gps_mode = offband::gpsStoredModeForPick(m, _prefs.gps_mode);
-    _prefs.gps_enabled = offband::gpsEnabledForMode(m);
-    savePrefs();
-    applyGpsPrefs();   // pushes the hardware and bumps the generation, so the machine re-arms
-  }
+  //
+  // #2430: this and setGpsEnabled() are the ONLY writers of the GPS setting after boot,
+  // and only for a value the user selected. `src` names the control the selection came
+  // from; every selection leaves a log line saying so. scripts/check_gps_mode_writers.py
+  // fails a build that writes gps_enabled or gps_mode anywhere else.
+  void setGpsMode(offband::GpsMode m, const char* src);
+
+  // #2430: the on/off switch -- the client app's `gps` custom var, the badge's and
+  // ui-tiny's GPS toggle. Writes the boolean only, so off-then-on keeps Power save (#1555).
+  void setGpsEnabled(bool on, const char* src);
+
+  // #2430: called every loop. If the stored GPS setting is no longer the user's last
+  // selection, something other than a selection wrote it: logged as an error, and the
+  // selection put back and saved.
+  void gpsSelectionGuard();
 
 #if defined(OFFBAND_GPS_POWER_SAVE)
   // #1556: the duty cycle's tick. Called every loop; does nothing outside Power save.
@@ -576,6 +585,10 @@ private:
   // #1556: bumped by every writer of the GPS prefs, including a re-selection of the mode
   // already in effect. The power machine watches it.
   uint32_t _gps_mode_gen = 0;
+  // #2430: the stored pair as the user's last selection left it (or the boot's load).
+  offband::GpsSelection _gps_selection;
+  bool _gps_selection_set = false;   // false until begin() has loaded the prefs
+  void recordGpsSelection(const char* src);
 #endif
 #if defined(OFFBAND_GPS_POWER_SAVE)
   // #1556/#1557: the duty cycle, here rather than as a static in the main loop so the GPS
