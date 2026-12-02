@@ -838,16 +838,13 @@ void UITask::toggleGPS() {
     int num = _sensors->getNumSettings();
     for (int i = 0; i < num; i++) {
       if (strcmp(_sensors->getSettingName(i), "gps") == 0) {
-        if (strcmp(_sensors->getSettingValue(i), "1") == 0) {
-          _sensors->setSettingValue("gps", "0");
-          _node_prefs->gps_enabled = 0;
-          notify(UIEventType::ack);
-        } else {
-          _sensors->setSettingValue("gps", "1");
-          _node_prefs->gps_enabled = 1;
-          notify(UIEventType::ack);
-        }
-        the_mesh.savePrefs();
+#if ENV_INCLUDE_GPS == 1
+        // #2430: through the one writer, which records the selection, saves and applies.
+        // It flips the SETTING, not what the hardware shows: Power save holds the receiver
+        // off between attempts, and flipping that would turn on a GPS already set on.
+        the_mesh.setGpsEnabled(the_mesh.gpsMode() == offband::GpsMode::Off, "GPS toggle (ui-tiny)");
+#endif
+        notify(UIEventType::ack);
         showAlert(_node_prefs->gps_enabled ? "GPS: Enabled" : "GPS: Disabled", 800);
         _next_refresh = 0;
         break;

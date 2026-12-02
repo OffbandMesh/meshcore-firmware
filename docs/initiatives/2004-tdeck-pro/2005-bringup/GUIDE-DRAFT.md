@@ -134,9 +134,13 @@ to share. Joining one asks for its name, then its key. To message a node, open i
 ### 6. Choose how the GPS runs
 
 The GPS can be **Off**, **On** or in **Power save**, and it starts **On**. To change it on
-the radio, open **Settings › Node** and tap **GPS**: each tap moves to the next setting, from
-Off to On to Power save and back to Off. You can also choose it in the client's location
-settings.
+the radio, open **Settings › Node**, tap **GPS**, then tap **Off**, **On** or **Power save**.
+Tapping the row only opens the list, and the setting changes only when you pick a different
+one. You can also choose it in the client's location settings. Nothing else changes it.
+
+While Power save has the GPS off between tries, the home screen and **Settings › Sensors**
+show **Asleep**, or **No sky** once tries keep failing. They show **Off** only when the
+setting is Off.
 
 - **On** keeps the GPS powered. On the radio we tested, the first position after start took
   between about 13 seconds and a minute.

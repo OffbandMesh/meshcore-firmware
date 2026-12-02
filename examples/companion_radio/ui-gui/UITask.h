@@ -89,6 +89,7 @@ public:
   offband::gui::GuiPrefs& guiPrefs() override;
   void prefsChanged() override;
   void savePrefsNow() override;
+  bool pressCaughtInRefresh() override;   // #2430
   offband::gui::NodeSettings nodeSettings() override;
   void setNodeSettings(const offband::gui::NodeSettings& s) override;
   void radioStats(offband::gui::RadioStats* out) override;

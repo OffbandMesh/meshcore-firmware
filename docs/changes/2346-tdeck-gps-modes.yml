@@ -12,7 +12,11 @@ reason: >-
   position. It also says that on a diagnostic image the side-port log is dark
   while the GPS is off, and quotes the two lines that bracket the gap. The
   catalog entry (features.yml, tdeck-pro) now names the GPS default, and its
-  evidence names the two flags. No published guide changes. The GUI's GPS row
-  also became a three-mode picker on builds with Power save. Only the T-Deck
-  Pro has Power save, and the HV4 TFT, R8 and T-Deck GUI rows stay the same
-  on/off toggle, so no published guide for those boards changes either.
+  evidence names the two flags. No published guide changes. #2430 then made
+  the GUI's GPS row open a picker on every GUI build, so one stray press can't
+  change the setting: Off, On or Power save on the T-Deck Pro, and Off or On on
+  the HV4 TFT, R8 and T-Deck GUI builds, whose row was an on/off toggle. The
+  draft guide's step 6 says so, and that a Power-save sleep shows "Asleep" or
+  "No sky", not "Off". No published guide describes the GUI's GPS row (the
+  observer guide covers the client's control, which is unchanged), so none
+  changes.
