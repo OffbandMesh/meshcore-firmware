@@ -214,6 +214,15 @@ jobs:
       - name: The T-Deck Pro's GPS provider holds no enable pin; its envs keep the GPS flags
         run: python scripts/check_tdeck_gps_power.py
 
+      # #2430. The GPS setting changes only on a user selection: after boot its only
+      # writers are MyMesh::setGpsMode() and setGpsEnabled(). Every other write to
+      # gps_enabled or gps_mode must be a reviewed line marked `gps-writer:`. Both BLOCK.
+      - name: GPS setting writer guard self-test
+        run: python scripts/test_check_gps_mode_writers.py
+
+      - name: Nothing but a user selection writes the GPS setting
+        run: python scripts/check_gps_mode_writers.py
+
       # #2286. The repeater defers the core's boot-time image confirmation so the
       # bootloader can still roll back a bad OTA image. Losing the override, or a C++
       # override the linker never matches, builds clean and silently disarms the

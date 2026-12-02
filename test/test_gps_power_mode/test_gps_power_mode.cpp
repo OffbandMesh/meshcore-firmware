@@ -692,6 +692,99 @@ TEST(GpsPrefsWrite, NothingChangedTouchesNothing) {
     EXPECT_EQ(GpsPrefsWrite::None, gpsPrefsWrite(m, m, 60, 60)) << gpsModeName(m);
 }
 
+// ---- #2430: only an explicit user selection changes the setting -----------------------
+
+// The guard's positive case: the stored pair is the selection, so nothing is touched.
+TEST(GpsSelectionGuard, ASettingStillAsSelectedIsLeftAlone) {
+  for (uint8_t m : {(uint8_t)0, (uint8_t)1, (uint8_t)2, kGpsModeUnset}) {
+    for (uint8_t en : {(uint8_t)0, (uint8_t)1}) {
+      const GpsSelection sel = gpsSelectionOf(m, en);
+      uint8_t mode = m, enabled = en;
+      EXPECT_TRUE(gpsSelectionHolds(sel, mode, enabled));
+      EXPECT_FALSE(gpsSelectionRestore(sel, mode, enabled));
+      EXPECT_EQ(m, mode);
+      EXPECT_EQ(en, enabled);
+    }
+  }
+}
+
+// The incident, 2026-12-01: Power save selected, then the boolean cleared by something
+// that was not a selection. The guard must see it and put Power save back.
+TEST(GpsSelectionGuard, PowerSaveTurnedOffBehindTheWritersBackIsRestored) {
+  const GpsSelection sel = gpsSelectionOf((uint8_t)GpsMode::PowerSave, 1);
+  uint8_t mode = (uint8_t)GpsMode::PowerSave, enabled = 0;   // the unselected write
+  ASSERT_EQ(GpsMode::Off, gpsModeFromPrefs(mode, enabled)) << "what the device showed";
+  EXPECT_FALSE(gpsSelectionHolds(sel, mode, enabled));
+  EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+  EXPECT_EQ((uint8_t)GpsMode::PowerSave, mode);
+  EXPECT_EQ(1, enabled);
+  EXPECT_EQ(GpsMode::PowerSave, gpsModeFromPrefs(mode, enabled));
+}
+
+// The mode byte alone is checked too: with the boolean off the resolved mode is Off
+// either way, but the byte is what Off-then-On returns to (#1555), so a change to it
+// is a change to the user's setting.
+TEST(GpsSelectionGuard, AChangedModeByteUnderOffIsRestored) {
+  const GpsSelection sel = gpsSelectionOf((uint8_t)GpsMode::PowerSave, 0);
+  uint8_t mode = (uint8_t)GpsMode::On, enabled = 0;
+  ASSERT_EQ(gpsModeFromPrefs(sel.mode, sel.enabled), gpsModeFromPrefs(mode, enabled));
+  EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+  EXPECT_EQ((uint8_t)GpsMode::PowerSave, mode);
+}
+
+// Every unselected direction is caught, not only the one that was seen.
+TEST(GpsSelectionGuard, EveryUnselectedChangeIsRestored) {
+  const uint8_t modes[] = {0, 1, 2, kGpsModeUnset};
+  for (uint8_t sm : modes)
+    for (uint8_t se : {(uint8_t)0, (uint8_t)1})
+      for (uint8_t nm : modes)
+        for (uint8_t ne : {(uint8_t)0, (uint8_t)1}) {
+          if (sm == nm && se == ne) continue;
+          const GpsSelection sel = gpsSelectionOf(sm, se);
+          uint8_t mode = nm, enabled = ne;
+          EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+          EXPECT_EQ(sm, mode);
+          EXPECT_EQ(se, enabled);
+        }
+}
+
+// The default-constructed selection is "unset, disabled", never a mode: a guard that ran
+// before the load would see a difference, which is why MyMesh holds it off until then.
+TEST(GpsSelectionGuard, TheDefaultSelectionNamesNoMode) {
+  const GpsSelection sel;
+  EXPECT_EQ(kGpsModeUnset, sel.mode);
+  EXPECT_EQ(0, sel.enabled);
+}
+
+// The picker: Power save offered only where the build runs it, in GpsMode order.
+TEST(GpsPicker, OffersTheModesTheBuildRuns) {
+  EXPECT_EQ(3, gpsPickCount(true));
+  EXPECT_EQ(2, gpsPickCount(false));
+  EXPECT_EQ(GpsMode::Off, gpsPickMode(0));
+  EXPECT_EQ(GpsMode::On, gpsPickMode(1));
+  EXPECT_EQ(GpsMode::PowerSave, gpsPickMode(2));
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_EQ(m, gpsPickMode((int)m)) << "the picker's current index is the mode's value";
+}
+
+// Positive: a pick of a different mode changes the setting.
+TEST(GpsPicker, APickOfAnotherModeChangesIt) {
+  EXPECT_TRUE(gpsPickChanges(GpsMode::PowerSave, 0, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::PowerSave, 1, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::Off, 2, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::On, 0, 2));
+}
+
+// Negative: re-picking the current mode, or anything outside the list, writes nothing.
+// The cursor opens on the current mode, so Enter straight after opening is a no-op.
+TEST(GpsPicker, RePickingTheCurrentModeOrOutsideTheListChangesNothing) {
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_FALSE(gpsPickChanges(m, (int)m, 3)) << gpsModeName(m);
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, -1, 3));
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, 3, 3));
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, 2, 2)) << "Power save is not on the list without the duty cycle";
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -57,7 +57,7 @@ public:
   uint8_t  advert_loc_policy = 0;
   uint8_t  buzzer_quiet = 0;
   uint8_t  vibe_quiet = 0;
-  uint8_t  gps_enabled = 0;      // GPS enabled flag (0=disabled, 1=enabled)
+  uint8_t  gps_enabled = 0;      // GPS enabled flag (0=disabled, 1=enabled)  // gps-writer: declaration default
   uint32_t gps_interval = 0;     // GPS read interval in seconds
   // #1555: HOW GPS runs while it is enabled -- On or Power save. **Not whether it is on;
   // `gps_enabled` above still decides that, with its meaning unchanged, so every existing
@@ -70,7 +70,7 @@ public:
   // Keeping the bool in charge of on/off is deliberate: a writer that only knows the bool
   // (the app's toggle, the CLI, ui-tiny) leaves this byte alone, so toggling GPS off and
   // back on returns the badge to Power save instead of silently costing it the saving.
-  uint8_t  gps_mode = offband::kGpsModeUnset;
+  uint8_t  gps_mode = offband::kGpsModeUnset;   // gps-writer: declaration default
   // The duty cycle, kept separate from gps_interval ON PURPOSE. gps_interval is a
   // reporting cadence (gps_update_interval_sec in the sensor manager); this is how long
   // Power save sleeps between acquisition attempts. Conflating them would make a
@@ -122,12 +122,12 @@ private:
     NodePrefs* _parent;
   protected:
     void structure() override {
-      def("en", _parent->gps_enabled); // boolean
+      def("en", _parent->gps_enabled); // boolean  // gps-writer: prefs.json load at boot
       def("int", _parent->gps_interval);   // interval in seconds
       def("adv_loc", _parent->advert_loc_policy);
       // #1555: additive keys. A file without them leaves the members at their defaults,
       // which both mean "nothing chosen" -- so an upgrade changes nothing.
-      def("mode", _parent->gps_mode);           // offband::GpsMode, 0xFF = unset
+      def("mode", _parent->gps_mode);           // offband::GpsMode, 0xFF = unset  // gps-writer: prefs.json load at boot
       def("ps_int", _parent->gps_ps_interval_s); // Power-save sleep, seconds; 0 = default
     }
   public:

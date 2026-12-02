@@ -26,6 +26,7 @@ static size_t s_buf_bytes = 0;
 static bool s_flush_inflight = false;
 static lv_indev_t* s_indev = nullptr;   // the touch input, once attached
 static void (*s_busy_client)() = nullptr;   // lvglSetBusyClient()
+static bool s_press_caught = false;   // #2430: see lvglPressCaughtInRefresh(); never set on a TFT
 
 #ifdef GUI_PANEL_EINK
 // E-paper (#2009): LVGL draws into the panel's frame buffer, which takes no
@@ -308,6 +309,9 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
     ok = s_touch && s_touch->read(&p);
   }
   (void)taken_ms;
+  // #2430: whether the press now starting was made during a refresh and replayed after
+  // it. It landed on whatever the refresh drew, not on what the finger was aimed at.
+  if (ok && p.pressed && !s_guard.pressed()) s_press_caught = queued;
 #ifdef OFFBAND_GUI_PERF
   const bool press_edge = ok && p.pressed && !s_guard.pressed();
   #ifdef GUI_PANEL_EINK
@@ -357,6 +361,8 @@ bool lvglLastTouch(uint16_t* x, uint16_t* y) {
   *y = uint16_t(s_last.y);
   return true;
 }
+
+bool lvglPressCaughtInRefresh() { return s_press_caught; }
 
 void lvglLoop() {
   ackFlush(&s_disp_drv);

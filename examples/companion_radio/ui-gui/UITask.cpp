@@ -677,7 +677,11 @@ bool UITask::gpsLines(char* fix, size_t fn, char* alt, size_t an) {
   if (!sensors.gpsDetected()) return false;
   snprintf(alt, an, "—");
   if (!gpsEnabled()) {
-    snprintf(fix, fn, "Off");
+    // #2430: from the setting. "Off" is the setting being Off; a Power-save sleep says so.
+    const offband::GpsMode mode = the_mesh.gpsMode();
+    const char* v = gpsShownValue(mode, the_mesh.gpsActivity(), false, the_mesh.guiFixType());
+    if (mode == offband::GpsMode::PowerSave) snprintf(fix, fn, "Power save · %s", v);
+    else snprintf(fix, fn, "%s", v);
     return true;
   }
   LocationProvider* loc = sensors.getLocationProvider();
@@ -794,7 +798,13 @@ void UITask::homeData(HomeData* d) {
   unreadSub(store, cell[2].sub, sizeof cell[2].sub);
 
   const bool gps_on = gpsEnabled();
+#if ENV_INCLUDE_GPS == 1
+  // #2430: the setting first, so a Power-save sleep reads "Asleep", never "Off".
+  snprintf(cell[3].value, sizeof cell[3].value, "%s",
+           gpsShownValue(the_mesh.gpsMode(), the_mesh.gpsActivity(), gps_on, the_mesh.guiFixType()));
+#else
   snprintf(cell[3].value, sizeof cell[3].value, "%s", gpsValue(gps_on, the_mesh.guiFixType()));
+#endif
   uint8_t sats = 0;
   LocationProvider* loc = sensors.getLocationProvider();
   if (gps_on && loc) sats = uint8_t(loc->satellitesCount());
@@ -1168,15 +1178,17 @@ void UITask::prefsChanged() {
   if (_screen == ScreenState::On) static_cast<GuiPanel*>(_display)->setBrightness(litPercent());
 }
 
+bool UITask::pressCaughtInRefresh() { return lvglPressCaughtInRefresh(); }   // #2430
+
 NodeSettings UITask::nodeSettings() {
   NodeSettings s{};
   if (!_prefs) return s;
   snprintf(s.name, sizeof s.name, "%s", _prefs->node_name);
 #if ENV_INCLUDE_GPS == 1
-  s.gps_mode = the_mesh.gpsMode();   // #2361: the stored mode, resolved as the badge reads it
+  s.gps_mode = the_mesh.gpsMode();   // #2361: the stored mode, resolved as the badge reads it  // gps-writer: view model read
   s.gps_power_save = MyMesh::gpsPowerSaveAvailable();
 #else
-  s.gps_mode = _prefs->gps_enabled ? offband::GpsMode::On : offband::GpsMode::Off;
+  s.gps_mode = _prefs->gps_enabled ? offband::GpsMode::On : offband::GpsMode::Off;   // gps-writer: view model read
 #endif
   s.gps_on = s.gps_mode != offband::GpsMode::Off;
   s.gps_secs = _prefs->gps_interval;
@@ -1206,7 +1218,7 @@ void UITask::setNodeSettings(const NodeSettings& s) {
   const offband::GpsPrefsWrite gps_write =
       offband::gpsPrefsWrite(the_mesh.gpsMode(), s.gps_mode, _prefs->gps_interval, s.gps_secs);
 #else
-  _prefs->gps_enabled = s.gps_on ? 1 : 0;
+  _prefs->gps_enabled = s.gps_on ? 1 : 0;   // gps-writer: a build with no GPS, so no guard
 #endif
   _prefs->gps_interval = s.gps_secs;
   if (_sensors && !s.gps_on && latOk(s.lat_e6) && lonOk(s.lon_e6)) {   // with GPS on, the fix wins
@@ -1225,7 +1237,7 @@ void UITask::setNodeSettings(const NodeSettings& s) {
   // #2361: a new mode through setGpsMode(), as the badge does: it writes gps_enabled and
   // the mode byte together (Off keeps the byte, so Off then On returns to Power save),
   // saves, and applies. A new interval alone just applies.
-  if (gps_write == offband::GpsPrefsWrite::Mode) the_mesh.setGpsMode(s.gps_mode);
+  if (gps_write == offband::GpsPrefsWrite::Mode) the_mesh.setGpsMode(s.gps_mode, "Settings > Node > GPS picker");
   else if (gps_write == offband::GpsPrefsWrite::Interval) the_mesh.applyGpsPrefs();
 #endif
   _prefs_dirty = true;
@@ -1290,7 +1302,7 @@ BootFacts UITask::bootFacts() {
 #endif
 #if ENV_INCLUDE_GPS == 1
   f.gps_built = true;
-  f.gps_on = gpsEnabled();
+  f.gps_on = the_mesh.gpsMode() != offband::GpsMode::Off;   // #2430: the setting, not the receiver
   f.gps_seen = sensors.gpsDetected();
 #endif
   f.contacts = uint16_t(the_mesh.getNumContacts());

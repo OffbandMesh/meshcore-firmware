@@ -169,6 +169,9 @@ public:
   virtual void setScreenOffSecs(uint16_t secs) = 0;
   virtual bool buzzerOn() = 0;            // Alert with: Buzzer, or Silent
   virtual void setBuzzerOn(bool on) = 0;
+  // #2430: the press now acting was made during an e-paper refresh and replayed after
+  // it, onto whatever the refresh drew. The GPS picker ignores such a press.
+  virtual bool pressCaughtInRefresh() { return false; }
   // Node, Privacy, Contacts (G4): applied at once, saved on leaving the page.
   virtual offband::gui::NodeSettings nodeSettings() = 0;
   virtual void setNodeSettings(const offband::gui::NodeSettings& s) = 0;

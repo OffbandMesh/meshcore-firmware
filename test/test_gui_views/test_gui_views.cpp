@@ -152,6 +152,33 @@ TEST(Home, GpsCell) {
   EXPECT_STREQ(b, "0 sats");
 }
 
+// #2430: the GPS value comes from the setting first. On 2026-12-01 the device showed
+// "Off" for a Power-save setting whose receiver was asleep between attempts.
+TEST(Home, GpsShownValueNeverSaysOffForPowerSave) {
+  using offband::GpsActivity;
+  using offband::GpsMode;
+  for (GpsActivity a : {GpsActivity::Searching, GpsActivity::Sleeping, GpsActivity::BackedOff}) {
+    EXPECT_STRNE(gpsShownValue(GpsMode::PowerSave, a, false, FixType::None), "Off");
+    EXPECT_STRNE(gpsShownValue(GpsMode::PowerSave, a, false, FixType::Fix3D), "Off");
+  }
+  EXPECT_STREQ(gpsShownValue(GpsMode::PowerSave, GpsActivity::Sleeping, false, FixType::None), "Asleep");
+  EXPECT_STREQ(gpsShownValue(GpsMode::PowerSave, GpsActivity::BackedOff, false, FixType::None), "No sky");
+  // Searching or with a fix, the receiver is on and the fix is what to show.
+  EXPECT_STREQ(gpsShownValue(GpsMode::PowerSave, GpsActivity::Searching, true, FixType::None), "No fix");
+  EXPECT_STREQ(gpsShownValue(GpsMode::PowerSave, GpsActivity::Searching, true, FixType::Fix3D), "3D");
+}
+
+TEST(Home, GpsShownValueSaysOffOnlyForTheOffSetting) {
+  using offband::GpsActivity;
+  using offband::GpsMode;
+  EXPECT_STREQ(gpsShownValue(GpsMode::Off, GpsActivity::Off, false, FixType::None), "Off");
+  EXPECT_STREQ(gpsShownValue(GpsMode::Off, GpsActivity::Off, true, FixType::Fix3D), "Off")
+      << "the setting is Off even if the receiver has not caught up yet";
+  EXPECT_STREQ(gpsShownValue(GpsMode::On, GpsActivity::On, true, FixType::Fix2D), "2D");
+  EXPECT_STRNE(gpsShownValue(GpsMode::On, GpsActivity::On, false, FixType::None), "Off")
+      << "On with the receiver unpowered is a fault, not the setting being Off";
+}
+
 TEST(Home, Uptime) {
   char b[24];
   formatUptime(0, b, sizeof b);
