@@ -1,0 +1,10 @@
+schema_version: 1
+issue: 2432
+impact: none
+reason: >-
+  Nothing a user sees, sets or sends changes. This only reserves protocol numbers
+  in the registry (OffbandConfigProtocol.h) for single-key DM introductions,
+  Feature #2327: advert tag 0x09 and 0xC5 sub-codes 0x1E-0x22. No firmware emits,
+  reads or answers them yet, and the advert does not carry the new tag. The user
+  documentation for introductions belongs to the Epics that implement them
+  (#2330, #2331, with the user guide in Epic #2332).
