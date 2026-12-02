@@ -797,9 +797,11 @@ partition_fit::Layout runningLayout() {
 const char* const kOldTableText =
     "old partition table: a USB flash is needed, which erases this node's identity and contacts";
 
+// #2434: mesh_console_line, not mesh_log_line. Capture is off by default, and
+// mesh_log_line writes only into capture, so this warning reached nobody.
 void logOldTable() {
   const partition_fit::Layout r = runningLayout();
-  mesh_log_line(MLOG_BOOT, "[partition] %s (app %luK, spiffs %luK at 0x%06lx; build expects offband_4MB)\n",
+  mesh_console_line(MLOG_BOOT, "[partition] %s (app %luK, spiffs %luK at 0x%06lx; build expects offband_4MB)\n",
                 kOldTableText, (unsigned long)(r.app_size / 1024), (unsigned long)(r.spiffs_size / 1024),
                 (unsigned long)r.spiffs_offset);
 }
@@ -825,7 +827,7 @@ void ESP32Board::armOldTableWatch() {
   if (!partition_fit::isOldTable(runningLayout(), partition_fit::expectedLayout())) return;
   logOldTable();   // once now, for a console that's already open
   if (xTaskCreate(oldTableTask, "oldtbl", 4096, nullptr, tskIDLE_PRIORITY + 1, nullptr) != pdPASS) {
-    mesh_log_line(MLOG_BOOT, "[partition] could not start the old-table reminder task\n");
+    mesh_console_line(MLOG_BOOT, "[partition] could not start the old-table reminder task\n");
   }
 }
 

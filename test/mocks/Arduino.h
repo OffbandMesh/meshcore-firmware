@@ -74,9 +74,11 @@ public:
     return size;
   }
   void begin(unsigned long) {}
-  // MeshLog throttles its console mirror on this; a large constant means
-  // "never backpressure", which is what a discarding sink should report.
-  int availableForWrite() override { return 1024; }
+  // MeshLog throttles its console mirror on this; a large value means "never
+  // backpressure", which is what a discarding sink should report. A test sets
+  // write_room low to stand for a full TX buffer (#2434), and must restore it.
+  int write_room = 1024;
+  int availableForWrite() override { return write_room; }
   void flush() override {}
   operator bool() const { return true; }
 };
