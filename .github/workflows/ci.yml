@@ -189,6 +189,17 @@ jobs:
       - name: The package store is tagged with the pioarduino version every env pins
         run: python scripts/check_pio_store_tag.py
 
+      # #1649. The root build_flags block is the shipped frequency and modulation
+      # for nearly every env. #1481 moved it to the US preset and shipped with no
+      # test, so reverting it left CI green. Guards the three flags, that LORA_CR
+      # stays out of root so the per-role fallbacks apply, and which variants may
+      # pin their own frequency. Both steps BLOCK.
+      - name: Root radio preset guard self-test
+        run: python scripts/test_check_root_radio_preset.py
+
+      - name: The root radio preset is the US standard and only allowlisted variants override it
+        run: python scripts/check_root_radio_preset.py
+
       # #2274. Every PlatformIO install names one exact version, so a PlatformIO
       # release can't change every build without a commit here. Both steps BLOCK.
       - name: PlatformIO pin guard self-test
