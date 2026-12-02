@@ -4482,11 +4482,17 @@ void MyMesh::handleCmdFrame(size_t len) {
       // discovered contacts, a scanned card. A full table gives up its oldest
       // non-favourite rather than refusing the operator, and an eviction is reported
       // to the client as PUSH_CODE_CONTACT_DELETED by onContactOverwrite().
-      if (addContact(contact, offband::contacts::AddIntent::Operator)) {
+      // #2327 B4 (owner ruling 2026-12-02): adding a held introduction's sender is the
+      // accept, and on a full table it gives up the oldest non-favourite REPEATER, never
+      // a chat contact, which may have a DM ACK in flight (#1492).
+      const offband::contacts::AddIntent intent =
+          _held_intros.countFrom(pub_key) > 0 ? offband::contacts::AddIntent::Introduction
+                                              : offband::contacts::AddIntent::Operator;
+      if (addContact(contact, intent)) {
         dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
         writeOKFrame();
-        // #2330: adding a held introduction's sender is the user's accept. Deliver what
-        // was held and send the ordinary ACK. A full table refuses above, and the hold stays.
+        // #2330: deliver what was held and send the ordinary ACK. A full table with no
+        // repeater to give up refuses above, and the hold stays until it expires.
         const ContactInfo* added = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
         if (added) releaseHeldIntros(*added);
       } else {
