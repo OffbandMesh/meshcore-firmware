@@ -166,6 +166,20 @@ TEST(IntroDm, AReceiptForAnotherMessageDoesNotMatch) {
   EXPECT_EQ(classify(revokedAck(0x1111u), 0x2222u), Receipt::None);
 }
 
+TEST(IntroDm, MatchAckNamesEachReplyToItsOwnMessage) {
+  const uint32_t ack = 0xDEADBEEFu;
+  EXPECT_EQ(matchAck(ack, ack), AckMatch::Delivered);
+  EXPECT_EQ(matchAck(heldAck(ack), ack), AckMatch::Held);
+  EXPECT_EQ(matchAck(revokedAck(ack), ack), AckMatch::Revoked);
+}
+
+TEST(IntroDm, MatchAckIgnoresOtherMessagesAndEmptySlots) {
+  EXPECT_EQ(matchAck(0x1111u, 0x2222u), AckMatch::None);
+  EXPECT_EQ(matchAck(heldAck(0x1111u), 0x2222u), AckMatch::None);
+  EXPECT_EQ(matchAck(0u, 0u), AckMatch::None) << "a free slot (ack 0) must never match";
+  EXPECT_EQ(matchAck(kHeldMask, 0u), AckMatch::None) << "heldAck(0) must not match a free slot";
+}
+
 TEST(IntroDm, ProvenSetRemembersAndRingsOverTheOldest) {
   ProvenSet<2> p;
   uint8_t a[PUB_KEY_SIZE] = {1}, b[PUB_KEY_SIZE] = {2}, c[PUB_KEY_SIZE] = {3};
