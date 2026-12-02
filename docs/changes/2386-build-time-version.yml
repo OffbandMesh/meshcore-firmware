@@ -1,0 +1,36 @@
+schema_version: 1
+issue: 2386
+impact: none
+reason: >-
+  No user-facing surface changes its format, because the format this makes
+  universal is the one already documented and already shipping. Since #1391 the
+  serial `ver` and `version` commands and the companion device-info field the
+  client shows in its Firmware row have all reported the Offband-first
+  "<offband>-<meshcore>" string, e.g. 1.7.1-1.17.0. This change moves the
+  composition from a runtime helper into the build, which means the surfaces that
+  never called that helper stop disagreeing with the three that did. A user
+  reading the client, the CLI or the splash sees exactly what they saw before.
+  Nothing is added for a guide to describe: no setting, no command, no menu, no
+  frame field. FIRMWARE_VER_CODE, which is what the stock client actually gates
+  features on, is untouched at 22, so stock-client interoperability is unchanged
+  by construction rather than by care.
+  Worth stating plainly rather than leaving out, because it is the one visible
+  difference: an operator reading CoreScope or Home Assistant WILL see a
+  different value for an Offband observer or repeater. It goes from
+  "v1.17.0-<sha>" -- MeshCore's release number, which made every Offband node
+  indistinguishable from stock (#1311) -- to "1.7.1-1.17.0". That is a
+  correction toward what the device already reports everywhere else, on a
+  third-party dashboard rather than in an Offband guide, so there is no Offband
+  document that becomes wrong. If anything, the two generic mentions of
+  "firmware version" in docs/user (install-update.md asking a reporter to record
+  it, index.md asking them to include it when seeking help) become easier to
+  follow, since the value is now the same wherever they read it.
+  VERSIONING.md gains a "How the version is produced" section covering the two
+  macros, who uses which, and the invariants. That is internal delivery
+  documentation, not docs/user, and is where this belongs: the audience is
+  whoever next adds a surface that reports a version, and the point of the
+  section is that they no longer have to know to call anything.
+  The identity half of this problem -- that client_version duplicates the
+  firmware version and names neither Offband nor the role -- is #2385 and
+  carries its own record when it lands. That one does change what an operator
+  reads, so it is deliberately not folded in here.
