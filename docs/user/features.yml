@@ -15,8 +15,14 @@ features:
         contains: ['first install', 'update', 'device identity + config']
       - path: src/helpers/ui/OffbandSplash.cpp
         contains: ['const bool color = (art != nullptr);', 'on MeshCore %.*s', 'const char* last = info.role_line ? info.role_line : info.build_date;']
+      # #2386: the splash's attribution field now takes MESHCORE_VERSION, the
+      # MeshCore base alone, rather than FIRMWARE_VERSION, which since that
+      # change is the composed Offband-first string. Line 125 of the guide --
+      # "on MeshCore <version>" -- renders identically; this pin is better
+      # evidence for that claim than the old one, because it names the macro, so
+      # feeding the composed version here again would break it and force a review.
       - path: examples/companion_radio/ui-new/UITask.cpp
-        contains: ['#define BOOT_SCREEN_MILLIS   3000', 'offband::SplashInfo si( nullptr, FIRMWARE_VERSION, FIRMWARE_BUILD_DATE );']
+        contains: ['#define BOOT_SCREEN_MILLIS   3000', 'offband::SplashInfo si( nullptr, MESHCORE_VERSION, FIRMWARE_BUILD_DATE );']
       - path: examples/simple_repeater/UITask.cpp
         contains: ['#define BOOT_SCREEN_MILLIS   4000', '"< Repeater >"']
       - path: variants/heltec_v4/platformio.ini
