@@ -38,6 +38,18 @@ int Mesh::searchChannelsByHash(const uint8_t* hash, GroupChannel channels[], int
   return 0;  // not found
 }
 
+void Mesh::onAnonDataRecv(Packet* packet, const uint8_t* secret, const Identity& sender, uint8_t* data, size_t len) {
+  // #2329 A5: reached only by a role with no ANON_REQ handler of its own. The packet
+  // passed its MAC check and decrypted, so this is a real message being thrown away.
+  // Count it, and say what it was: byte 4 is the request sub-type every handler reads.
+  // One debug line per packet, nothing louder, so a busy mesh can't flood the log.
+  n_anon_discarded++;
+  MESH_DEBUG_PRINTLN("%s anon req discarded, no handler: sub=%02X len=%u from=%02X%02X (anon_discarded=%lu)",
+                     getLogDateTime(), (uint32_t)(len > 4 ? data[4] : 0xFF), (uint32_t)len,
+                     (uint32_t)sender.pub_key[0], (uint32_t)sender.pub_key[1],
+                     (unsigned long)n_anon_discarded);
+}
+
 DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
   if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TRACE) {
     if (pkt->path_len < MAX_PATH_SIZE) {
