@@ -155,6 +155,56 @@ TEST(IntroHold, ReleaseOfAnUnknownSenderDeliversNothing) {
   EXPECT_EQ(q.count(), 1u);
 }
 
+// A client that connects after a hold is offered each held sender once, not once per message.
+TEST(IntroHold, ForEachSenderVisitsEachDistinctSenderOnce) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(keyOf(1).b, dec(2, "b"), 2, nullptr, 0, 0, 1);
+  q.hold(keyOf(2).b, dec(1, "c"), 3, nullptr, 0, 0, 1);
+  std::vector<uint8_t> seen;
+  EXPECT_EQ(q.forEachSender([&](const uint8_t* k) { seen.push_back(k[0]); }), 2u);
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_EQ(seen[0], keyOf(1).b[0]);
+  EXPECT_EQ(seen[1], keyOf(2).b[0]);
+}
+
+TEST(IntroHold, ForEachSenderOnAnEmptyQueueVisitsNothing) {
+  HeldIntros<4, 2> q;
+  EXPECT_EQ(q.forEachSender([](const uint8_t*) { FAIL(); }), 0u);
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.release(keyOf(1).b, [](const HeldIntro&) {});
+  EXPECT_EQ(q.forEachSender([](const uint8_t*) { FAIL(); }), 0u) << "a released sender is not offered";
+}
+
+// The hold clock must not fall back to zero when the 32-bit millisecond counter wraps.
+TEST(UptimeSecs, CountsOnAcrossTheMillisWrap) {
+  UptimeSecs c;
+  const uint32_t before = 0xFFFFFFFFu - 1500u;   // 1.5 s before the wrap
+  const uint32_t start = c.update(before);
+  const uint32_t after = c.update(2500u);         // 4.0 s later, after the wrap
+  EXPECT_EQ(after - start, 4u);
+  EXPECT_GT(after, start) << "a wrapped clock must not read as time going backwards";
+}
+
+TEST(UptimeSecs, KeepsTheSubSecondRemainder) {
+  UptimeSecs c;
+  EXPECT_EQ(c.update(0), 0u);
+  EXPECT_EQ(c.update(600), 0u);
+  EXPECT_EQ(c.update(1200), 1u) << "600 + 600 ms is a whole second";
+  EXPECT_EQ(c.update(1200), 1u) << "no time, no change";
+}
+
+TEST(UptimeSecs, ExpiryAcrossTheWrapFiresOnTime) {
+  HeldIntros<4, 2> q;
+  UptimeSecs c;
+  const uint32_t t0 = 0xFFFFFFFFu - 10000u;       // held 10 s before the wrap
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, c.update(t0));
+  size_t revoked = 0;
+  EXPECT_EQ(q.expire(c.update(t0 + 15000u), 20, [&](const HeldIntro&) { revoked++; }), 0u);
+  EXPECT_EQ(q.expire(c.update(t0 + 25000u), 20, [&](const HeldIntro&) { revoked++; }), 1u);
+  EXPECT_EQ(revoked, 1u);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

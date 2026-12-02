@@ -665,6 +665,7 @@ private:
   // a reboot loses them, and the sender's own 24 h timer ends its "awaiting acceptance".
   offband::intro_dm::HeldIntros<> _held_intros;
   unsigned long _next_intro_expiry_check = 0;
+  offband::intro_dm::UptimeSecs _intro_clock;   // wrap-safe hold timing (IntroHold.h)
   // The sender-side opt-in (0xC5 0x1F signal). Per connection: reset on every CMD_APP_START,
   // so a stock client after an Offband one is never sent 0xC5 0x20/0x21.
   bool _intro_signal = false;
