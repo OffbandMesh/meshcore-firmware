@@ -113,5 +113,39 @@ inline size_t ackInput(uint8_t* out, size_t out_cap, const Decoded& d) {
   return 5 + d.text_len;
 }
 
+// ---- Receipts (#2327 B6/C3, option (b)) -------------------------------------------
+//
+// The recipient answers an introduction over the air with ordinary path-return ACKs
+// whose 4-byte value is the message's expected ACK XORed with one of these masks:
+//
+//   held     ack ^ kHeldMask      the recipient queued it, awaiting acceptance
+//   revoked  ack ^ kRevokedMask   followed by one reason byte (RevokeReason, IntroHold.h)
+//   delivered: the plain ack, unmasked, sent when the user accepts
+//
+// A stock sender finds no match for a masked value in its expected-ACK table and ignores
+// it, exactly as for any ACK that isn't its own. The masks are distinct and non-zero, so
+// none of the three values can equal another for the same ack. A masked value can match
+// an unrelated pending ACK only by a 32-bit coincidence.
+//
+// The reason byte travels in the path return's extra, after the 4 ack bytes. It is read
+// where extra_len is known (onContactPathRecv), never inside processAck(), which takes a
+// bare pointer and is also fed a 4-byte stack value by the plain-ACK path.
+constexpr uint32_t kHeldMask = 0x48454C44u;      // "HELD"
+constexpr uint32_t kRevokedMask = 0x52564B44u;   // "RVKD"
+static_assert(kHeldMask != 0 && kRevokedMask != 0 && kHeldMask != kRevokedMask,
+              "receipt masks must be distinct and non-zero");
+
+inline uint32_t heldAck(uint32_t ack) { return ack ^ kHeldMask; }
+inline uint32_t revokedAck(uint32_t ack) { return ack ^ kRevokedMask; }
+
+enum class Receipt : uint8_t { None, Held, Revoked };
+
+// Classify an incoming ACK value against one expected ack.
+inline Receipt classify(uint32_t incoming, uint32_t expected) {
+  if (incoming == heldAck(expected)) return Receipt::Held;
+  if (incoming == revokedAck(expected)) return Receipt::Revoked;
+  return Receipt::None;
+}
+
 }  // namespace intro_dm
 }  // namespace offband
