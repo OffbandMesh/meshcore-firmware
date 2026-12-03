@@ -1250,8 +1250,14 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
   }
 
   const uint32_t now = _intro_clock.update((uint32_t)_ms->getMillis());   // uptime seconds; see loop()
-  switch (_held_intros.hold(sender.pub_key, d, ack, packet->path, in_path_len, pathBytes(in_path_len), now)) {
-    case HoldResult::Held: {
+  HeldIntro replaced;
+  const HoldResult held =
+      _held_intros.hold(sender.pub_key, d, ack, packet->path, in_path_len, pathBytes(in_path_len), now, &replaced);
+  // A full queue made room by replacing its oldest: that sender is told it was not accepted.
+  if (held == HoldResult::HeldReplaced) revokeHeld(replaced, RevokeReason::Full);
+  switch (held) {
+    case HoldResult::Held:
+    case HoldResult::HeldReplaced: {
       ContactInfo ci;
       introContactFor(ci, sender.pub_key);
       if (_serial->isConnected()) writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
