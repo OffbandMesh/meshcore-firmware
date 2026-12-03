@@ -79,14 +79,64 @@ TEST(IntroHold, PerSenderCapRefusesTheThird) {
   EXPECT_EQ(q.countFrom(a.b), 2u);
 }
 
-TEST(IntroHold, FullQueueRefusesTheNewestAndNeverEvicts) {
+TEST(IntroHold, FullQueueWithNobodyToTellRefusesTheNewest) {
   HeldIntros<2, 1> q;
   Key a = keyOf(1), b = keyOf(40), c = keyOf(80);
   q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
   q.hold(b.b, dec(1, "b"), 2, nullptr, 0, 0, 1);
-  EXPECT_EQ(q.hold(c.b, dec(1, "c"), 3, nullptr, 0, 0, 1), HoldResult::RefusedFull);
-  EXPECT_EQ(q.countFrom(a.b), 1u) << "the oldest is not evicted";
+  EXPECT_EQ(q.hold(c.b, dec(1, "c"), 3, nullptr, 0, 0, 1), HoldResult::RefusedFull)
+      << "without an out-parameter a replaced sender could never be told, so nothing is replaced";
+  EXPECT_EQ(q.countFrom(a.b), 1u);
   EXPECT_EQ(q.countFrom(b.b), 1u);
+}
+
+TEST(IntroHold, FullQueueReplacesTheOldestArrivalAndHandsItBack) {
+  HeldIntros<3, 2> q;
+  Key a = keyOf(1), b = keyOf(40), c = keyOf(80), d = keyOf(120);
+  q.hold(b.b, dec(9, "b"), 2, nullptr, 0, 0, 20);
+  q.hold(a.b, dec(1, "a"), 1, kPath, 2, 2, 10);   // arrived first, so the oldest
+  q.hold(c.b, dec(5, "c"), 3, nullptr, 0, 0, 30);
+  HeldIntro out;
+  EXPECT_EQ(q.hold(d.b, dec(1, "d"), 4, nullptr, 0, 0, 40, &out), HoldResult::HeldReplaced);
+  EXPECT_EQ(out.ack, 1u) << "the oldest by arrival, not by sender timestamp";
+  EXPECT_EQ(out.path_len, 2) << "the replaced entry keeps its path so its revoke can be sent";
+  EXPECT_EQ(q.countFrom(a.b), 0u);
+  EXPECT_EQ(q.countFrom(d.b), 1u);
+  EXPECT_EQ(q.count(), 3u);
+}
+
+TEST(IntroHold, ReplacingNeverHappensWhileThereIsRoom) {
+  HeldIntros<3, 2> q;
+  HeldIntro out;
+  out.ack = 0xDEADBEEFu;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1, &out);
+  EXPECT_EQ(q.hold(keyOf(40).b, dec(1, "b"), 2, nullptr, 0, 0, 2, &out), HoldResult::Held);
+  EXPECT_EQ(out.ack, 0xDEADBEEFu) << "the out-parameter is untouched when nothing is replaced";
+}
+
+TEST(IntroHold, PerSenderCapStillRefusesInAFullQueue) {
+  HeldIntros<2, 1> q;
+  Key a = keyOf(1), b = keyOf(40);
+  q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(b.b, dec(1, "b"), 2, nullptr, 0, 0, 2);
+  HeldIntro out;
+  EXPECT_EQ(q.hold(b.b, dec(2, "b2"), 3, nullptr, 0, 0, 3, &out), HoldResult::RefusedFull)
+      << "a sender at the cap can't push someone else out";
+  EXPECT_EQ(q.countFrom(a.b), 1u);
+}
+
+TEST(IntroHold, AConferenceOfStrangersIsNeverTurnedAway) {
+  HeldIntros<32, 2> q;
+  int replaced = 0;
+  for (int i = 0; i < 200; i++) {
+    HeldIntro out;
+    const HoldResult r = q.hold(keyOf((uint8_t)i).b, dec(1, "hi"), (uint32_t)(i + 1), nullptr, 0, 0,
+                                (uint32_t)i, &out);
+    ASSERT_TRUE(r == HoldResult::Held || r == HoldResult::HeldReplaced) << "stranger " << i;
+    if (r == HoldResult::HeldReplaced) { EXPECT_EQ(out.ack, (uint32_t)(replaced + 1)); replaced++; }
+  }
+  EXPECT_EQ(q.count(), 32u);
+  EXPECT_EQ(replaced, 200 - 32);
 }
 
 TEST(IntroHold, OlderTimestampFromTheSameSenderIsAReplay) {
