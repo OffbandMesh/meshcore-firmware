@@ -62,7 +62,13 @@ updates:
       # Dependabot cannot produce -- it offers a fixed prefix and an optional
       # scope, with no way to reference an issue. `chore(deps):` is the closest
       # honest approximation; an automated bump has no issue to cite anyway.
-      prefix: "chore(deps)"
+      #
+      # The prefix is `chore`, NOT `chore(deps)`: `include: scope` makes
+      # Dependabot append the scope itself -- `(deps)` for a runtime dependency,
+      # `(deps-dev)` for a development one. A prefix that already carries the
+      # scope emits it twice. That is what shipped in #2453 and produced
+      # `chore(deps)(deps): bump ...` on the first three bump PRs (#2467).
+      prefix: "chore"
       include: scope
     labels:
       - "type:chore"
@@ -97,8 +103,11 @@ updates:
           - minor
           - patch
     commit-message:
-      prefix: "chore(deps)"
-      prefix-development: "chore(deps-dev)"
+      # Same shape as the github-actions entry above, for the same reason:
+      # `include: scope` appends `(deps)` or `(deps-dev)`, so the prefix must
+      # not contain it. `prefix-development` is redundant once the scope is
+      # appended -- Dependabot derives `deps-dev` from the dependency itself.
+      prefix: "chore"
       include: scope
     labels:
       - "type:chore"
