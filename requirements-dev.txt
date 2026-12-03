@@ -5,4 +5,4 @@
 # pytest is imported by scripts/test_pio_flash_bootloader_discovery.py and
 # scripts/test_pio_flash_device_match.py only. Every other scripts/test_*.py is a
 # plain script that runs under `python`, which is why CI invokes them directly.
-pytest==9.0.2
+pytest==9.0.3
