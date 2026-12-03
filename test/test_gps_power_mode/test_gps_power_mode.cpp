@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include <helpers/GpsPowerMode.h>
@@ -783,6 +785,60 @@ TEST(GpsPicker, RePickingTheCurrentModeOrOutsideTheListChangesNothing) {
   EXPECT_FALSE(gpsPickChanges(GpsMode::On, -1, 3));
   EXPECT_FALSE(gpsPickChanges(GpsMode::On, 3, 3));
   EXPECT_FALSE(gpsPickChanges(GpsMode::On, 2, 2)) << "Power save is not on the list without the duty cycle";
+}
+
+// ---- #2430: what the text UIs say for a powered-off receiver --------------------------
+
+static std::string dark(GpsMode m, GpsActivity a, uint32_t wait_s) {
+  char buf[16];
+  formatGpsDark(m, a, wait_s, buf, sizeof buf);
+  return buf;
+}
+
+static std::string wait(uint32_t s) {
+  char buf[8];
+  formatGpsWait(s, buf, sizeof buf);
+  return buf;
+}
+
+// Positive: the wait reads short and rounds up, so it only ever counts down.
+TEST(GpsDarkText, TheWaitIsShortAndRoundsUp) {
+  EXPECT_EQ("now", wait(0));
+  EXPECT_EQ("40s", wait(40));
+  EXPECT_EQ("2m", wait(70));
+  EXPECT_EQ("42m", wait(42 * 60));
+  EXPECT_EQ("1h", wait(3600));
+  EXPECT_EQ("4h", wait(3 * 3600 + 1));
+}
+
+// Positive: each setting says what it is.
+TEST(GpsDarkText, EachSettingSaysWhatItIs) {
+  EXPECT_EQ("off", dark(GpsMode::Off, GpsActivity::Off, 0));
+  EXPECT_EQ("save 42m", dark(GpsMode::PowerSave, GpsActivity::Sleeping, 42 * 60));
+  EXPECT_EQ("save 4h", dark(GpsMode::PowerSave, GpsActivity::BackedOff, 4 * 3600));
+  EXPECT_EQ("save", dark(GpsMode::PowerSave, GpsActivity::Searching, 0));
+  EXPECT_EQ("no power", dark(GpsMode::On, GpsActivity::On, 0));
+}
+
+// Negative, the incident: no Power save or On state ever reads "off". Only the Off
+// setting does.
+TEST(GpsDarkText, OnlyTheOffSettingReadsOff) {
+  for (GpsMode m : {GpsMode::On, GpsMode::PowerSave})
+    for (GpsActivity a : {GpsActivity::Off, GpsActivity::On, GpsActivity::Searching,
+                          GpsActivity::Sleeping, GpsActivity::BackedOff})
+      for (uint32_t w : {0u, 59u, 3600u, 28800u})
+        EXPECT_EQ(std::string::npos, dark(m, a, w).find("off")) << gpsModeName(m);
+}
+
+// Negative: a short buffer is cut, never overrun, and an empty one is left alone.
+TEST(GpsDarkText, AShortBufferIsCutNotOverrun) {
+  char buf[5];
+  memset(buf, 'x', sizeof buf);
+  formatGpsDark(GpsMode::PowerSave, GpsActivity::BackedOff, 4 * 3600, buf, sizeof buf);
+  EXPECT_STREQ("save", buf);
+  char none[1] = {'x'};
+  formatGpsDark(GpsMode::Off, GpsActivity::Off, 0, none, 0);
+  EXPECT_EQ('x', none[0]);
 }
 
 int main(int argc, char** argv) {

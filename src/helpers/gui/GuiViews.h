@@ -88,6 +88,11 @@ const char* gpsValue(bool present, FixType fix);                        // "3D",
 // Power-save receiver held off between attempts is "Asleep", or "No sky" once attempts
 // keep failing. Reading the receiver alone showed "Off" for a setting that was Power save.
 const char* gpsShownValue(offband::GpsMode mode, offband::GpsActivity act, bool receiver_on, FixType fix);
+// #2430: Settings › Sensors › GPS › "Next try", the value while Power save waits for its
+// next attempt: "in 42m", "in 4h", or "now" when it is due. Empty (no row) when nothing is
+// waiting. The home tile keeps one word ("Asleep" / "No sky"); this is where the time goes
+// (owner, 2026-12-03). "Next try in 42m" is the badge GPS screen's wording.
+void gpsNextTry(offband::GpsActivity act, uint32_t wait_s, char* out, size_t n);
 void gpsSub(uint8_t sats, bool clock_synced, char* out, size_t n);      // "9 sats · clock synced"
 void formatUptime(uint32_t secs, char* out, size_t n);                  // "42m", "5h 12m", "3d 4h"
 void batterySub(uint16_t millivolts, uint32_t uptime_secs, char* out, size_t n);  // "4.02 V · 3d 4h up"

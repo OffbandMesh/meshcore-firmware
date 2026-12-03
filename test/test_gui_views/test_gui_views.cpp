@@ -179,6 +179,32 @@ TEST(Home, GpsShownValueSaysOffOnlyForTheOffSetting) {
       << "On with the receiver unpowered is a fault, not the setting being Off";
 }
 
+// #2430: Settings › Sensors › GPS › "Next try" (owner, 2026-12-03: the time goes in
+// Settings, the home tile keeps one word).
+TEST(Home, GpsNextTryWhilePowerSaveWaits) {
+  using offband::GpsActivity;
+  char b[16];
+  gpsNextTry(GpsActivity::Sleeping, 42 * 60, b, sizeof b);
+  EXPECT_STREQ(b, "in 42m");
+  gpsNextTry(GpsActivity::BackedOff, 4 * 3600, b, sizeof b);
+  EXPECT_STREQ(b, "in 4h");
+  gpsNextTry(GpsActivity::Sleeping, 70, b, sizeof b);
+  EXPECT_STREQ(b, "in 2m") << "rounds up, so it only ever counts down";
+  gpsNextTry(GpsActivity::Sleeping, 0, b, sizeof b);
+  EXPECT_STREQ(b, "now");
+}
+
+// Negative: no row when nothing is waiting, whatever the remaining time says.
+TEST(Home, GpsNextTryEmptyWhenNothingWaits) {
+  using offband::GpsActivity;
+  char b[16];
+  for (GpsActivity a : {GpsActivity::Off, GpsActivity::On, GpsActivity::Searching}) {
+    memset(b, 'x', sizeof b);
+    gpsNextTry(a, 600, b, sizeof b);
+    EXPECT_STREQ(b, "");
+  }
+}
+
 TEST(Home, Uptime) {
   char b[24];
   formatUptime(0, b, sizeof b);

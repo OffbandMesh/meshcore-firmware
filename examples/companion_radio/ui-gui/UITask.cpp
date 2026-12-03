@@ -671,8 +671,10 @@ const char* UITask::sensorName(uint8_t channel) {
 }
 
 // The GPS section: whether it has a fix and with how many satellites, and
-// the fix's altitude. Never the position (Node › Position shows that).
-bool UITask::gpsLines(char* fix, size_t fn, char* alt, size_t an) {
+// the fix's altitude. Never the position (Node › Position shows that). `next` is when
+// Power save tries again, empty when nothing is waiting.
+bool UITask::gpsLines(char* fix, size_t fn, char* alt, size_t an, char* next, size_t nn) {
+  if (nn > 0) next[0] = '\0';
 #if ENV_INCLUDE_GPS == 1
   if (!sensors.gpsDetected()) return false;
   snprintf(alt, an, "—");
@@ -680,8 +682,13 @@ bool UITask::gpsLines(char* fix, size_t fn, char* alt, size_t an) {
     // #2430: from the setting. "Off" is the setting being Off; a Power-save sleep says so.
     const offband::GpsMode mode = the_mesh.gpsMode();
     const char* v = gpsShownValue(mode, the_mesh.gpsActivity(), false, the_mesh.guiFixType());
-    if (mode == offband::GpsMode::PowerSave) snprintf(fix, fn, "Power save · %s", v);
-    else snprintf(fix, fn, "%s", v);
+    if (mode == offband::GpsMode::PowerSave) {
+      snprintf(fix, fn, "Power save · %s", v);
+      // When it tries next: here, not on the home tile (owner, 2026-12-03).
+      gpsNextTry(the_mesh.gpsActivity(), the_mesh.gpsWaitRemainingS(), next, nn);
+    } else {
+      snprintf(fix, fn, "%s", v);
+    }
     return true;
   }
   LocationProvider* loc = sensors.getLocationProvider();
@@ -691,7 +698,7 @@ bool UITask::gpsLines(char* fix, size_t fn, char* alt, size_t an) {
   if (mm != 0) snprintf(alt, an, "%ld m", mm / 1000);
   return true;
 #else
-  (void)fix; (void)fn; (void)alt; (void)an;
+  (void)fix; (void)fn; (void)alt; (void)an; (void)next;
   return false;
 #endif
 }

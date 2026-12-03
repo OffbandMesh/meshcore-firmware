@@ -28,7 +28,9 @@
 // indoors quietly stops trying. Any successful fix resets it, so walking outside brings
 // GPS straight back with no reboot and no visit to Settings.
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 namespace offband {
 
@@ -481,6 +483,45 @@ inline const char* gpsModeName(GpsMode m) {
     case GpsMode::PowerSave: return "Power save";
   }
   return "?";
+}
+
+// #1557, moved here by #2430 so every UI shares it: a wait in the fewest characters that
+// still reads as one ("now", "40s", "42m", "4h").
+//
+// Rounds UP, deliberately: a row that says "1m" when 70 s remain, then still says "1m"
+// ten seconds later, reads as stuck. Rounding up means the number only ever decreases.
+inline void formatGpsWait(uint32_t secs, char* out, size_t n) {
+  if (n == 0) return;
+  if (secs == 0) snprintf(out, n, "now");
+  else if (secs < 60) snprintf(out, n, "%us", (unsigned)secs);
+  else if (secs < 3600) snprintf(out, n, "%um", (unsigned)((secs + 59) / 60));
+  else snprintf(out, n, "%uh", (unsigned)((secs + 3599) / 3600));
+}
+
+// #2430: what a powered-off receiver MEANS, read from the setting, in the text UIs' lower
+// case. The receiver alone can't say: under Power save it is off most of the time, and
+// reading it as "off" showed a setting the user never chose.
+//   - "off": the setting is Off.
+//   - "save 42m": Power save, waiting for its next attempt (after a fix, or backed off).
+//   - "save": Power save between states, with no wait running.
+//   - "no power": the setting is On and the receiver is unpowered, which is a fault and
+//     must not read as Off either.
+inline void formatGpsDark(GpsMode m, GpsActivity a, uint32_t wait_s, char* out, size_t n) {
+  if (n == 0) return;
+  switch (m) {
+    case GpsMode::Off: snprintf(out, n, "off"); return;
+    case GpsMode::On:  snprintf(out, n, "no power"); return;
+    case GpsMode::PowerSave:
+      if (a == GpsActivity::Sleeping || a == GpsActivity::BackedOff) {
+        char when[8];
+        formatGpsWait(wait_s, when, sizeof(when));
+        snprintf(out, n, "save %s", when);
+      } else {
+        snprintf(out, n, "save");
+      }
+      return;
+  }
+  snprintf(out, n, "?");   // not a mode; never claim Off for it
 }
 
 }  // namespace offband

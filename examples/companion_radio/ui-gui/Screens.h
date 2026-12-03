@@ -182,7 +182,8 @@ public:
   virtual size_t sensorReadings(offband::gui::SensorReading* out, size_t max) = 0;
   virtual int sensorCount() = 0;
   virtual const char* sensorName(uint8_t channel) = 0;
-  virtual bool gpsLines(char* fix, size_t fn, char* alt, size_t an) = 0;
+  // #2430: `next` is when Power save tries again ("in 42m"), empty when nothing waits.
+  virtual bool gpsLines(char* fix, size_t fn, char* alt, size_t an, char* next, size_t nn) = 0;
   virtual const uint8_t* selfKey() = 0;   // 32 bytes
   // Connectivity, Power, Debug, About (G5).
   virtual void deviceInfo(DeviceInfo* out) = 0;

@@ -145,7 +145,7 @@ public:
   size_t sensorReadings(SensorReading*, size_t) override { return 0; }
   int sensorCount() override { return 0; }
   const char* sensorName(uint8_t) override { return ""; }
-  bool gpsLines(char*, size_t, char*, size_t) override { return false; }
+  bool gpsLines(char*, size_t, char*, size_t, char*, size_t) override { return false; }
   const uint8_t* selfKey() override {
     static uint8_t k[32] = {1, 2, 3};
     return k;

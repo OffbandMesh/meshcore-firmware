@@ -17,6 +17,9 @@ reason: >-
   change the setting: Off, On or Power save on the T-Deck Pro, and Off or On on
   the HV4 TFT, R8 and T-Deck GUI builds, whose row was an on/off toggle. The
   draft guide's step 6 says so, and that a Power-save sleep shows "Asleep" or
-  "No sky", not "Off". No published guide describes the GUI's GPS row (the
-  observer guide covers the client's control, which is unchanged), so none
-  changes.
+  "No sky", not "Off", with the time to the next try on Settings › Sensors. No
+  published guide describes the GUI's GPS row (the observer guide covers the
+  client's control, which is unchanged), so none changes. The same fix stops
+  the badge's GPS screen and the ui-new and ui-tiny GPS pages from showing
+  "off" while Power save sleeps; the QCC badge guide's GPS section already
+  describes what the screen shows then ("next try in …") and stays true.

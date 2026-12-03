@@ -140,7 +140,8 @@ one. You can also choose it in the client's location settings. Nothing else chan
 
 While Power save has the GPS off between tries, the home screen and **Settings › Sensors**
 show **Asleep**, or **No sky** once tries keep failing. They show **Off** only when the
-setting is Off.
+setting is Off. **Settings › Sensors** also shows **Next try** with the time left, such as
+`in 42m`, and counts it down while the page is open.
 
 - **On** keeps the GPS powered. On the radio we tested, the first position after start took
   between about 13 seconds and a minute.
