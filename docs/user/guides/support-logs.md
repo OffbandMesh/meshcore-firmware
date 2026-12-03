@@ -86,6 +86,13 @@ A Heltec V4 repeater built with Wi-Fi telemetry prints one `[WIFI]` line for eve
 station Wi-Fi event. It does this on every such image, with nothing to turn on.
 Include these lines when a report involves Wi-Fi, dropped telemetry or a restart.
 
+The lines appear on the USB console. While capture is on (`caplog start`), they
+are also saved in the capture log, so they are in a `caplog` download and are sent
+by `caplog forward`. A line is logged on the repeater's main loop, usually within
+a few milliseconds of its event. If it was held back for longer than 50 ms, it
+ends with `(queued <ms>ms)`, meaning the event happened that long before the
+line's timestamp.
+
 | Line | Meaning |
 |---|---|
 | `[WIFI] begin` / `[WIFI] end` | The repeater started or ended a Wi-Fi session. `from=` is a code address a maintainer can match to the image. |

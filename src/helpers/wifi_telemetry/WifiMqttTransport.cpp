@@ -17,18 +17,45 @@
 #endif
 
 // #2232: one line per station Wi-Fi event, with its reason and timing, always on
-// (it is printed regardless of WIFI_TELEMETRY_DEBUG). Written from the Arduino
-// WiFi event task; the track is a diagnostic, so a field read one event stale
-// from the loop task is harmless.
+// (it is logged regardless of WIFI_TELEMETRY_DEBUG). #2377: the Arduino WiFi
+// event task only records the event; loop() formats it on loopTask and sends it
+// through MeshLog, so it reaches the capture ring and caplog forward, not only
+// the console. The track's counters are written only on the event task;
+// begin_ms/end_ms are written on loopTask and copied into the record on the
+// event task, at worst one call stale, which is harmless for a diagnostic.
 #include "WifiEventLog.h"
+#include "MeshLog.h"
 static offband::WifiEventTrack s_wtrack;
 
 static void wifiEventLine(offband::WifiEv ev, uint8_t reason, int rssi) {
-    const uint32_t now = millis();
-    offband::wifiEventApply(s_wtrack, ev, now);
+    offband::wifiEventQueue().push(
+        offband::wifiEventCapture(s_wtrack, ev, millis(), reason, rssi));
+}
+
+// Formats and logs every queued station event. loopTask only. Bounded to one
+// queue's worth per pass, so a burst of events can never hold loopTask.
+static void drainWifiEvents() {
+    auto& q = offband::wifiEventQueue();
+    offband::WifiEventRecord r;
     char line[200];
-    offband::formatWifiEvent(line, sizeof(line), ev, now, s_wtrack, reason, rssi);
-    Serial.printf("[%lu] %s\n", (unsigned long)now, line);
+    const uint32_t now = millis();
+    for (size_t i = 0; i < offband::kWifiEventQueueDepth && q.pop(r); ++i) {
+        if (offband::formatWifiEventRecord(line, sizeof(line), r) <= 0) continue;
+        const uint8_t level = (r.ev == offband::WifiEv::Disconnected || r.ev == offband::WifiEv::LostIp)
+                                  ? MLOG_ERROR : MLOG_DEBUG;
+        // mesh_log_line() adds the [millis] stamp; no second one here.
+        const uint32_t queued = offband::wifiEventQueuedMs(now, r.at_ms);
+        if (queued != 0) {
+            mesh_log_print(level, "%s (queued %lums)\n", line, (unsigned long)queued);
+        } else {
+            mesh_log_print(level, "%s\n", line);
+        }
+    }
+    const uint32_t dropped = q.takeDropped();
+    if (dropped != 0) {
+        mesh_log_print(MLOG_ERROR, "[WIFI] event queue full -- %lu events dropped\n",
+                       (unsigned long)dropped);
+    }
 }
 
 static void onWifiEvent(arduino_event_id_t id, arduino_event_info_t info) {
@@ -113,9 +140,8 @@ bool WifiMqttTransport::begin() {
         case offband::LinkAction::StartWifi:
             // #2232: the caller's return address, decodable with addr2line
             // against the image's ELF, says which trigger started this join.
-            Serial.printf("[%lu] [WIFI] begin from=%p link_was=%d status=%d\n",
-                          (unsigned long)millis(), __builtin_return_address(0),
-                          (int)_link, (int)WiFi.status());
+            mesh_log_print(MLOG_DEBUG, "[WIFI] begin from=%p link_was=%d status=%d\n",
+                           __builtin_return_address(0), (int)_link, (int)WiFi.status());
             WIFI_TEL_DBG("begin: connecting WiFi...");
             startWifi();
             break;
@@ -152,9 +178,9 @@ void WifiMqttTransport::end() {
     // #2232: every teardown is on the record with its caller, so a station leave
     // can be matched to the end() that caused it, or shown to have none.
     s_wtrack.end_ms = millis();
-    Serial.printf("[%lu] [WIFI] end from=%p link=%d status=%d mqtt=%d\n",
-                  (unsigned long)s_wtrack.end_ms, __builtin_return_address(0),
-                  (int)_link, (int)WiFi.status(), (int)_mqtt.connected());
+    mesh_log_print(MLOG_DEBUG, "[WIFI] end from=%p link=%d status=%d mqtt=%d\n",
+                   __builtin_return_address(0), (int)_link, (int)WiFi.status(),
+                   (int)_mqtt.connected());
     if (_before_teardown != nullptr) _before_teardown();   // #2232: WiFi still up here
     if (_mqtt.connected()) {
         // Let PubSubClient flush any pending writes before we tear down TCP.
@@ -197,6 +223,7 @@ bool WifiMqttTransport::publish(const char* topic, const char* payload, bool ret
 }
 
 void WifiMqttTransport::loop() {
+    drainWifiEvents();   // #2377: every pass, Wi-Fi up or down, so a leave is logged promptly
     if (_mqtt.connected()) {
         _mqtt.loop();
     }
