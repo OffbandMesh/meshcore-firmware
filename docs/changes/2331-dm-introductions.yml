@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2331
+impact: updated
+guides:
+  - docs/user/guides/companion-dm-introductions.md
+  - docs/user/index.md
+reason: >-
+  Epic C makes single-key DM introductions real for users: a companion now sends its
+  first message to an unfamiliar contact as an introduction, receives and holds them
+  (Epic B), and reports held and revoked states to the Offband client. The new guide
+  covers what a sender and a recipient see, the dm.intro setting, the 130-character and
+  4/2 hold limits, the 24-hour hold, and the reboot and stock-firmware behavior. The
+  feature catalog entry marks it development-channel and not verified on hardware.
