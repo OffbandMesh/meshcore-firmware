@@ -26,8 +26,13 @@
 #include <MeshCore.h>
 #include <helpers/IntroDm.h>
 
+// Sized for a room full of strangers (a conference), not for two people meeting. 32
+// entries cost the T1000-E build 5.8 KB of static RAM (70.4% -> 72.9%), and the QCC badge
+// is nRF52 too, so one size for every board. A full queue replaces its oldest entry
+// (hold() below), so the size decides how long a message can wait, never whether a new
+// one is accepted.
 #ifndef OFFBAND_INTRO_HELD
-#define OFFBAND_INTRO_HELD 4
+#define OFFBAND_INTRO_HELD 32
 #endif
 #ifndef OFFBAND_INTRO_PER_SENDER
 #define OFFBAND_INTRO_PER_SENDER 2
@@ -38,7 +43,7 @@ namespace intro_dm {
 
 // Revoke reasons, as reserved for INTRO_REVOKED [0xC5][0x21][ack:4][reason] (#2432).
 enum class RevokeReason : uint8_t {
-  Full = 1,        // queue full or per-sender cap reached
+  Full = 1,        // per-sender cap reached, or replaced by a newer one in a full queue
   Expired = 2,
   Declined = 3,
   Blocked = 4,
@@ -66,6 +71,8 @@ enum class HoldResult : uint8_t {
   Replay,        // older than one already held from this sender; drop silently
   RefusedFull,   // send a revoked receipt, reason Full
   Invalid,       // bad arguments; drop
+  HeldReplaced,  // queued in place of the oldest entry, which was copied out: send the held
+                 // receipt for the new one and a revoked receipt (Full) for the one replaced
 };
 
 // Uptime in seconds that never wraps with the 32-bit millisecond clock. getMillis()/1000
@@ -128,8 +135,15 @@ public:
   }
 
   // Queue an introduction that already passed its MAC check and decoded (IntroDm.h).
+  //
+  // When the queue is full and `replaced` is given, the oldest entry (by arrival) is copied
+  // into *replaced and its slot reused: at a conference the stranger who just sent is the
+  // one most likely still nearby. The caller must revoke *replaced, which is why replacing
+  // needs the out-parameter: without one there is nobody to tell that sender, so a full
+  // queue refuses the newest instead. The per-sender cap always refuses, so one sender can
+  // never push everyone else out.
   HoldResult hold(const uint8_t* key, const Decoded& d, uint32_t ack, const uint8_t* path,
-                  uint8_t path_len, uint8_t path_bytes, uint32_t now) {
+                  uint8_t path_len, uint8_t path_bytes, uint32_t now, HeldIntro* replaced = nullptr) {
     if (key == nullptr || d.text_len > kMaxIntroText || path_bytes > MAX_PATH_SIZE ||
         (path_bytes > 0 && path == nullptr)) {
       return HoldResult::Invalid;
@@ -143,7 +157,16 @@ public:
       if (h.ack == ack) return HoldResult::Duplicate;
       if (d.timestamp < h.timestamp) return HoldResult::Replay;
     }
-    if (from_sender >= PerSender || free_slot == nullptr) return HoldResult::RefusedFull;
+    if (from_sender >= PerSender) return HoldResult::RefusedFull;
+    bool did_replace = false;
+    if (free_slot == nullptr) {
+      if (replaced == nullptr) return HoldResult::RefusedFull;
+      for (auto& h : _slots) {   // full, so every slot is used; oldest arrival, first on a tie
+        if (free_slot == nullptr || (int32_t)(h.held_at - free_slot->held_at) < 0) free_slot = &h;
+      }
+      *replaced = *free_slot;
+      did_replace = true;
+    }
 
     HeldIntro& h = *free_slot;
     memcpy(h.pub_key, key, PUB_KEY_SIZE);
@@ -156,7 +179,7 @@ public:
     h.path_len = path_len;
     if (path_bytes > 0) memcpy(h.path, path, path_bytes);
     h.used = true;
-    return HoldResult::Held;
+    return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;
   }
 
   // Call `visit(key)` once for each distinct sender with something held, so a client that
