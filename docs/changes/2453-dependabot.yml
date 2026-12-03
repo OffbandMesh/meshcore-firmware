@@ -1,0 +1,29 @@
+schema_version: 1
+issue: 2453
+impact: none
+reason: >-
+  One new file, `.github/dependabot.yml`, read only by GitHub. Nothing a firmware
+  user can see, install, flash or configure changes: no firmware behaviour, no
+  setting, no command, no menu, no frame field, no serial output, no
+  companion-protocol surface. No existing file is touched.
+  What it changes is who sees a stale dependency, and that audience is this
+  repository's contributors. They will start receiving a grouped PR when a
+  GitHub Action or a Python package in the manifests has a newer version, which
+  is the point of the Epic. The reasoning behind every value -- weekly rather
+  than daily, a two-PR cap because this repository routinely has seven PRs in
+  flight and strict status checks make each merge put the others BEHIND,
+  everything grouped into one PR for actions, minor and patch grouped but majors
+  separate for pip -- is in the file's own comments, where the audience is
+  whoever next edits it.
+  The one thing worth a reviewer's eye is stated in the file rather than left
+  implicit: Dependabot has no PlatformIO ecosystem, so the firmware's own
+  `lib_deps` and the vendored `file://arch/...` libraries are permanently outside
+  its reach. No configuration can change that. It is written into the file so it
+  is not re-proposed as a gap, and so nobody reads "Dependabot is enabled" as a
+  claim that the firmware's libraries are watched. They are not; they move with
+  the MeshCore base-update Epics, by hand and owner-reviewed.
+  Dependabot's commit messages will read `chore(deps): ...` rather than this
+  repository's `type(#issue): subject` convention. Dependabot offers a fixed
+  prefix and an optional scope with no way to cite an issue, and an automated
+  bump has no issue to cite. That is a deliberate, documented exception rather
+  than drift, and it is noted in the file next to the setting.
