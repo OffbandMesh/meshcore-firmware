@@ -2,6 +2,7 @@
 
 #include <MeshCore.h>
 #include <Arduino.h>
+#include "../SafeBoot.h"   // #2310: getResetReason() names the reset behind a SafeBoot hold
 
 #ifndef USER_BTN_PRESSED
 #define USER_BTN_PRESSED LOW
@@ -363,7 +364,10 @@ public:
   }
 
   uint32_t getResetReason() const override {
-    return esp_reset_reason();
+    // #2310: after a SafeBoot hold the chip reports only SafeBoot's last sleep.
+    // The reset that started the hold is the one every consumer should name.
+    const int held = SafeBoot::heldResetReason();
+    return held >= 0 ? (uint32_t)held : (uint32_t)esp_reset_reason();
   }
 
   // #1075: defined in ESP32Board.cpp, from the shared table in

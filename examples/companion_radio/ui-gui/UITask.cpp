@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 #include <esp_heap_caps.h>
+#include <helpers/diagnostics/ResetTrace.h>   // #2263
 #include <helpers/ChannelKeys.h>
 #include <lvgl.h>
 
@@ -186,9 +187,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _display = display;
   _sensors = sensors;
   _prefs = node_prefs;
-  // Diag builds: where the last crash happened, into the log the card keeps
-  // (#1730). Nothing when there was no crash, or in a build without it.
-  offband::panicRecordReport();
+  // The [reset] and [panic] lines were printed by the shared boot path
+  // (#2263/#2267), before MeshLog capture was on. Re-log them here so the
+  // capture -- and the SD diag log that copies it (#1730) -- keeps them.
+  if (offband::resetTraceBootLine()[0]) mesh_log_line(MLOG_BOOT, "%s\n", offband::resetTraceBootLine());
+  if (offband::panicRecordLine()[0]) mesh_log_line(MLOG_BOOT, "%s\n", offband::panicRecordLine());
 #ifdef PIN_SD_CS
   // A card has worked here before: an empty slot shows red from boot (owner
   // pick A, 2026-10-21). Before the mesh loop's first SD poll.
@@ -2036,7 +2039,9 @@ void UITask::loop() {
 
   // One battery reading a second into the average (#1246), lit or not.
   if ((int32_t)(now - _next_batt_read) >= 0) {
-    _batt.feed(getBattMilliVolts());
+    const uint16_t raw_mv = getBattMilliVolts();
+    _batt.feed(raw_mv);
+    offband::resetTraceSetBattery(raw_mv);   // #2263: the raw reading, for a brown-out's record
     _next_batt_read = now + 1000;
     // #1254: the same reading teaches where this cell's 100% is (Power ›
     // Full charge at). A value set in Settings stands until Learn again.

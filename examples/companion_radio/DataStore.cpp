@@ -6,6 +6,7 @@
 #include <helpers/ui/TuneSlots.h>        // #1523: the tune in the channel record's spare field
 #include <helpers/ChannelNotify.h>       // #606: the notify mode beside it, and the one writer
 #include <helpers/ChannelRecord.h>       // #2026: is a stored record a channel, or erased flash?
+#include <helpers/diagnostics/ResetTrace.h>   // #2263: a reset during a flash write names the file
 
 #if defined(EXTRAFS) || defined(QSPIFLASH)
   #define MAX_BLOBRECS 100
@@ -213,6 +214,7 @@ bool DataStore::loadMainIdentity(mesh::LocalIdentity &identity) {
 }
 
 bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileOther);   // #2263
   return identity_store.save("_main", identity);
 }
 
@@ -353,6 +355,7 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {
 }
 
 bool DataStore::savePrefs(NodePrefs& _prefs) {
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFilePrefs);   // #2263
   File file = openWrite(_fs, "/prefs.json");
   if (file) {
     bool success = _prefs.saveSerial(file);
@@ -426,6 +429,7 @@ static bool writeContactRecord(File& file, const ContactInfo& c) {
 }
 
 void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileContacts);   // #2263
   File file = openWrite(_getContactsChannelsFS(), "/contacts3");
   if (file) {
     uint32_t idx = 0;
@@ -446,15 +450,18 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
 
 #ifdef OFFBAND_GUI
 bool DataStore::beginContactsSave() {
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileContacts);   // #2263
   if (_contacts_tmp_open) _contacts_tmp.close();
   _contacts_tmp = openWrite(_getContactsChannelsFS(), kContactsTmp);  // truncates a stale one
   _contacts_tmp_open = (bool)_contacts_tmp;
+  offband::resetTraceContactsSave(_contacts_tmp_open);   // #2263: open across loop passes
   return _contacts_tmp_open;
 }
 
 bool DataStore::saveContactsSlice(DataStoreHost* host, bool (*filter)(const ContactInfo& c), uint32_t from,
                                   uint32_t to) {
   if (!_contacts_tmp_open) return false;
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileContacts);   // #2263
   ContactInfo c;
   for (uint32_t idx = from; idx < to && host->getContactForSave(idx, c); idx++) {
     if (filter && !filter(c)) continue;
@@ -465,8 +472,10 @@ bool DataStore::saveContactsSlice(DataStoreHost* host, bool (*filter)(const Cont
 
 bool DataStore::finishContactsSave(bool commit) {
   if (!_contacts_tmp_open) return false;
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileContacts);   // #2263
   _contacts_tmp.close();
   _contacts_tmp_open = false;
+  offband::resetTraceContactsSave(false);
   FILESYSTEM* fs = _getContactsChannelsFS();
   if (!commit) {
     fs->remove(kContactsTmp);
@@ -592,6 +601,7 @@ void DataStore::loadChannels(DataStoreHost* host) {
 }
 
 void DataStore::saveChannels(DataStoreHost* host) {
+  offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFileChannels);   // #2263
   File file = openWrite(_getContactsChannelsFS(), "/channels2");
   if (file) {
     uint8_t channel_idx = 0;

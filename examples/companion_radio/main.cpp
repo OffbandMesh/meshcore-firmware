@@ -2,6 +2,7 @@
 #include <Mesh.h>
 #include <SafeBoot.h>
 #include <helpers/diagnostics/StallWatch.h>
+#include <helpers/diagnostics/ResetTrace.h>   // #2263: what each loop stage was doing at a reset
 #include <helpers/LowBattHandoff.h>
 #include "MyMesh.h"
 
@@ -976,9 +977,9 @@ void loop() {
     uint32_t now_ms = millis();
     if (s_pwr_ms == 0 || now_ms - s_pwr_ms >= (uint32_t)OFFBAND_POWER_TELEMETRY_MS) {
       s_pwr_ms = now_ms;
-      mesh_log_line(MLOG_BOOT, "[pwr] mv=%u up=%us\n",
-                    (unsigned)board.getBattMilliVolts(),
-                    (unsigned)(now_ms / 1000UL));
+      const uint16_t pwr_mv = board.getBattMilliVolts();
+      offband::resetTraceSetBattery(pwr_mv);   // #2263
+      mesh_log_line(MLOG_BOOT, "[pwr] mv=%u up=%us\n", (unsigned)pwr_mv, (unsigned)(now_ms / 1000UL));
       emitRadioStatusLine();   // #1071: same tick, same channels
 
 #if defined(OFFBAND_POWER_TELEMETRY_PROBE) && defined(PIN_VBAT_READ) && defined(PIN_ADC_CTRL)
@@ -1235,16 +1236,28 @@ void loop() {
   // PROVE that each sub-loop actually ran in the past 1s window.
   offband::loopIterTick();
   offband::subloopMark(offband::SUBLOOP_WIFI);
-  offband::wifiObserverLoop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopWifi);   // #2263
+    offband::wifiObserverLoop();
+  }
   offband::subloopMark(offband::SUBLOOP_MESH);
 #endif
-  the_mesh.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopMesh);   // #2263
+    the_mesh.loop();
+  }
 
 #ifdef OFFBAND_OBSERVER
   offband::subloopMark(offband::SUBLOOP_SENSORS);
 #endif
-  interface_manager.loop();
-  sensors.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopSerial);   // #2263
+    interface_manager.loop();
+  }
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopSensors);   // #2263
+    sensors.loop();
+  }
 
 #if defined(OFFBAND_GPS_POWER_SAVE) && ENV_INCLUDE_GPS == 1 &&     !defined(OFFBAND_GPS_DUTY_PROBE)
   // #1556: Power save's duty cycle. It lives on MyMesh rather than as a static here, so
@@ -1412,7 +1425,10 @@ void loop() {
 #ifdef OFFBAND_OBSERVER
   offband::subloopMark(offband::SUBLOOP_UI);
 #endif
-  ui_task.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopUi);   // #2263
+    ui_task.loop();
+  }
 #endif
 
 #ifdef OFFBAND_OBSERVER
