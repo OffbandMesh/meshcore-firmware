@@ -237,15 +237,23 @@ public:
       char buf[50];
       int y = 8;
       bool gps_state = _task->getGPSState();
+      // #2430: an unpowered receiver reads from the SETTING -- "gps off" only when it is
+      // set Off, "gps save 42m" between Power save attempts, "gps no power" set On.
+      char dark[16];
+      offband::formatGpsDark(the_mesh.gpsMode(), the_mesh.gpsActivity(), the_mesh.gpsWaitRemainingS(),
+                             dark, sizeof(dark));
 #ifdef PIN_GPS_SWITCH
       bool hw_gps_state = digitalRead(PIN_GPS_SWITCH);
       if (gps_state != hw_gps_state) {
         strcpy(buf, gps_state ? "gps off(hw)" : "gps off(sw)");
+      } else if (gps_state) {
+        strcpy(buf, "gps on");
       } else {
-        strcpy(buf, gps_state ? "gps on" : "gps off");
+        snprintf(buf, sizeof(buf), "gps %s", dark);
       }
 #else
-      strcpy(buf, gps_state ? "gps on" : "gps off");
+      if (gps_state) strcpy(buf, "gps on");
+      else snprintf(buf, sizeof(buf), "gps %s", dark);
 #endif
       display.setColor(UIColor::primary_txt);
       display.drawTextLeftAlign(0, y, buf);

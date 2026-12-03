@@ -605,13 +605,15 @@ void GuiShell::buildSensorsPage(lv_obj_t* content) {
   static SensorReading r[24];   // off the stack; the GUI is single-threaded
   const size_t n = _model->sensorReadings(r, 24);
   const int found = _model->sensorCount();
-  char a[32], b[24], v[16], u[8], line[40];
+  char a[32], b[24], v[16], u[8], line[40], nx[16];
   uint8_t id = 0;
 
-  if (_model->gpsLines(a, sizeof a, b, sizeof b)) {   // the GPS module, without the position
+  if (_model->gpsLines(a, sizeof a, b, sizeof b, nx, sizeof nx)) {   // the GPS module, without the position
     setSection(body, "GPS");
     // kInfo: read-only, but USR steps through them, so buttons scroll too.
     setRow(body, id++, "Fix", nullptr, a, kInfo, false, false, false);
+    // #2430: when Power save tries next. The page refreshes every 5 s, so it counts down.
+    if (nx[0]) setRow(body, id++, "Next try", nullptr, nx, kInfo, false, false, false);
     setRow(body, id++, "Altitude", nullptr, b, kInfo, false, false, false);
   }
 
