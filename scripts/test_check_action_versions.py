@@ -226,6 +226,84 @@ check(
     f"got { {a: sorted(v) for a, v in versions.items() if len(v) != 1} }",
 )
 
+# ------------------------------------------------------------------ 9. YAML shapes
+# Every case in this group defeated the guard's first draft, which scanned lines
+# with a regex. They came out of an adversarial review, not from this repository,
+# so none of them exists here today -- which is the point: the guard has to catch
+# the workflow somebody writes next, not only the ones already committed.
+
+FOLDED = """name: t
+jobs:
+  j:
+    steps:
+      - uses:
+          actions/checkout@v5
+      - uses: actions/checkout@v6
+"""
+f = findings({"a.yml": FOLDED})
+check("a `uses:` whose value folds onto the next line is still read",
+      len(f) == 1 and "2 different versions" in f[0], f"got {f}")
+
+FLOW = """name: t
+jobs:
+  j:
+    steps: [{uses: actions/checkout@v5}, {uses: actions/checkout@v6}]
+"""
+f = findings({"a.yml": FLOW})
+check("a flow-style mapping is still read", len(f) == 1, f"got {f}")
+
+f = findings({"a.yml": job("actions/checkout@v1@v2", "actions/checkout@v6")})
+check("a malformed action@v1@v2 groups under the action, not as its own name",
+      len(f) == 1 and "actions/checkout is referenced" in f[0], f"got {f}")
+
+MULTIDOC = """---
+name: one
+jobs:
+  j:
+    steps:
+      - uses: actions/checkout@v5
+---
+name: two
+jobs:
+  k:
+    steps:
+      - uses: actions/checkout@v6
+"""
+f = findings({"a.yml": MULTIDOC})
+check("a second YAML document in the same file is read", len(f) == 1, f"got {f}")
+
+root = tree({})
+(root / ".github" / "workflows" / "a.yaml").write_text(job("actions/checkout@v5"), encoding="utf-8")
+(root / ".github" / "workflows" / "b.yml").write_text(job("actions/checkout@v6"), encoding="utf-8")
+f, _, _ = cav.findings_for(str(root))
+check("a .yaml workflow participates as well as a .yml one", len(f) == 1, f"got {f}")
+
+f = findings({"a.yml": job("org/repo/.github/workflows/a.yml@v1",
+                           "org/repo/.github/workflows/b.yml@v2")})
+check("two reusable workflows from ONE repo at different refs is drift",
+      len(f) == 1 and "org/repo" in f[0], f"got {f}")
+
+check(
+    "two reusable workflows from one repo at the SAME ref is fine",
+    findings({"a.yml": job("org/repo/.github/workflows/a.yml@v1",
+                           "org/repo/.github/workflows/b.yml@v1")}) == [],
+)
+
+check(
+    "reusable workflows from DIFFERENT repos are independent",
+    findings({"a.yml": job("org/one/.github/workflows/a.yml@v1",
+                           "org/two/.github/workflows/b.yml@v2")}) == [],
+)
+
+check(
+    "a local reference with a trailing slash still resolves",
+    findings({"a.yml": job("./.github/actions/x/")}, local_actions=("x",)) == [],
+)
+
+f = findings({"a.yml": "jobs:\n  j:\n   steps:\n  - uses: actions/checkout@v6\n"})
+check("a file that is not parseable YAML is reported, not skipped",
+      len(f) == 1 and "not parseable YAML" in f[0], f"got {f}")
+
 # ------------------------------------------------------------------ result
 
 print()

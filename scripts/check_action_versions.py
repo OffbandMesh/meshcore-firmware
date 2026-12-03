@@ -8,16 +8,29 @@ copies an old `uses:` line and the repository ends up running several majors of
 the same action at once. When this guard was written `actions/upload-artifact`
 was pinned at `v4` in two `ci.yml` steps, `v6` in four workflows and `v7` in
 `firmware-builder.yml` -- three majors of one action, one of them on the release
-path, and `release.yml` paired a `v6` upload with a `v7` download.
+path -- and `actions/checkout` was at `v5` and `v6`.
 
-That is not cosmetic. Artifact upload and download majors have to agree to see
-each other's artifacts, so a mismatched pair fails at release time rather than
-on the PR that introduced it, and a drifted `checkout` means the job that builds
-a release ran on different code-fetch behaviour than the job that tested it.
+Three majors of one action means three different behaviours in one build line,
+and nobody can say which of them a given artifact came from. A drifted
+`checkout` means the job that builds a release fetched code under different
+rules than the job that tested it.
 
-A bare reference (`uses: actions/checkout`, no `@`) is worse again: it follows
-the action's default branch, so a release can change this repository's build
-with no commit here at all.
+Pairing `upload-artifact` with `download-artifact` deserves one precise
+sentence, because it is easy to state too strongly. The hard incompatibility is
+the **v4 boundary**: v4 changed the artifact backend, and GitHub documents that
+artifacts written by v3 and earlier cannot be read by v4 actions, so uploads and
+downloads must use the same major across that boundary. From v4 onward the two
+actions are versioned independently against the same `@actions/artifact`
+backend, so this repository's previous `v6`-upload/`v7`-download pair did
+interoperate. The reason to pin them together is feature generation, not
+protocol: upload v7 added direct unzipped uploads (`archive: false`) and
+download v8 shipped the same day to handle them, skipping decompression based on
+`Content-Type`. Keeping the pair on one generation is what stops a future
+`archive: false` upload meeting a download that unconditionally unzips.
+
+A bare reference (`uses: actions/checkout`, no `@`) is a different problem and a
+worse one: it follows the action's default branch, so a release can change this
+repository's build with no commit here at all.
 
 What it checks
 --------------
@@ -26,6 +39,21 @@ Over `.github/workflows/*.yml`, `*.yaml` and `.github/actions/**/action.yml`:
 1. Every reference to a remote action names a version after `@`.
 2. Each action repository is referenced at exactly ONE version everywhere.
 3. Every local composite action (`./.github/actions/<name>`) exists on disk.
+
+How it reads them
+-----------------
+The files are PARSED as YAML and walked structurally, not scanned line by line.
+A regex over lines misses a `uses:` whose value folds onto the next line and a
+flow mapping such as `steps: [{uses: x}]`, and both are legal YAML that GitHub
+accepts -- a guard that silently skips them is the failure mode this guard
+exists to prevent. `safe_load_all` is used so a multi-document file is read in
+full. A file that is not parseable YAML is reported, never skipped.
+
+A reusable-workflow call (`owner/repo/.github/workflows/x.yml@ref`) is grouped
+by its SOURCE REPOSITORY, so two reusable workflows from one repository pinned
+to different refs is drift rather than two unrelated actions. The split on `@`
+is leftmost, so a malformed `action@v1@v2` still groups under `action` instead
+of hiding as an action name of its own.
 
 Local composite references are exempt from 1 and 2 -- they have no version to
 name, because they are read from the commit already checked out.
@@ -42,11 +70,15 @@ import re
 import sys
 from collections import defaultdict
 
-# `uses:` value, up to the first whitespace or comment.
-USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>[^\s#]+)")
+import yaml
 
 # A docker:// reference is versioned by its own tag and is not a GitHub Action repo.
 DOCKER = re.compile(r"^docker://", re.I)
+
+# A reusable-workflow call: owner/repo/.github/workflows/<file>@ref. One ref per
+# SOURCE REPOSITORY is the invariant, so two reusable workflows from the same
+# repository pinned to different refs is drift, not two independent actions.
+REUSABLE = re.compile(r"^(?P<repo>[^/]+/[^/]+)/\.github/workflows/")
 
 
 def workflow_files(root):
@@ -57,44 +89,93 @@ def workflow_files(root):
     return sorted(set(files))
 
 
-def collect(root):
-    """Return (versions, local_refs, unversioned).
+def _walk_uses(node, out):
+    """Collect every `uses:` string value anywhere in a parsed YAML document.
 
-    versions:    {action_repo: {version: [(file, line), ...]}}
+    Structure-based rather than line-based so a folded scalar
+    (`uses:` with the value on the next line) and a flow mapping
+    (`steps: [{uses: x}]`) are both seen. A key literally named `uses`
+    nested somewhere harmless is still a `uses` value, which is the safe
+    direction to be wrong in: an extra reference is reported, never a
+    missed one.
+    """
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "uses" and isinstance(value, str):
+                out.append(value.strip())
+            else:
+                _walk_uses(value, out)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_uses(item, out)
+
+
+def _line_of(text, ref):
+    """1-based line where `ref` first appears, or 0. Reporting aid only."""
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if ref in line:
+            return lineno
+    return 0
+
+
+def collect(root):
+    """Return (versions, local_refs, unversioned, unparseable).
+
+    versions:    {action_key: {version: [(file, line), ...]}}
     local_refs:  [(ref, file, line), ...] for ./.github/actions/... references
     unversioned: [(ref, file, line), ...] remote references with no @version
+    unparseable: [(file, error), ...]
     """
     versions = defaultdict(lambda: defaultdict(list))
     local_refs = []
     unversioned = []
+    unparseable = []
 
     for path in workflow_files(root):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         with open(path, encoding="utf-8") as fh:
-            for lineno, line in enumerate(fh, 1):
-                m = USES.match(line)
-                if not m:
-                    continue
-                ref = m.group("ref").strip("'\"")
-                if ref.startswith("./") or ref.startswith("."):
-                    local_refs.append((ref, rel, lineno))
-                    continue
-                if DOCKER.match(ref):
-                    continue
-                if "@" not in ref:
-                    unversioned.append((ref, rel, lineno))
-                    continue
-                action, version = ref.rsplit("@", 1)
-                versions[action][version].append((rel, lineno))
+            text = fh.read()
+        refs = []
+        try:
+            # safe_load_all: a multi-document file is read in full, not just
+            # its first document.
+            for doc in yaml.safe_load_all(text):
+                _walk_uses(doc, refs)
+        except yaml.YAMLError as exc:
+            unparseable.append((rel, str(exc).splitlines()[0]))
+            continue
 
-    return versions, local_refs, unversioned
+        for ref in refs:
+            lineno = _line_of(text, ref)
+            if ref.startswith("."):
+                local_refs.append((ref, rel, lineno))
+                continue
+            if DOCKER.match(ref):
+                continue
+            if "@" not in ref:
+                unversioned.append((ref, rel, lineno))
+                continue
+            # split, NOT rsplit: a malformed `action@v1@v2` must still group
+            # under `action`, or it hides as a separate action name.
+            action, version = ref.split("@", 1)
+            m = REUSABLE.match(action)
+            key = m.group("repo") if m else action
+            versions[key][version].append((rel, lineno))
+
+    return versions, local_refs, unversioned, unparseable
 
 
 def findings_for(root):
     """Return (findings, versions, local_refs) for the tree at `root`."""
-    versions, local_refs, unversioned = collect(root)
+    versions, local_refs, unversioned, unparseable = collect(root)
 
     findings = []
+
+    for rel, exc in unparseable:
+        findings.append(
+            f"{rel}: is not parseable YAML, so its `uses:` references are "
+            f"unknown: {exc}. A file this guard cannot read is a hole in it."
+        )
 
     for ref, rel, lineno in unversioned:
         findings.append(
@@ -119,8 +200,10 @@ def findings_for(root):
         # ./.github/actions/<name> -> <root>/.github/actions/<name>.
         # Only the single leading "./" is removed: str.lstrip("./") would strip
         # the dot of ".github" too and look for <root>/github/actions/<name>.
+        # A trailing slash is stripped too, or os.path.join yields a doubled
+        # separator and the isfile test can miss.
         rest = ref[2:] if ref.startswith("./") else ref
-        target = os.path.join(root, rest.replace("/", os.sep))
+        target = os.path.join(root, rest.rstrip("/").replace("/", os.sep))
         if not (
             os.path.isfile(os.path.join(target, "action.yml"))
             or os.path.isfile(os.path.join(target, "action.yaml"))

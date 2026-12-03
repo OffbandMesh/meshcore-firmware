@@ -752,10 +752,9 @@ jobs:
 
       # #2454. Nothing in CI read this repository's own `uses:` lines, so action
       # references drifted silently: upload-artifact sat at v4, v6 and v7 at the
-      # same time, and release.yml paired a v6 upload with a v7 download. Upload
-      # and download majors have to agree to see each other's artifacts, so that
-      # pair fails at release time rather than on the PR that introduced it. A
-      # bare reference is worse -- it follows the action's default branch, so a
+      # same time -- three behaviours in one build line, one of them on the
+      # release path -- and checkout sat at v5 and v6. A bare reference is a
+      # worse problem again: it follows the action's default branch, so a
       # release elsewhere changes this repository's CI with no commit here.
       #
       # Keeping the versions CURRENT is Dependabot's job (#2453). This only
