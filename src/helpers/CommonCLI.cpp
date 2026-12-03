@@ -16,6 +16,7 @@
 // and caplogForwardLinkUp(); nothing else of its WiFi stack is needed here.
 // Included on every build for the `set syslog.host` length check (#1194).
 #include "CaplogForwardCli.h"
+#include "OtaCli.h"   // #2435: `ota end` / `ota status` replies, on every build
 
 // Plan 2 v2 Task 11 / #538 / #554: ObserverCli dispatcher (the broker-config
 // CLI). Reached as a fall-through from the real command terminals -- bare
@@ -980,6 +981,19 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #else
       strcpy(reply, "display: unsupported (no display on this build)");
 #endif
+    // #2435: on every build, not only Wi-Fi telemetry ones. `start ota` opens an
+    // open soft AP, and `ota end` is the way to shut it short of a reboot.
+    // Matched before the bare station-mode "ota" verb below (memcmp of 3 would
+    // otherwise swallow them). scripts/check_ota_cli_placement.py keeps them here.
+    } else if (memcmp(command, "ota end", 7) == 0) {
+      char before[80];
+      const bool was_running = _board->getOTAStatus(before, sizeof(before));
+      _board->stopOTAUpdate();
+      offband::otaEndReply(reply, 160, was_running);
+    } else if (memcmp(command, "ota status", 10) == 0) {
+      reply[0] = 0;
+      _board->getOTAStatus(reply, 160);
+      offband::otaStatusReply(reply, 160, reply);
 #ifdef ENABLE_WIFI_TELEMETRY
     } else if (memcmp(command, "telemetry off", 13) == 0) {
       wifi_telemetry_set_disabled(1);
@@ -1038,13 +1052,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
                  (unsigned long)(set_ms / 1000UL), (unsigned long)seconds);
       }
 #endif
-    // D5 / issue #59: STA-mode OTA controls. Order: "ota end" and "ota status"
-    // must match before bare "ota" since memcmp(3) would otherwise swallow them.
-    } else if (memcmp(command, "ota end", 7) == 0) {
-      _board->stopOTAUpdate();
-      strcpy(reply, "ok - OTA stopped");
-    } else if (memcmp(command, "ota status", 10) == 0) {
-      _board->getOTAStatus(reply, 160);
+    // D5 / issue #59: STA-mode OTA start. "ota end" and "ota status" are matched
+    // above, outside this block, on every build (#2435).
     } else if (memcmp(command, "ota", 3) == 0) {
       // Decision 1A: STA-mode OTA requires explicit `wifi on N` first so we don't
       // race against the BURST publisher tearing the radio down mid-upload.

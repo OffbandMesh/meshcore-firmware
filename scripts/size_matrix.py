@@ -11,7 +11,9 @@ Subcommands
           Build envs (default: the matrix below) with a linker map. Each env's
           result, real image size, slot and RAM go to <dir>/results.jsonl, and its
           map is copied to <dir>/<env>.map, so a later config change that wipes
-          .pio/build cannot lose the measurement.
+          .pio/build cannot lose the measurement. Packages for every env are
+          installed in one serial pass first, so parallel builds on a fresh
+          store don't race to install the same toolchain (#2305).
   grid    --old <dir> --new <dir>
           A markdown table: image today vs new, growth, slot fill, left, static RAM.
   diff    --old <map> --new <map> [--sections .flash.text,...] [--skip-strings] [--top N]
@@ -69,6 +71,10 @@ _IN_NAME = re.compile(r"^ (\.\S+)\s*$")
 _STOP = ("Discarded input sections", "Allocating common", "Memory Configuration")
 _ERR = re.compile(r"(error:|Error \d|fatal error|undefined reference|was not declared|no matching function|"
                   r"overflowed|Exception:|Traceback|\*\*\* \[)", re.I)
+# The two ways an image too big for its slot fails: ld's region check, and
+# PlatformIO's program-size check against the app partition.
+_OVERFLOW = re.compile(r"region `[^']+' overflowed by|will not fit in region|"
+                       r"program size \(\d+ bytes\) is greater than maximum allowed", re.I)
 
 
 # ── map parsing ───────────────────────────────────────────────────────────────
@@ -170,22 +176,27 @@ def pulled_by(map_text, pattern):
 
 def build_one(tree, out, env):
     log = os.path.join(out, env + ".log")
-    child = dict(os.environ)
-    child.pop("MSYSTEM", None)
-    child["SCONSFLAGS"] = "-k"
-    child["PLATFORMIO_BUILD_FLAGS"] = "-Wl,-Map,${BUILD_DIR}/firmware.map"
+    child = build_env()
+    bdir = os.path.join(tree, ".pio", "build", env)
+    # A failed build leaves an earlier build's outputs in place, and reading them
+    # would report the old image's size as this build's. Remove them first.
+    for name in ("firmware.bin", "firmware.elf", "firmware.map"):
+        if os.path.isfile(os.path.join(bdir, name)):
+            os.remove(os.path.join(bdir, name))
     t0 = time.time()
     with open(log, "w", encoding="utf-8", errors="replace") as fh:
         p = subprocess.run(["pio", "run", "-e", env], cwd=tree, stdout=fh, stderr=subprocess.STDOUT, env=child)
     text = open(log, encoding="utf-8", errors="replace").read()
-    bdir = os.path.join(tree, ".pio", "build", env)
     image, estimated = None, False
     if os.path.isfile(os.path.join(bdir, "firmware.bin")):
         image = os.path.getsize(os.path.join(bdir, "firmware.bin"))
     mp = os.path.join(bdir, "firmware.map")
     if os.path.isfile(mp):
         shutil.copyfile(mp, os.path.join(out, env + ".map"))
-        if image is None:
+        # An image that overflows its slot has no firmware.bin, and its size is the
+        # measurement wanted, so it is read from the map and marked estimated. Any
+        # other failed link can leave a partial map, which is not a size at all.
+        if image is None and _OVERFLOW.search(text):
             image = loaded_bytes(open(mp, encoding="utf-8", errors="replace").read())
             estimated = image is not None
     ram = re.findall(r"RAM:\s+\[.*?\]\s+[\d.]+% \(used (\d+) bytes from (\d+) bytes\)", text)
@@ -201,16 +212,86 @@ def build_one(tree, out, env):
             "errors": errors[:8]}
 
 
+def pio_env():
+    child = dict(os.environ)
+    child.pop("MSYSTEM", None)
+    return child
+
+
+def build_env():
+    """The environment every pio call of a build run uses. PLATFORMIO_BUILD_FLAGS is
+    part of the project config PlatformIO checksums into .pio/build/project.checksum,
+    and a pio run that finds a different checksum deletes all of .pio/build. So the
+    serial setup step must use the same flags as the builds, or every parallel build
+    starts by deleting the others' build dirs."""
+    child = pio_env()
+    child["SCONSFLAGS"] = "-k"
+    child["PLATFORMIO_BUILD_FLAGS"] = "-Wl,-Map,${BUILD_DIR}/firmware.map"
+    return child
+
+
+# pioarduino's tool installer reports failure in its output and still exits 0.
+_TOOL_INSTALL_FAILED = "idf_tools.py installation failed"
+
+
+def _redacted_tail(text, n=15):
+    """The last lines of pio output, without any line that carries a define: on this
+    host the local ini can hold credentials, and `pio project metadata` prints every
+    env's defines."""
+    keep = [l for l in text.splitlines() if "-D" not in l and not _SECRETISH.search(l)]
+    return "\n".join(keep[-n:])
+
+
+# Lines that name a define or a credential are dropped whole from any tail.
+_SECRETISH = re.compile(r"define|password|passwd|secret|token|psk|api.?key", re.I)
+
+
+def install_packages(tree, envs):
+    """Install every env's platform and toolchains in one serial pass, before any
+    parallel build (#2305).
+
+    pioarduino installs each toolchain through a tools directory shared by every
+    build (IDF_TOOLS_PATH). A build that finds the toolchain not yet set up runs
+    that install, and two parallel builds doing it at once fail: the second's
+    cleanup hits files the first has open, and most envs then fail for want of a
+    compiler.
+
+    `pio pkg install` alone does not set the toolchain up. It runs the install,
+    then puts the registry's stub package back, and the stub sends the next build
+    down the install path again (measured on 55.03.311, 2026-11-26). `pio project
+    metadata` runs the platform's own setup the way a build does and leaves the
+    installed toolchain in place, so it runs second. It also writes the build
+    dir's project checksum, so it runs with the builds' own environment (see
+    build_env)."""
+    targets = []
+    for env in envs:
+        targets += ["-e", env]
+    for cmd in (["pio", "pkg", "install"] + targets, ["pio", "project", "metadata"] + targets):
+        p = subprocess.run(cmd, cwd=tree, env=build_env(), capture_output=True, text=True, errors="replace")
+        text = p.stdout + p.stderr
+        if p.returncode != 0 or _TOOL_INSTALL_FAILED in text:
+            sys.stderr.write("%s failed (exit %d):\n%s\n" % (" ".join(cmd[:3]), p.returncode, _redacted_tail(text)))
+            return p.returncode or 1
+    return 0
+
+
 def cmd_build(a):
     os.makedirs(a.out, exist_ok=True)
     envs = a.envs or MATRIX
+    if install_packages(a.tree, envs) != 0:
+        return 2
+    failed = 0
     with open(os.path.join(a.out, "results.jsonl"), "a", encoding="utf-8") as res:
         with cf.ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
             for r in ex.map(lambda e: build_one(a.tree, a.out, e), envs):
                 res.write(json.dumps(r) + "\n")
                 res.flush()
+                failed += not r["ok"]
                 print("%-58s %s %4ds  image=%s%s" % (r["env"], "OK  " if r["ok"] else "FAIL", r["secs"],
                                                      "~" if r["image_estimated"] else "", r["image"]), flush=True)
+    if failed:
+        print("%d of %d envs failed" % (failed, len(envs)), flush=True)
+        return 1
     return 0
 
 

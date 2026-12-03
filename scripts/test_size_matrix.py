@@ -3,6 +3,7 @@
 the grid, and the SPIFFS data set. Synthetic map text shaped like GNU ld's output."""
 
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -93,6 +94,108 @@ def main():
            "record sizes from the write code, with rewrite room")
     expect(sum(1 for k in f if k.startswith("bl/")) == 350, "one advert file per contact")
     expect("spare" not in sm.companion_files(10, 1, False), "no rewrite room when not asked for")
+
+    print("serial package install before parallel builds")
+    calls = []
+
+    class Done:
+        def __init__(self, rc, text=""):
+            self.returncode, self.stdout, self.stderr = rc, text, ""
+
+    real_run, real_build = sm.subprocess.run, sm.build_one
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".size_matrix_test_out")
+    os.environ["MSYSTEM"] = "MINGW64"
+    try:
+        sm.subprocess.run = lambda cmd, **kw: calls.append((cmd, kw)) or Done(0)
+        rc = sm.install_packages(".", ["A_repeater", "B_companion"])
+        expect(rc == 0 and len(calls) == 2, "two serial steps for every env (got %d calls)" % len(calls))
+        expect(calls[0][0] == ["pio", "pkg", "install", "-e", "A_repeater", "-e", "B_companion"],
+               "pkg install names every env (got %r)" % calls[0][0])
+        expect(calls[1][0] == ["pio", "project", "metadata", "-e", "A_repeater", "-e", "B_companion"],
+               "then project metadata names every env, which sets the toolchain up (got %r)" % calls[1][0])
+        expect(all("MSYSTEM" not in kw["env"] for _c, kw in calls),
+               "started without MSYSTEM, or pioarduino's tool installer refuses to run")
+        flags = sm.build_env()["PLATFORMIO_BUILD_FLAGS"]
+        expect(all(kw["env"].get("PLATFORMIO_BUILD_FLAGS") == flags for _c, kw in calls),
+               "the setup step uses the builds' flags, so the project checksum it writes "
+               "matches and no build deletes .pio/build under the others")
+
+        # pioarduino reports a failed tool install in its output and exits 0.
+        calls[:] = []
+        sm.subprocess.run = lambda cmd, **kw: calls.append(cmd) or Done(
+            0, "Resolving A_repeater dependencies...\nidf_tools.py installation failed (rc=1). Tail:\n")
+        expect(sm.install_packages(".", ["A_repeater"]) != 0 and len(calls) == 1,
+               "a tool-install failure inside an exit-0 pio is a failure, and stops there")
+
+        secret = '-D ADMIN_PASSWORD=\\"hunter2\\"'
+        tail = sm._redacted_tail("Processing A\n  %s\n  \"defines\": [\"X=1\"]\nError: boom\n" % secret)
+        expect("hunter2" not in tail and "defines" not in tail and "Error: boom" in tail,
+               "a failure tail never prints a define (got %r)" % tail)
+        tail = sm._redacted_tail("Connecting\n[Error] auth failed, password hunter2\nToken: abc\nError: boom\n")
+        expect("hunter2" not in tail and "abc" not in tail and "Error: boom" in tail,
+               "a failure tail drops a line naming a credential, define or not (got %r)" % tail)
+
+        built = []
+        sm.build_one = lambda tree, out, env: built.append(env)
+        sm.subprocess.run = lambda cmd, **kw: Done(1)
+        args = type("A", (), {"out": out, "envs": ["A_repeater"], "tree": ".", "workers": 2})()
+        rc = sm.cmd_build(args)
+        expect(rc == 2 and built == [], "a failed install stops the run before any build (rc %r, built %r)"
+               % (rc, built))
+
+        sm.subprocess.run = lambda cmd, **kw: Done(0)
+        sm.build_one = lambda tree, o, env: {"env": env, "ok": env != "B_companion", "secs": 1,
+                                              "image": 10, "image_estimated": False}
+        args.envs = ["A_repeater", "B_companion"]
+        expect(sm.cmd_build(args) == 1, "a run with a failed env does not exit 0")
+        args.envs = ["A_repeater"]
+        expect(sm.cmd_build(args) == 0, "a run with every env built exits 0")
+    finally:
+        sm.subprocess.run, sm.build_one = real_run, real_build
+        os.environ.pop("MSYSTEM", None)
+        if os.path.isdir(out):
+            shutil.rmtree(out)
+
+    print("a failed build never reports an earlier build's image")
+    tree = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".size_matrix_test_tree")
+    bdir = os.path.join(tree, ".pio", "build", "A_repeater")
+    os.makedirs(bdir, exist_ok=True)
+    for name in ("firmware.bin", "firmware.elf", "firmware.map"):
+        with open(os.path.join(bdir, name), "w") as fh:
+            fh.write("stale")
+    try:
+        sm.subprocess.run = lambda cmd, **kw: Done(1)
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(not r["ok"] and r["image"] is None,
+               "the stale image is gone before the build, so a failed build has none (got %r)" % r["image"])
+
+        # The failed build itself writes a map. Only an overflow makes it a size.
+        mp = os.path.join(bdir, "firmware.map")
+
+        def failed_link(log_text):
+            def run(cmd, **kw):
+                with open(mp, "w") as fh:
+                    fh.write(MAP)
+                kw["stdout"].write(log_text)
+                return Done(1)
+            return run
+
+        sm.subprocess.run = failed_link("*** [checkprogsize] pioarduino-build.py: The system cannot find the file\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is None, "a failed link that left a map is not a size, unless it overflowed (got %r)"
+               % r["image"])
+        sm.subprocess.run = failed_link("ld: region `iram0_0_seg' overflowed by 1024 bytes\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is not None and r["image_estimated"],
+               "an image that overflows its region is measured from its map, marked estimated (got %r)" % r["image"])
+        sm.subprocess.run = failed_link("Error: The program size (1405009 bytes) is greater than maximum "
+                                        "allowed (1310720 bytes)\n")
+        r = sm.build_one(tree, tree, "A_repeater")
+        expect(r["image"] is not None and r["image_estimated"],
+               "an image over its app partition is measured from its map, marked estimated (got %r)" % r["image"])
+    finally:
+        sm.subprocess.run = real_run
+        shutil.rmtree(tree)
 
     if FAILURES:
         print("\n%d failure(s)." % len(FAILURES))
