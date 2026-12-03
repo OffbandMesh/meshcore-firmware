@@ -94,11 +94,17 @@ weather/
 .claude/commands/refresh-context.md
 .claude/commands/work.md
 .claude/commands/*.pre-canonical.bak
+.claude/hooks/*.bak
 scripts/llm-consult.py
+scripts/notify.py
+scripts/notify-codes.yaml
+scripts/notify-scenarios.yaml
 .claude/hooks/preflight.sh
 .claude/hooks/pre-commit
 .claude/hooks/commit-msg
 .claude/hooks/post-commit
+.claude/hooks/post-merge
+.claude/hooks/post-checkout
 .claude/hooks/pre-push
 .claude/hooks/session-state.py
 .claude/hooks/resolve-active-task.py
@@ -110,6 +116,37 @@ scripts/llm-consult.py
 .claude/hooks/checkpoint_write.py
 .claude/hooks/block-skip-bypass.py
 .claude/hooks/dw-approve-bypass.py
+
+.claude/hooks/sync-hooks.py
+.claude/hooks/audit-log.py
+.claude/hooks/persist-am-identity.py
+.claude/hooks/ensure-hook-registration.py
+.claude/hooks/compaction-boundary.py
+.claude/hooks/radio.py
+.claude/hooks/grant.py
+.claude/hooks/dw-approve.py
+.claude/hooks/require-merge-grant.py
+.claude/hooks/require-pr-grant.py
+.claude/hooks/require-flash-grant.py
+.claude/hooks/require-restack.py
+.claude/hooks/deny-catastrophic.py
+.claude/hooks/block-ask-user-question.py
+.claude/hooks/block-bash-file-mutation.py
+.claude/hooks/am-inbox.py
+.claude/hooks/am-nudge.py
+.claude/hooks/check-in.py
+
+# A local marker that DISABLES the governance hooks. Ignored so it cannot be
+# committed: untracked, one `git add -A` turns one developer's local opt-out
+# into a repo-wide one for every checkout and every agent. Not being able to
+# commit it is worth more than being able to see it in `git status`.
+.claude/hooks/hook-optout
+
+# Host-local Claude Code state, not repository content.
+# settings.json itself IS tracked -- only its timestamped backups are not,
+# which is why this matches `.bak*` and never the bare filename.
+.claude/settings.json.bak*
+.claude/compaction-warnings.log
 
 # native test-harness build leftovers (scripts/test_observer_nvs_round_trip.py et al.)
 harness.obj
@@ -156,3 +193,8 @@ docs/radiocore/measurements/plot_discharge_comparison.py
 
 # Reproducible standalone end-user documentation output.
 /site-user/
+
+# Wadamesh vendor research. NOT ours to publish: a third party's material held
+# here for reference only. Untracked today purely because nobody has run
+# `git add -A`, which is a convention, not a guard. (#2468)
+docs/Wadamesh/
