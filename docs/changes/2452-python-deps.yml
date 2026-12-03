@@ -1,0 +1,36 @@
+schema_version: 1
+issue: 2452
+impact: none
+reason: >-
+  Nothing a firmware user can see, install, flash or configure changes. This adds
+  two requirements files, one guard with its self-test, and moves two `pip
+  install` lines in `ci.yml` into a single install from the manifest. No firmware
+  behaviour, no setting, no command, no menu, no frame field, no serial output,
+  no companion-protocol surface.
+  The audience for this change is someone standing up a new development or bench
+  host, and that audience is served by the files themselves: `pip install -r
+  requirements-tooling.txt` is the instruction, and the file's own header
+  comment says what it is for and why four of the five distribution names differ
+  from the name the code imports. There is no user guide that documents how to
+  install the Python tooling, so none becomes wrong or incomplete.
+  `README.md` deliberately gains nothing. It names the PlatformIO pin because a
+  developer installs that by hand and `scripts/check_pio_pinned.py` asserts the
+  README and CI agree on the version. Adding a second install instruction there
+  would create a second place to keep in step, which is the exact failure this
+  change removes for the Python packages. `requirements-docs.txt`, the existing
+  precedent, is likewise not named in `README.md`.
+  One thing is worth a reviewer's eye, because it is a behaviour change inside
+  CI even though it is invisible outside it. `ci.yml` previously installed PyYAML
+  on the pio-flash MSYSTEM step and pillow on the asset-generator step, each
+  immediately before the step that needed it. Both now come from
+  `requirements-tooling.txt`, installed once near the top of `config-lint`. The
+  steps that depended on them are later in the same job, so they still have what
+  they need; the behavioural difference is that `config-lint` now installs five
+  packages where it installed two, and that any future step in that job can
+  assume all five are present.
+  `paho-mqtt` is pinned at 1.6.1 rather than the current 2.x on purpose, and the
+  reason is in the manifest and in the plan of record: `scripts/ota-push.py`
+  calls `mqtt.Client()` with no `CallbackAPIVersion` argument at two places,
+  which paho-mqtt 2.0 rejects. Dependabot will propose 2.x, and that PR will
+  correctly have to change the script rather than just the pin. That is the
+  guard working, not a problem with it.
