@@ -11,7 +11,16 @@
 # importing it, it is already pinned to one exact version in every workflow and
 # in README.md, and scripts/check_pio_pinned.py asserts those agree. Listing it
 # here would put that pin in two places.
-Pillow==12.2.0
+#
+# Each pin is the CURRENT release, not whatever happened to be installed on the
+# host doing the editing. #2452 pinned Pillow 12.2.0 that way and put the
+# default branch 57 advisories behind the patched version (#2471). Check PyPI
+# before adding or moving a pin here.
+#
+# paho-mqtt is the one deliberate exception: it is HELD below 2.0 because
+# scripts/ota-push.py calls mqtt.Client() with no CallbackAPIVersion, which 2.0
+# rejects. Moving it requires changing that script in the same PR.
+Pillow==13.0.0
 paho-mqtt==1.6.1
 pyserial==3.5
 PyYAML==6.0.3
