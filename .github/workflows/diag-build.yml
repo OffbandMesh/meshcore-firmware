@@ -41,7 +41,7 @@ jobs:
       contents: write   # publish assets to the diag-builds pre-release
     steps:
       - name: Clone Repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0   # build.sh reads the commit hash for the version string
 
@@ -101,7 +101,7 @@ jobs:
           echo "Diagnostic artifacts produced:"; ls -la out/
 
       - name: Upload diagnostic artifact (maintainer convenience)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: "diag-${{ inputs.env }}"
           path: out/*
