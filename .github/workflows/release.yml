@@ -27,7 +27,7 @@ jobs:
     outputs:
       envs: ${{ steps.read.outputs.envs }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - id: read
         name: Read curated env list
         run: |
@@ -45,7 +45,7 @@ jobs:
       matrix:
         env: ${{ fromJSON(needs.list.outputs.envs) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - uses: ./.github/actions/setup-build-environment
 
@@ -70,7 +70,7 @@ jobs:
         run: /usr/bin/env bash build.sh build-firmware ${{ matrix.env }}
 
       - name: Upload firmware artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.env }}
           path: out/*
@@ -95,10 +95,10 @@ jobs:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           path: dist
 

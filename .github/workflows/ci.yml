@@ -44,7 +44,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0   # the diff needs both endpoints, not just the tip
 
@@ -61,7 +61,7 @@ jobs:
   config-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v6
         with:
@@ -666,7 +666,7 @@ jobs:
 
       - name: Upload CLI dispatch report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cli-dispatch
           path: ${{ runner.temp }}/cli-dispatch.json
@@ -690,7 +690,7 @@ jobs:
 
       - name: Upload capability-claim report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: capability-claims
           path: ${{ runner.temp }}/capability-claims.json
@@ -728,6 +728,22 @@ jobs:
 
       - name: No UK-spelled identifiers
         run: python scripts/check_us_english_identifiers.py
+
+      # #2454. Nothing in CI read this repository's own `uses:` lines, so action
+      # references drifted silently: upload-artifact sat at v4, v6 and v7 at the
+      # same time, and release.yml paired a v6 upload with a v7 download. Upload
+      # and download majors have to agree to see each other's artifacts, so that
+      # pair fails at release time rather than on the PR that introduced it. A
+      # bare reference is worse -- it follows the action's default branch, so a
+      # release elsewhere changes this repository's CI with no commit here.
+      #
+      # Keeping the versions CURRENT is Dependabot's job (#2453). This only
+      # asserts there is one answer per action to keep current. Both steps BLOCK.
+      - name: Action-version guard self-test
+        run: python scripts/test_check_action_versions.py
+
+      - name: One version per GitHub Action, every remote reference pinned
+        run: python scripts/check_action_versions.py
   # #712: the googletest suites existed but NOTHING ran them in CI, so every invariant they
   # encode was unenforced on PRs. That is how #711 (a regression of #450) reached the field:
   # the frame-size ceiling had no mechanical guard, only a comment.
@@ -740,7 +756,7 @@ jobs:
   native-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v6
         with:
@@ -1019,7 +1035,7 @@ jobs:
           - QCC_Badge_companion_radio_ble
           - QCC_Badge_companion_radio_ble_diag
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v6
         with:
@@ -1069,7 +1085,7 @@ jobs:
       # secrets stub above -- these are dev/test builds, NOT releases. Configure
       # WiFi/MQTT at runtime, or rebuild with real secrets.
       - name: Upload firmware artifact (dev channel)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: offband-dev-${{ matrix.env }}
           path: |
@@ -1109,7 +1125,7 @@ jobs:
     needs: [classify, config-lint, native-tests, build]
     if: always()
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0   # this job recomputes the diff; it needs both endpoints
 
