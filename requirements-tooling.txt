@@ -11,6 +11,19 @@
 # importing it, it is already pinned to one exact version in every workflow and
 # in README.md, and scripts/check_pio_pinned.py asserts those agree. Listing it
 # here would put that pin in two places.
+#
+# Each pin is the CURRENT release, not whatever happened to be installed on the
+# host doing the editing. #2452 pinned Pillow 12.2.0 that way and put the
+# default branch 57 advisories behind the patched version (#2471). Check PyPI
+# before adding or moving a pin here.
+#
+# paho-mqtt is pinned at 2.x and scripts/ota-push.py HAS NOT BEEN MIGRATED to
+# it. Both of its client constructions -- ota-push.py:523 and :650 -- call
+# mqtt.Client() with no CallbackAPIVersion, which 2.0 removed, so an operator
+# who installs from this file cannot run an OTA push. This pin was moved from
+# 1.6.1 by a grouped Dependabot bump (38a0c31f) and nothing checked the caller.
+# Do not "fix" this by reverting the pin: migrate the two call sites. Tracked
+# separately as #2537.
 Pillow==13.0.0
 paho-mqtt==2.2.0
 pyserial==3.5
