@@ -70,6 +70,15 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio==6.1.19
 
+      # #2452. The packages scripts/ imports come from one manifest rather than
+      # from inline `pip install` lines scattered through this job's steps. Two
+      # of them used to be installed that way -- PyYAML on the pio-flash MSYSTEM
+      # step and pillow on the asset-generator step -- so the list of what the
+      # tooling needs lived in two places, neither visible as a dependency, and
+      # Dependabot's pip ecosystem had nothing to read.
+      - name: Install pinned tooling dependencies
+        run: python -m pip install --quiet -r requirements-tooling.txt
+
       - name: Generate dummy secrets stub (config interpolation only)
         run: |
           printf '[node_secrets]\nadmin_password = ci-dummy\n[wifi_secrets]\nssid = ci-dummy\npassword = ci-dummy\n[mqtt_secrets]\nhost = mqtt.example.com\nport = 1883\nuser = ci-dummy\npassword = ci-dummy\n[ota_secrets]\ntrigger_secret = ci-dummy\n[cmdrelay]\nurl = http://cmdrelay.example.com/cmd\n' > "$RUNNER_TEMP/ci-secrets.ini"
@@ -236,7 +245,7 @@ jobs:
       # first build into a fresh store failed from Git Bash. pio-flash drops it for
       # every PlatformIO child it starts. BLOCKS.
       - name: pio-flash drops MSYSTEM for its PlatformIO children
-        run: python -m pip install --quiet PyYAML && python scripts/test_pio_flash_msystem.py
+        run: python scripts/test_pio_flash_msystem.py
 
       # #2277. Every ESP32 build runs scripts/size_gate.py, which fails it when the
       # real firmware.bin is above its slot budget; PlatformIO's own check leaves out
@@ -359,11 +368,10 @@ jobs:
       # insurance.
       #
       # Pillow is needed to rasterise. Both generators import it defensively and the
-      # pure-arithmetic tests pass without it, but installing it here means the image
-      # paths are actually exercised rather than skipped -- which is the point.
-      - name: Install asset-generator deps
-        run: python -m pip install --quiet pillow
-
+      # pure-arithmetic tests pass without it, but having it installed means the image
+      # paths are actually exercised rather than skipped -- which is the point. It now
+      # comes from requirements-tooling.txt with the rest (#2452), installed once at
+      # the top of this job, rather than from an inline pip install here.
       - name: Splash asset generator self-test
         run: python scripts/test_gen_offband_logo.py
 
@@ -728,6 +736,19 @@ jobs:
 
       - name: No UK-spelled identifiers
         run: python scripts/check_us_english_identifiers.py
+
+      # #2452. scripts/ is 147 Python files and six of the packages they import
+      # were declared nowhere: Pillow, paho-mqtt, pytest, requests, pyserial and
+      # PyYAML. A new host could not reproduce the tooling, CI installed two of
+      # them from inline pip lines, and Dependabot's pip ecosystem had nothing to
+      # read. Import name is not distribution name for four of the six, so the
+      # guard carries the mapping and FAILS on an import it has no mapping for
+      # rather than passing silently. Both steps BLOCK.
+      - name: Python dependency guard self-test
+        run: python scripts/test_check_python_deps.py
+
+      - name: Every third-party Python import is declared in a manifest
+        run: python scripts/check_python_deps.py
 
       # #2454. Nothing in CI read this repository's own `uses:` lines, so action
       # references drifted silently: upload-artifact sat at v4, v6 and v7 at the
