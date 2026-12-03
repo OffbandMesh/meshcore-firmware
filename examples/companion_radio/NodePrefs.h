@@ -164,6 +164,7 @@ private:
       def("tel_base", _parent->telemetry_mode_base);
       def("tel_loc", _parent->telemetry_mode_loc);
       def("tel_env", _parent->telemetry_mode_env);
+      def("dm_intro", _parent->dm_intro_mode);     // #2330: 0 off, 1 ask, 2 auto
     }
   public:
     CompanionPrefs(NodePrefs* parent) : _parent(parent) { }
@@ -233,6 +234,12 @@ public:
   uint8_t ui_tone_newcontact = 0xFF;
   uint8_t ui_tone_ack = 0xFF;
   uint8_t ui_tone_sent = 0xFF;
+
+  // #2330 (Feature #2327): what this companion does with a single-key DM introduction from
+  // a sender it doesn't hold. 0 off (refuse, revoke reason 5), 1 ask (hold until the user
+  // adds the sender), 2 auto (add on arrival). Keyed "comp.dm_intro", so a device saved
+  // before this existed loads the compiled default, ask.
+  uint8_t dm_intro_mode = 1;
 
 private:
   // ---- Offband-only prefs -------------------------------------------------

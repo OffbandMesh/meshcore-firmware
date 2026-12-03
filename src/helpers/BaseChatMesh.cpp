@@ -119,6 +119,7 @@ ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only, offband::con
           offband::contacts::SlotView v;
           v.flags = table[i].flags;
           v.lastmod = table[i].lastmod;
+          v.type = table[i].type;
           return v;
         });
     switch (d.outcome) {
@@ -913,7 +914,8 @@ bool BaseChatMesh::addContact(const ContactInfo& contact, offband::contacts::Add
   // favourite -- is a full radio, and the client should hear that as such instead of
   // inferring it from one command's error code. The advert path has its own
   // onContactsFull() call (see onAdvertRecv), so this does not double-notify.
-  if (intent == offband::contacts::AddIntent::Operator) onContactsFull();
+  // #2327 B4: an accepted introduction with no repeater to give up is the same report.
+  if (intent != offband::contacts::AddIntent::Automatic) onContactsFull();
   return false;
 }
 

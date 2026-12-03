@@ -29,7 +29,15 @@ enum class AddIntent : uint8_t {
   /// pick from discovered contacts, an imported contact card. Not governed by the
   /// auto-add policy, because the operator is not a policy.
   Operator = 1,
+  /// The operator accepted a held introduced DM (#2327 B4). A full table gives up
+  /// its oldest non-favourite REPEATER and nothing else: a chat contact may have a
+  /// DM ACK in flight (#1492), a repeater never does. No repeater to give up means
+  /// no slot; the introduction stays held and the operator is told the table is full.
+  Introduction = 2,
 };
+
+/// ContactInfo::type of a repeater (ADV_TYPE_REPEATER in AdvertDataHelpers.h).
+static const uint8_t kRepeaterType = 2;
 
 /// Bit 0 of ContactInfo::flags marks a favourite.
 static const uint8_t kFavouriteFlag = 0x01;
@@ -42,13 +50,14 @@ inline bool isFavourite(uint8_t flags) { return (flags & kFavouriteFlag) != 0; }
 /// An operator-initiated add always may. An automatic one may only when the
 /// operator turned the auto-add overwrite policy on.
 inline bool mayEvictWhenFull(AddIntent intent, bool auto_overwrite_enabled) {
-  return intent == AddIntent::Operator || auto_overwrite_enabled;
+  return intent != AddIntent::Automatic || auto_overwrite_enabled;
 }
 
 /// What the victim scan needs to know about one slot.
 struct SlotView {
   uint8_t flags;
   uint32_t lastmod;
+  uint8_t type;   // ContactInfo::type; only an Introduction add reads it
 };
 
 /// Is the table's own bookkeeping within its declared bounds?
@@ -66,8 +75,9 @@ inline bool rangeIsSane(int num_contacts, int anon_slots, int capacity) {
 /// found, and never a favourite. `read(i)` returns that slot's SlotView; it is a
 /// callable so this stays a pure function over scalars while the caller keeps its
 /// own storage.
+/// `repeaters_only` narrows the scan to repeaters (an accepted introduction, B4).
 template <typename ReadSlot>
-int selectEvictableSlot(int begin, int end, ReadSlot read) {
+int selectEvictableSlot(int begin, int end, ReadSlot read, bool repeaters_only = false) {
   int oldest_idx = -1;
   uint32_t oldest_lastmod = 0;
   for (int i = begin; i < end; i++) {
@@ -75,6 +85,7 @@ int selectEvictableSlot(int begin, int end, ReadSlot read) {
     // A record whose flags cannot be trusted reads as a favourite via
     // isFavourite(); preservation is the fail-closed direction here.
     if (isFavourite(slot.flags)) continue;
+    if (repeaters_only && slot.type != kRepeaterType) continue;
     // Strict '<' keeps the FIRST of several equally-old slots, which is the
     // order the table was already overwritten in.
     if (oldest_idx < 0 || slot.lastmod < oldest_lastmod) {
@@ -123,8 +134,9 @@ SlotDecision chooseContactSlot(AddIntent intent, bool auto_overwrite_enabled, in
 
   if (!mayEvictWhenFull(intent, auto_overwrite_enabled)) return d;
 
-  const int victim = selectEvictableSlot(anon_slots, num_contacts, read);
-  if (victim < 0) return d;   // every slot above the anon pool is a favourite
+  const int victim = selectEvictableSlot(anon_slots, num_contacts, read,
+                                         intent == AddIntent::Introduction);
+  if (victim < 0) return d;   // nothing evictable: all favourites, or no repeater for B4
 
   d.outcome = SlotOutcome::Evict;
   d.index = victim;
