@@ -74,8 +74,9 @@ as you add them.
 - **It shows failed instead of awaiting acceptance.** The other radio is probably on
   stock MeshCore firmware, or your app is a stock MeshCore app. A stock recipient that
   has you as a contact still gets the message on the next retry.
-- **Not accepted: queue full.** Their radio holds at most **4** introductions at once,
-  and at most **2** from one sender. Wait for them to deal with the ones already held.
+- **Not accepted: queue full.** Their radio holds **32** introductions at once. When it's
+  full, a new one replaces the oldest, and whoever sent the oldest sees this. It also
+  shows if you already have **2** waiting with them. Wait for them to deal with those.
 - **Not accepted: introductions off.** They have set `dm.intro` to off. Ask them to add
   you, or exchange adverts.
 - **Adding the sender fails with "contacts full".** When your contact list is full,

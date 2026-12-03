@@ -279,7 +279,7 @@ features:
       - path: src/helpers/IntroDm.h
         contains: ['constexpr uint8_t kIntroDmSubType = 0x1F;', 'static_assert(kMaxIntroText == 130']
       - path: src/helpers/IntroHold.h
-        contains: ['#define OFFBAND_INTRO_HELD 4', '#define OFFBAND_INTRO_PER_SENDER 2', 'constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;']
+        contains: ['#define OFFBAND_INTRO_HELD 32', '#define OFFBAND_INTRO_PER_SENDER 2', 'return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;', 'constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;']
       - path: examples/companion_radio/NodePrefs.h
         contains: ['def("dm_intro", _parent->dm_intro_mode);', 'uint8_t dm_intro_mode = 1;']
       - path: examples/companion_radio/MyMesh.cpp
