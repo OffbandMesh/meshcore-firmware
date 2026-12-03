@@ -207,6 +207,17 @@ const char* gpsShownValue(offband::GpsMode mode, offband::GpsActivity act, bool 
   return gpsValue(true, fix);
 }
 
+void gpsNextTry(offband::GpsActivity act, uint32_t wait_s, char* out, size_t n) {
+  if (act != offband::GpsActivity::Sleeping && act != offband::GpsActivity::BackedOff) {
+    put(out, n, "");
+    return;
+  }
+  char when[8];
+  offband::formatGpsWait(wait_s, when, sizeof when);
+  if (wait_s == 0) put(out, n, "%s", when);   // "now"
+  else put(out, n, "in %s", when);
+}
+
 void gpsSub(uint8_t sats, bool clock_synced, char* out, size_t n) {
   put(out, n, "%u sat%s%s", unsigned(sats), sats == 1 ? "" : "s", clock_synced ? " · clock synced" : "");
 }
