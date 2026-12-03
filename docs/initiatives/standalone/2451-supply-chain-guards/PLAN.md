@@ -28,7 +28,8 @@ Everything in this table was read from the repository or from the GitHub API on 
 | A manifest convention already exists and was followed. | `requirements-docs.txt`: four exactly-pinned direct dependencies for the manual build. | The new files match it — `requirements-tooling.txt` and `requirements-dev.txt`, exact pins, a comment saying what each is for. No new convention was invented. |
 | Dependabot was enabled but has no configuration. | `GET /repos/.../vulnerability-alerts` and `.../automated-security-fixes` both 204 after being set; no `.github/dependabot.yml` in the tree. | Alerts work; **version updates do not run at all** without the config file. Task #2453. |
 | Eight GitHub Actions are referenced at thirteen distinct version strings. | `uses:` lines across `.github/workflows/*.yml` and `.github/actions/**/action.yml`. `actions/upload-artifact` at **v4, v6 and v7 simultaneously**; `actions/checkout` at v5 and v6; `actions/download-artifact` at v7 and v8. | Task #2454, the P1 of this Epic. |
-| Two workflows paired mismatched artifact majors. | `release.yml:73` uploaded with v6 and `:101` downloaded with v7; `build-safeboot-firmwares.yml:121`/`:133` the same. | Upload and download majors must agree to see each other's artifacts, so this fails when a tag is cut, not on the PR that caused it. This is why #2454 is P1 and not a tidy-up. |
+| Two workflows paired mismatched artifact majors. | `release.yml:73` uploaded with v6 and `:101` downloaded with v7; `build-safeboot-firmwares.yml:121`/`:133` the same. | Read from the actions' own release notes afterwards: **this was not broken.** The hard incompatibility is the v4 backend boundary; from v4 on, the two actions version independently against the same `@actions/artifact`, so v6/v7 interoperated. Pinning them as a pair matters for *feature* generation — upload v7 added `archive: false` and download v8 shipped the same day to handle unzipped downloads. Recorded because a first draft of this plan and of `docs/changes/2454-...` called it a latent release failure, which was an inference from the version numbers, not something read. |
+| `actions/upload-artifact` sat on the release path at a version three majors behind another workflow's. | `ci.yml:669`/`:693` at v4, `release.yml:73` at v6, `firmware-builder.yml:61` at v7. | **This** is why #2454 is P1 rather than a tidy-up: three behaviours in one build line, and no way to say which one produced a given artifact. |
 | Two of the four requested secret-scanning settings would not enable. | Two `PATCH /repos/{owner}/{repo}` attempts, the second made after `secret_scanning` was confirmed enabled to rule out ordering. `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks` still read `disabled` in the same response that accepted the request. | Task #2455. **Why that is, is not established** — the symptom does not prove the cause. |
 | There was no triage backlog to be afraid of. | `GET /repos/.../secret-scanning/alerts` → 0. `GET /repos/.../dependabot/alerts?state=open` → 0. | A session had raised "historical hits to triage" as a reason to move slowly, having never queried either endpoint. There was nothing there. Recorded so it is not raised again. |
 
@@ -52,6 +53,19 @@ github-script v9, stale v11). Moving to a version this repository has never exec
 different change with a different risk, and #2453 exists precisely so each of those arrives
 as its own PR with its own full-matrix run behind it. Drift cleanup and version bumps are
 not bundled.
+
+Every chosen version has therefore already run on `ubuntu-latest` in this repository, which
+also settles the Node.js 24 runner floor: upload-artifact v6 and download-artifact v7 moved
+to `node24` and require Actions Runner 2.327.1 or newer. All runners here are
+GitHub-hosted, so the floor is met and there are no self-hosted runners to update.
+
+**One default does change, and it is an improvement rather than a risk.**
+`download-artifact` v8 changed `digest-mismatch` from `warn` to `error`, so a download whose
+hash does not match the server's now fails the job. Two of the three download steps are on
+release paths, so a corrupted artifact stops a release instead of silently shipping — the
+project's own "a visible error over silent data loss" rule, applied by GitHub rather than by
+us. It is recorded in `docs/changes/2454-one-version-per-action.yml` so the first release
+that fails this way is not treated as a new mystery.
 
 **The dev/runtime split is real, so it is honoured.** `pytest` is imported only by test
 scripts; the other five are imported by tooling an operator runs (`pio-flash.py`,

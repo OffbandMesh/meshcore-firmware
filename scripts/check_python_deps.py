@@ -29,6 +29,23 @@ What it checks
    `requirements-docs.txt` participates here: it and `requirements-tooling.txt`
    both pin PyYAML.
 5. Every manifest entry names one exact version with `==`.
+6. No repository file is named after one of these packages. `scripts/requests.py`
+   would make `requests` look like a local module and silence every
+   undeclared-`requests` finding -- a guard switched off by a filename.
+
+How it reads them
+-----------------
+Imports come from the AST, so an import inside a function body or a
+`try/except ImportError` counts the same as a top-level one, and
+`importlib.import_module("x")` / `__import__("x")` with a literal name are
+picked up too. A file that will not parse is reported, never skipped.
+
+`pip install` lines are read with shell backslash continuations joined, quotes
+stripped, `#egg=` fragments resolved, and only a flag's own value skipped -- so
+`pip install -r reqs.txt requests` still reports `requests`. An argument whose
+value is substituted at run time (`pip install $PKGS`) is REPORTED rather than
+ignored: an install line this guard cannot read is exactly how a declared
+package comes back.
 
 Import name is NOT distribution name
 ------------------------------------
@@ -45,6 +62,15 @@ workflow and in `README.md`, and `scripts/check_pio_pinned.py` asserts those
 agree. The docs-build packages in `requirements-docs.txt` (mkdocs,
 mkdocs-material, pymdown-extensions) are invoked as commands rather than
 imported, so rule 2 does not apply to that file.
+
+Also deliberately NOT a rule: "every workflow job that runs a script importing
+one of these packages must install a manifest." It sounds right and it would be
+wrong. `scripts/gen-offband-logo.py` imports Pillow defensively and its
+arithmetic paths run without it, so a job that runs it with no Pillow is
+correct, not broken. A guard that is sometimes wrong gets neutered, so this one
+stays out. It was verified by hand on 2026-12-03 instead: of all ten workflows,
+only `ci.yml::config-lint` and `docs-check.yml::docs-check` run a script that
+imports any of the six, and both install a manifest.
 
 Exit: 0 clean, 1 on any finding.
 """
@@ -74,8 +100,11 @@ PIN_ONLY_MANIFESTS = ("requirements-docs.txt",)
 
 SCANNED_DIRS = ("scripts", ".github")
 
-# `pip install` on a workflow line, capturing the rest of the line.
-PIP_INSTALL = re.compile(r"\bpip3?\s+install\b(?P<rest>.*)", re.I)
+# `pip install` on a workflow line, capturing its arguments and STOPPING at a
+# shell command separator. A greedy `.*` would swallow a second `pip install`
+# later on the same line, so `pip install platformio && pip install PyYAML`
+# would be read as one install and the second package never checked.
+PIP_INSTALL = re.compile(r"\bpip3?\s+install\b(?P<rest>(?:(?!&&|\|\||;).)*)", re.I)
 # A requirement line: name, optional extras, then the specifier.
 REQ = re.compile(r"^\s*(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*(?P<extras>\[[^\]]*\])?\s*(?P<spec>.*)$")
 
@@ -89,7 +118,14 @@ def canon(name):
 
 
 def local_module_names(root):
-    """Module names the repository itself provides, by file presence."""
+    """Module names the repository itself provides, by file presence.
+
+    A repository file whose name collides with a package in IMPORT_TO_DIST is
+    deliberately NOT treated as local. `scripts/requests.py` would otherwise put
+    `requests` in this set and silence every undeclared-`requests` finding in the
+    repository -- a guard disabled by a filename. The collision is reported
+    separately by `shadowing_scripts()`.
+    """
     names = set()
     for base, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in (".git", ".pio", "node_modules", "__pycache__")]
@@ -98,7 +134,42 @@ def local_module_names(root):
                 names.add(f[:-3])
             if f == "__init__.py":
                 names.add(os.path.basename(base))
-    return names
+    return names - set(IMPORT_TO_DIST)
+
+
+def shadowing_scripts(root):
+    """[(relative path, import name)] for repo files that shadow a known package."""
+    hits = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", ".pio", "node_modules", "__pycache__")]
+        for f in sorted(files):
+            if f.endswith(".py") and f[:-3] in IMPORT_TO_DIST:
+                hits.append((os.path.relpath(os.path.join(base, f), root).replace(os.sep, "/"), f[:-3]))
+    return hits
+
+
+def _dynamic_import_name(node):
+    """The module name in `importlib.import_module("x")` or `__import__("x")`.
+
+    A literal string argument only. A computed name cannot be resolved
+    statically by anything, so there is nothing to check and nothing to claim.
+    Covering the literal form matters because it is the obvious way to import a
+    dependency without an `import` statement for a guard to find.
+    """
+    if not isinstance(node, ast.Call) or not node.args:
+        return None
+    func = node.func
+    name = None
+    if isinstance(func, ast.Name):
+        name = func.id
+    elif isinstance(func, ast.Attribute):
+        name = func.attr
+    if name not in ("import_module", "__import__"):
+        return None
+    arg = node.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+    return None
 
 
 def scan_imports(root):
@@ -128,6 +199,10 @@ def scan_imports(root):
                             found[alias.name.split(".")[0]].add(rel)
                     elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                         found[node.module.split(".")[0]].add(rel)
+                    else:
+                        dyn = _dynamic_import_name(node)
+                        if dyn:
+                            found[dyn.split(".")[0]].add(rel)
 
     third = {
         name: sorted(files)
@@ -151,6 +226,82 @@ def read_manifest(path):
     return entries
 
 
+def _joined_lines(fh):
+    """Yield (lineno, text) with shell backslash continuations joined.
+
+    `pip install \\` on one line and the packages on the next is one command,
+    and a line-at-a-time scan sees neither half. The line number reported is
+    the one the `pip install` started on.
+    """
+    buf = ""
+    start = 0
+    for lineno, raw in enumerate(fh, 1):
+        line = raw.rstrip("\n")
+        if not buf:
+            start = lineno
+        if line.rstrip().endswith("\\"):
+            buf += line.rstrip()[:-1] + " "
+            continue
+        yield start, buf + line
+        buf = ""
+    if buf:
+        yield start, buf
+
+
+# Flags that take a value, so the NEXT token is that value and not a package.
+VALUE_FLAGS = {
+    "-r", "--requirement", "-c", "--constraint", "-i", "--index-url",
+    "--extra-index-url", "-f", "--find-links", "-t", "--target",
+    "--prefix", "--root", "-e", "--editable", "--python-version",
+    "--platform", "--abi", "--implementation", "--report", "--cache-dir",
+}
+
+
+def _install_targets(rest):
+    """The package arguments of a `pip install` line.
+
+    `-r reqs.txt requests` installs reqs.txt AND requests: skipping the whole
+    line on seeing `-r` would miss the second. Only the flag's own value is
+    skipped. Tokens after `&&`, `;` or `|` belong to a different command and
+    stop the scan -- a following `pip install` is matched separately.
+    """
+    targets = []
+    tokens = rest.split()
+    skip_next = False
+    for token in tokens:
+        if skip_next:
+            skip_next = False
+            continue
+        if token in ("&&", "||", ";", "|"):
+            break
+        if token.startswith("-"):
+            flag = token.split("=", 1)[0]
+            if flag in VALUE_FLAGS and "=" not in token:
+                skip_next = True
+            continue
+        stripped = token.strip("'\"")
+        if not stripped or stripped == ".":
+            continue
+        targets.append(stripped)
+    return targets
+
+
+def _distribution_of(token):
+    """The distribution name a `pip install` argument refers to.
+
+    Handles `requests`, `"requests>=2"`, `requests[socks]` and a VCS URL with
+    an `#egg=` fragment. A bare URL or path with no `#egg=` names no
+    distribution this guard can resolve, and returns empty.
+    """
+    token = token.strip("'\"")
+    egg = re.search(r"[#&]egg=([A-Za-z0-9][A-Za-z0-9._-]*)", token)
+    if egg:
+        return egg.group(1)
+    if "://" in token or token.startswith("git+") or token.endswith((".whl", ".tar.gz")):
+        return ""
+    return re.split(r"[=<>!~\[;@]", token, maxsplit=1)[0]
+
+
 def workflow_files(root):
     files = glob.glob(os.path.join(root, ".github", "workflows", "*.yml"))
     files += glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))
@@ -168,6 +319,14 @@ def findings_for(root):
         findings.append(
             f"{rel}: could not be parsed, so its imports are unknown: {exc}. "
             f"A file this guard cannot read is a hole in it."
+        )
+
+    for rel, name in shadowing_scripts(root):
+        findings.append(
+            f"{rel}: a repository file named `{name}.py` shadows the third-party "
+            f"package `{name}` ({IMPORT_TO_DIST[name]}). Rename it. Left in place "
+            f"it also shadows the real package on sys.path for anything run from "
+            f"that directory."
         )
 
     # ---- manifests ------------------------------------------------------
@@ -233,28 +392,33 @@ def findings_for(root):
             )
 
     # ---- rule 3: no inline pip install of a declared package -------------
+    exempt = {canon(p) for p in PIP_INSTALL_EXEMPT}
     for path in workflow_files(root):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         with open(path, encoding="utf-8") as fh:
-            for lineno, line in enumerate(fh, 1):
-                m = PIP_INSTALL.search(line)
-                if not m:
-                    continue
-                rest = m.group("rest")
-                if "-r" in rest or "--requirement" in rest:
-                    continue
-                for token in rest.split():
-                    if token.startswith("-"):
-                        continue
-                    pkg = canon(re.split(r"[=<>!~\[]", token, maxsplit=1)[0])
-                    if not pkg or pkg in {canon(p) for p in PIP_INSTALL_EXEMPT}:
-                        continue
-                    if pkg in declared or pkg in pins:
-                        findings.append(
-                            f"{rel}:{lineno}: installs `{token}` inline. It is declared "
-                            f"in a manifest; install from the manifest so there is one "
-                            f"list and CI uses it."
-                        )
+            for lineno, line in _joined_lines(fh):
+                for m in PIP_INSTALL.finditer(line):
+                    for token in _install_targets(m.group("rest")):
+                        if "$" in token or "%" in token:
+                            # The package set is computed at run time, so this
+                            # guard cannot say what gets installed. Report it
+                            # rather than pass: an unreadable install line is
+                            # exactly how a declared package sneaks back in.
+                            findings.append(
+                                f"{rel}:{lineno}: installs `{token}`, whose value is "
+                                f"substituted at run time, so what it installs cannot "
+                                f"be checked here. Install from a manifest instead."
+                            )
+                            continue
+                        pkg = canon(_distribution_of(token))
+                        if not pkg or pkg in exempt:
+                            continue
+                        if pkg in declared or pkg in pins:
+                            findings.append(
+                                f"{rel}:{lineno}: installs `{token}` inline. It is declared "
+                                f"in a manifest; install from the manifest so there is one "
+                                f"list and CI uses it."
+                            )
 
     # ---- rule 4: consistent pins across manifests ------------------------
     for key, by_file in sorted(pins.items()):

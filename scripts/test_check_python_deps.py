@@ -234,6 +234,95 @@ check(
 check("every one of them is mapped", all(i in cpd.IMPORT_TO_DIST for i in third), f"got {sorted(third)}")
 check("six packages are declared", len(declared) == 6, f"got {sorted(declared)}")
 
+# ------------------------------------------------------------ 11. import shapes
+# This group and the next came out of an adversarial review. None of these shapes
+# exists in the repository today, which is exactly why they are tested: the guard
+# has to catch the script somebody writes next.
+
+f = findings({"a.py": "try:\n    import requests\nexcept ImportError:\n    requests = None\nimport yaml\n"},
+             ALL_MANIFESTS)
+check("an import inside try/except ImportError still counts", has(f, "`requests`"), f"got {f}")
+
+f = findings({"a.py": "import yaml\ndef go():\n    import requests\n    return requests\n"}, ALL_MANIFESTS)
+check("an import inside a function body still counts", has(f, "`requests`"), f"got {f}")
+
+f = findings({"a.py": "import yaml, importlib\nm = importlib.import_module('requests')\n"}, ALL_MANIFESTS)
+check("importlib.import_module with a literal name counts", has(f, "`requests`"), f"got {f}")
+
+f = findings({"a.py": "import yaml\nm = __import__('requests')\n"}, ALL_MANIFESTS)
+check("__import__ with a literal name counts", has(f, "`requests`"), f"got {f}")
+
+check(
+    "a COMPUTED import name is not claimed -- nothing can resolve it statically",
+    findings({"a.py": "import yaml, importlib\nm = importlib.import_module(name)\n"},
+             ALL_MANIFESTS) == [],
+)
+
+f = findings({"a.py": "import yaml\n", "requests.py": "x = 1\n"}, ALL_MANIFESTS)
+check("a repo file shadowing a known package is reported",
+      has(f, "scripts/requests.py", "shadows the third-party package"), f"got {f}")
+
+f = findings({"a.py": "import yaml\nimport requests\n", "requests.py": "x = 1\n"}, ALL_MANIFESTS)
+check("and it does NOT silence the undeclared-import finding it would have masked",
+      has(f, "`requests`", "declared in neither"), f"got {f}")
+
+# ------------------------------------------------------------ 12. pip install shapes
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install -r requirements-tooling.txt PyYAML")})
+check("-r does not hide a package named after it on the same line",
+      has(f, "installs `PyYAML` inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd='pip install "PyYAML>=6"')})
+check("a quoted requirement with a specifier is caught", has(f, "inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": "name: t\njobs:\n  j:\n    steps:\n      - run: |\n          python -m pip install \\\n            PyYAML\n"})
+check("a backslash continuation is joined before matching", has(f, "inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install git+https://github.com/yaml/pyyaml.git#egg=PyYAML")})
+check("an #egg= fragment resolves to the distribution", has(f, "inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install $PKGS")})
+check("a run-time-substituted package list is reported, not ignored",
+      has(f, "substituted at run time"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="uv pip install PyYAML")})
+check("uv pip install is caught too", has(f, "inline"), f"got {f}")
+
+check(
+    "pip install . is not read as a package name",
+    findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install .")}) == [],
+)
+
+check(
+    "a bare VCS URL with no #egg= names nothing this guard can resolve",
+    findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install git+https://example.com/x.git")}) == [],
+)
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install platformio==6.1.19 && pip install PyYAML")})
+check("a second pip install after && is matched separately",
+      has(f, "installs `PyYAML` inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n"}, ALL_MANIFESTS,
+             {"w.yml": WF.format(cmd="pip install -i https://example.com/simple PyYAML")})
+check("an index-url flag's value is skipped but the package is not",
+      has(f, "installs `PyYAML` inline"), f"got {f}")
+
+f = findings({"a.py": "import yaml\n", "test_a.py": "import pytest\n"},
+             {**ALL_MANIFESTS,
+              "requirements-tooling.txt": "PyYAML==6.0.3\npytest==9.0.2\n",
+              "requirements-dev.txt": "-r requirements-tooling.txt\npytest==8.0.0\n"})
+check("a pin mismatch between the TOOLING and DEV manifests is caught",
+      has(f, "pinned differently", "requirements-dev.txt"), f"got {f}")
+
 # ------------------------------------------------------------ result
 
 print()
