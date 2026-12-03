@@ -1,0 +1,29 @@
+schema_version: 1
+issue: 2455
+impact: none
+reason: >-
+  An investigation, recorded. The only tracked file it changes is `CLAUDE.md`,
+  which is agent bootstrap canon rather than user or developer documentation.
+  Nothing a firmware user can see, install, flash or configure changes: no
+  firmware behaviour, no setting, no command, no menu, no frame field, no serial
+  output, no companion-protocol surface. No code is touched.
+  The finding itself is a negative one and that is why it is written down rather
+  than left as a footnote on a closed issue. `secret_scanning_non_provider_patterns`
+  and `secret_scanning_validity_checks` cannot be enabled on this organization at
+  any level, because GitHub gates both behind GitHub Team or Enterprise Cloud with
+  Secret Protection and `GET /orgs/OffbandMesh` reports the free plan. The repository
+  API accepts the PATCH and reports the setting still disabled in the same response,
+  giving no reason, so a session without this record will try again, get the same
+  silent non-result, and reasonably conclude something is broken -- which is exactly
+  what happened twice on 2026-12-02 before the plan was checked.
+  It also corrects a wrong inference rather than quietly replacing it. An earlier
+  session, including in the body of Epic #2451, described these as "org-level Code
+  security configuration settings". The organization configuration page does exist,
+  but it is gated behind the same paid product, so the owning level is the plan, not
+  the configuration. The `CLAUDE.md` entry says so explicitly and links the two
+  GitHub documentation pages the availability statement comes from, so the next
+  reader can check it rather than trust it.
+  No user-facing security claim changes. Provider-pattern secret scanning and push
+  protection -- which is what actually rejects a push carrying a secret -- are
+  enabled and unaffected. Validity checks never applied to non-provider patterns in
+  the first place, and GitHub validity-checks its own tokens regardless of plan.
