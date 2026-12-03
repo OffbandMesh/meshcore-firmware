@@ -60,9 +60,12 @@ you want to add again. Nothing is backed up for you.
 Until you do the USB flash, a unit updated over the air keeps working on its old
 layout, with its old limits. It says so: a repeater, room server or sensor
 answers `safety table` with `old partition table: a USB flash is needed, which
-erases this node's identity and contacts`, and every board writes the same line
-to its log. A repeater or room server also refuses, before writing anything, an
-over-the-air image too big for its old layout, and keeps running the one it has.
+erases this node's identity and contacts`, and every board prints the same line
+on its USB serial console every minute. A USB companion can't print it, because
+its serial port carries the app's connection; it records the line only while log
+capture is on. A repeater or room
+server also refuses, before writing anything, an over-the-air image too big for
+its old layout, and keeps running the one it has.
 
 ## Steps
 
@@ -111,6 +114,25 @@ to the new layout on the three 4 MB boards above. For first installation, follow
 the release's merged-image instructions and understand that erase is destructive.
 
 Keep the device connected until the tool reports completion.
+
+### 5. Or update a repeater, room server or sensor over Wi-Fi
+
+A repeater, room server or sensor on any ESP32 chip, the C6 included, can take an
+app-only update over Wi-Fi. A companion can't yet: update it over USB. Run these
+commands on the node's serial console, or as admin from the app.
+
+1. Send `start ota`. The node replies `Started: http://192.168.4.1/update` and
+   opens its own Wi-Fi network, `MeshCore-OTA`. **That network is open, with no
+   password**, so close it when you're done.
+2. Join `MeshCore-OTA` from a phone or computer and open
+   `http://192.168.4.1/update`. A phone may keep using mobile data because the
+   network has no internet; turn mobile data off until you're done.
+3. Upload the `....bin` without `-merged` for this board and role. Never upload a
+   `-merged.bin` here. On a node still on an old flash layout, an image too big
+   for it is refused before anything is written, and the node keeps running.
+4. After a successful upload the node restarts on the new image and the network
+   closes. To close it without updating, send `ota end`, which replies
+   `ok - OTA stopped`. `ota status` shows whether it's open.
 
 ## Check it worked
 
