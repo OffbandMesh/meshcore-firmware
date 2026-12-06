@@ -1,0 +1,105 @@
+# Offband #2453 (Epic #2451). Dependabot version updates.
+#
+# Dependabot ALERTS and security updates are enabled on the repository and work
+# without this file. VERSION updates do not: without a config, Dependabot never
+# proposes a bump, which is how the drift fixed in #2454 accumulated unseen --
+# actions/upload-artifact referenced at v4, v6 and v7 at the same time, one of
+# them on the release path.
+#
+# Every value below is chosen rather than defaulted, and the reason is stated.
+#
+# ---------------------------------------------------------------------------
+# NOT COVERED, and not an oversight: the firmware's own libraries.
+#
+# Dependabot has no PlatformIO ecosystem. The `lib_deps` in platformio.ini and
+# the vendored `file://arch/...` libraries are therefore permanently outside its
+# reach, and no configuration here can change that. Keeping them current is a
+# manual, owner-reviewed exercise against the MeshCore base version (see the
+# base-update Epics). This is written down so it is not re-proposed as a gap in
+# this file.
+#
+# PlatformIO itself is pinned to one exact version in every workflow and in
+# README.md, and scripts/check_pio_pinned.py asserts those agree. It is
+# deliberately absent from the pip manifests, so Dependabot will not see it
+# either; that pin moves by hand, as a reviewed commit.
+# ---------------------------------------------------------------------------
+
+version: 2
+updates:
+
+  # -------------------------------------------------------------- GitHub Actions
+  # The ecosystem that matters most here: these workflows are the build and
+  # release path, and `ci-green` is a required merge gate for every PR in the
+  # repository (#477). A stale action is a stale gate.
+  #
+  # `/` covers both .github/workflows/ and .github/actions/**, which is what
+  # scripts/check_action_versions.py reads as one set -- a bump that moved a
+  # workflow but not the composite action would fail that guard, so Dependabot
+  # and the guard agree by construction.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      # Weekly, not daily. Action releases are not security-urgent -- genuine
+      # vulnerabilities come through Dependabot ALERTS, which are not on this
+      # schedule and do not wait for it.
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    # This repository routinely has seven PRs in flight, and every merge makes
+    # the others BEHIND because branch protection has strict status checks. A
+    # flood of bump PRs would make that worse for everyone's real work. One
+    # grouped PR at a time, two slots for anything that cannot be grouped.
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        # One PR for all of them. Eight actions bumping individually would be
+        # eight full-matrix CI runs for a change nobody reads separately.
+        patterns:
+          - "*"
+    commit-message:
+      # This repository's convention is `type(#issue): subject`, which
+      # Dependabot cannot produce -- it offers a fixed prefix and an optional
+      # scope, with no way to reference an issue. `chore(deps):` is the closest
+      # honest approximation; an automated bump has no issue to cite anyway.
+      prefix: "chore(deps)"
+      include: scope
+    labels:
+      - "type:chore"
+      - "priority:P3"
+
+  # ------------------------------------------------------------------------ pip
+  # Ordered after #2452, which created the manifests. A pip entry pointing at a
+  # directory with no manifest is a configuration error on GitHub's side, not a
+  # no-op.
+  #
+  # `/` picks up requirements-tooling.txt, requirements-dev.txt and
+  # requirements-docs.txt, all at the repository root.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    groups:
+      # Minor and patch bumps together: low risk, and nobody wants five PRs to
+      # move five patch versions. MAJOR bumps are deliberately NOT grouped --
+      # each one gets its own PR, because each may need a code change. The known
+      # case is paho-mqtt: ota-push.py calls mqtt.Client() with no
+      # CallbackAPIVersion, which paho-mqtt 2.0 rejects, so that bump has to
+      # arrive as its own reviewable change rather than inside a batch.
+      python-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+      include: scope
+    labels:
+      - "type:chore"
+      - "priority:P3"

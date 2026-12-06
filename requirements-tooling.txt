@@ -1,0 +1,18 @@
+# Direct dependencies pinned for the scripts/ tooling an operator runs: flashing,
+# OTA pushes, the GPS and serial probes, the documentation validators and the
+# asset generators. Installed by CI's config-lint job and by hand on a new host.
+#
+# These are DISTRIBUTION names. Four of the five differ from the name the code
+# imports -- Pillow/PIL, paho-mqtt/paho, pyserial/serial, PyYAML/yaml -- which is
+# why scripts/check_python_deps.py carries the mapping explicitly rather than
+# assuming they match.
+#
+# PlatformIO is deliberately absent. CI installs it as a build tool rather than
+# importing it, it is already pinned to one exact version in every workflow and
+# in README.md, and scripts/check_pio_pinned.py asserts those agree. Listing it
+# here would put that pin in two places.
+Pillow==12.2.0
+paho-mqtt==1.6.1
+pyserial==3.5
+PyYAML==6.0.3
+requests==2.33.1

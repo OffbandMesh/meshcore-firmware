@@ -1,0 +1,57 @@
+schema_version: 1
+issue: 2454
+impact: none
+reason: >-
+  Nothing a user can see, install, flash or configure changes. This touches only
+  `uses:` lines in `.github/workflows/` and `.github/actions/`, which are CI
+  plumbing: no firmware behaviour, no setting, no command, no menu, no frame
+  field, no serial output, no companion-protocol surface. Nobody outside this
+  repository's CI reads these files.
+  The artifacts the release workflow publishes are byte-identical in name,
+  layout and content. `upload-artifact` and `download-artifact` change major
+  version, but the inputs in use here -- `name`, `path`, `if-no-files-found`,
+  `retention-days` -- are stable across those majors, and every upload in the
+  repository already writes to a distinct artifact name, so none of them relies
+  on the multiple-upload-to-one-name behaviour that `upload-artifact` dropped at
+  v4. A person downloading firmware from a release sees the same files with the
+  same names.
+  One real behaviour change inside CI, stated rather than buried. `download-artifact`
+  v8 changed the default for `digest-mismatch` from `warn` to `error`: a download
+  whose hash does not match the server's expected hash now FAILS the job instead
+  of logging a warning and carrying on. Two of this repository's three download
+  steps are on release paths (`release.yml`, `build-safeboot-firmwares.yml`), so a
+  corrupted artifact will now stop a release rather than silently ship. That is
+  the behaviour this project wants -- a visible error over silent data loss -- and
+  it is the only default this change alters. It is recorded here because the next
+  person to see a release fail on a digest mismatch should find the reason written
+  down instead of treating it as a new mystery.
+  A claim in the first draft of this record was too strong and is corrected here
+  rather than quietly dropped. It said the previous `v6`-upload/`v7`-download pairs
+  in `release.yml` and `build-safeboot-firmwares.yml` were a latent release-time
+  failure. They were not. The hard incompatibility is the **v4 boundary**, where
+  the artifact backend changed and GitHub documents that uploads and downloads must
+  share a major; from v4 onward the two actions are versioned independently against
+  the same `@actions/artifact` backend, and v6-upload/v7-download interoperated.
+  The real reason to pin them as a pair is feature generation: upload v7 added
+  direct unzipped uploads (`archive: false`) and download v8 shipped the same day
+  to handle them by checking `Content-Type` before decompressing. Keeping the pair
+  on one generation is what prevents a future `archive: false` upload meeting a
+  download that unconditionally unzips. The drift itself -- three majors of one
+  action at once -- was the defect, and it was real.
+  No developer-facing documentation needs a change. `README.md` names the
+  PlatformIO pin because developers install that by hand, and
+  `check_pio_pinned.py` already asserts the README and CI agree. Nobody installs
+  a GitHub Action by hand, so there is no equivalent line to keep in step. The
+  reasoning for which version was chosen lives in
+  `scripts/check_action_versions.py`'s module docstring and in
+  `docs/initiatives/standalone/2451-supply-chain-guards/PLAN.md`, where the
+  audience is whoever next adds a workflow.
+  Every version chosen is the highest major already green in this repository's own
+  CI on at least one workflow, which also means every one of them has already run
+  on `ubuntu-latest` here -- relevant because upload v6 and download v7 moved to
+  Node.js 24 and require a runner at 2.327.1 or newer. This repository uses only
+  GitHub-hosted runners, so that floor is met, and there are no self-hosted runners
+  to update. Several actions have newer majors upstream (checkout v7, setup-python
+  v7, cache v6, github-script v9, stale v11); proposing those is Dependabot's job
+  once #2453 lands, so each arrives as its own PR with its own full-matrix run
+  behind it rather than as an unreviewed jump inside a drift cleanup.
