@@ -90,6 +90,9 @@ WRITER_CALLS = {
     "saveSlotRtttl": "custom tune slots",
     "clearSlot": "custom tune slots",
     "setGpsMode": "gps mode",
+    # #2430: the screens' GPS toggles write gps_enabled only through MyMesh's one writer,
+    # which records the selection, saves and applies. The client's custom var does too.
+    "setGpsEnabled": "gps_enabled",
 }
 
 # Both text sizes are written by one statement through a reference, so the evidence is
@@ -112,11 +115,11 @@ REACHABLE: dict[str, list[tuple[str, str]]] = {
     ],
     "gps_enabled": [
         (MYMESH, r'strcmp\(sp,\s*"gps"\)\s*==\s*0'),
-        (MYMESH, r"_prefs\.gps_enabled\s*=\s*\(np\[0\]\s*==\s*'1'\)"),
+        (MYMESH, r"setGpsEnabled\(\s*np\[0\]\s*==\s*'1'\s*,"),
     ],
     "gps mode": [
         (MYMESH, r"sub\s*==\s*offband::OFFBAND_UI_GPS_SET"),
-        (MYMESH, r"setGpsMode\(\(offband::GpsMode\)cmd_frame\[2\]\)"),
+        (MYMESH, r"setGpsMode\(\(offband::GpsMode\)cmd_frame\[2\]\s*,"),
     ],
     # The screen settings go MyMesh -> a UI client* hook -> the write. Each entry cites the
     # handler's call, the hook, and the line in the hook's path that writes the field, so
@@ -191,7 +194,7 @@ NOT_A_SETTING: dict[str, str] = {
     "storedTone": "a reader -- returns the stored tune id, writes nothing",
     "setLedActivitySink": "registers a callback for the activity LED, stores no setting",
     "applyBuzzerMute": "pushes buzzer_quiet to the driver; buzzer_quiet itself is scanned",
-    "toggleGPS": "its body writes gps_enabled, which the field scan sees and checks",
+    "toggleGPS": "its body calls setGpsEnabled, which WRITER_CALLS sees and checks",
     "setAutoOffSecs": "its body writes ui_screen_secs, which the field scan sees and checks",
     "setBattFullMilliVolts": "its body writes batt_full_mv and batt_full_user, which are scanned",
     "clearBattFullMilliVolts": "its body writes batt_full_mv and batt_full_user, which are scanned",
