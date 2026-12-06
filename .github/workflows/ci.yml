@@ -247,6 +247,12 @@ jobs:
       - name: pio-flash drops MSYSTEM for its PlatformIO children
         run: python scripts/test_pio_flash_msystem.py
 
+      # #2470. erase-region and factory-reset passed a fixed --chip esp32s3, so
+      # they refused every C3, C6 and classic ESP32. The chip now comes from the
+      # device's registry mcu, and factory-reset refuses non-S3. BLOCKS.
+      - name: pio-flash takes esptool's chip from the registry
+        run: python scripts/test_pio_flash_chip.py
+
       # #2277. Every ESP32 build runs scripts/size_gate.py, which fails it when the
       # real firmware.bin is above its slot budget; PlatformIO's own check leaves out
       # .eh_frame. This is the gate's decision logic. BLOCKS.
