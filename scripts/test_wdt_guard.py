@@ -249,6 +249,46 @@ def test_alias_matches_whole_names_only():
     assert lines(src) == []
 
 
+# ------------------------------------------- #2480: the idle-core mask call site ---
+
+def test_idle_mask_through_the_helper_is_clean():
+    src = '''
+    esp_task_wdt_config_t cfg = {};
+    cfg.idle_core_mask = offband::esp32::wdtIdleCoreMask(portNUM_PROCESSORS, loop_core);
+'''
+    assert g.analyze_idle_mask(src) == []
+
+
+def test_idle_mask_every_core_is_flagged():
+    # The shape that reset every dual-core board after the pioarduino move.
+    src = '''
+    esp_task_wdt_config_t cfg = {};
+    cfg.timeout_ms     = timeout_secs * 1000;
+    cfg.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;  // keep idle-task monitoring
+'''
+    found = g.analyze_idle_mask(src)
+    assert [f["line"] for f in found] == [4], found
+    assert "portNUM_PROCESSORS" in found[0]["guard"]
+
+
+def test_idle_mask_missing_assignment_is_flagged():
+    assert len(g.analyze_idle_mask("esp_task_wdt_config_t cfg = {};\n")) == 1
+
+
+def test_idle_mask_split_across_lines_is_still_read():
+    src = '''
+    cfg.idle_core_mask =
+        offband::esp32::wdtIdleCoreMask(portNUM_PROCESSORS, loop_core);
+'''
+    assert g.analyze_idle_mask(src) == []
+
+
+def test_idle_mask_real_header_is_clean():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, g.IDLE_MASK_TARGET), encoding="utf-8") as f:
+        assert g.analyze_idle_mask(f.read()) == []
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

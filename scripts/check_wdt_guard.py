@@ -155,6 +155,37 @@ def analyze_source(src):
     return findings
 
 
+# #2480: on IDF 5, startWatchdog() sets the TWDT idle-core mask itself. Hand-rolled
+# "every core" ((1 << portNUM_PROCESSORS) - 1) watched core 1's idle task, which the
+# loop starves, and reset healthy dual-core boards every 30 to 90 s. The mask must come
+# from offband::esp32::wdtIdleCoreMask(), whose rule is host-tested.
+IDLE_MASK_TARGET = "src/helpers/ESP32Board.h"
+IDLE_MASK_ASSIGN = re.compile(r"\bidle_core_mask\s*=\s*([^;]*);")
+
+
+def argv_files_given(args, argv):
+    """True when the caller named files: then only those are scanned for call guards."""
+    return args.files != DEFAULT_TARGETS
+
+
+def analyze_idle_mask(src):
+    """Findings for idle_core_mask assignments not made through wdtIdleCoreMask(),
+    or none at all (the IDF 5 branch must set one)."""
+    logical = list(logical_lines(src))
+    starts = [n for n, _ in logical]
+    flat = "\n".join(text for _, text in logical)
+    found = []
+    assigns = list(IDLE_MASK_ASSIGN.finditer(flat))
+    if not assigns:
+        found.append({"line": 0, "call": "idle_core_mask", "guard": "no idle_core_mask assignment found"})
+    for m in assigns:
+        if "wdtIdleCoreMask(" not in m.group(1):
+            line = starts[flat.count("\n", 0, m.start())]
+            found.append({"line": line, "call": "idle_core_mask",
+                          "guard": "set without wdtIdleCoreMask(): %s" % " ".join(m.group(1).split())})
+    return found
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("files", nargs="*", default=DEFAULT_TARGETS)
@@ -176,6 +207,16 @@ def main(argv=None):
         for f in found:
             total += 1
             print("%s:%d: %s() is inside a platform guard: %s" % (rel, f["line"], f["call"], f["guard"]))
+    if not argv_files_given(args, argv):
+        mask_path = root / IDLE_MASK_TARGET
+        if not mask_path.exists():
+            print("check_wdt_guard: missing target %s" % IDLE_MASK_TARGET, file=sys.stderr)
+            return 2
+        found = analyze_idle_mask(mask_path.read_text(encoding="utf-8", errors="replace"))
+        report[IDLE_MASK_TARGET] = found
+        for f in found:
+            total += 1
+            print("%s:%d: %s (#2480)" % (IDLE_MASK_TARGET, f["line"], f["guard"]))
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(report, indent=2))
     if total:
