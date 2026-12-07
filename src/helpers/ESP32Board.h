@@ -110,22 +110,15 @@ public:
     if (_wdt_started) return;
     esp_err_t err;
 #if ESP_IDF_VERSION_MAJOR >= 5
-    // #2480: the framework's own idle-task choice, minus the loop's core. "Every core"
-    // starved IDLE1 under the loop task and reset healthy dual-core boards.
-#ifdef CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
-    constexpr bool kIdle0 = true;
-#else
-    constexpr bool kIdle0 = false;
-#endif
-#ifdef CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
-    constexpr bool kIdle1 = true;
-#else
-    constexpr bool kIdle1 = false;
-#endif
+    // #2480: every core's idle task except the loop's own. "Every core" starved IDLE1
+    // under the loop task and reset healthy dual-core boards. Single-core is unchanged.
     esp_task_wdt_config_t cfg = {};
     cfg.timeout_ms     = timeout_secs * 1000;
-    cfg.idle_core_mask = offband::esp32::wdtIdleCoreMask(kIdle0, kIdle1, portNUM_PROCESSORS,
-                                                         (int)xPortGetCoreID());
+    // The loop task's pinned core (startWatchdog() runs from setup(), in the loop task);
+    // tskNO_AFFINITY becomes -1, "not pinned".
+    const BaseType_t loop_affinity = xTaskGetCoreID(NULL);
+    const int loop_core = (loop_affinity == tskNO_AFFINITY) ? -1 : (int)loop_affinity;
+    cfg.idle_core_mask = offband::esp32::wdtIdleCoreMask(portNUM_PROCESSORS, loop_core);
     cfg.trigger_panic  = true;                            // reset on timeout
     err = esp_task_wdt_init(&cfg);
     if (err == ESP_ERR_INVALID_STATE) {

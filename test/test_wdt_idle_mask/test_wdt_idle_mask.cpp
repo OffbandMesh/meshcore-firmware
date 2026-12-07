@@ -1,56 +1,53 @@
 // Host tests for the ESP32 task-watchdog idle-core mask (#2480).
 //
 // The defect: on IDF 5 the mask was "every core", so a dual-core board watched core 1's
-// idle task, which the Arduino loop starves, and reset every 30 to 90 s. The framework
-// settings used below are read from pioarduino 55.03.311's sdkconfig.h: esp32 and
-// esp32s3 set CHECK_IDLE_TASK_CPU0 only, esp32c6 sets neither.
+// idle task, which the Arduino loop starves, and reset every 30 to 90 s.
 
 #include <gtest/gtest.h>
 #include <helpers/esp32/WdtIdleMask.h>
 
 using offband::esp32::wdtIdleCoreMask;
 
-// --- positive: the framework's own choices come through ---
+// --- positive ---
 
 TEST(WdtIdleMask, S3AndClassicEsp32WatchCoreZeroOnly) {
-  // Loop task on core 1, as Arduino pins it.
-  EXPECT_EQ(0b01u, wdtIdleCoreMask(true, false, 2, 1));
+  // Loop task pinned to core 1, as Arduino pins it. Matches the framework's own choice.
+  EXPECT_EQ(0b01u, wdtIdleCoreMask(2, 1));
 }
 
-TEST(WdtIdleMask, C6WatchesNoIdleTaskBecauseTheFrameworkWatchesNone) {
-  EXPECT_EQ(0u, wdtIdleCoreMask(false, false, 1, 0));
+TEST(WdtIdleMask, SingleCoreC6StillWatchesItsOnlyIdleTask) {
+  // Unchanged from before the fix: the loop must yield for anything to run.
+  EXPECT_EQ(0b01u, wdtIdleCoreMask(1, 0));
 }
 
-TEST(WdtIdleMask, SingleCoreKeepsItsOnlyIdleTaskWhenTheFrameworkAsks) {
-  // Single core: the loop must yield for anything to run, so idle 0 is a fair watch.
-  EXPECT_EQ(0b01u, wdtIdleCoreMask(true, false, 1, 0));
+TEST(WdtIdleMask, OtherCoreIsKeptWhenTheLoopIsPinnedToCoreZero) {
+  EXPECT_EQ(0b10u, wdtIdleCoreMask(2, 0));
 }
 
-TEST(WdtIdleMask, OtherCoresIdleTaskIsKeptWhenTheLoopRunsOnCoreZero) {
-  EXPECT_EQ(0b10u, wdtIdleCoreMask(true, true, 2, 0));
+TEST(WdtIdleMask, MaskStaysInsideTheRangeEspIdfAccepts) {
+  // esp_task_wdt_init/reconfigure reject idle_core_mask >= (1 << cores) with
+  // ESP_ERR_INVALID_ARG and leave the watchdog unarmed (task_wdt.c).
+  for (int cores = 1; cores <= 2; cores++) {
+    for (int loop = -1; loop <= 2; loop++) {
+      EXPECT_LT(wdtIdleCoreMask(cores, loop), 1u << cores) << "cores=" << cores << " loop=" << loop;
+    }
+  }
 }
 
-// --- negative: the loop's own core is never watched on a multi-core chip ---
+// --- negative ---
 
 TEST(WdtIdleMask, RegressionTwoFourEightZero_LoopCoreIdleIsNeverWatched) {
-  // A config that asks for both idle tasks, which is what the old "every core" mask
-  // amounted to. Core 1 runs the loop, so its idle task must drop out.
-  EXPECT_EQ(0b01u, wdtIdleCoreMask(true, true, 2, 1));
-  EXPECT_EQ(0u, wdtIdleCoreMask(true, true, 2, 1) & 0b10u);
+  // The old mask was (1 << cores) - 1 = 0b11. Core 1 runs the loop: it must drop out.
+  EXPECT_NE(0b11u, wdtIdleCoreMask(2, 1));
+  EXPECT_EQ(0u, wdtIdleCoreMask(2, 1) & 0b10u);
+  EXPECT_EQ(0u, wdtIdleCoreMask(2, 0) & 0b01u);
 }
 
-TEST(WdtIdleMask, CpuOneSettingIsIgnoredOnASingleCoreChip) {
-  EXPECT_EQ(0u, wdtIdleCoreMask(false, true, 1, 0));
-}
-
-TEST(WdtIdleMask, AnOutOfRangeLoopCoreRemovesNothing) {
-  EXPECT_EQ(0b11u, wdtIdleCoreMask(true, true, 2, 5));
-  EXPECT_EQ(0b11u, wdtIdleCoreMask(true, true, 2, -1));
-}
-
-TEST(WdtIdleMask, IsAConstantExpression) {
-  static_assert(wdtIdleCoreMask(true, false, 2, 1) == 0b01u, "S3 mask");
-  SUCCEED();
+TEST(WdtIdleMask, UnpinnedLoopOnMultiCoreWatchesNoIdleTask) {
+  // tskNO_AFFINITY arrives as -1: the loop may run on either core, so neither idle
+  // task can be watched without false trips.
+  EXPECT_EQ(0u, wdtIdleCoreMask(2, -1));
+  EXPECT_EQ(0u, wdtIdleCoreMask(2, 2));
 }
 
 int main(int argc, char** argv) {
