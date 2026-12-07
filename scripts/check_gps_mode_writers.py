@@ -27,7 +27,9 @@ out: its prefs are the repeater, room server and sensor's own, set by an admin's
 - the whole prefs struct overwritten: memset/memcpy/memmove onto it, or `*prefs = ...`.
 
 Comments, string literals, char literals and raw strings are blanked first, so text
-inside them is never taken for code and never hides the code after it. A write the
+inside them is never taken for code and never hides the code after it. A line that ends
+on the field is read together with the next line of code, so an assignment split before
+its `=` is still seen. A write the
 patterns can't see (pointer arithmetic, a new alias) is still caught at run time by the
 guard in MyMesh::loop(), which logs an ERROR and restores the selection.
 
@@ -71,6 +73,8 @@ PATTERNS = [
      re.compile(r"\b(?:memset|memcpy|memmove)\s*\(\s*(?:\(\s*\w+\s*\*\s*\)\s*)?&?\s*\*?\s*_?(?:node_)?prefs\s*[,)]"
                 r"|(?:^|[;{}])\s*\*\s*_?(?:node_)?prefs\s*=(?!=)")),   # a statement, not `NodePrefs* p =`
 ]
+# The field as the last code on its line, so a write split across lines is read whole.
+TRAILING_FIELD = re.compile(FIELD + r"\s*$")
 RAW_STRING = re.compile(r'(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(')
 # The pure rule's own definition writes through its parameters, not these fields.
 DEFINITION_FILES = {os.path.join("src", "helpers", "GpsPowerMode.h")}
@@ -120,6 +124,15 @@ def check_source(rel_path, text):
     code_lines = strip_comments(text).split("\n")
     findings, marked = [], 0
     for no, (raw, code) in enumerate(zip(raw_lines, code_lines), start=1):
+        # A field that ends its line may have its operator on the next one
+        # (`_prefs.gps_mode\n    = 0;`). Read on to the next line with code, and accept the
+        # marker on either line, since it usually goes at the end of the statement.
+        if TRAILING_FIELD.search(code):
+            for k in range(no, len(code_lines)):
+                if code_lines[k].strip():
+                    code = code + " " + code_lines[k]
+                    raw = raw + " " + raw_lines[k]
+                    break
         for kind, pat in PATTERNS:
             if pat.search(code):
                 if MARKER.search(raw):
