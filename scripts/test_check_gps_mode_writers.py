@@ -69,6 +69,13 @@ def main():
     expect(len(hits("int x;\n_prefs.gps_enabled = 0;\n")) == 1 and hits("int x;\n_prefs.gps_enabled = 0;\n")[0][0] == 2,
            "reports the right line number")
     expect(len(hits("a.gps_mode = 1;\nb.gps_enabled = 0;\n")) == 2, "reports every write, not only the first")
+    expect(kinds("_prefs.gps_mode\n    = 0;\n") == ["assignment"], "an assignment split before its =")
+    expect(kinds("_prefs.gps_enabled\n\n  |= 1;\n") == ["assignment"],
+           "a compound assignment split across a blank line")
+    expect(kinds("_prefs.gps_mode  // why\n    = 0;\n") == ["assignment"],
+           "a split assignment with a comment after the field")
+    expect(len(hits("int x;\n_prefs.gps_mode\n  = 0;\n")) == 1 and hits("int x;\n_prefs.gps_mode\n  = 0;\n")[0][0] == 2,
+           "a split assignment reports the field's line")
     expect(kinds("_prefs.gps_enabled = 0;  // gps-writer:\n") == ["assignment"],
            "a marker with no reason does not count")
     expect(kinds("_prefs.gps_enabled = 0;  // gps writer: reason\n") == ["assignment"],
@@ -95,6 +102,10 @@ def main():
            "an identifier ending in R before a string is not a raw string")
     expect(hits("uint8_t gps_enabled_seen = 0;\n") == [], "a different name that starts the same")
     expect(hits("_prefs.gps_enabled = 0;  // gps-writer: boot default\n") == [], "a marked writer")
+    expect(hits("bool on = _prefs.gps_enabled\n    == 1;\n") == [], "a comparison split before its ==")
+    expect(hits("return _prefs.gps_mode\n    ;\n") == [], "a read that ends its line")
+    expect(hits("_prefs.gps_mode\n    = 0;  // gps-writer: split, marked at the end\n") == [],
+           "a split writer marked at the end of the statement")
     expect(chk.check_source(os.path.join("src", "helpers", "GpsPowerMode.h"), "stored_mode = sel.mode;\n")[0] == [],
            "the pure rule's own definition file")
     expect(chk.check_source(os.path.join("src", "helpers", "CommonCLI.cpp"), "_prefs->gps_enabled = 1;\n")[0] == [],
