@@ -15,6 +15,7 @@
 #include "soc/rtc.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
+#include "esp32/WdtIdleMask.h"
 #include <driver/rtc_io.h>
 
 class ESP32Board : public mesh::MainBoard {
@@ -109,9 +110,22 @@ public:
     if (_wdt_started) return;
     esp_err_t err;
 #if ESP_IDF_VERSION_MAJOR >= 5
+    // #2480: the framework's own idle-task choice, minus the loop's core. "Every core"
+    // starved IDLE1 under the loop task and reset healthy dual-core boards.
+#ifdef CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+    constexpr bool kIdle0 = true;
+#else
+    constexpr bool kIdle0 = false;
+#endif
+#ifdef CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+    constexpr bool kIdle1 = true;
+#else
+    constexpr bool kIdle1 = false;
+#endif
     esp_task_wdt_config_t cfg = {};
     cfg.timeout_ms     = timeout_secs * 1000;
-    cfg.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;  // keep idle-task monitoring
+    cfg.idle_core_mask = offband::esp32::wdtIdleCoreMask(kIdle0, kIdle1, portNUM_PROCESSORS,
+                                                         (int)xPortGetCoreID());
     cfg.trigger_panic  = true;                            // reset on timeout
     err = esp_task_wdt_init(&cfg);
     if (err == ESP_ERR_INVALID_STATE) {
