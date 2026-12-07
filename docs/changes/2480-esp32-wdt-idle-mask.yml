@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 2480
+impact: none
+reason: >-
+  A defect fix with nothing for a user to learn or set. Dual-core ESP32 boards built
+  since the pioarduino move (#2302) reset on their own task watchdog every 30 to 90 s;
+  with this fix they stop. The watchdog still resets a board whose main loop hangs,
+  its 30 s timeout is unchanged, and no command, setting or message changes. No
+  release has shipped the defect, so no release note has anything to correct.
