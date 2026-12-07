@@ -41,7 +41,7 @@ jobs:
       contents: write   # publish assets to the diag-builds pre-release
     steps:
       - name: Clone Repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0   # build.sh reads the commit hash for the version string
 
