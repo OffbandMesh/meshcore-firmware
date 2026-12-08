@@ -86,11 +86,11 @@ as you add them.
   shows if you already have **2** waiting with them. Wait for them to deal with those.
 - **Adding the sender fails with "contacts full".** When your contact list is full,
   adding someone whose message is waiting replaces your oldest repeater that isn't a
-  favourite. It never replaces a person. If you have no such repeater, the add fails
+  favorite. It never replaces a person. If you have no such repeater, the add fails
   and the message stays waiting. Remove a contact, then add the sender again.
-- **The new contact is called `intro-…`.** Your radio restarted, or met more than 32
-  new senders, since they introduced themselves, so it lost the name. Rename them, or
-  wait to hear their advert.
+- **The new contact is called `intro-…`.** Your radio met more than 32 new senders
+  since they introduced themselves, so it lost the name. Rename them, or wait to hear
+  their advert.
 
 ## Limits and recovery
 
@@ -100,3 +100,8 @@ as you add them.
   not accepted once its own 24 hours are up.
 - After your radio reboots, it introduces itself again before messages to each contact,
   until it hears from them. A recipient that already has you ignores the introduction.
+- If the recipient's radio restarts before they add you, it forgets that you introduced
+  yourself. Your next retry introduces you again, so resend if your app shows the message
+  failed. A Keymind Cascade radio doesn't introduce itself again once it has been
+  answered, so after the recipient's restart its messages aren't seen until the Keymind
+  radio restarts too.

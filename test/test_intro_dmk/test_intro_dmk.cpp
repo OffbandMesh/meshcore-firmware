@@ -295,26 +295,39 @@ TEST_F(Fixture, IntroAndReplyDoNotCross) {
 
 TEST(IntroSend, EveryAttemptToAnUnprovenChatContactIsIntroduced) {
   for (uint8_t attempt : {0, 1, 2, 3, 4, 7})
-    EXPECT_TRUE(shouldIntroduce(true, 1, false, false, 10, attempt)) << (int)attempt;
-  EXPECT_TRUE(shouldIntroduce(true, 2, false, false, 10, 0)) << "auto introduces too";
+    EXPECT_TRUE(shouldIntroduce(true, 1, false, false, false, 10, attempt)) << (int)attempt;
+  EXPECT_TRUE(shouldIntroduce(true, 2, false, false, false, 10, 0)) << "auto introduces too";
 }
 
 TEST(IntroSend, ANonChatContactIsNeverIntroduced) {
   // The only login guard left (D13): a DMK1 to a repeater, sensor or room reads as a login.
-  for (uint8_t attempt : {0, 1, 3, 5}) EXPECT_FALSE(shouldIntroduce(false, 1, false, false, 10, attempt));
+  for (uint8_t attempt : {0, 1, 3, 5}) EXPECT_FALSE(shouldIntroduce(false, 1, false, false, false, 10, attempt));
 }
 
 TEST(IntroSend, NoIntroductionWhenOffProvenOrAnswered) {
-  EXPECT_FALSE(shouldIntroduce(true, 0, false, false, 10, 0)) << "dm.intro off";
-  EXPECT_FALSE(shouldIntroduce(true, 1, true, false, 10, 0)) << "they hold our key";
-  EXPECT_FALSE(shouldIntroduce(true, 1, false, true, 10, 0)) << "they answered with DMR1";
+  EXPECT_FALSE(shouldIntroduce(true, 0, false, false, false, 10, 0)) << "dm.intro off";
+  EXPECT_FALSE(shouldIntroduce(true, 1, true, false, false, 10, 0)) << "they hold our key";
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, true, false, 10, 0)) << "they answered with DMR1";
+}
+
+// Review finding 2: the recipient keeps us pending in RAM only. A DMR1 stops the first
+// attempt's introduction; a retry introduces again, unless a held receipt says they still
+// hold us.
+TEST(IntroSend, ARetryAfterADmr1IntroducesAgainUnlessHeld) {
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, true, false, 10, 0)) << "first attempt after a DMR1";
+  for (uint8_t attempt : {1, 2, 3, 4})
+    EXPECT_TRUE(shouldIntroduce(true, 1, false, true, false, 10, attempt)) << (int)attempt;
+  for (uint8_t attempt : {0, 1, 3})
+    EXPECT_FALSE(shouldIntroduce(true, 1, false, true, true, 10, attempt)) << "held: they have us";
+  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, true, 10, 1)) << "held alone never suppresses";
+  EXPECT_FALSE(shouldIntroduce(true, 1, true, true, false, 10, 2)) << "proven still wins";
 }
 
 TEST(IntroSend, LengthGateIsKeyminds) {
-  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, kMaxHeldText, 3));
-  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, kMaxHeldText + 1, 0));
-  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, kMaxHeldText, 4)) << "attempt > 3 needs 2 bytes";
-  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, kMaxHeldText - 2, 4));
+  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, false, kMaxHeldText, 3));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, false, kMaxHeldText + 1, 0));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, false, kMaxHeldText, 4)) << "attempt > 3 needs 2 bytes";
+  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, false, kMaxHeldText - 2, 4));
 }
 
 TEST_F(Fixture, Dmr1ForOurLastIntroductionStopsIntroductions) {
@@ -325,7 +338,7 @@ TEST_F(Fixture, Dmr1ForOurLastIntroductionStopsIntroductions) {
   EXPECT_EQ(checkReply(buf, padded(kReplyLen), alice.pub_key, bob.pub_key, verifier(bob), sent),
             ReplyResult::Accepted);
   EXPECT_TRUE(sent.replied(bob.pub_key));
-  EXPECT_FALSE(shouldIntroduce(true, 1, false, sent.replied(bob.pub_key), 10, 1));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, sent.replied(bob.pub_key), false, 10, 0));
   EXPECT_EQ(checkReply(buf, kReplyLen, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::Ignored)
       << "a repeat changes nothing";
 }

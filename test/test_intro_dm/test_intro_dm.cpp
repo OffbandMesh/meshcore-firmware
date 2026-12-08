@@ -106,6 +106,34 @@ TEST(IntroDm, ProvenSetRemembersAndRingsOverTheOldest) {
   EXPECT_EQ(p.size(), 2u);
 }
 
+// ---- Review finding 1 (#2483): retries must not pin the whole ACK table ------------
+
+namespace {
+struct Slot { bool pinned; const void* contact; uint32_t msg_ts; };
+}
+
+TEST(IntroAckTable, AHeldReceiptFreesEarlierAttemptsOfTheSameMessage) {
+  int bob = 0, carol = 0;
+  Slot t[8] = {};
+  t[0] = {true, &bob, 100};    // attempt 0, held
+  t[1] = {true, &bob, 100};    // attempt 1, held
+  t[2] = {false, &bob, 100};   // attempt 2, not held: ages out on its own
+  t[3] = {true, &bob, 200};    // another message to bob
+  t[4] = {true, &carol, 100};  // same timestamp, another contact
+  t[5] = {true, &bob, 100};    // attempt 3, just pinned
+  EXPECT_EQ(supersededAttempts(t, 8, 5), (1u << 0) | (1u << 1));
+}
+
+TEST(IntroAckTable, NothingToFreeForAFirstHeldReceiptOrABadIndex) {
+  int bob = 0;
+  Slot t[8] = {};
+  t[2] = {true, &bob, 100};
+  EXPECT_EQ(supersededAttempts(t, 8, 2), 0u) << "never frees the slot it pinned";
+  EXPECT_EQ(supersededAttempts(t, 8, 8), 0u);
+  EXPECT_EQ(supersededAttempts(t, 8, -1), 0u);
+  EXPECT_EQ(supersededAttempts<Slot>(nullptr, 8, 0), 0u);
+}
+
 // ---- E2 (#2483): a TXT_MSG decrypted from a pending sender (K9) -------------------
 
 namespace {

@@ -277,7 +277,7 @@ features:
       (meshcore-client#1267). Not in any release.
     evidence:
       - path: src/helpers/IntroDm.h
-        contains: ["constexpr uint8_t kIntroMarker[4] = {'D', 'M', 'K', '1'};", 'kMinIntroLen == 74 && kMaxIntroLen == 104 && kReplyLen == 72', 'return is_chat && intro_mode != 0']
+        contains: ["constexpr uint8_t kIntroMarker[4] = {'D', 'M', 'K', '1'};", 'kMinIntroLen == 74 && kMaxIntroLen == 104 && kReplyLen == 72', 'if (!is_chat || intro_mode == 0 || proven || !introTextFits(text_len, attempt)) return false;']
       - path: src/helpers/IntroHold.h
         contains: ['#define OFFBAND_INTRO_HELD 32', '#define OFFBAND_INTRO_PER_SENDER 2', 'return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;', 'constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;']
       - path: examples/companion_radio/NodePrefs.h

@@ -275,12 +275,17 @@ public:
 // 32 entries, the same as the held queue, so a full room of strangers can each have one
 // pending (review finding 4). A full list forgets one entry, in the order they were filled
 // (a ring, so after forgets this is nearly but not strictly the oldest); messages already held
-// from it stay held, and the sender introduces again before its next retry (K11).
+// from it stay held. An Offband sender introduces again on its next retry, because a retry
+// that got no held receipt is not suppressed by an earlier DMR1 (IntroDm.h
+// shouldIntroduce). A Keymind sender stops introducing for good once it has a DMR1, so its
+// later DMs to us are lost until it reboots: the list is sized so that is rare.
 //
 // The name is kept so the client can be offered the sender again, under the name they
 // signed, after it reconnects. The tag is the newest introduction seen from that key: an
-// introduction no newer is a replay and is dropped without a reply. `replied_ms` paces
-// DMR1 to one per key per minute, so replays and retries can't make us flood replies.
+// introduction no newer neither changes the name nor offers the sender again, but it may
+// still be answered, so a sender whose clock went backwards still gets its DMR1.
+// `replied_ms` paces DMR1 to one per key per minute, so replays and retries can't make us
+// flood replies.
 #ifndef OFFBAND_INTRO_PENDING
 #define OFFBAND_INTRO_PENDING 32
 #endif
@@ -299,7 +304,7 @@ struct PendingSender {
 enum class NoteResult : uint8_t {
   New,     // first introduction from this key
   Newer,   // a later introduction from a key already pending: name and tag refreshed
-  Stale,   // tag no newer than the last one seen: a replay, drop it
+  Stale,   // tag no newer than the last one seen: name kept, not offered again
   Invalid,
 };
 

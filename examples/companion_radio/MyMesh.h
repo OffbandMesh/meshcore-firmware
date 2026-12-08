@@ -686,6 +686,8 @@ private:
   int sendIntroduction(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
                        uint32_t& expected_ack, uint32_t& est_timeout);
   bool handleIntroReceipt(uint32_t value, uint8_t reason);
+  int sendDm(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
+             uint32_t& expected_ack, uint32_t& est_timeout);
   // #2483 E3: our DMK1s and the DMR1s that answer them (K8, K11).
   offband::intro_dm::IntroducedSet<> _introduced;
   uint32_t sendDmk1(const ContactInfo& to);
@@ -902,6 +904,7 @@ private:
     // revoke, or the 24 h hold time.
     bool pinned = false;
     unsigned long pinned_at = 0;
+    uint32_t msg_ts = 0;   // #2483: the message's timestamp, the same on every attempt
   };
   uint32_t pinnedAckSlots() const;
   #define EXPECTED_ACK_TABLE_SIZE 8
