@@ -1119,6 +1119,12 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
       return expected_ack_table[i].contact;
     }
   }
+  // #2483 E2/E3: a held or revoked receipt for a DM that arrived direct comes as a bare
+  // ACK, with no room for a reason. Consumed here, and NULL, so it is never delivery.
+  // (Path-return receipts are consumed earlier, in onContactPathRecv.)
+  uint32_t value;
+  memcpy(&value, data, 4);
+  if (handleIntroReceipt(value, 0)) return NULL;
   return checkConnectionsAck(data);
 }
 
@@ -1248,52 +1254,80 @@ uint32_t MyMesh::pinnedAckSlots() const {
   return mask;
 }
 
-// Attempt 0 of a plain DM to a chat contact we have no evidence holds our key, when the
-// text fits in an introduction and introductions aren't turned off. Every other send is
-// the ordinary DM it always was.
+// The rule is IntroDm.h shouldIntroduce(), host-tested; chat contacts only (D13).
 bool MyMesh::introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const {
-  return attempt == 0 && to.type == ADV_TYPE_CHAT && _prefs.dm_intro_mode != 0 &&
-         !_proven.contains(to.id.pub_key) && strlen(text) <= offband::intro_dm::kMaxIntroText;
+  return offband::intro_dm::shouldIntroduce(to.type == ADV_TYPE_CHAT, _prefs.dm_intro_mode,
+                                            _proven.contains(to.id.pub_key), _introduced.replied(to.id.pub_key),
+                                            strlen(text), attempt);
 }
 
+// The DMK1 (K1-K4). Returns how long to hold the DM back so it arrives after the
+// introduction, or 0 if the introduction couldn't be sent.
+uint32_t MyMesh::sendDmk1(const ContactInfo& to) {
+  using namespace offband::intro_dm;
+  if (to.type != ADV_TYPE_CHAT) return 0;   // belt and braces: see introEligible()
+  const uint32_t tag = getRTCClock()->getCurrentTimeUnique();
+  uint8_t plain[kMaxIntroLen];
+  auto sign = [this](uint8_t* sig, const uint8_t* m, int n) { self_id.sign(sig, m, n); };
+  const size_t n = encodeIntro(plain, sizeof(plain), tag, _prefs.node_name, self_id.pub_key, to.id.pub_key, sign);
+  if (n == 0) return 0;
+  mesh::Packet* pkt = createAnonDatagram(PAYLOAD_TYPE_ANON_REQ, self_id, to.id, to.getSharedSecret(self_id), plain, n);
+  if (pkt == NULL) return 0;
+  const uint32_t airtime = _radio->getEstAirtimeFor(pkt->getRawLength());
+  uint32_t delay;
+  if (to.out_path_len == OUT_PATH_UNKNOWN) {
+    delay = calcFloodTimeoutMillisFor(airtime) / 2;
+    sendFloodScoped(to, pkt);
+  } else {
+    delay = (airtime * 3 + 500) * ((to.out_path_len & 63) + 1);
+    sendDirect(pkt, to.out_path, to.out_path_len);
+  }
+  _introduced.introduced(to.id.pub_key, tag);
+  MESH_DEBUG_PRINTLN("[intro] DMK1 to=%02X%02X tag=%08X %s, DM in %lums", to.id.pub_key[0], to.id.pub_key[1],
+                     (unsigned)tag, to.out_path_len == OUT_PATH_UNKNOWN ? "flood" : "direct", (unsigned long)delay);
+  return delay;
+}
+
+// The introduction, then the ordinary TXT_MSG after K4's delay. The DM is exactly what
+// sendMessage() would send, with the same expected ACK, so a recipient that already holds
+// us reads it as an ordinary DM and the introduction costs only one packet.
 int MyMesh::sendIntroduction(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
                              uint32_t& expected_ack, uint32_t& est_timeout) {
-  using namespace offband::intro_dm;
-  const size_t text_len = strlen(text);
-  uint8_t plain[kMaxAnonPlain];
-  const size_t plain_len = encode(plain, sizeof(plain), timestamp, attempt, text, text_len);
-  if (plain_len == 0) return MSG_SEND_FAILED;
-
-  // The same expected ACK a plain DM of this attempt would have: the recipient's ordinary
-  // ACK on accept, and the masked receipts, all key off it (IntroDm.h ackInput).
-  Decoded d{timestamp, (uint8_t)(attempt & 3), text, text_len};
-  uint8_t ack_in[kMaxAckInput];
-  const size_t ack_len = ackInput(ack_in, sizeof(ack_in), d);
-  mesh::Utils::sha256((uint8_t*)&expected_ack, 4, ack_in, (int)ack_len, self_id.pub_key, PUB_KEY_SIZE);
-
-  mesh::Packet* pkt = createAnonDatagram(PAYLOAD_TYPE_ANON_REQ, self_id, to.id, to.getSharedSecret(self_id),
-                                         plain, plain_len);
-  if (pkt == NULL) return MSG_SEND_FAILED;
-  const uint32_t t = _radio->getEstAirtimeFor(pkt->getRawLength());
-  if (to.out_path_len == OUT_PATH_UNKNOWN) {
-    sendFloodScoped(to, pkt);
-    est_timeout = calcFloodTimeoutMillisFor(t);
-    MESH_DEBUG_PRINTLN("[intro] sent flood to=%02X%02X len=%u", to.id.pub_key[0], to.id.pub_key[1], (uint32_t)text_len);
-    return MSG_SEND_SENT_FLOOD;
-  }
-  sendDirect(pkt, to.out_path, to.out_path_len);
-  est_timeout = calcDirectTimeoutMillisFor(t, to.out_path_len);
-  MESH_DEBUG_PRINTLN("[intro] sent direct to=%02X%02X len=%u", to.id.pub_key[0], to.id.pub_key[1], (uint32_t)text_len);
-  return MSG_SEND_SENT_DIRECT;
+  const uint32_t delay = sendDmk1(to);   // 0 if it couldn't go: the DM is sent at once
+  return sendMessage(to, timestamp, attempt, text, expected_ack, est_timeout, delay);
 }
 
-// A path return from `from` whose ACK is one of our pending acks XOR a receipt mask.
-// Returns true if it was a receipt (consumed: never treated as delivery).
-bool MyMesh::handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, uint8_t extra_len) {
+static uint32_t ackValueOf(const uint8_t* p) {
+  uint32_t v;
+  memcpy(&v, p, 4);
+  return v;
+}
+
+// A DMR1 (K7, K8), checked before any other response handling. True if `data` is shaped
+// like one, whatever its fate: a DMR1 that fails its checks is ignored and is NEVER passed
+// on as a login, status or other response (plan section 6, E3).
+bool MyMesh::handleDmr1(const ContactInfo& from, const uint8_t* data, uint8_t len) {
   using namespace offband::intro_dm;
-  if (extra == NULL || extra_len < 4) return false;
-  uint32_t value;
-  memcpy(&value, extra, 4);
+  auto verify = [&from](const uint8_t* sig, const uint8_t* m, int n) { return from.id.verify(sig, m, n); };
+  const ReplyResult r = checkReply(data, len, self_id.pub_key, from.id.pub_key, verify, _introduced);
+  if (r == ReplyResult::NotReply) return false;
+  if (r == ReplyResult::Accepted) {
+    // They verified us and hold our messages for their user: no more introductions to
+    // them. NOT "awaiting acceptance": that comes only from a held receipt, because this
+    // reply can leave before our DM has even been sent (review finding 2). Choice 9: no
+    // 0x91 push to the client.
+    MESH_DEBUG_PRINTLN("[intro] DMR1 from %02X%02X: introductions stop", from.id.pub_key[0], from.id.pub_key[1]);
+  } else {
+    MESH_DEBUG_PRINTLN("[intro] DMR1 from %02X%02X ignored (signature or tag)", from.id.pub_key[0], from.id.pub_key[1]);
+  }
+  return true;
+}
+
+// An ACK value that is one of our pending acks XOR a receipt mask: a held or revoked
+// receipt. `reason` is 0 when the receipt came as a bare ACK, which has no room for it.
+// Returns true if it was a receipt (consumed: never treated as delivery).
+bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
+  using namespace offband::intro_dm;
   for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
     AckTableEntry& e = expected_ack_table[i];
     if (e.ack == 0) continue;
@@ -1307,10 +1341,8 @@ bool MyMesh::handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, u
         memcpy(&out_frame[2], &e.ack, 4);
         _serial->writeFrame(out_frame, 6);
       }
-      MESH_DEBUG_PRINTLN("[intro] held by %02X%02X ack=%08X", from.id.pub_key[0], from.id.pub_key[1], (unsigned)e.ack);
+      MESH_DEBUG_PRINTLN("[intro] held, ack=%08X", (unsigned)e.ack);
     } else {
-      // The reason byte is read here, where extra_len is known -- never in processAck().
-      const uint8_t reason = extra_len >= 5 ? extra[4] : 0;
       if (_intro_signal && _serial->isConnected()) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
         out_frame[1] = offband::OFFBAND_UI_INTRO_REVOKED;
@@ -1318,8 +1350,7 @@ bool MyMesh::handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, u
         out_frame[6] = reason;
         _serial->writeFrame(out_frame, 7);
       }
-      MESH_DEBUG_PRINTLN("[intro] revoked by %02X%02X ack=%08X reason=%u", from.id.pub_key[0], from.id.pub_key[1],
-                         (unsigned)e.ack, (uint32_t)reason);
+      MESH_DEBUG_PRINTLN("[intro] revoked, ack=%08X reason=%u", (unsigned)e.ack, (uint32_t)reason);
 #ifdef OFFBAND_GUI
       if (_gui_ack_seq[i]) {   // the on-device thread shows it failed, not sending forever
         _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Failed);
@@ -1330,34 +1361,6 @@ bool MyMesh::handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, u
 #endif
       e.ack = 0;          // that message is over: free the slot
       e.pinned = false;
-    }
-    return true;
-  }
-  return false;
-}
-
-// A path-return ACK that answers an introduction we sent DIRECT. Returns true if it was one
-// and has been handled -- receipt or delivery -- without touching the contact's route.
-bool MyMesh::handleDirectIntroReply(ContactInfo& from, const uint8_t* extra, uint8_t extra_len) {
-  using namespace offband::intro_dm;
-  if (extra == NULL || extra_len < 4) return false;
-  uint32_t value;
-  memcpy(&value, extra, 4);
-  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
-    const AckTableEntry& e = expected_ack_table[i];
-    if (!e.intro_direct) continue;
-    const AckMatch m = matchAck(value, e.intro_ack);
-    if (m == AckMatch::None) continue;
-    MESH_DEBUG_PRINTLN("[intro] reply to a direct introduction from %02X%02X: route kept",
-                       from.id.pub_key[0], from.id.pub_key[1]);
-    if (e.ack == 0) {
-      // Already settled (delivered or revoked): a repeat or a straggler. Nothing to do,
-      // and above all no route change.
-    } else if (m == AckMatch::Delivered) {
-      // No send timer to cancel: sendIntroduction() never arms BaseChatMesh's.
-      processAck(extra);
-    } else {
-      handleIntroReceipt(from, extra, extra_len);
     }
     return true;
   }
@@ -2163,6 +2166,9 @@ uint8_t MyMesh::onContactRequest(const ContactInfo &contact, uint32_t sender_tim
 }
 
 void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, uint8_t len) {
+  // #2483 E3: a DMR1 first, before any login, status or other response matching (K8). It
+  // must never reach the client as anything else.
+  if (handleDmr1(contact, data, len)) return;
 #if defined(OFFBAND_OBSERVER) && MAX_NEIGHBOURS
   if (onRegionsReply(contact, data, len)) return;   // #1398: our scope query, by key + tag
 #endif
@@ -2270,16 +2276,14 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
       return false;  // DON'T send reciprocal path!
     }
   }
-  // #2331: a reply to an introduction sent direct carries an empty path. Act on it, but
-  // keep the route we already have (IntroDm.h, matchAck).
-  if (extra_type == PAYLOAD_TYPE_ACK && handleDirectIntroReply(contact, extra, extra_len)) {
-    return false;   // no reciprocal path: theirs was never learned from this packet
-  }
   // #2331: a held or revoked receipt for an introduction rides in an ACK extra. Consume it
   // here, where extra_len is known, and let the base update the path without treating it
   // as delivery. A receipt is NOT proof they hold our key: they answered from the key the
   // introduction carried, and haven't added us yet, so a plain DM still wouldn't decrypt.
-  if (extra_type == PAYLOAD_TYPE_ACK && handleIntroReceipt(contact, extra, extra_len)) {
+  // #2483 E2: a receipt only comes as a path return for a DM that arrived by flood, so the
+  // path it carries is real; one that arrived direct is answered with a bare ACK instead.
+  if (extra_type == PAYLOAD_TYPE_ACK && extra != NULL && extra_len >= 4 &&
+      handleIntroReceipt(ackValueOf(extra), extra_len >= 5 ? extra[4] : 0)) {
     BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, 0, NULL, 0);
     return false;   // no reciprocal path: they hold no contact for us yet, and would drop it
   }
@@ -6052,15 +6056,14 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
                                 bool cli_data, bool* flood, uint32_t* expected_ack, uint32_t* est_timeout) {
   uint32_t ack = 0, timeout = 0;
   int result;
-  bool introduced = false;
   if (cli_data) {
     // The node's RTC, not the caller's timestamp, so replay protection isn't tripped.
     timestamp = getRTCClock()->getCurrentTimeUnique();
     result = sendCommandData(to, timestamp, attempt, text, timeout);
   } else if (introEligible(to, attempt, text)) {
-    // #2331: attempt 0 to a contact that may not hold our key goes as an introduction.
+    // #2483 E3: a contact that may not hold our key gets a DMK1 before each attempt,
+    // then the ordinary DM (K4, K11).
     result = sendIntroduction(to, timestamp, attempt, text, ack, timeout);
-    introduced = true;
   } else {
     result = sendMessage(to, timestamp, attempt, text, ack, timeout);
   }
@@ -6126,8 +6129,6 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     expected_ack_table[next_ack_idx].ack = ack;
     expected_ack_table[next_ack_idx].contact = &to;
     expected_ack_table[next_ack_idx].pinned = false;   // a fresh send is never held yet
-    expected_ack_table[next_ack_idx].intro_direct = introduced && result == MSG_SEND_SENT_DIRECT;
-    expected_ack_table[next_ack_idx].intro_ack = ack;
     // #2331: skip slots pinned by held introductions, so their accept ACK still matches.
     next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
   }
