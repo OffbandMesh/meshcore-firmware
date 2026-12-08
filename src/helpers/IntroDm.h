@@ -74,8 +74,9 @@ inline size_t ackInput(uint8_t* out, size_t out_cap, const Decoded& d) {
 // A message that arrived by flood is answered with a path return, and the reason byte
 // travels in its extra, after the 4 ack bytes, read where extra_len is known
 // (onContactPathRecv). One that arrived direct is answered with a bare ACK (a path return
-// would carry an empty path and collapse the sender's route), which has no room for the
-// reason: the sender sees a revoke with reason 0.
+// would carry an empty path and collapse the sender's route). The bare ACK carries the
+// reason too, at byte 4, but the mesh hands the sender only the first 4 bytes of an ACK
+// (Mesh::onAckRecv), so it sees a revoke with reason 0.
 constexpr uint32_t kHeldMask = 0x48454C44u;      // "HELD"
 constexpr uint32_t kRevokedMask = 0x52564B44u;   // "RVKD"
 static_assert(kHeldMask != 0 && kRevokedMask != 0 && kHeldMask != kRevokedMask,
@@ -340,19 +341,46 @@ public:
   }
 };
 
+// The sender's ACK table after a held receipt pins slot `held_idx`. The recipient holds ONE
+// copy of a message, under the ACK of the attempt it heard last, and later accepts or
+// revokes only that ACK. Earlier attempts of the same message (same contact, same
+// timestamp) that a held receipt pinned will never be answered, so they are returned here
+// as a bitmask to free; otherwise a stock client's retries pin the whole table until the
+// 24 h hold time (review finding 1). `Entry` needs `pinned`, `contact` and `msg_ts`.
+template <typename Entry>
+uint32_t supersededAttempts(const Entry* table, int n, int held_idx) {
+  uint32_t mask = 0;
+  if (table == nullptr || held_idx < 0 || held_idx >= n) return 0;
+  const Entry& h = table[held_idx];
+  for (int j = 0; j < n && j < 32; j++)
+    if (j != held_idx && table[j].pinned && table[j].contact == h.contact && table[j].msg_ts == h.msg_ts)
+      mask |= (1u << j);
+  return mask;
+}
+
 // K11's length gate: the text an introduced attempt may carry, as Keymind sends it.
 inline bool introTextFits(size_t text_len, uint8_t attempt) {
   return text_len <= kMaxHeldText && (attempt <= 3 || text_len <= kMaxHeldText - 2);
 }
 
 // Does this attempt go out behind a DMK1 (K11, E3)? Every attempt, to a CHAT contact only,
-// unless introductions are off, the contact has shown it holds our key (`proven`), or it
-// answered an introduction with a DMR1. Chat-only is now the ONLY login guard: DMK1 puts
-// 'D' at byte 4, which a stock repeater or sensor reads as a password login, and a room
-// server reads the name as one (plan D13, 3b).
-inline bool shouldIntroduce(bool is_chat, uint8_t intro_mode, bool proven, bool replied, size_t text_len,
-                            uint8_t attempt) {
-  return is_chat && intro_mode != 0 && !proven && !replied && introTextFits(text_len, attempt);
+// unless introductions are off or the contact has shown it holds our key (`proven`).
+// Chat-only is now the ONLY login guard: DMK1 puts 'D' at byte 4, which a stock repeater
+// or sensor reads as a password login, and a room server reads the name as one (plan D13,
+// 3b).
+//
+// A DMR1 (`replied`) stops the introduction on a FIRST attempt only. The recipient keeps
+// us pending in RAM, so a reboot, an eviction, a decline or `dm.intro off` there forgets
+// us, and from then on our DMs are dropped with no receipt. A retry means the last attempt
+// got neither an ACK nor a held receipt, so it introduces again -- unless a held receipt
+// is still outstanding for this contact (`held`): then the recipient demonstrably has us
+// pending, and the retry needs no introduction. (Review finding 2: Keymind stops for good
+// after a DMR1; the wire format is the same either way.)
+inline bool shouldIntroduce(bool is_chat, uint8_t intro_mode, bool proven, bool replied, bool held,
+                            size_t text_len, uint8_t attempt) {
+  if (!is_chat || intro_mode == 0 || proven || !introTextFits(text_len, attempt)) return false;
+  if (replied && (attempt == 0 || held)) return false;
+  return true;
 }
 
 enum class ReplyResult : uint8_t {

@@ -98,8 +98,10 @@ protected:
       auto verify = [&id](const uint8_t* sig, const uint8_t* m, int len) { return id.verify(sig, m, len); };
       if (readIntro(d, n, self_id.pub_key, verify, in)) {
         const NoteResult r = pending.note(id.pub_key, in.name, in.name_len, in.tag);
-        if (r == NoteResult::New || r == NoteResult::Newer) {
-          intros_accepted++;
+        if (r != NoteResult::Invalid) {
+          // Stale (no newer tag) is not offered again, but is still answered, paced
+          // (review finding 4: a sender whose clock went backwards needs its DMR1).
+          if (r != NoteResult::Stale) intros_accepted++;
           if (pending.replyDue(id.pub_key, (uint32_t)now_ms)) replies_sent++;
           return;
         }
@@ -268,15 +270,29 @@ TEST(MeshRecvIntro, ADirectDmIsHeldWithNoPathToReturn) {
   });
 }
 
-TEST(MeshRecvIntro, ReplayedIntroductionIsDroppedAndGetsNoReply) {
+TEST(MeshRecvIntro, ReplayedIntroductionIsNotOfferedAgainAndRepliesStayPaced) {
   Node a(1), b(2);
   b.mesh.intro_handler = true;
   b.mesh.deliver(dmk1(a, b, 100, "Alice"));
   b.mesh.deliver(dmk1(a, b, 100, "Alice2"));   // same tag, a different packet
   b.mesh.deliver(dmk1(a, b, 99, "Alice3"));    // older
-  EXPECT_EQ(b.mesh.intros_accepted, 1);
+  EXPECT_EQ(b.mesh.intros_accepted, 1) << "offered once";
+  EXPECT_EQ(b.mesh.replies_sent, 1) << "paced: one reply a minute";
+  EXPECT_STREQ(b.mesh.pending.get(a.mesh.self_id.pub_key)->name, "Alice") << "a replay can't rename";
+  EXPECT_EQ(b.mesh.getNumAnonDiscarded(), 0u) << "verified introductions, handled";
+}
+
+// Review finding 4: a sender with no RTC reboots and its tags restart lower. It is not
+// offered again, but it still gets its DMR1, so it stops sending an introduction per DM.
+TEST(MeshRecvIntro, ASenderWhoseClockWentBackStillGetsItsReply) {
+  Node a(1), b(2);
+  b.mesh.intro_handler = true;
+  b.mesh.deliver(dmk1(a, b, 5000, "Alice"));
   EXPECT_EQ(b.mesh.replies_sent, 1);
-  EXPECT_EQ(b.mesh.getNumAnonDiscarded(), 2u) << "dropped and counted";
+  b.mesh.now_ms += offband::intro_dm::kReplyGapMs;
+  b.mesh.deliver(dmk1(a, b, 40, "Alice"));   // after its reboot
+  EXPECT_EQ(b.mesh.intros_accepted, 1);
+  EXPECT_EQ(b.mesh.replies_sent, 2);
 }
 
 TEST(MeshRecvIntro, IntroductionStormGetsOneReplyPerMinute) {

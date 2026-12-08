@@ -1120,7 +1120,7 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
     }
   }
   // #2483 E2/E3: a held or revoked receipt for a DM that arrived direct comes as a bare
-  // ACK, with no room for a reason. Consumed here, and NULL, so it is never delivery.
+  // ACK, whose reason the mesh doesn't pass up. Consumed here, and NULL, so it is never delivery.
   // (Path-return receipts are consumed earlier, in onContactPathRecv.)
   uint32_t value;
   memcpy(&value, data, 4);
@@ -1180,8 +1180,9 @@ void MyMesh::sendIntroReceipt(const mesh::Identity& to, const uint8_t* path, uin
 
   // A message that arrived DIRECT gets a bare ACK, exactly as a stock DM's does: a path
   // return would carry an empty path, and the sender would replace a good multi-hop route
-  // with zero hops (plan review finding 1). A bare ACK has no room for the reason byte,
-  // so the sender of a direct message sees a revoke without its reason.
+  // with zero hops (plan review finding 1). The reason rides at byte 4 as it does in a path
+  // return, but Mesh::onAckRecv passes the sender only the first 4 bytes of an ACK, so the
+  // sender of a direct message sees a revoke without its reason.
   if (path_len == offband::intro_dm::kArrivedDirect) {
     mesh::Packet* ack = createAck(extra, sizeof(extra));
     if (ack == NULL) {
@@ -1256,9 +1257,23 @@ uint32_t MyMesh::pinnedAckSlots() const {
 
 // The rule is IntroDm.h shouldIntroduce(), host-tested; chat contacts only (D13).
 bool MyMesh::introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const {
+  // `held`: a held receipt is still outstanding for a DM to this contact, so they have us
+  // pending and a retry needs no introduction (review finding 2).
+  bool held = false;
+  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++)
+    if (expected_ack_table[i].pinned && expected_ack_table[i].contact == &to) held = true;
   return offband::intro_dm::shouldIntroduce(to.type == ADV_TYPE_CHAT, _prefs.dm_intro_mode,
                                             _proven.contains(to.id.pub_key), _introduced.replied(to.id.pub_key),
-                                            strlen(text), attempt);
+                                            held, strlen(text), attempt);
+}
+
+// A plain DM, behind a DMK1 when the contact may not hold our key (E3). Every DM path goes
+// through here: the phone, the GUI (both via cmdSendDirect) and the badge (review finding 5).
+int MyMesh::sendDm(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
+                   uint32_t& expected_ack, uint32_t& est_timeout) {
+  if (introEligible(to, attempt, text))
+    return sendIntroduction(to, timestamp, attempt, text, expected_ack, est_timeout);
+  return sendMessage(to, timestamp, attempt, text, expected_ack, est_timeout);
 }
 
 // The DMK1 (K1-K4). Returns how long to hold the DM back so it arrives after the
@@ -1324,7 +1339,7 @@ bool MyMesh::handleDmr1(const ContactInfo& from, const uint8_t* data, uint8_t le
 }
 
 // An ACK value that is one of our pending acks XOR a receipt mask: a held or revoked
-// receipt. `reason` is 0 when the receipt came as a bare ACK, which has no room for it.
+// receipt. `reason` is 0 when the receipt came as a bare ACK: the mesh passes up only 4 bytes.
 // Returns true if it was a receipt (consumed: never treated as delivery).
 bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
   using namespace offband::intro_dm;
@@ -1335,6 +1350,10 @@ bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
     if (r == Receipt::None) continue;
     if (r == Receipt::Held) {
       if (!e.pinned) { e.pinned = true; e.pinned_at = _ms->getMillis(); }
+      // Earlier attempts of this message will never be answered: free them (IntroDm.h).
+      const uint32_t stale = supersededAttempts(expected_ack_table, EXPECTED_ACK_TABLE_SIZE, i);
+      for (int j = 0; j < EXPECTED_ACK_TABLE_SIZE; j++)
+        if (stale & (1u << j)) { expected_ack_table[j].ack = 0; expected_ack_table[j].pinned = false; }
       if (_intro_signal && _serial->isConnected()) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
         out_frame[1] = offband::OFFBAND_UI_INTRO_HELD;
@@ -1384,20 +1403,12 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
     return;
   }
 
-  const NoteResult noted = _pending_intros.note(sender.pub_key, in.name, in.name_len, in.tag);
-  if (noted == NoteResult::Stale || noted == NoteResult::Invalid) {
-    // A replay, or a resend of the same introduction: no reply, no new-contact push.
-    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X dropped: tag %08X not newer", sender.pub_key[0],
-                       sender.pub_key[1], (unsigned)in.tag);
-    mesh::Mesh::onAnonDataRecv(packet, secret, sender, data, len);   // counted as discarded
-    return;
-  }
-  const PendingSender* p = _pending_intros.get(sender.pub_key);
   ContactInfo ci;
-  introContactFor(ci, sender.pub_key, p ? p->name : nullptr);
-  ci.lastmod = getRTCClock()->getCurrentTime();
-
   if (_prefs.dm_intro_mode == 2) {
+    // auto: added straight away, without passing through the pending list, so a full list
+    // never loses a real pending sender to someone who is added at once (review finding 3).
+    introContactFor(ci, sender.pub_key, in.name);
+    ci.lastmod = getRTCClock()->getCurrentTime();
     if (addContact(ci, offband::contacts::AddIntent::Automatic)) {
       dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
       ContactInfo* added = lookupContactByPubKey(sender.pub_key, PUB_KEY_SIZE);
@@ -1411,10 +1422,26 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
     // A full table under auto falls back to ask (B4): hold rather than lose the DM.
   }
 
-  // ask: offer the sender to the client under the name it signed, and tell the sender we
-  // are holding its messages for our user (K6, K7). Paced, so a replay storm can't make us
-  // flood replies.
-  if (_serial->isConnected()) writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+  const NoteResult noted = _pending_intros.note(sender.pub_key, in.name, in.name_len, in.tag);
+  if (noted == NoteResult::Invalid) {
+    mesh::Mesh::onAnonDataRecv(packet, secret, sender, data, len);   // counted as discarded
+    return;
+  }
+  const PendingSender* p = _pending_intros.get(sender.pub_key);
+  introContactFor(ci, sender.pub_key, p ? p->name : nullptr);
+  ci.lastmod = getRTCClock()->getCurrentTime();
+
+  // ask: offer the sender to the client under the name it signed (K6). An introduction no
+  // newer than the last (a replay, a resend, or a sender whose clock went backwards) changes
+  // nothing and is not offered again, but is still answered below (review finding 4).
+  if (noted == NoteResult::Stale) {
+    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X tag %08X not newer: not offered again", sender.pub_key[0],
+                       sender.pub_key[1], (unsigned)in.tag);
+  } else if (_serial->isConnected()) {
+    writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+  }
+  // Tell the sender we are holding its messages for our user (K7). Paced, so a replay
+  // storm can't make us flood replies.
   if (_pending_intros.replyDue(sender.pub_key, (uint32_t)_ms->getMillis())) {
     uint8_t reply[kReplyLen];
     auto sign = [this](uint8_t* sig, const uint8_t* m, int n) { self_id.sign(sig, m, n); };
@@ -2419,7 +2446,7 @@ uint16_t MyMesh::uiSendDirect(const ContactInfo& contact, const char* text) {
   const uint16_t handle = _badge_dms.begin(contact.id.pub_key, timestamp, text);
   if (handle == 0) return 0;
   uint32_t expected_ack = 0, est_timeout = 0;
-  if (sendMessage(contact, timestamp, 0, text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
+  if (sendDm(contact, timestamp, 0, text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
     _badge_dms.sendFailed(handle);
   } else {
     _badge_dms.sent(handle, expected_ack, _ms->getMillis(), est_timeout);
@@ -2511,7 +2538,7 @@ void MyMesh::badgeSendTick() {
     ContactInfo* contact = (dm != NULL) ? lookupContactByPubKey(dm->key, sizeof(dm->key)) : NULL;
     uint32_t expected_ack = 0, est_timeout = 0;
     if (contact == NULL ||
-        sendMessage(*contact, dm->timestamp, dm->attempts, dm->text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
+        sendDm(*contact, dm->timestamp, dm->attempts, dm->text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
       _badge_dms.sendFailed(handle);
     } else {
       _badge_dms.sent(handle, expected_ack, _ms->getMillis(), est_timeout);
@@ -6060,12 +6087,10 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     // The node's RTC, not the caller's timestamp, so replay protection isn't tripped.
     timestamp = getRTCClock()->getCurrentTimeUnique();
     result = sendCommandData(to, timestamp, attempt, text, timeout);
-  } else if (introEligible(to, attempt, text)) {
-    // #2483 E3: a contact that may not hold our key gets a DMK1 before each attempt,
-    // then the ordinary DM (K4, K11).
-    result = sendIntroduction(to, timestamp, attempt, text, ack, timeout);
   } else {
-    result = sendMessage(to, timestamp, attempt, text, ack, timeout);
+    // #2483 E3: a contact that may not hold our key gets a DMK1 before the attempt, then
+    // the ordinary DM (K4, K11).
+    result = sendDm(to, timestamp, attempt, text, ack, timeout);
   }
   if (result == MSG_SEND_FAILED) return CmdResult::Busy;
 #ifdef OFFBAND_GUI
@@ -6128,6 +6153,7 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis();  // add to circular table
     expected_ack_table[next_ack_idx].ack = ack;
     expected_ack_table[next_ack_idx].contact = &to;
+    expected_ack_table[next_ack_idx].msg_ts = timestamp;   // #2483: names the message across attempts
     expected_ack_table[next_ack_idx].pinned = false;   // a fresh send is never held yet
     // #2331: skip slots pinned by held introductions, so their accept ACK still matches.
     next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
