@@ -268,22 +268,22 @@ features:
     boards: [heltec_v3, rak4631]
     availability: {channel: development, verified_releases: []}
     verification: >-
-      Introduction format, receipt values, hold queue and ACK-slot pinning are checked
-      against source and native tests (test_intro_dm, test_intro_hold, test_ack_eviction,
-      and the real-crypto receive harness test_mesh_recv), with companion builds on
-      Heltec_v3, RAK_4631, T-Deck GUI and the QCC badge. NOT verified on hardware and NOT
-      verified on the air: no introduction has been sent between two radios, and the
-      client's awaiting-acceptance state is built separately (meshcore-client#1267). Not
-      in any release.
+      The Keymind Cascade DMK1/DMR1 format (#2483) is checked with real Ed25519 in
+      test_intro_dmk; the pending-sender hook, holding, replay and reply pacing end to end
+      on real crypto in test_mesh_recv; receipt values, hold queue and ACK-slot pinning in
+      test_intro_dm, test_intro_hold and test_ack_eviction. Companion builds compile. NOT
+      verified on hardware or on the air, and NOT yet checked against a real Keymind radio
+      (#2483 E5). The client's awaiting-acceptance state is built separately
+      (meshcore-client#1267). Not in any release.
     evidence:
       - path: src/helpers/IntroDm.h
-        contains: ['constexpr uint8_t kIntroDmSubType = 0x1F;', 'static_assert(kMaxIntroText == 130']
+        contains: ["constexpr uint8_t kIntroMarker[4] = {'D', 'M', 'K', '1'};", 'kMinIntroLen == 74 && kMaxIntroLen == 104 && kReplyLen == 72', 'return is_chat && intro_mode != 0']
       - path: src/helpers/IntroHold.h
         contains: ['#define OFFBAND_INTRO_HELD 32', '#define OFFBAND_INTRO_PER_SENDER 2', 'return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;', 'constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;']
       - path: examples/companion_radio/NodePrefs.h
         contains: ['def("dm_intro", _parent->dm_intro_mode);', 'uint8_t dm_intro_mode = 1;']
       - path: examples/companion_radio/MyMesh.cpp
-        contains: ['"intro-%02X%02X%02X"', 'strlen(text) <= offband::intro_dm::kMaxIntroText;', 'advert.addFlag(offband::OFFBAND_INFO_TAG_DM_INTRO);']
+        contains: ['"intro-%02X%02X%02X"', 'if (handleDmr1(contact, data, len)) return;', 'advert.addFlag(offband::OFFBAND_INFO_TAG_DM_INTRO);']
   - id: repeater-flood-delivery
     title: Get more messages past a busy repeater
     coverage: documented

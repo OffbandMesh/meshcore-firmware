@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2483
+impact: updated
+guides:
+  - docs/user/guides/companion-dm-introductions.md
+reason: >-
+  Epic E rebuilds single-key DM introductions on Keymind Cascade's DMK1 format, so an
+  Offband radio and a Keymind radio can introduce themselves to each other. A recipient
+  now sees the sender under the name it signed instead of an intro- key prefix, the first
+  message is an ordinary DM and no longer limited to 130 characters, and a stock recipient
+  that already holds the sender gets it on the first attempt. Introductions off, or a
+  blocked sender, now means the introduction is ignored, so the sender sees an ordinary
+  failed rather than not accepted. The guide is rewritten for all of that.

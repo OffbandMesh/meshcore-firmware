@@ -369,7 +369,7 @@ TEST(MeshRecv, DmForSomeoneElseIsNotCounted) {
 
 TEST(MeshRecv, BeforeState_AnonReqToCompanionDecryptsThenIsDiscardedAndCounted) {
   Node a(1), b(2);                        // no contacts needed: the key rides in the packet
-  mesh::Packet* p = anonReq(a, b, 0x1F);  // the reserved introduction sub-type
+  mesh::Packet* p = anonReq(a, b, 0x1F);  // no role reads 0x1F: a request nobody claims
   ASSERT_NE(p, nullptr);
   b.mesh.deliver(p);
   EXPECT_EQ(b.mesh.getNumAnonDiscarded(), 1u) << "A5: decrypted, then thrown away, now counted";

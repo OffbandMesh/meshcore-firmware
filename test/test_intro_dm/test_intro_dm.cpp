@@ -1,8 +1,10 @@
-// Native tests for the introduced-DM codec (#2334, Feature #2327).
+// Native tests for the parts of the single-key DM codec that need no signatures (#2334,
+// Feature #2327): the held TXT_MSG reader and its ACK input, the receipt masks, and the
+// proven set. The DMK1/DMR1 format, which is signed, is tested with real Ed25519 in
+// test/test_intro_dmk. Each rule has a positive and a negative case.
 //
-// Each rule has a positive and a negative case. The one that matters most for interop is
-// NeverProducesALoginByte: if byte 4 of an introduction were ever 0 or >= ' ', a stock
-// repeater or sensor that receives it would treat it as a login attempt.
+// #2483 E4: the original introduction format (sub-type 0x1F carrying up to 130 characters
+// of text) and its tests are gone. It was never in a release; DMK1 replaced it.
 
 #include <gtest/gtest.h>
 
@@ -28,124 +30,31 @@ std::string plainAckInput(uint32_t ts, uint8_t attempt, const std::string& text)
 
 }  // namespace
 
-TEST(IntroDm, RoundTripEmptyShortAndMax) {
-  for (size_t n : {size_t(0), size_t(1), kMaxIntroText}) {
-    std::string text(n, 'x');
-    uint8_t buf[kMaxAnonPlain] = {};
-    size_t len = encode(buf, sizeof(buf), 0x12345678u, 0, text.data(), text.size());
-    ASSERT_EQ(len, kHeaderLen + n) << n;
-    Decoded d{};
-    ASSERT_TRUE(decode(buf, len, d)) << n;
-    EXPECT_EQ(d.timestamp, 0x12345678u);
-    EXPECT_EQ(d.flags, 0);
-    EXPECT_EQ(std::string(d.text, d.text_len), text);
-  }
+// A TXT_MSG plaintext as BaseChatMesh::composeMsgPacket lays it out, block-padded.
+std::string heldTxt(uint32_t ts, uint8_t attempt, const std::string& text) {
+  std::string s = plainAckInput(ts, attempt, text);
+  s.append(16 - (s.size() % 16), '\0');
+  return s;
 }
 
-TEST(IntroDm, MaxTextFillsTheAnonPayloadExactly) {
-  EXPECT_EQ(kHeaderLen + kMaxIntroText, kMaxAnonPlain);
-}
-
-TEST(IntroDm, RefusesTextOverTheLimit) {
-  std::string text(kMaxIntroText + 1, 'x');
-  uint8_t buf[kMaxAnonPlain + 8] = {};
-  EXPECT_EQ(encode(buf, sizeof(buf), 1, 0, text.data(), text.size()), 0u);
-}
-
-TEST(IntroDm, RefusesAttemptAboveThree) {
-  uint8_t buf[32] = {};
-  EXPECT_EQ(encode(buf, sizeof(buf), 1, 4, "hi", 2), 0u);
-  EXPECT_NE(encode(buf, sizeof(buf), 1, 3, "hi", 2), 0u);
-}
-
-TEST(IntroDm, RefusesShortOutputBuffer) {
-  uint8_t buf[kHeaderLen + 1] = {};
-  EXPECT_EQ(encode(buf, sizeof(buf), 1, 0, "hi", 2), 0u);
-  EXPECT_EQ(encode(buf, sizeof(buf), 1, 0, "h", 1), kHeaderLen + 1);
-}
-
-TEST(IntroDm, NeverProducesALoginByte) {
-  uint8_t buf[kMaxAnonPlain] = {};
-  for (uint8_t attempt = 0; attempt <= 3; attempt++) {
-    size_t len = encode(buf, sizeof(buf), 0, attempt, " password-like", 14);
-    ASSERT_GT(len, 0u);
-    EXPECT_NE(buf[4], 0) << "0 reads as a blank-password login";
-    EXPECT_LT(buf[4], ' ') << ">= ' ' reads as a password";
-    EXPECT_GT(buf[4], 3) << "1..3 are the repeater's own anonymous request types";
-  }
-}
-
-TEST(IntroDm, DecodeRejectsWrongSubType) {
-  uint8_t buf[16] = {};
-  size_t len = encode(buf, sizeof(buf), 1, 0, "hi", 2);
-  Decoded d{};
-  ASSERT_TRUE(decode(buf, len, d));
-  for (uint8_t other : {uint8_t(0), uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(' '), uint8_t(0x1E)}) {
-    buf[4] = other;
-    EXPECT_FALSE(decode(buf, len, d)) << (int)other;
-  }
-}
-
-TEST(IntroDm, DecodeRejectsTruncatedAndNull) {
-  uint8_t buf[16] = {};
-  size_t len = encode(buf, sizeof(buf), 1, 0, "hi", 2);
-  Decoded d{};
-  EXPECT_FALSE(decode(buf, kHeaderLen - 1, d));
-  EXPECT_FALSE(decode(nullptr, len, d));
-  EXPECT_TRUE(decode(buf, kHeaderLen, d));  // header only = empty text, valid
-  EXPECT_EQ(d.text_len, 0u);
-}
-
-TEST(IntroDm, DecodeRejectsNonPlainFlags) {
-  uint8_t buf[16] = {};
-  size_t len = encode(buf, sizeof(buf), 1, 0, "hi", 2);
-  Decoded d{};
-  buf[5] = (uint8_t)(1 << 2);  // TXT_TYPE_CLI_DATA
-  EXPECT_FALSE(decode(buf, len, d));
-  buf[5] = (uint8_t)(2 << 2);  // TXT_TYPE_SIGNED_PLAIN
-  EXPECT_FALSE(decode(buf, len, d));
-}
-
-TEST(IntroDm, DecodeStripsCipherPadding) {
-  // Decryption returns whole blocks; the tail after the text is zero padding.
-  uint8_t buf[32] = {};
-  size_t len = encode(buf, sizeof(buf), 1, 0, "hello", 5);
-  Decoded d{};
-  ASSERT_TRUE(decode(buf, 32, d));
-  EXPECT_EQ(std::string(d.text, d.text_len), "hello");
-  ASSERT_TRUE(decode(buf, len, d));
-  EXPECT_EQ(d.text_len, 5u);
-}
-
+// The held message's ACK must be the one the sender's ordinary DM expects, at every
+// attempt, or accepting it would never show as delivered (K10).
 TEST(IntroDm, AckInputMatchesThePlainDmForTheSameAttempt) {
   const std::string text = "meet at the north gate";
   for (uint8_t attempt = 0; attempt <= 3; attempt++) {
-    uint8_t buf[kMaxAnonPlain] = {};
-    size_t len = encode(buf, sizeof(buf), 0xCAFEF00Du, attempt, text.data(), text.size());
+    const std::string pt = heldTxt(0xCAFEF00Du, attempt, text);
     Decoded d{};
-    ASSERT_TRUE(decode(buf, len, d));
-    uint8_t ack[kMaxAckInput] = {};
+    ASSERT_TRUE(readTxt((const uint8_t*)pt.data(), pt.size(), d));
+    uint8_t ack[kMaxTxtAckInput] = {};
     size_t n = ackInput(ack, sizeof(ack), d);
     EXPECT_EQ(std::string((const char*)ack, n), plainAckInput(0xCAFEF00Du, attempt, text)) << (int)attempt;
   }
 }
 
-TEST(IntroDm, AckInputExcludesTheSubType) {
-  uint8_t buf[16] = {};
-  size_t len = encode(buf, sizeof(buf), 7, 0, "a", 1);
-  Decoded d{};
-  ASSERT_TRUE(decode(buf, len, d));
-  uint8_t ack[16] = {};
-  size_t n = ackInput(ack, sizeof(ack), d);
-  ASSERT_EQ(n, 6u);
-  EXPECT_EQ(memchr(ack, kIntroDmSubType, n), nullptr);
-}
-
 TEST(IntroDm, AckInputRefusesShortBuffer) {
-  uint8_t buf[16] = {};
-  size_t len = encode(buf, sizeof(buf), 7, 0, "abc", 3);
+  const std::string pt = heldTxt(7, 0, "abc");
   Decoded d{};
-  ASSERT_TRUE(decode(buf, len, d));
+  ASSERT_TRUE(readTxt((const uint8_t*)pt.data(), pt.size(), d));
   uint8_t ack[7] = {};
   EXPECT_EQ(ackInput(ack, sizeof(ack), d), 0u);
 }
