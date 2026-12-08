@@ -424,6 +424,9 @@ protected:
   // #2330 (Feature #2327): a single-key DM introduction arrives as an ANON_REQ.
   void onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const mesh::Identity& sender,
                       uint8_t* data, size_t len) override;
+  // #2483 E2: a TXT_MSG from no contact may be from a verified pending sender.
+  bool onUnknownPeerDataRecv(mesh::Packet* packet, uint8_t src_hash, const uint8_t* mac_and_data,
+                             int mac_and_data_len) override;
   void queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt, uint32_t sender_timestamp,
                     const uint8_t *extra, int extra_len, const char *text);
 
@@ -674,6 +677,9 @@ private:
   void revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why);
   void deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldIntro& h);
   size_t releaseHeldIntros(const ContactInfo& from);
+  // #2483 E2: senders whose DMK1 verified under `ask`, whose TXT_MSGs we decrypt and hold.
+  offband::intro_dm::PendingSenders<> _pending_intros;
+  void holdFromPending(mesh::Packet* packet, const mesh::Identity& sender, const uint8_t* data, size_t len);
   // #2331 (sending side): contacts known to hold our key, and the introduced first attempt.
   offband::intro_dm::ProvenSet<> _proven;
   bool introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const;
