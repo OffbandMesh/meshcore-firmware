@@ -291,6 +291,98 @@ TEST_F(Fixture, IntroAndReplyDoNotCross) {
   EXPECT_FALSE(readIntro(rbuf, padded(kReplyLen), alice.pub_key, verifier(bob), in));
 }
 
+// ---- E3 (#2483): who gets introduced, and what a DMR1 does (K8, K11) ---------------
+
+TEST(IntroSend, EveryAttemptToAnUnprovenChatContactIsIntroduced) {
+  for (uint8_t attempt : {0, 1, 2, 3, 4, 7})
+    EXPECT_TRUE(shouldIntroduce(true, 1, false, false, 10, attempt)) << (int)attempt;
+  EXPECT_TRUE(shouldIntroduce(true, 2, false, false, 10, 0)) << "auto introduces too";
+}
+
+TEST(IntroSend, ANonChatContactIsNeverIntroduced) {
+  // The only login guard left (D13): a DMK1 to a repeater, sensor or room reads as a login.
+  for (uint8_t attempt : {0, 1, 3, 5}) EXPECT_FALSE(shouldIntroduce(false, 1, false, false, 10, attempt));
+}
+
+TEST(IntroSend, NoIntroductionWhenOffProvenOrAnswered) {
+  EXPECT_FALSE(shouldIntroduce(true, 0, false, false, 10, 0)) << "dm.intro off";
+  EXPECT_FALSE(shouldIntroduce(true, 1, true, false, 10, 0)) << "they hold our key";
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, true, 10, 0)) << "they answered with DMR1";
+}
+
+TEST(IntroSend, LengthGateIsKeyminds) {
+  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, kMaxHeldText, 3));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, kMaxHeldText + 1, 0));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, false, kMaxHeldText, 4)) << "attempt > 3 needs 2 bytes";
+  EXPECT_TRUE(shouldIntroduce(true, 1, false, false, kMaxHeldText - 2, 4));
+}
+
+TEST_F(Fixture, Dmr1ForOurLastIntroductionStopsIntroductions) {
+  IntroducedSet<8> sent;
+  sent.introduced(bob.pub_key, 500);
+  uint8_t buf[96] = {};
+  encodeReply(buf, sizeof(buf), 500, alice.pub_key, signer(bob));   // Bob answers Alice
+  EXPECT_EQ(checkReply(buf, padded(kReplyLen), alice.pub_key, bob.pub_key, verifier(bob), sent),
+            ReplyResult::Accepted);
+  EXPECT_TRUE(sent.replied(bob.pub_key));
+  EXPECT_FALSE(shouldIntroduce(true, 1, false, sent.replied(bob.pub_key), 10, 1));
+  EXPECT_EQ(checkReply(buf, kReplyLen, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::Ignored)
+      << "a repeat changes nothing";
+}
+
+TEST_F(Fixture, Dmr1WithAStaleTagIsIgnored) {
+  IntroducedSet<8> sent;
+  sent.introduced(bob.pub_key, 500);
+  sent.introduced(bob.pub_key, 501);   // the retry's introduction
+  uint8_t buf[96] = {};
+  encodeReply(buf, sizeof(buf), 500, alice.pub_key, signer(bob));
+  EXPECT_EQ(checkReply(buf, kReplyLen, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::Ignored);
+  EXPECT_FALSE(sent.replied(bob.pub_key));
+}
+
+TEST_F(Fixture, Dmr1WithABadSignatureIsIgnoredNotPassedOn) {
+  IntroducedSet<8> sent;
+  sent.introduced(bob.pub_key, 500);
+  uint8_t buf[96] = {};
+  encodeReply(buf, sizeof(buf), 500, alice.pub_key, signer(carol));   // forged by Carol
+  EXPECT_EQ(checkReply(buf, kReplyLen, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::Ignored)
+      << "Ignored, not NotReply: it must not reach the client as a status or login response";
+  EXPECT_FALSE(sent.replied(bob.pub_key));
+}
+
+TEST_F(Fixture, Dmr1FromSomeoneWeNeverIntroducedToIsIgnored) {
+  IntroducedSet<8> sent;
+  uint8_t buf[96] = {};
+  encodeReply(buf, sizeof(buf), 500, alice.pub_key, signer(carol));
+  EXPECT_EQ(checkReply(buf, kReplyLen, alice.pub_key, carol.pub_key, verifier(carol), sent), ReplyResult::Ignored);
+}
+
+// A DMR1 that arrives while a status request to that contact is outstanding: checkReply
+// claims it (never NotReply), and onContactResponse returns before its status matching.
+// A real status response is never shaped like a DMR1, so it still gets through.
+TEST_F(Fixture, StatusResponseIsNotADmr1AndADmr1IsNeverAStatusResponse) {
+  IntroducedSet<8> sent;
+  uint8_t status[80] = {};
+  uint32_t tag = 0x12345678;
+  memcpy(status, &tag, 4);
+  memset(status + 4, 0x41, 52);   // a status body, no "DMR1" marker at byte 4
+  EXPECT_EQ(checkReply(status, 56, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::NotReply);
+  uint8_t dmr1[96] = {};
+  encodeReply(dmr1, sizeof(dmr1), tag, alice.pub_key, signer(bob));   // even reusing the status tag
+  EXPECT_NE(checkReply(dmr1, kReplyLen, alice.pub_key, bob.pub_key, verifier(bob), sent), ReplyResult::NotReply);
+}
+
+TEST(IntroducedSetRing, WhenFullTheOldestGoes) {
+  IntroducedSet<2> s;
+  uint8_t k1[32] = {1}, k2[32] = {2}, k3[32] = {3};
+  s.introduced(k1, 1);
+  s.introduced(k2, 2);
+  s.introduced(k3, 3);   // pushes k1 out
+  EXPECT_FALSE(s.acceptReply(k1, 1));
+  EXPECT_TRUE(s.acceptReply(k3, 3));
+  EXPECT_FALSE(s.acceptReply(nullptr, 3));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

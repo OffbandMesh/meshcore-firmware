@@ -685,7 +685,11 @@ private:
   bool introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const;
   int sendIntroduction(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
                        uint32_t& expected_ack, uint32_t& est_timeout);
-  bool handleIntroReceipt(const ContactInfo& from, const uint8_t* extra, uint8_t extra_len);
+  bool handleIntroReceipt(uint32_t value, uint8_t reason);
+  // #2483 E3: our DMK1s and the DMR1s that answer them (K8, K11).
+  offband::intro_dm::IntroducedSet<> _introduced;
+  uint32_t sendDmk1(const ContactInfo& to);
+  bool handleDmr1(const ContactInfo& from, const uint8_t* data, uint8_t len);
   NodePrefs _prefs;
   uint32_t pending_login;
   uint32_t pending_status;
@@ -898,14 +902,7 @@ private:
     // revoke, or the 24 h hold time.
     bool pinned = false;
     unsigned long pinned_at = 0;
-    // #2331: this was an introduction sent DIRECT. Its replies carry an empty path, which
-    // must not replace the contact's route (IntroDm.h, matchAck).
-    bool intro_direct = false;
-    // The ack this slot was written with. Unlike `ack` it isn't cleared when the message is
-    // settled, so a late or repeated reply to a direct introduction is still recognized.
-    uint32_t intro_ack = 0;
   };
-  bool handleDirectIntroReply(ContactInfo& from, const uint8_t* extra, uint8_t extra_len);
   uint32_t pinnedAckSlots() const;
   #define EXPECTED_ACK_TABLE_SIZE 8
   AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE]; // circular table

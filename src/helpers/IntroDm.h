@@ -347,6 +347,93 @@ bool readReply(const uint8_t* data, size_t len, const uint8_t* my_pub, Verifier&
   return true;
 }
 
+// ---- Introductions we sent (#2327 section 3b, K8, K11, E3) -------------------------
+//
+// The tag of our last DMK1 to each recent contact, and whether that contact answered with
+// a DMR1. A DMR1 is accepted only for the tag of our LAST introduction to that contact
+// (K8), so an old or replayed one does nothing. Once answered, we stop introducing to that
+// contact: it has verified our key and is holding our messages for its user.
+//
+// Keymind keeps this in an 8-entry ring that a reboot clears (K8); so do we. A contact
+// pushed out of the ring is introduced to again, which costs one packet and nothing else.
+template <size_t N = 8>
+class IntroducedSet {
+  static_assert(N >= 1, "at least one entry");
+  static constexpr size_t kPrefix = 8;   // a collision only skips or repeats an introduction
+  struct Entry { uint8_t key[kPrefix]; uint32_t tag; bool replied; bool used; };
+  Entry _e[N];
+  size_t _next = 0;
+
+  Entry* find(const uint8_t* key) {
+    for (auto& e : _e) if (e.used && memcmp(e.key, key, kPrefix) == 0) return &e;
+    return nullptr;
+  }
+
+public:
+  IntroducedSet() { memset(_e, 0, sizeof(_e)); }
+
+  // We just sent a DMK1 with `tag`. Each introduction resets the contact's state (K11).
+  void introduced(const uint8_t* key, uint32_t tag) {
+    if (key == nullptr) return;
+    Entry* e = find(key);
+    if (e == nullptr) {
+      e = &_e[_next];
+      _next = (_next + 1) % N;
+      memcpy(e->key, key, kPrefix);
+      e->used = true;
+    }
+    e->tag = tag;
+    e->replied = false;
+  }
+
+  // A DMR1 whose signature already verified with this contact's key. True if it answers
+  // our last introduction to them, the first time; it is then recorded.
+  bool acceptReply(const uint8_t* key, uint32_t tag) {
+    Entry* e = key ? find(key) : nullptr;
+    if (e == nullptr || e->replied || e->tag != tag) return false;
+    e->replied = true;
+    return true;
+  }
+
+  bool replied(const uint8_t* key) const {
+    for (const auto& e : _e)
+      if (e.used && memcmp(e.key, key, kPrefix) == 0) return e.replied;
+    return false;
+  }
+};
+
+// K11's length gate: the text an introduced attempt may carry, as Keymind sends it.
+inline bool introTextFits(size_t text_len, uint8_t attempt) {
+  return text_len <= kMaxHeldText && (attempt <= 3 || text_len <= kMaxHeldText - 2);
+}
+
+// Does this attempt go out behind a DMK1 (K11, E3)? Every attempt, to a CHAT contact only,
+// unless introductions are off, the contact has shown it holds our key (`proven`), or it
+// answered an introduction with a DMR1. Chat-only is now the ONLY login guard: DMK1 puts
+// 'D' at byte 4, which a stock repeater or sensor reads as a password login, and a room
+// server reads the name as one (plan D13, 3b).
+inline bool shouldIntroduce(bool is_chat, uint8_t intro_mode, bool proven, bool replied, size_t text_len,
+                            uint8_t attempt) {
+  return is_chat && intro_mode != 0 && !proven && !replied && introTextFits(text_len, attempt);
+}
+
+enum class ReplyResult : uint8_t {
+  NotReply,   // not shaped like a DMR1: handle as any other response
+  Accepted,   // answers our last introduction to this contact: stop introducing
+  Ignored,    // shaped like a DMR1 but failed a check: drop it, and NEVER pass it on
+};
+
+// A RESPONSE from a contact, checked for DMR1 before anything else (K8, E3). `verify` checks
+// with that contact's key.
+template <size_t N, typename Verifier>
+ReplyResult checkReply(const uint8_t* data, size_t len, const uint8_t* my_pub, const uint8_t* contact_pub,
+                       Verifier&& verify, IntroducedSet<N>& introduced) {
+  if (!looksLikeReply(data, len)) return ReplyResult::NotReply;
+  uint32_t tag = 0;
+  if (!readReply(data, len, my_pub, verify, tag)) return ReplyResult::Ignored;
+  return introduced.acceptReply(contact_pub, tag) ? ReplyResult::Accepted : ReplyResult::Ignored;
+}
+
 // ---- Proven contacts (#2327 C1) ---------------------------------------------------
 //
 // Contacts we have received something decryptable from: a DM, an ACK, a path return.
