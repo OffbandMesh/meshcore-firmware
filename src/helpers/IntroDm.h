@@ -216,6 +216,7 @@ static_assert(kMaxIntroLen <= kMaxAnonPlain, "a DMK1 must always fit one ANON_RE
 // The longest held message: an ordinary TXT_MSG's text (BaseChatMesh MAX_TEXT_LEN).
 constexpr size_t kMaxHeldText = 10 * CIPHER_BLOCK_SIZE;
 static_assert(kMaxHeldText == 160, "tracks BaseChatMesh.h MAX_TEXT_LEN");
+constexpr size_t kMaxTxtAckInput = 5 + kMaxHeldText;   // ackInput() for a held TXT_MSG
 
 // The name a sender with an empty node name introduces itself by (K2): "Unknown " and the
 // first three bytes of its key in upper-case hex. `out` needs kFallbackNameLen + 1 bytes.
@@ -304,6 +305,25 @@ size_t encodeReply(uint8_t* out, size_t out_cap, uint32_t tag, const uint8_t* in
   memcpy(msg + PUB_KEY_SIZE, out, kTagLen + kMarkerLen);
   sign(out + kTagLen + kMarkerLen, msg, (int)sizeof(msg));
   return kReplyLen;
+}
+
+// Reads a decrypted TXT_MSG plaintext from a pending sender (K9): timestamp(4) . flags(1)
+// . text. Only TXT_TYPE_PLAIN is held; CLI data and signed text are not. The text ends at
+// the first NUL or at `len`, and the zero padding after it is not text. `flags` is the whole
+// byte, attempt bits included, because the ACK covers it (BaseChatMesh::onPeerDataRecv).
+inline bool readTxt(const uint8_t* data, size_t len, Decoded& out) {
+  if (data == nullptr || len <= 5) return false;
+  if ((data[4] >> 2) != 0) return false;   // TXT_TYPE_PLAIN only
+  const uint8_t* text = data + 5;
+  size_t text_len = len - 5;
+  const void* nul = memchr(text, 0, text_len);
+  if (nul != nullptr) text_len = (size_t)((const uint8_t*)nul - text);
+  if (text_len == 0 || text_len > kMaxHeldText) return false;
+  memcpy(&out.timestamp, data, 4);
+  out.flags = data[4];
+  out.text = (const char*)text;
+  out.text_len = text_len;
+  return true;
 }
 
 // Is this decrypted RESPONSE plaintext shaped like a DMR1? Length and marker only, no

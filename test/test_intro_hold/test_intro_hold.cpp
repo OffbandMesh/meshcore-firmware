@@ -267,6 +267,95 @@ TEST(UptimeSecs, ExpiryAcrossTheWrapFiresOnTime) {
   EXPECT_EQ(revoked, 1u);
 }
 
+// ---- E2 (#2483): a retry of a held message, and the verified pending senders --------
+
+TEST(IntroHold, ALaterAttemptOfTheSameMessageIsHeldOnceWithItsNewAck) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  ASSERT_EQ(q.hold(a.b, dec(100, "hi"), 0xAAAA0000u, nullptr, 0, 0, 1), HoldResult::Held);
+  // Same timestamp and text, different ACK (the attempt bits are in the flags it covers).
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0xBBBB0000u, nullptr, 0, 0, 2), HoldResult::Duplicate);
+  EXPECT_EQ(q.count(), 1u);
+  q.release(a.b, [](const HeldIntro& h) { EXPECT_EQ(h.ack, 0xBBBB0000u) << "the newest attempt's ACK"; });
+}
+
+TEST(IntroHold, SameTimestampDifferentTextIsNotADuplicate) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  q.hold(a.b, dec(100, "hi"), 1, nullptr, 0, 0, 1);
+  EXPECT_EQ(q.hold(a.b, dec(100, "ho"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  EXPECT_EQ(q.count(), 2u);
+}
+
+TEST(PendingSenders, NoteNewerStaleAndName) {
+  PendingSenders<4> p;
+  Key a = keyOf(1);
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 100), NoteResult::New);
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 100), NoteResult::Stale) << "same tag: a replay";
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 99), NoteResult::Stale) << "older tag";
+  EXPECT_EQ(p.note(a.b, "Alicia", 6, 101), NoteResult::Newer);
+  ASSERT_NE(p.get(a.b), nullptr);
+  EXPECT_STREQ(p.get(a.b)->name, "Alicia");
+  EXPECT_EQ(p.count(), 1u);
+}
+
+TEST(PendingSenders, NameIsCutTo31AndTerminated) {
+  PendingSenders<4> p;
+  const std::string long_name(40, 'n');
+  p.note(keyOf(1).b, long_name.data(), long_name.size(), 1);
+  EXPECT_EQ(strlen(p.get(keyOf(1).b)->name), kMaxNameLen);
+}
+
+TEST(PendingSenders, AFullListForgetsOneAndKeepsTakingNewOnes) {
+  PendingSenders<3> p;
+  for (uint8_t i = 1; i <= 3; i++) EXPECT_EQ(p.note(keyOf(i).b, "x", 1, 1), NoteResult::New);
+  EXPECT_EQ(p.note(keyOf(9).b, "x", 1, 1), NoteResult::New);
+  EXPECT_EQ(p.count(), 3u);
+  EXPECT_EQ(p.get(keyOf(1).b), nullptr) << "the first filled went first";
+  EXPECT_NE(p.get(keyOf(9).b), nullptr);
+}
+
+TEST(PendingSenders, ReplyAtMostOncePerKeyPerMinute) {
+  PendingSenders<4> p;
+  Key a = keyOf(1), b = keyOf(2);
+  p.note(a.b, "a", 1, 1);
+  p.note(b.b, "b", 1, 1);
+  EXPECT_TRUE(p.replyDue(a.b, 1000));
+  EXPECT_FALSE(p.replyDue(a.b, 1000 + kReplyGapMs - 1));
+  EXPECT_TRUE(p.replyDue(b.b, 1000)) << "per key";
+  EXPECT_TRUE(p.replyDue(a.b, 1000 + kReplyGapMs));
+  EXPECT_FALSE(p.replyDue(keyOf(7).b, 0)) << "never to a key that isn't pending";
+}
+
+TEST(PendingSenders, ReplyPacingSurvivesTheMillisWrap) {
+  PendingSenders<4> p;
+  Key a = keyOf(1);
+  p.note(a.b, "a", 1, 1);
+  EXPECT_TRUE(p.replyDue(a.b, 0xFFFFFF00u));
+  EXPECT_FALSE(p.replyDue(a.b, 0x00000010u)) << "0x110 ms later, across the wrap";
+}
+
+TEST(PendingSenders, ForgetAndMatchByHash) {
+  PendingSenders<4> p;
+  Key a = keyOf(5), b = keyOf(6);
+  p.note(a.b, "a", 1, 1);
+  p.note(b.b, "b", 1, 1);
+  int seen = 0;
+  EXPECT_FALSE(p.forEachMatching(5, [&](const PendingSender& s) { seen++; EXPECT_EQ(s.pub_key[0], 5); return false; }));
+  EXPECT_EQ(seen, 1);
+  EXPECT_TRUE(p.forEachMatching(6, [](const PendingSender&) { return true; }));
+  EXPECT_TRUE(p.forget(a.b));
+  EXPECT_FALSE(p.forget(a.b));
+  EXPECT_FALSE(p.forEachMatching(5, [](const PendingSender&) { return true; }));
+}
+
+TEST(PendingSenders, RejectsBadArguments) {
+  PendingSenders<4> p;
+  EXPECT_EQ(p.note(nullptr, "a", 1, 1), NoteResult::Invalid);
+  EXPECT_EQ(p.note(keyOf(1).b, nullptr, 3, 1), NoteResult::Invalid);
+  EXPECT_EQ(p.count(), 0u);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

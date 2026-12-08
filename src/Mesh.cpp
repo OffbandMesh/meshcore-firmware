@@ -198,6 +198,11 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           }
           if (found) {
             pkt->markDoNotRetransmit();  // packet was for this node, so don't retransmit
+          } else if (pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG &&
+                     onUnknownPeerDataRecv(pkt, src_hash, macAndData, pkt->payload_len - i)) {
+            // #2483 E2: a DM from a sender whose introduction we verified but haven't
+            // accepted. The sub-class decrypted and held it.
+            pkt->markDoNotRetransmit();
           } else {
             // #2333: count it, and say what was lost. A TXT_MSG here is usually a DM from a
             // sender who does not hold our key yet (Feature #2327). One line per dropped

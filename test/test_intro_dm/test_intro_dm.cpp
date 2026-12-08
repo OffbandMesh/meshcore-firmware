@@ -197,6 +197,49 @@ TEST(IntroDm, ProvenSetRemembersAndRingsOverTheOldest) {
   EXPECT_EQ(p.size(), 2u);
 }
 
+// ---- E2 (#2483): a TXT_MSG decrypted from a pending sender (K9) -------------------
+
+namespace {
+std::string txt(uint32_t ts, uint8_t flags_byte, const std::string& text, size_t pad = 0) {
+  std::string s(4, '\0');
+  memcpy(&s[0], &ts, 4);
+  s.push_back((char)flags_byte);
+  s += text;
+  s.append(pad, '\0');
+  return s;
+}
+}  // namespace
+
+TEST(IntroTxt, ReadsPlainTextUpToTheNul) {
+  const std::string s = txt(42, 0x02, "hello", 11);   // attempt 2, block padding
+  Decoded d{};
+  ASSERT_TRUE(readTxt((const uint8_t*)s.data(), s.size(), d));
+  EXPECT_EQ(d.timestamp, 42u);
+  EXPECT_EQ(d.flags, 0x02) << "attempt bits kept: the ACK covers them";
+  EXPECT_EQ(std::string(d.text, d.text_len), "hello");
+}
+
+TEST(IntroTxt, AFullLengthMessageReads) {
+  const std::string s = txt(1, 0, std::string(kMaxHeldText, 'q'));
+  Decoded d{};
+  ASSERT_TRUE(readTxt((const uint8_t*)s.data(), s.size(), d));
+  EXPECT_EQ(d.text_len, kMaxHeldText);
+}
+
+TEST(IntroTxt, RefusesWhatIsNotPlainText) {
+  Decoded d{};
+  const std::string cli = txt(1, (uint8_t)(1 << 2), "reboot");   // TXT_TYPE_CLI_DATA
+  EXPECT_FALSE(readTxt((const uint8_t*)cli.data(), cli.size(), d));
+  const std::string signed_txt = txt(1, (uint8_t)(2 << 2), "x");  // TXT_TYPE_SIGNED_PLAIN
+  EXPECT_FALSE(readTxt((const uint8_t*)signed_txt.data(), signed_txt.size(), d));
+  const std::string empty = txt(1, 0, "", 4);
+  EXPECT_FALSE(readTxt((const uint8_t*)empty.data(), empty.size(), d));
+  const std::string over = txt(1, 0, std::string(kMaxHeldText + 1, 'q'));
+  EXPECT_FALSE(readTxt((const uint8_t*)over.data(), over.size(), d));
+  EXPECT_FALSE(readTxt((const uint8_t*)cli.data(), 5, d)) << "header only";
+  EXPECT_FALSE(readTxt(nullptr, 20, d));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

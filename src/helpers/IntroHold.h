@@ -52,6 +52,12 @@ enum class RevokeReason : uint8_t {
 
 constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;   // plan choice 7
 
+// HeldIntro::path_len for a message that arrived DIRECT. It has no path to send back, and a
+// path return carrying an empty one would overwrite the sender's stored route with zero
+// hops (plan review finding 1), so its receipts go as bare ACKs. Same value MeshCore uses
+// for "no known path" (OUT_PATH_UNKNOWN), and never a valid encoded path length.
+constexpr uint8_t kArrivedDirect = 0xFF;
+
 struct HeldIntro {
   uint8_t pub_key[PUB_KEY_SIZE];
   uint32_t timestamp;     // sender's
@@ -60,7 +66,7 @@ struct HeldIntro {
   uint8_t flags;
   uint8_t text_len;
   char text[kMaxHeldText];   // an ordinary TXT_MSG's text, up to MAX_TEXT_LEN (E1)
-  uint8_t path_len;       // raw MeshCore path_len byte, as the packet carried it
+  uint8_t path_len;       // raw MeshCore path_len byte as a flood carried it, or kArrivedDirect
   uint8_t path[MAX_PATH_SIZE];
   bool used;
 };
@@ -155,6 +161,15 @@ public:
       if (!sameKey(h, key)) continue;
       from_sender++;
       if (h.ack == ack) return HoldResult::Duplicate;
+      // The same message on a later attempt (K9): its ACK differs, because the attempt
+      // number is in the flags byte the ACK covers, but it is one message and must be
+      // delivered once. Keep the newest attempt's ACK, the one the sender is most likely
+      // still waiting on, so the receipt for this attempt and the delivery ACK match it.
+      if (h.timestamp == d.timestamp && h.text_len == d.text_len &&
+          (d.text_len == 0 || memcmp(h.text, d.text, d.text_len) == 0)) {
+        h.ack = ack;
+        return HoldResult::Duplicate;
+      }
       if (d.timestamp < h.timestamp) return HoldResult::Replay;
     }
     if (from_sender >= PerSender) return HoldResult::RefusedFull;
@@ -247,6 +262,132 @@ public:
       if (now - h.held_at >= hold_secs) { revoke(h); h.used = false; n++; }
     }
     return n;
+  }
+};
+
+// ---- Verified pending senders (#2327 section 3b, K6, K9, E2) ------------------------
+//
+// A sender whose DMK1 verified, while `dm.intro` is `ask` and the user hasn't accepted.
+// Their TXT_MSGs reach us encrypted to a key pair we can't find among our contacts, so the
+// mesh's unknown-sender hook tries each pending sender whose key starts with the packet's
+// source hash, and a message that decrypts goes to the held queue.
+//
+// 32 entries, the same as the held queue, so a full room of strangers can each have one
+// pending (review finding 4). A full list forgets one entry, in the order they were filled
+// (a ring, so after forgets this is nearly but not strictly the oldest); messages already held
+// from it stay held, and the sender introduces again before its next retry (K11).
+//
+// The name is kept so the client can be offered the sender again, under the name they
+// signed, after it reconnects. The tag is the newest introduction seen from that key: an
+// introduction no newer is a replay and is dropped without a reply. `replied_ms` paces
+// DMR1 to one per key per minute, so replays and retries can't make us flood replies.
+#ifndef OFFBAND_INTRO_PENDING
+#define OFFBAND_INTRO_PENDING 32
+#endif
+
+constexpr uint32_t kReplyGapMs = 60UL * 1000UL;
+
+struct PendingSender {
+  uint8_t pub_key[PUB_KEY_SIZE];
+  char name[kMaxNameLen + 1];
+  uint32_t tag;
+  uint32_t replied_ms;
+  bool replied;
+  bool used;
+};
+
+enum class NoteResult : uint8_t {
+  New,     // first introduction from this key
+  Newer,   // a later introduction from a key already pending: name and tag refreshed
+  Stale,   // tag no newer than the last one seen: a replay, drop it
+  Invalid,
+};
+
+template <size_t N = OFFBAND_INTRO_PENDING>
+class PendingSenders {
+  static_assert(N >= 1, "at least one pending sender");
+  PendingSenders(const PendingSenders&) = delete;
+  PendingSenders& operator=(const PendingSenders&) = delete;
+
+  PendingSender _slots[N];
+  size_t _next = 0;   // ring: the next slot to fill when the list is full
+
+  PendingSender* find(const uint8_t* key) {
+    for (auto& p : _slots)
+      if (p.used && memcmp(p.pub_key, key, PUB_KEY_SIZE) == 0) return &p;
+    return nullptr;
+  }
+
+public:
+  PendingSenders() { clear(); }
+
+  void clear() {
+    memset(_slots, 0, sizeof(_slots));
+    _next = 0;
+  }
+
+  size_t count() const {
+    size_t n = 0;
+    for (const auto& p : _slots) n += p.used ? 1 : 0;
+    return n;
+  }
+
+  const PendingSender* get(const uint8_t* key) const {
+    return const_cast<PendingSenders*>(this)->find(key);
+  }
+
+  // Record a verified introduction. `name` need not be terminated; it is cut to 31 bytes.
+  NoteResult note(const uint8_t* key, const char* name, size_t name_len, uint32_t tag) {
+    if (key == nullptr || (name == nullptr && name_len > 0)) return NoteResult::Invalid;
+    if (name_len > kMaxNameLen) name_len = kMaxNameLen;
+    PendingSender* p = find(key);
+    NoteResult r = NoteResult::Newer;
+    if (p != nullptr) {
+      if ((int32_t)(tag - p->tag) <= 0) return NoteResult::Stale;
+    } else {
+      p = nullptr;
+      for (auto& s : _slots) if (!s.used) { p = &s; break; }
+      if (p == nullptr) {   // full: the oldest goes
+        p = &_slots[_next];
+        _next = (_next + 1) % N;
+      }
+      memset(p, 0, sizeof(*p));
+      memcpy(p->pub_key, key, PUB_KEY_SIZE);
+      p->used = true;
+      r = NoteResult::New;
+    }
+    p->tag = tag;
+    memset(p->name, 0, sizeof(p->name));
+    if (name_len > 0) memcpy(p->name, name, name_len);
+    return r;
+  }
+
+  // Should a DMR1 go to `key` now? True at most once per kReplyGapMs per key, and records
+  // the reply when it says yes. A key that isn't pending gets none.
+  bool replyDue(const uint8_t* key, uint32_t now_ms) {
+    PendingSender* p = find(key);
+    if (p == nullptr) return false;
+    if (p->replied && (uint32_t)(now_ms - p->replied_ms) < kReplyGapMs) return false;
+    p->replied = true;
+    p->replied_ms = now_ms;
+    return true;
+  }
+
+  // Accepted, declined or blocked: no longer pending.
+  bool forget(const uint8_t* key) {
+    PendingSender* p = find(key);
+    if (p == nullptr) return false;
+    p->used = false;
+    return true;
+  }
+
+  // Call `visit(p)` for each pending sender whose key starts with `hash`, the one-byte
+  // source hash a TXT_MSG carries. Stops early if `visit` returns true.
+  template <typename F>
+  bool forEachMatching(uint8_t hash, F&& visit) const {
+    for (const auto& p : _slots)
+      if (p.used && p.pub_key[0] == hash && visit(p)) return true;
+    return false;
   }
 };
 

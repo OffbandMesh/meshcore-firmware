@@ -102,6 +102,17 @@ protected:
   virtual void onPeerDataRecv(Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) { }
 
   /**
+   * \brief  A TXT_MSG addressed to this node that decrypted with no peer searchPeersByHash() found.
+   *         Called for PAYLOAD_TYPE_TXT_MSG only, before it is counted as an unknown peer. A sub-class
+   *         that knows other keys this sender may hold (a verified introduction, #2483) can try them.
+   *         NOTE: still encrypted. The sub-class must check the MAC with each key it tries.
+   * \param  src_hash  the sender's one-byte hash, from the packet
+   * \param  mac_and_data   MAC + encrypted data, as Utils::MACThenDecrypt() takes them
+   * \returns   true, if the packet was decrypted and handled: it is not counted, and not retransmitted
+  */
+  virtual bool onUnknownPeerDataRecv(Packet* packet, uint8_t src_hash, const uint8_t* mac_and_data, int mac_and_data_len) { return false; }
+
+  /**
    * \brief  A TRACE packet has been received. (and has reached the end of its given path)
    *         NOTE: this may have been initiated by another node.
    * \param  tag         a random (unique-ish) tag set by initiator
