@@ -1187,7 +1187,7 @@ void MyMesh::deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldI
   stand_in.path_len = h.path_len;
   memcpy(stand_in.path, h.path, pathBytes(h.path_len));
   stand_in._snr = 0;
-  char text[offband::intro_dm::kMaxIntroText + 1];
+  char text[offband::intro_dm::kMaxHeldText + 1];
   memcpy(text, h.text, h.text_len);
   text[h.text_len] = 0;
   onMessageRecv(from, &stand_in, h.timestamp, text);

@@ -59,7 +59,7 @@ struct HeldIntro {
   uint32_t ack;           // the ACK the sender expects for this attempt
   uint8_t flags;
   uint8_t text_len;
-  char text[kMaxIntroText];
+  char text[kMaxHeldText];   // an ordinary TXT_MSG's text, up to MAX_TEXT_LEN (E1)
   uint8_t path_len;       // raw MeshCore path_len byte, as the packet carried it
   uint8_t path[MAX_PATH_SIZE];
   bool used;
@@ -144,7 +144,7 @@ public:
   // never push everyone else out.
   HoldResult hold(const uint8_t* key, const Decoded& d, uint32_t ack, const uint8_t* path,
                   uint8_t path_len, uint8_t path_bytes, uint32_t now, HeldIntro* replaced = nullptr) {
-    if (key == nullptr || d.text_len > kMaxIntroText || path_bytes > MAX_PATH_SIZE ||
+    if (key == nullptr || d.text_len > kMaxHeldText || path_bytes > MAX_PATH_SIZE ||
         (path_bytes > 0 && path == nullptr)) {
       return HoldResult::Invalid;
     }

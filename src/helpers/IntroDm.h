@@ -169,6 +169,164 @@ inline AckMatch matchAck(uint32_t incoming, uint32_t expected) {
 // DM after it would go nowhere until the path was reset. The sender records that the
 // introduction went direct, and keeps its route when the reply comes.
 
+// ---- The Keymind Cascade introduction: DMK1 and DMR1 (#2327 section 3b, E1) --------
+//
+// Keymind Cascade's one-key DM, byte for byte, so an Offband radio and a Keymind radio can
+// introduce themselves to each other (plan K2, K3, K5, K7, K8). The introduction carries no
+// text: the message itself follows as an ordinary full-length TXT_MSG.
+//
+//   DMK1, in an ANON_REQ:
+//     tag(4, LE) . "DMK1" . name(1..31) . 0x00 . sig(64)
+//     sig = Ed25519 by the sender over  recipient_pub(32) . tag . "DMK1" . name . 0x00
+//   DMR1, in a RESPONSE datagram, from the recipient back to the introducer:
+//     tag(4, copied from the DMK1) . "DMR1" . sig(64)
+//     sig = Ed25519 by the recipient over  introducer_pub(32) . tag . "DMR1"
+//
+// WHERE THE SIGNATURE IS. Right after the name's NUL, never at the end of the buffer: the
+// decrypted plaintext is block-aligned, so zero padding follows the signature. A decoder
+// that read the last 64 bytes would fail on almost every packet (K5).
+//
+// WHY THE RECIPIENT'S KEY IS SIGNED. It binds the introduction to one recipient, so a
+// captured DMK1 can't be replayed to anyone else (K3). The same holds for DMR1 and the
+// introducer (K7).
+//
+// Signing and verifying are callables, so this file needs no identity and the host tests
+// run the real Ed25519:
+//   sign(uint8_t* sig_out, const uint8_t* msg, int msg_len)
+//   verify(const uint8_t* sig, const uint8_t* msg, int msg_len) -> bool
+// The caller binds the right key: its own identity to sign, the header key of the packet
+// (DMK1) or the contact's key (DMR1) to verify.
+
+constexpr uint8_t kIntroMarker[4] = {'D', 'M', 'K', '1'};
+constexpr uint8_t kReplyMarker[4] = {'D', 'M', 'R', '1'};
+constexpr size_t kTagLen = 4;
+constexpr size_t kMarkerLen = 4;
+constexpr size_t kMaxNameLen = 31;                           // ContactInfo::name is 32 with its NUL
+constexpr size_t kNameWindow = kMaxNameLen + 1;              // where the NUL must fall (K5)
+constexpr size_t kIntroFixed = kTagLen + kMarkerLen;         // before the name
+constexpr size_t kMinIntroLen = kIntroFixed + 2 + SIGNATURE_SIZE;                 // 74 (K5)
+constexpr size_t kMaxIntroLen = kIntroFixed + kNameWindow + SIGNATURE_SIZE;       // 104 (K2)
+constexpr size_t kReplyLen = kTagLen + kMarkerLen + SIGNATURE_SIZE;               // 72 (K7)
+constexpr size_t kReplyMaxPadded = kReplyLen + CIPHER_BLOCK_SIZE;                 // 88, exclusive (K8)
+
+static_assert(kMinIntroLen == 74 && kMaxIntroLen == 104 && kReplyLen == 72,
+              "K2/K5/K7 lengths are Keymind's wire format and must not move");
+static_assert(kMaxIntroLen <= kMaxAnonPlain, "a DMK1 must always fit one ANON_REQ");
+
+// The longest held message: an ordinary TXT_MSG's text (BaseChatMesh MAX_TEXT_LEN).
+constexpr size_t kMaxHeldText = 10 * CIPHER_BLOCK_SIZE;
+static_assert(kMaxHeldText == 160, "tracks BaseChatMesh.h MAX_TEXT_LEN");
+
+// The name a sender with an empty node name introduces itself by (K2): "Unknown " and the
+// first three bytes of its key in upper-case hex. `out` needs kFallbackNameLen + 1 bytes.
+constexpr size_t kFallbackNameLen = 8 + 6;   // "Unknown " + XXYYZZ
+inline void fallbackName(char* out, const uint8_t* sender_pub) {
+  static const char hex[] = "0123456789ABCDEF";
+  memcpy(out, "Unknown ", 8);
+  for (int i = 0; i < 3; i++) {
+    out[8 + 2 * i] = hex[sender_pub[i] >> 4];
+    out[9 + 2 * i] = hex[sender_pub[i] & 0x0F];
+  }
+  out[kFallbackNameLen] = 0;
+}
+
+// Writes a DMK1 plaintext into `out` and signs it. `name` may be empty or null, which sends
+// the fallback name; a longer name is cut to 31 bytes, as Keymind does. Returns the length
+// (74..104), or 0 if `out_cap` is too small or a key is missing.
+template <typename Signer>
+size_t encodeIntro(uint8_t* out, size_t out_cap, uint32_t tag, const char* name,
+                   const uint8_t* sender_pub, const uint8_t* recipient_pub, Signer&& sign) {
+  if (out == nullptr || sender_pub == nullptr || recipient_pub == nullptr) return 0;
+  char fallback[kFallbackNameLen + 1];
+  if (name == nullptr || name[0] == 0) {
+    fallbackName(fallback, sender_pub);
+    name = fallback;
+  }
+  const size_t name_len = strnlen(name, kMaxNameLen);
+  const size_t body_len = kIntroFixed + name_len + 1;
+  if (out_cap < body_len + SIGNATURE_SIZE) return 0;
+  memcpy(out, &tag, kTagLen);
+  memcpy(out + kTagLen, kIntroMarker, kMarkerLen);
+  memcpy(out + kIntroFixed, name, name_len);
+  out[kIntroFixed + name_len] = 0;
+
+  uint8_t msg[PUB_KEY_SIZE + kIntroFixed + kNameWindow];
+  memcpy(msg, recipient_pub, PUB_KEY_SIZE);
+  memcpy(msg + PUB_KEY_SIZE, out, body_len);
+  sign(out + body_len, msg, (int)(PUB_KEY_SIZE + body_len));
+  return body_len + SIGNATURE_SIZE;
+}
+
+struct Intro {
+  uint32_t tag;
+  const char* name;   // points into the caller's buffer, NUL-terminated there
+  size_t name_len;    // 1..31
+};
+
+// Reads a decrypted ANON_REQ plaintext as a DMK1 and checks its signature (K5). `my_pub` is
+// the receiver's own key, which the signature must cover; `verify` checks with the key the
+// packet header carried. Returns false for anything that is not a well-formed, correctly
+// signed introduction to us. Bytes after the signature (block padding) are ignored.
+template <typename Verifier>
+bool readIntro(const uint8_t* data, size_t len, const uint8_t* my_pub, Verifier&& verify, Intro& out) {
+  if (data == nullptr || my_pub == nullptr || len < kMinIntroLen) return false;
+  if (memcmp(data + kTagLen, kIntroMarker, kMarkerLen) != 0) return false;
+  const uint8_t* name = data + kIntroFixed;
+  size_t window = len - kTagLen - kMarkerLen - SIGNATURE_SIZE;
+  if (window > kNameWindow) window = kNameWindow;
+  const uint8_t* nul = (const uint8_t*)memchr(name, 0, window);
+  if (nul == nullptr || nul == name) return false;          // no NUL in the window, or empty
+  const size_t name_len = (size_t)(nul - name);
+  if (name_len > kMaxNameLen) return false;
+  const size_t body_len = kIntroFixed + name_len + 1;
+  if (body_len + SIGNATURE_SIZE > len) return false;
+
+  uint8_t msg[PUB_KEY_SIZE + kIntroFixed + kNameWindow];
+  memcpy(msg, my_pub, PUB_KEY_SIZE);
+  memcpy(msg + PUB_KEY_SIZE, data, body_len);
+  if (!verify(data + body_len, msg, (int)(PUB_KEY_SIZE + body_len))) return false;
+
+  memcpy(&out.tag, data, kTagLen);
+  out.name = (const char*)name;
+  out.name_len = name_len;
+  return true;
+}
+
+// Writes a DMR1 plaintext answering an introduction with `tag` from `introducer_pub`, and
+// signs it. Returns kReplyLen, or 0 if `out_cap` is too small.
+template <typename Signer>
+size_t encodeReply(uint8_t* out, size_t out_cap, uint32_t tag, const uint8_t* introducer_pub, Signer&& sign) {
+  if (out == nullptr || introducer_pub == nullptr || out_cap < kReplyLen) return 0;
+  memcpy(out, &tag, kTagLen);
+  memcpy(out + kTagLen, kReplyMarker, kMarkerLen);
+  uint8_t msg[PUB_KEY_SIZE + kTagLen + kMarkerLen];
+  memcpy(msg, introducer_pub, PUB_KEY_SIZE);
+  memcpy(msg + PUB_KEY_SIZE, out, kTagLen + kMarkerLen);
+  sign(out + kTagLen + kMarkerLen, msg, (int)sizeof(msg));
+  return kReplyLen;
+}
+
+// Is this decrypted RESPONSE plaintext shaped like a DMR1? Length and marker only, no
+// signature check: enough to decide that it must not be read as any other response (E3).
+inline bool looksLikeReply(const uint8_t* data, size_t len) {
+  return data != nullptr && len >= kReplyLen && len < kReplyMaxPadded &&
+         memcmp(data + kTagLen, kReplyMarker, kMarkerLen) == 0;
+}
+
+// Reads a decrypted RESPONSE plaintext as a DMR1 to us (K8). `my_pub` is our own key, which
+// the signature covers; `verify` checks with the contact's key. On success `tag` is the
+// introduction it answers, which the caller matches against its last one to that contact.
+template <typename Verifier>
+bool readReply(const uint8_t* data, size_t len, const uint8_t* my_pub, Verifier&& verify, uint32_t& tag) {
+  if (my_pub == nullptr || !looksLikeReply(data, len)) return false;
+  uint8_t msg[PUB_KEY_SIZE + kTagLen + kMarkerLen];
+  memcpy(msg, my_pub, PUB_KEY_SIZE);
+  memcpy(msg + PUB_KEY_SIZE, data, kTagLen + kMarkerLen);
+  if (!verify(data + kTagLen + kMarkerLen, msg, (int)sizeof(msg))) return false;
+  memcpy(&tag, data, kTagLen);
+  return true;
+}
+
 // ---- Proven contacts (#2327 C1) ---------------------------------------------------
 //
 // Contacts we have received something decryptable from: a DM, an ACK, a path return.

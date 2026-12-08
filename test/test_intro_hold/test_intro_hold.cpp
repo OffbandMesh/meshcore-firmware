@@ -193,9 +193,21 @@ TEST(IntroHold, RejectsBadArguments) {
   EXPECT_EQ(q.hold(nullptr, dec(1, "a"), 1, nullptr, 0, 0, 1), HoldResult::Invalid);
   EXPECT_EQ(q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 2, 1), HoldResult::Invalid) << "path bytes with no path";
   EXPECT_EQ(q.hold(a.b, dec(1, "a"), 1, kPath, 0, MAX_PATH_SIZE + 1, 1), HoldResult::Invalid);
-  Decoded big{1, 0, "x", kMaxIntroText + 1};
+  const std::string over(kMaxHeldText + 1, 'x');
+  Decoded big{1, 0, over.data(), over.size()};
   EXPECT_EQ(q.hold(a.b, big, 1, nullptr, 0, 0, 1), HoldResult::Invalid);
   EXPECT_EQ(q.count(), 0u);
+}
+
+// E1: a held message is now an ordinary TXT_MSG, so it holds the full MAX_TEXT_LEN.
+TEST(IntroHold, HoldsAFullLengthMessage) {
+  HeldIntros<4, 2> q;
+  const std::string full(kMaxHeldText, 'y');
+  Decoded d{7, 0, full.data(), full.size()};
+  ASSERT_EQ(q.hold(keyOf(1).b, d, 1, nullptr, 0, 0, 1), HoldResult::Held);
+  q.release(keyOf(1).b, [&](const HeldIntro& h) {
+    EXPECT_EQ(std::string(h.text, h.text_len), full);
+  });
 }
 
 TEST(IntroHold, ReleaseOfAnUnknownSenderDeliversNothing) {
