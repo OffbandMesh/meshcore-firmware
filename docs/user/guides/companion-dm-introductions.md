@@ -60,6 +60,21 @@ shown yet.
 - Add them, and the message appears.
 - Decline them, and the message is dropped and they are told.
 
+When the first message from a new sender is waiting, your radio tells you:
+
+- **It sounds** the same alert as a new direct message, on any radio with a buzzer,
+  including ones without a screen such as the T1000-E. It stays silent when your
+  direct-message sounds are off. A second message from someone already waiting doesn't
+  sound again.
+- **Radios with a small screen**, including the QCC badge, show **Message request:**
+  and the sender's name for a few seconds. The screen turns on for it only when no app
+  is connected, the same as for a direct message. Touchscreen builds sound the alert but
+  don't show the request yet.
+- **The Offband client** shows who is waiting and how many messages they've sent. A
+  stock MeshCore app shows only the new contact offer.
+
+Your radio can't accept a sender by itself yet. Add or decline them from your app.
+
 **To change how your radio handles introductions,** set `dm.intro` from the Offband
 client:
 
@@ -97,6 +112,11 @@ as you add them.
   adding someone whose message is waiting replaces your oldest repeater that isn't a
   favorite. It never replaces a person. If you have no such repeater, the add fails
   and the message stays waiting. Remove a contact, then add the sender again.
+- **No sound when a request arrived.** Your direct-message sounds are off, or the sender
+  already had a message waiting. A radio without a buzzer can't sound at all.
+- **The new contact offer went away before you added them.** Your app shows it again
+  when you refresh your contact list or reconnect, as long as the message is still
+  waiting.
 - **The new contact is called `intro-…`.** Your radio met more than 32 new senders
   since they introduced themselves, so it lost the name. Rename them, or wait to hear
   their advert.
