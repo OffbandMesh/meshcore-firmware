@@ -4,9 +4,14 @@
 |---|---|
 | **Feature** | [#2327](https://github.com/OffbandMesh/meshcore-firmware/issues/2327) · Citadel `Crosswire-bkb` |
 | **Serves** | Initiative [#1650](https://github.com/OffbandMesh/meshcore-firmware/issues/1650), Operating without fixed infrastructure: a group with no shared contacts can still reach each other privately. |
-| **Status** | Approved 2026-11-28 (PR #2342). Revised 2026-12-02 to the owner's option (b) ruling (#2431). **Revised 2026-12-07 to Keymind Cascade's `DMK1` format** (#2482); this revision is approved when its PR merges. |
+| **Status** | Approved 2026-11-28 (PR #2342). Revised 2026-12-02 to the owner's option (b) ruling (#2431). **Revised 2026-12-07 to Keymind Cascade's `DMK1` format** (#2482). **Revised 2026-12-10 to alert the recipient** (#2491, section 3c); this revision is approved when its PR merges. |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-12-07 |
+| **Last updated** | 2026-12-10 |
+
+> **Revision, 2026-12-10: alert the recipient.** Nothing tells the person holding a message that one is waiting: the radio is silent, and the client gets only a node in Discovered Contacts. The radio's offer after every contacts sync also spins the Offband client into a sync once a second (OffbandMesh/meshcore-client#1399). **Section 3c adds Epic F:**
+- re-offer a held sender only after a full contacts sync, never after a since-filtered one;
+- a new `INTRO_INBOUND` frame for the Offband client;
+- an alert on the radio itself. Nothing changes on the air.
 
 > **Revision, 2026-12-07: compatible with Keymind Cascade.** This Feature took its idea from Keymind Cascade's one-key DM introduction, then specified a format Keymind radios can't read. The owner ruled that Offband adds features and never breaks compatibility, so an Offband radio and a Keymind radio must introduce themselves to each other in both directions. Our format also cost the sender's name, a signature and 30 characters of the first message, and the plan never weighed any of them. It has not shipped in a release (`git tag --contains ca42d118` is empty). **Section 3b replaces the wire format with Keymind's `DMK1` and adds Epic E to rebuild on it.** What Offband adds on top stays: the per-message held and revoked receipts, the client contract in section 3a, the `off`/`ask`/`auto` setting, and the 24-hour hold. Where this revision and an earlier section disagree, section 3b wins.
 
@@ -119,10 +124,11 @@ Each Epic gets one PR and ends with a verification task. Points are per task.
 | `0x20` | `[0xC5][0x20][ack:4 LE]` | radio → client, unsolicited | **INTRO_HELD**: show awaiting acceptance, stop the retry timer and failure marking |
 | `0x21` | `[0xC5][0x21][ack:4 LE][reason]` | radio → client, unsolicited | **INTRO_REVOKED**: show not accepted. Reason 1 full or per-sender cap, 2 expired, 3 declined, 4 blocked, 5 recipient has introductions off. *(2026-12-07: 4 and 5 stay reserved but are no longer sent, because those messages are never decrypted. See 3b.)* |
 | `0x22` | `[0xC5][0x22][pubkey:32]` → echo | client → radio (recipient) | **INTRO_DECLINE**: drop that sender's held messages and send a revoke |
+| `0x23` | `[0xC5][0x23][pubkey:32][held][name_len][name]` | radio → client (recipient), unsolicited | **INTRO_INBOUND**, added 2026-12-10: who is waiting and how many messages. Section 3c |
 
-`ack` is the same 4-byte expected ACK `RESP_CODE_SENT` carries, so the client looks it up in the maps it already keeps. Delivery needs no new frame: the ordinary `PUSH_CODE_SEND_CONFIRMED` for that `ack` resolves it. A recipient-side "list held introductions" request was considered and left out: the existing `PUSH_CODE_NEW_ADVERT` already tells the client who is waiting.
+`ack` is the same 4-byte expected ACK `RESP_CODE_SENT` carries, so the client looks it up in the maps it already keeps. Delivery needs no new frame: the ordinary `PUSH_CODE_SEND_CONFIRMED` for that `ack` resolves it. A recipient-side "list held introductions" request was considered and left out: the existing `PUSH_CODE_NEW_ADVERT` already tells the client who is waiting. *(2026-12-10: it doesn't, in any way a person notices, and re-sending it after every sync makes the Offband client loop. Section 3c adds `0x23` `INTRO_INBOUND`, which pushes who is waiting and how many, so no list request is needed.)*
 
-**Opt-in, so a stock client is never surprised:** the radio sends `0x20`/`0x21` only after the connected client sets `signal=1` with `0x1F`. The client does that after connecting, only when the advert carries tag `0x09`. With a stock client connected, the radio behaves as today: no new frames, plain retries allowed, and a held message may show failed. That's today's behavior, not a new defect.
+**Opt-in, so a stock client is never surprised:** the radio sends `0x20`/`0x21` (and, from Epic F, `0x23`) only after the connected client sets `signal=1` with `0x1F`. The client does that after connecting, only when the advert carries tag `0x09`. With a stock client connected, the radio behaves as today: no new frames, plain retries allowed, and a held message may show failed. That's today's behavior, not a new defect.
 
 **Hold timer on the sender:** the client's awaiting-acceptance state ends after the same hold time the recipient uses (choice 7), as **not accepted (expired)**. This covers the one case where no revoke can be sent: the recipient rebooted and lost its queue.
 
@@ -201,29 +207,105 @@ Keymind's [payload spec](https://mikecarper.github.io/MeshCore/payloads/) and [c
 
 Keymind pushes `0x91` plus the key to its client on a `DMR1`. A stock client has never seen `0x91`, and client interop is with the stock client. The Offband client already gets `INTRO_HELD`. **Recommended: don't push `0x91`.** `0x91` is unused in Offband today (`examples/companion_radio/MyMesh.cpp:316-322`), so it stays available if a Keymind client ever needs it.
 
+## 3c. Alert the recipient (revision, 2026-12-10)
+
+### Why
+
+Section 3a assumed the synthetic `PUSH_CODE_NEW_ADVERT` already tells the recipient who is waiting. It doesn't, in any way a person notices. On every client it lands as one more node in Discovered Contacts, two taps from the menu, with nothing saying a message is behind it or that adding the node releases it. Owner, 2026-12-07: *"Having to go to Discovered contacts to find a new introduction is a workflow that's useless to users. How would they know?"* (OffbandMesh/meshcore-client#1398). A held message that nobody notices waits out its 24 hours and reaches the sender as not accepted, expired.
+
+Keymind Cascade has the same gap. It offers the sender once, with the same synthetic advert (K6), and raises nothing on the radio or in its app. This section is an Offband addition. It adds nothing on the air, so it changes nothing for a Keymind or stock radio.
+
+### Diagnosis
+
+| # | Finding | Evidence (`firmware-base` at `64b41172`) | Effect |
+|---|---|---|---|
+| R1 | Holding a message calls no UI. The receiving radio makes no sound and shows nothing, though an ordinary DM raises `newMsg` | `examples/companion_radio/MyMesh.cpp:1473-1510` (`holdFromPending`), `AbstractUITask.h:50` | A recipient with a screen radio and no phone never learns of it |
+| R2 | The client frames for introductions all go to the **sender's** client: `0x20` held, `0x21` revoked. Nothing tells the recipient's client that a message is waiting, from whom, or how many | `OffbandConfigProtocol.h:405-412`, section 3a | The client can't show a request, a badge or a count (client#1398 needs one) |
+| R3 | After **every** completed contacts sync, the radio offers each held sender again as `PUSH_CODE_NEW_ADVERT` | `MyMesh.cpp:5897-5906` | With the Offband client this is a loop, R4 |
+| R4 | The Offband client answers an advert for a node the radio hasn't saved with a contacts reconcile (client#838's fix, still correct on its own). It does so only when its "auto-add users" setting is on (`_isAutoAddEligible`). That reconcile is a contacts sync **filtered by `since`** (`CMD_GET_CONTACTS` plus 4 bytes, `04 d2 ad 16 6b` in the log). It returns no such contact, because a held sender is never in the table, so the radio offers it again | client `meshcore_connector.dart:10921`, `:6338`, `:6348` at `24b77caa`; client#1399; `MyMesh.cpp:4663-4666` | **A contact sync about once a second for as long as anything is held**, measured on T1000E-2 for at least seven hours across a reconnect `[verified: client#1399, debug log 2026-12-07]` |
+
+### The contract: `INTRO_INBOUND`
+
+| Value | Frame | Direction | Use |
+|---|---|---|---|
+| `0x23` | `[0xC5][0x23][pubkey:32][held][name_len][name:name_len]` | radio → client, unsolicited | **INTRO_INBOUND**: this sender has `held` messages waiting for the user to accept. `held` = 0 means nothing is waiting from that key any more, so the client clears the request; it then carries `name_len` = 0 and no name. For `held` > 0, `name` is the bytes the sender signed (K2), passed through unvalidated and not NUL-terminated, 1–31 bytes. If the pending list has forgotten the sender (it evicts, section 3b), it is the radio's own `intro-XXYYZZ` fallback, never Keymind's `Unknown XXYYZZ`, which is a name a sender can really sign. A client keeps the name it already shows rather than replacing it with a fallback |
+| `0x23` end | `[0xC5][0x23][32 × 0x00][0][0]` | radio → client | **End of sweep** (below). An all-zero key is never a real sender |
+
+- **Opt-in, like `0x20`/`0x21`:** sent only to a client that set `signal=1` with `0x1F`, which it does only when the advert carries tag `0x09`. A stock client never sees it. No new advert tag: tag `0x09` already means "this radio sends and accepts introductions", and `0x23` ships in the same Epic as everything that sends it. F2 also corrects the `0x1F` comment in `OffbandConfigProtocol.h`, which today says `signal` opts in to `0x20`/`0x21` only.
+- **The sweep is the source of truth; single frames are updates.**
+  - Whenever `signal` changes from 0 to 1, the radio sends one `0x23` per sender still held, then the end-of-sweep frame. That happens once per connection, because `signal` resets at `CMD_APP_START`.
+  - The client treats the sweep as the **complete list**. When it gets the `0x1F` echo with `signal=1`, it marks every request it shows as unconfirmed. Each frame confirms one, and at the end of the sweep it drops every request still unconfirmed.
+  - So anything that ended while the client was away is cleared: an expiry, a decline from another client, or a radio reboot that lost the queue.
+  - Tying the sweep to the opt-in rather than to the contacts sync removes the race between the two (review finding 6).
+- **Between sweeps,** a frame goes out for each sender whose held count changes, including to 0, through F2's single hook (below).
+- **Nothing is dropped silently.** Frames go through a paced drain, the same pattern as `blockListDrain` (`MyMesh.cpp:5534`): write only when `!isWriteBusy()`, and retry while the link is up.
+  - The BLE send queue holds 12 frames and the held queue 32 senders, so a burst would overflow it.
+  - Pending updates live in a small set of dirty keys. If that set overflows, the radio runs a full sweep instead, and the sweep's end marker covers anything that was lost.
+- **Size:** at most 2 + 32 + 1 + 1 + 31 = 67 bytes. That fits any link the companion protocol already works over: a single `PUSH_CODE_NEW_ADVERT` is about 148.
+- **Allocation:** `0x23` is the next free sub-code (`OffbandConfigProtocol.h:412`). It is allocated at merge, per the registry rule there. If another branch takes it first, F2 takes the next one and this table follows.
+
+### The re-offer rule (fixes R3 and R4 at the source)
+
+The live offer already happens **when a `DMK1` is accepted into the pending list** (`MyMesh.cpp:1440-1441`), not when a message is held. That stays as it is, with one change: only a **new** pending sender is offered. A newer `DMK1` from a sender who is already pending is not offered again, and an Offband sender introduces before every attempt until it gets an answer (E3).
+
+The re-offer **after a contacts sync** (`MyMesh.cpp:5897-5906`) runs only when both of these hold:
+- the sync was a **full** sync, with no `since` filter (`_iter_filter_since == 0`, `MyMesh.cpp:4663-4666`);
+- and it ended normally, at the end-of-file branch (`:5875`). A stall abort or the `CMD_APP_START` terminator does not count as a completed sync, and offers nothing.
+
+A since-filtered sync never re-offers. That is what breaks the loop: the Offband client's reconcile is since-filtered (R4). It holds for **any** client and doesn't depend on client#1399's own fix. Both fixes are right, and either one alone ends the loop.
+
+A user who missed an offer still gets it again on any full refresh. That is today's recovery path for a stock client, and it is kept. **[hypothesis: untested]** that the stock Android app's manual refresh is a full sync. F1 checks this on the bench before relying on it. If it turns out to be since-filtered, the fallback is "once per `CMD_APP_START`", and that loses the manual-refresh path, which is what choice 12 weighs.
+
+The re-offer is also paced through the same drain, so a room of held senders can't overflow the BLE queue. Today's single-pass loop ignores whether each write succeeded (review finding 3).
+
+### The on-device alert
+
+A new `AbstractUITask` virtual, `notifyIntro(const char* name, uint8_t held)`. Its default body is **empty**: it does not fall back to `notify()`, unlike `notifyChannel` (`AbstractUITask.h:74-77`), so a UI that doesn't opt in stays silent. Each UI family opts in:
+- **Screen UIs** (`ui-new`, the GUI, the badge) show "Message request: Alice" while unlocked and play the same alert as an incoming DM, through the existing tone engine and buzzer mute.
+- **`ui-orig`** (T1000-E and other screenless builds) plays the DM alert tone only.
+- **While locked: tone only, nothing on the lock screen** (choice 11). The e-ink lock-screen rule allows nothing private and no unread count, and "Message request" would be an unread indicator. The request shows after unlock.
+- It fires when a sender's held count goes from 0 to 1. A later message from the same sender updates any count shown, without sound (choice 10).
+- **The radio can't accept on its own yet.** On-device accept is #1770 (section 2). Until that lands, the on-screen text says to accept from the app. A screen radio with no phone can see the request but can't act on it. F4 says so in the user docs.
+
+### Epic F: Alert the recipient
+
+#2490. Runs after Epic E (merged 2026-12-10, `64b41172`) and before Epic D, whose D1 matrix gains these checks.
+
+| Task | Pts |
+|---|---|
+| **F1 · Re-offer rule and paced drain:**<br>• Offer at `DMK1` time only for a `New` pending sender.<br>• After a sync, re-offer only when it was a full sync that ended normally.<br>• Send through a paced drain.<br>Tests: a pure policy helper decides "offer now?" from the `NoteResult`, the sync's `since`, and how the sync ended.<br>• Positive: a new sender is offered; a full sync that ended normally re-offers; a second full sync re-offers again.<br>• Negative: a `Newer` `DMK1` doesn't re-offer; a since-filtered sync doesn't; a stall-aborted or `APP_START`-terminated sync doesn't.<br>A drain test: 20 held senders and a write queue that refuses every third write still get all 20 offers.<br>Bench check first: is the stock Android app's manual refresh a full sync? | 3 |
+| **F2 · `INTRO_INBOUND`:**<br>• Reserve `0x23`, move the "Next free" line, and fix the `0x1F` comment.<br>• A pure encoder that refuses a name over 31 bytes, writes `name_len` = 0 when `held` = 0, and returns 0 when there is no room.<br>• **One hook,** called once per affected sender after each operation, reading `HeldQueue::countFrom()` (`IntroHold.h:137`). It must be called after the operation, because `release`, `drop`, `dropAll` and `expire` run their callbacks before freeing the slot, so a count read inside a callback is one too high.<br>• The operations: hold (`Held`, and `HeldReplaced` for **both** senders), release (inside `releaseHeldIntros`, and only when it released something, since `onDiscoveredContact` calls it for every advert from an existing contact), decline, block (`MyMesh.cpp:3337-3342`), expiry, `dm.intro off`.<br>• The sweep on `signal` 0 → 1 with its end marker, and the dirty set with sweep-on-overflow.<br>• Correct section 3a's sentence about who is told.<br>Tests, positive: the frame layout byte for byte, the end marker, and a count reaching 0 after each of release, decline, block, expiry and replace.<br>Tests, negative: nothing sent with `signal=0`; an oversize name refused; no frame for a duplicate retry; no frame when `releaseHeldIntros` released nothing. | 5 |
+| **F3 · On-device alert:**<br>• `notifyIntro` on `AbstractUITask` with an empty default, and the screen-UI and `ui-orig` behavior above.<br>• Called from F2's hook when a count goes from 0 to 1.<br>• Nothing on the lock screen; the on-screen text says to accept from the app.<br>• Builds for one env per UI family, with RAM and flash reported.<br>• Native tests: the 0 → 1 rule fires once (positive), not on 1 → 2 or 2 → 1 (negative), and the default body makes no sound. | 3 |
+| **F4 · User docs:** in `docs/user/guides/companion-dm-introductions.md`, what the recipient sees and hears, that a stock app shows only a new discovered contact, and that the radio itself can't accept yet (#1770). Plus a `docs/changes/` entry. | 1 |
+| **F5 · Epic verification** on the #2327 bench pair (`sensecap-t1000e-2`, `hv4-r8-saw-1`), with the Offband client set to **auto-add users on**, which is the setting that loops today (R4), and with a stock client.<br>• **Alerts:** on the R8's screen, and the T1000-E's tone.<br>• **Counts:** `0x23` reaching 0 on accept and on decline. A reconnect after an expiry clears the request through the sweep.<br>• **No loop:** count the radio's `PUSH_CODE_NEW_ADVERT` pushes for a held sender in the client's debug log. Over 10 minutes connected, it is one per new introduction plus one per full sync, never one per since-filtered sync. With client#1399 unfixed, that means at most one extra since-filtered sync per offer, not one a second.<br>• **USB:** the same run on USB serial, where a disconnect can't be seen.<br>• **Stock client:** sees no new frame. | 3 |
+
+**What this leaves to the client:**
+- Showing `0x23` as a request at the top of the DM list is client#1398.
+- So is the sweep rule: mark requests unconfirmed at the `signal=1` echo, confirm one per frame, and drop the unconfirmed at the end marker. Stopping its own reconcile loop is client#1399, which is worth doing anyway, so a non-Offband radio that re-offers can't spin it either. The client's manual page `message-requests.md` says both radios need Offband firmware. Since Epic E that is wrong for Keymind radios, and the correction belongs to the client repo.
+
 ## 4. Order and dependencies
 
-A, then B, then C, then **E** (section 3b), then D. A–C have landed; E replaces their wire format and keeps the rest. B needs A's codec and tests. C needs B, because there's no point introducing before anything can receive one. Every Epic touches `examples/companion_radio/MyMesh.cpp`, so they run in sequence, never side by side. B4 lands after #1491 if that Epic has a fix by then; if not, B4's refusal path alone keeps the exposure closed.
+A, then B, then C, then **E** (section 3b), then **F** (section 3c), then D. A–C have landed; E replaces their wire format and keeps the rest. B needs A's codec and tests. C needs B, because there's no point introducing before anything can receive one. Every Epic touches `examples/companion_radio/MyMesh.cpp`, so they run in sequence, never side by side. B4 lands after #1491 if that Epic has a fix by then; if not, B4's refusal path alone keeps the exposure closed.
 
 ## 5. Grants and authorization
 
 | Term | Proposed | Why |
 |---|---|---|
-| **What merging this plan authorizes** | Building Epics A–E on `feat/2327-*` branches, each PR against `firmware-base` (never stacked), and the flashes listed below. | The whole Feature, end to end. |
-| **Merges** | 5 | One per Epic, A to E. A, B and C have merged. |
+| **What merging this plan authorizes** | Building Epics A–F on `feat/2327-*` branches, each PR against `firmware-base` (never stacked), and the flashes listed below. | The whole Feature, end to end. |
+| **Merges** | 6 | One per Epic, A to F. A, B, C and E have merged. |
 | **Epic verification** | Owner | Each Epic's proof is on hardware; you approve each PR. |
 | **Owner steps during the run** | At E5: provide or approve the Keymind Cascade image for the bench (built from source at a pinned commit, or their published image; your call, since it's third-party firmware), and confirm the stock Android app's behavior. | The firmware and rig steps are mine. |
 | **Stops** | Any failed verification, any stock-interop surprise, **any field of our decrypted `DMK1` or `DMR1` that differs from Keymind's, or a signature either side rejects**, any change to a wire format already shipped. | Protocol, stock-client and Keymind compatibility are the Feature's hard constraints. |
 | **Flash** | None in the grant | A plan grant's flash budget can name only one device (`grant.py` requires `flash.device`), and this Feature needs two bench companions, ESP32 and nRF52, plus a Keymind and a stock companion. Each flash is approved by you for that device with `dw-approve flash`, as every other plan here does. Expect about 6 more for the two Offband companions across E5, D1 and D2, 1 for the Keymind companion, and 1 for the stock companion. |
 
-The Epics are #2329 (A), #2330 (B), #2331 (C), #2483 (E) and #2332 (D). Epic A's tasks are #2333–#2336. Epic E's and D's tasks get filed when each starts.
+The Epics are #2329 (A), #2330 (B), #2331 (C), #2483 (E), #2490 (F) and #2332 (D). Epic A's tasks are #2333–#2336, and Epic E's are #2485–#2488. Epic F's and D's tasks get filed when each starts.
 
 ```grant-terms
 {
-  "epic_chain": [2329, 2330, 2331, 2483, 2332],
+  "epic_chain": [2329, 2330, 2331, 2483, 2490, 2332],
   "chain": true,
   "verification": { "mode": "owner" },
-  "merge": { "budget": 5, "basis": "one merge per Epic, A through E (sections 3 and 3b)" },
+  "merge": { "budget": 6, "basis": "one merge per Epic, A through F (sections 3, 3b and 3c)" },
   "flash": null,
   "reset": null,
   "expires_after_hours": 168
@@ -261,6 +343,14 @@ The Epics are #2329 (A), #2330 (B), #2331 (C), #2483 (E) and #2332 (D). Epic A's
 | E3 | A `DMR1` whose tag isn't our last introduction to that contact, or whose signature fails | **stop**: ignore it, and don't pass it on as any other response |
 | 3b | A Keymind recipient holds, declines, or reboots with our message held | Keymind sends no per-message receipt and no revoke, so the sender shows today's states: retries, then failed. If the user accepts while the ACK slot is live, it turns delivered; after that, the late ACK finds no slot. A known limit of a recipient with no held receipt |
 | 3b | A Keymind recipient on `dm.one_key on` can't add the contact | Keymind says nothing. The message shows failed |
+| F1 | A sync is stall-aborted or cut off by `CMD_APP_START` | Not a completed sync: nothing is re-offered. The next full sync re-offers |
+| F1 | We can't see a disconnect (USB serial's `isConnected()` is always true, `ArduinoSerialInterface.cpp:49-51`) | Nothing depends on seeing one. The re-offer follows full syncs, and the `0x23` sweep follows the opt-in, which resets at `CMD_APP_START` |
+| F1 | A write to the client is refused (the BLE queue is full) | The paced drain retries it. Nothing is dropped while the link is up |
+| F2 | The connected client hasn't set `signal=1` (a stock client, or one that didn't opt in) | No `0x23`. The client gets the re-offer rule only: today's behavior minus the loop |
+| F2 | The link drops with `0x23` updates still unsent | They are lost with the connection. The next opt-in's sweep sends the complete list with its end marker, so the client drops anything that ended while it was away |
+| F2 | The dirty set overflows | Fall back to a full sweep, and its end marker covers anything lost |
+| F3 | The build has no UI task, or its UI doesn't override `notifyIntro` | The silent default: nothing on the radio. The client alert still works |
+| F3 | The buzzer is muted | No sound. The screen request still shows, under the existing mute rule |
 
 There are no fail-open branches. Every way a hold can end reaches the sender as delivered, revoked, or expired.
 
@@ -278,6 +368,7 @@ There are no fail-open branches. Every way a hold can end reaches the sender as 
 - A DM dropped because the sender is unknown is visible in a capture.
 - An Offband radio and a Keymind Cascade radio introduce themselves to each other in both directions, and our `DMK1` and `DMR1` match a real Keymind packet byte for byte.
 - The recipient sees the sender's name before accepting.
+- The recipient is alerted to a held message on the radio itself, and in the Offband client with the count of messages waiting. A held message no longer makes any client loop on contact syncs: the radio offers a held sender once per new introduction and once per full sync, never once per since-filtered sync.
 
 ## 9. Your choices
 
@@ -294,6 +385,9 @@ You said "Proceed with the plan" without picking, so each row below takes the re
 | 4 | Default for `dm.intro` | `ask` | `auto` | ⭐ A | A (default) |
 | 5 | Initiative | #1650, as filed | Standalone, like #2246 | ⭐ A | A (default) |
 | 6 | #470 | Close it as superseded by #2327 | Keep it open as a child note | ⭐ A | A, but **closing is yours**: #470 gets a pointer to #2327 and stays open until you close it |
+| 10 | On-device alert for a second message from a sender already waiting | Silent: update any count shown | Alert again, as for each DM | ⭐ A | (open: A assumed until you say otherwise) |
+| 11 | What a **locked** screen radio shows for a request | Tone only; the request appears after unlock. Keeps the lock-screen rule (nothing private, no unread count) | "Message request" on the lock screen, without the name. That is an unread indicator, so it would be an exception to the lock-screen rule | ⭐ A | (open: A assumed until you say otherwise) |
+| 12 | When the radio re-offers a held sender after a sync | After a full sync only, never a since-filtered one (F1). Keeps the manual-refresh recovery path, **if** the stock app's refresh is a full sync, which F1 checks first | Once per connection (per `CMD_APP_START`). Simpler, but a stock user who missed an offer only gets it back by reconnecting | ⭐ A | (open: A assumed until you say otherwise). Today's rule, every sync, causes client#1399's loop |
 
 ## 10. Carried-in work
 
@@ -332,6 +426,26 @@ Gemini 2.5 Pro reviewed this plan and the cited source on 2026-11-28: $0.0587, w
 | 7 | A `DMR1` could be read as a status response | **Fixed.** E3 checks `DMR1` first, with a test |
 | 8 | The `0x04–0x1F` login guard is gone | **Recorded.** Only chat-type contacts are introduced to, enforced by a negative test (3b, E3) |
 | 9 | Keymind on `dm.one_key on` stays silent when it can't add the contact | **Recorded** in the interop table and section 6 |
+
+**Recipient-alert revision review, 2026-12-10:** a clean Claude session (Opus, no shared context), 166,153 tokens, 16 tool calls, 223 s. It confirmed that section 3c changes nothing on the air and that the grant terms are consistent. Its 15 findings were all accepted, and section 3c was rewritten around them:
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | A client can't clear a request it missed while away | **Fixed.** A sweep on opt-in, with an end marker, is the complete list |
+| 2 | USB serial never shows a disconnect | **Fixed.** Nothing depends on seeing one: the re-offer follows full syncs, and the sweep follows the opt-in |
+| 3 | A burst overflows the 12-frame BLE queue, and today's re-offer ignores refused writes | **Fixed.** A paced drain, plus a dirty set that falls back to a sweep |
+| 4 | The offer happens when the `DMK1` arrives, not when a message is held | **Fixed.** Offer only for a `New` pending sender |
+| 5 | F5's "one sync per connection" can't be met | **Fixed.** F5 counts offers against the rule, and sets auto-add on |
+| 6 | The opt-in can arrive after the first sync | **Fixed.** The sweep follows the opt-in, not the sync |
+| 7 | Block missing from the count changes; counts read inside callbacks are one too high; release runs on every advert | **Fixed.** One hook, after the operation, reading `countFrom()`; release only when something was released |
+| 8 | Wrong fallback name; the name in a `held=0` frame is meaningless | **Fixed.** `intro-XXYYZZ`; `held=0` carries no name; the client keeps the name it shows |
+| 9 | Once-per-connection drops a stock client's manual-refresh recovery | **Fixed.** Re-offer after any full sync, pending a bench check of the stock app (choice 12) |
+| 10 | A "completed" sync wasn't defined | **Fixed.** Only the normal end counts |
+| 11 | The client loops only with auto-add users on | **Recorded** in R4. F5 sets it on |
+| 12 | "Message request" on the lock screen is an unread indicator, and the radio can't accept yet | **Fixed.** Tone only while locked (choice 11). The screen says to accept from the app, and F4 documents the limit |
+| 13 | `notifyChannel`'s default isn't silent | **Fixed.** `notifyIntro`'s default is empty |
+| 14 | "Any BLE frame" overstated | **Fixed** |
+| 15 | The `0x1F` comment says sender-only | **Fixed** in F2 |
 
 The first review confirmed that MAC-only authentication matches the existing DM's strength, that stock companions ignore the packet, and that `PUSH_CODE_NEW_ADVERT` works as a no-client-change accept path.
 
