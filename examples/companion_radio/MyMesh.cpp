@@ -1243,8 +1243,13 @@ size_t MyMesh::releaseHeldIntros(const ContactInfo& from) {
   size_t n = _held_intros.release(from.id.pub_key, [&](const offband::intro_dm::HeldIntro& h) {
     deliverHeld(from, h);
   });
-  if (n > 0) MESH_DEBUG_PRINTLN("[intro] released %u held from %02X%02X", (uint32_t)n,
-                                from.id.pub_key[0], from.id.pub_key[1]);
+  if (n > 0) {
+    // #2494: only when something was released. onDiscoveredContact calls this for every
+    // advert from an existing contact, and a notice per advert would be noise.
+    _intro_inbound.changed(from.id.pub_key);
+    MESH_DEBUG_PRINTLN("[intro] released %u held from %02X%02X", (uint32_t)n, from.id.pub_key[0],
+                       from.id.pub_key[1]);
+  }
   return n;
 }
 
@@ -1512,7 +1517,11 @@ void MyMesh::holdFromPending(mesh::Packet* packet, const mesh::Identity& sender,
   const HoldResult held =
       _held_intros.hold(sender.pub_key, d, ack, packet->path, in_path_len, pathBytes(in_path_len), now, &replaced);
   // A full queue made room by replacing its oldest: that sender is told it was not accepted.
-  if (held == HoldResult::HeldReplaced) revokeHeld(replaced, RevokeReason::Full);
+  if (held == HoldResult::HeldReplaced) {
+    revokeHeld(replaced, RevokeReason::Full);
+    _intro_inbound.changed(replaced.pub_key);   // #2494: that sender's count went down
+  }
+  if (holdChangesCount(held)) _intro_inbound.changed(sender.pub_key);   // #2494: not a duplicate
   switch (held) {
     case HoldResult::Held:
     case HoldResult::HeldReplaced:
@@ -3358,9 +3367,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       if (ok) saveBlocks();
       // #2483 E2: a blocked introducer is no longer pending, and what it sent is not held.
       _pending_intros.forget(&cmd_frame[2]);
-      _held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
-        revokeHeld(h, offband::intro_dm::RevokeReason::Blocked);
-      });
+      if (_held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
+            revokeHeld(h, offband::intro_dm::RevokeReason::Blocked);
+          }) > 0) {
+        _intro_inbound.changed(&cmd_frame[2]);   // #2494: the request clears (count 0)
+      }
       out_frame[0] = offband::RESP_CODE_OFFBAND_BLOCK; out_frame[1] = sub; out_frame[2] = ok ? 1 : 0;
       _serial->writeFrame(out_frame, 3);
     } else if (sub == offband::OFFBAND_BLOCK_REMOVE && len >= 2 + PUB_KEY_SIZE) {
@@ -3456,6 +3467,7 @@ void MyMesh::handleCmdFrame(size_t len) {
           // Turning introductions off ends every hold: tell each sender (reason 5).
           _held_intros.dropAll([&](const offband::intro_dm::HeldIntro& h) {
             revokeHeld(h, offband::intro_dm::RevokeReason::IntroOff);
+            _intro_inbound.changed(h.pub_key);   // #2494: count read at write time, so 0
           });
           _pending_intros.clear();   // #2483 E2: and nothing more is decrypted for them
         }
@@ -3464,6 +3476,9 @@ void MyMesh::handleCmdFrame(size_t len) {
           savePrefs();
         }
         _intro_signal = (cmd_frame[3] == 1);
+        // #2494: every set with signal=1 sweeps INTRO_INBOUND (the complete list, then the
+        // end marker) after this echo; signal=0 stops it. The drain runs on later idle passes.
+        _intro_inbound.setSignal(_intro_signal);
       }
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
@@ -3502,6 +3517,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       const size_t n = _held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
         revokeHeld(h, offband::intro_dm::RevokeReason::Declined);
       });
+      if (n > 0) _intro_inbound.changed(&cmd_frame[2]);   // #2494: the request clears
       MESH_DEBUG_PRINTLN("[intro] declined from=%02X%02X dropped=%u", cmd_frame[2], cmd_frame[3], (uint32_t)n);
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
@@ -4526,6 +4542,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     // #2330: the 0xC5 0x20/0x21 opt-in belongs to a connection. A new session starts with
     // it off, so a stock client connecting after an Offband one is never sent them.
     _intro_signal = false;
+    _intro_inbound.setSignal(false);   // #2494: nothing queued for the last client is sent
 
     // #178: a reconnect (the client's connect-thrash) can land here mid-stream.
     // Emit the in-flight stream's terminator BEFORE clearing it, so the client's
@@ -5614,6 +5631,29 @@ void MyMesh::introOfferDrain() {
     return writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
   };
   offband::intro_dm::drainStep(_intro_offer_q, _intro_offer_sweep, _held_intros, write);
+  if (!_intro_offer_q.empty() || _intro_offer_sweep.active()) return;   // offers first
+
+  // #2494: INTRO_INBOUND, the count read now, after whatever changed it.
+  auto notice = [this](const uint8_t* key) -> bool {
+    if (_serial->isWriteBusy()) return false;
+    const size_t held = _held_intros.countFrom(key);
+    ContactInfo ci;
+    const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
+    introContactFor(ci, key, p ? p->name : nullptr);   // the signed name, or intro-XXYYZZ
+    const size_t n = offband::intro_dm::encodeInbound(out_frame, sizeof(out_frame),
+                                                      offband::RESP_CODE_OFFBAND_DEVICE_UI,
+                                                      offband::OFFBAND_UI_INTRO_INBOUND, key, held,
+                                                      ci.name, strlen(ci.name));
+    return n == 0 || _serial->writeFrame(out_frame, n) != 0;   // unencodable: skip, never stall
+  };
+  auto end = [this]() -> bool {
+    if (_serial->isWriteBusy()) return false;
+    const size_t n = offband::intro_dm::encodeInboundEnd(out_frame, sizeof(out_frame),
+                                                         offband::RESP_CODE_OFFBAND_DEVICE_UI,
+                                                         offband::OFFBAND_UI_INTRO_INBOUND);
+    return _serial->writeFrame(out_frame, n) != 0;
+  };
+  _intro_inbound.drain(_held_intros, notice, end);
 }
 
 void MyMesh::blockListDrain() {
@@ -6083,6 +6123,7 @@ void MyMesh::loop() {
     _held_intros.expire(_intro_clock.update((uint32_t)_ms->getMillis()), offband::intro_dm::kDefaultHoldSecs,
                         [&](const offband::intro_dm::HeldIntro& h) {
                           revokeHeld(h, offband::intro_dm::RevokeReason::Expired);
+                          _intro_inbound.changed(h.pub_key);   // #2494: the new count, maybe 0
                         });
     // #2331: our own held sends. The recipient's hold ends by 24 h, so a pin older than
     // that can never be resolved by an ACK; free the slot for ordinary use.
