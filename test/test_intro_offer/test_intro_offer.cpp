@@ -232,6 +232,7 @@ struct Notice {
   bool end;
   uint8_t held;
   std::string name;
+  bool resync = false;   // the 0x1F signal=1 frame written before an overflow sweep
 };
 
 Notice parse(const uint8_t* f, size_t n) {
@@ -251,11 +252,26 @@ Notice parse(const uint8_t* f, size_t n) {
 }
 
 // Drains `notices` the way MyMesh does: the count is read at write time.
+// `one_per_pass` models MyMesh's pacing: at most one frame per idle pass.
 template <typename Held>
-std::vector<Notice> drainAll(InboundNotices<8>& notices, const Held& held, int refuse_every = 0) {
+std::vector<Notice> drainAll(InboundNotices<8>& notices, const Held& held, int refuse_every = 0,
+                             bool one_per_pass = false) {
   std::vector<Notice> out;
   int attempts = 0;
-  auto refused = [&] { return refuse_every > 0 && ++attempts % refuse_every == 0; };
+  bool sent = false;
+  auto refused = [&] {
+    if (one_per_pass && sent) return true;
+    const bool r = refuse_every > 0 && ++attempts % refuse_every == 0;
+    if (!r) sent = true;
+    return r;
+  };
+  auto head = [&] {
+    if (refused()) return false;
+    Notice x{};
+    x.resync = true;
+    out.push_back(x);
+    return true;
+  };
   auto write = [&](const uint8_t* key) {
     if (refused()) return false;
     uint8_t f[kInboundMaxLen];
@@ -271,7 +287,10 @@ std::vector<Notice> drainAll(InboundNotices<8>& notices, const Held& held, int r
     out.push_back(parse(f, n));
     return true;
   };
-  for (int pass = 0; pass < 100 && notices.pending(); pass++) notices.drain(held, write, end);
+  for (int pass = 0; pass < 200 && notices.pending(); pass++) {
+    sent = false;
+    notices.drain(held, head, write, end);
+  }
   EXPECT_FALSE(notices.pending());
   return out;
 }
@@ -346,7 +365,8 @@ TEST(IntroInboundNotices, NothingIsSentWithoutTheOptIn) {
   notices.changed(k.b);
   EXPECT_FALSE(notices.pending());
   int calls = 0;
-  notices.drain(held, [&](const uint8_t*) { calls++; return true; }, [&] { calls++; return true; });
+  notices.drain(held, [&] { calls++; return true; }, [&](const uint8_t*) { calls++; return true; },
+                [&] { calls++; return true; });
   EXPECT_EQ(calls, 0);
 }
 
@@ -415,10 +435,66 @@ TEST(IntroInboundNotices, AFullQueueFallsBackToASweep) {
   for (int i = 0; i < 12; i++) { Key k = keyOf((uint8_t)(10 + i)); notices.changed(k.b); }
   std::vector<Notice> got = drainAll(notices, held);
   ASSERT_FALSE(got.empty());
+  EXPECT_TRUE(got.front().resync) << "the client is told to mark everything unconfirmed first";
   EXPECT_TRUE(got.back().end) << "the overflow became a sweep, closed by the end marker";
   std::vector<int> seen(256, 0);
-  for (const Notice& x : got) if (!x.end) seen[x.seed]++;
+  for (const Notice& x : got) if (!x.end && !x.resync) seen[x.seed]++;
   for (int i = 0; i < 12; i++) EXPECT_GE(seen[10 + i], 1) << "sender " << 10 + i;
+}
+
+TEST(IntroInboundNotices, AnOverflowStillClearsASenderWhoseCountWentToZero) {
+  // Review finding 3: 12 senders all expire in one pass. Notices for senders 18-21 overflow
+  // the 8-slot queue. Without the resync frame, the sweep that follows lists only senders
+  // still holding something (none), so the client never learns senders 18-21 went to 0.
+  HeldIntros<32, 2> held;
+  for (int i = 0; i < 12; i++) {
+    Key k = keyOf((uint8_t)(10 + i));
+    ASSERT_EQ(held.hold(k.b, dec(1, "a"), (uint32_t)(i + 1), nullptr, 0, 0, 0), HoldResult::Held);
+  }
+  InboundNotices<8> notices;
+  notices.setSignal(true);
+  drainAll(notices, held);
+  held.expire(100, 50, [&](const HeldIntro& h) { notices.changed(h.pub_key); });
+  std::vector<Notice> got = drainAll(notices, held);
+  // The 9th notice overflowed: the queue was cleared and the resync owed. The last three were
+  // queued again after that and say 0; the sweep lists no one, since nothing is held.
+  ASSERT_EQ(got.size(), 5u) << "resync, three notices queued after the overflow, end";
+  EXPECT_TRUE(got.front().resync) << "written before anything else";
+  for (size_t i = 1; i + 1 < got.size(); i++) EXPECT_EQ(got[i].held, 0);
+  EXPECT_TRUE(got.back().end) << "at the end marker the client drops all 12, unconfirmed since the resync";
+}
+
+TEST(IntroInboundNotices, AClientInitiatedSweepOwesNoResyncFrame) {
+  HeldIntros<32, 2> held;
+  fill(held, 2);
+  InboundNotices<8> notices;
+  notices.setSignal(true);   // MyMesh writes the echo itself
+  for (const Notice& x : drainAll(notices, held)) EXPECT_FALSE(x.resync);
+}
+
+TEST(IntroInboundNotices, OneFramePerPassStillDeliversEverything) {
+  // Review finding 2: ESP32 BLE can't refuse until its send queue is full, so MyMesh writes
+  // at most one frame per pass. Every notice and the end marker still arrive, in order.
+  HeldIntros<32, 2> held;
+  fill(held, 20);
+  InboundNotices<8> notices;
+  notices.setSignal(true);
+  std::vector<Notice> got = drainAll(notices, held, 0, true);
+  ASSERT_EQ(got.size(), 21u);
+  for (int i = 0; i < 20; i++) EXPECT_EQ(got[i].seed, 10 + i);
+  EXPECT_TRUE(got[20].end);
+}
+
+TEST(IntroInboundNotices, SignalOffMidResyncSendsNothing) {
+  HeldIntros<32, 2> held;
+  fill(held, 2);
+  InboundNotices<8> notices;
+  notices.setSignal(true);
+  drainAll(notices, held);
+  for (int i = 0; i < 12; i++) { Key k = keyOf((uint8_t)(40 + i)); notices.changed(k.b); }
+  EXPECT_TRUE(notices.pending());
+  notices.setSignal(false);   // the link dropped, or a new client's APP_START
+  EXPECT_FALSE(notices.pending()) << "no resync, sweep or notice goes to the next client";
 }
 
 namespace {
@@ -499,14 +575,15 @@ TEST(IntroInboundCount, AReplacedSenderReachesZeroAndTheNewOneOne) {
     return true;
   };
   auto end = [&] { return true; };
-  while (notices.pending()) notices.drain(small, write, end);
+  auto head = [&] { return true; };
+  while (notices.pending()) notices.drain(small, head, write, end);
   got.clear();
   HeldIntro replaced;
   const HoldResult r = small.hold(c.b, dec(1, "c"), 3, nullptr, 0, 0, 3, &replaced);
   ASSERT_EQ(r, HoldResult::HeldReplaced);
   notices.changed(replaced.pub_key);
   if (holdChangesCount(r)) notices.changed(c.b);
-  while (notices.pending()) notices.drain(small, write, end);
+  while (notices.pending()) notices.drain(small, head, write, end);
   ASSERT_EQ(got.size(), 2u);
   EXPECT_EQ(got[0].seed, 1); EXPECT_EQ(got[0].held, 0);
   EXPECT_EQ(got[1].seed, 3); EXPECT_EQ(got[1].held, 1);
@@ -539,31 +616,97 @@ TEST(IntroInboundCount, ReleasingNothingReportsNothing) {
 // ---- On-device alert (task F3 #2495) -------------------------------------------------
 
 TEST(IntroAlert, TheFirstMessageWaitingFromASenderAlerts) {
-  EXPECT_TRUE(introAlertDue(HoldResult::Held, 1));
-  EXPECT_TRUE(introAlertDue(HoldResult::HeldReplaced, 1));   // the newcomer that replaced someone
+  EXPECT_TRUE(introAlertDue(HoldResult::Held, 0, 1));
+  EXPECT_TRUE(introAlertDue(HoldResult::HeldReplaced, 0, 1));   // the newcomer that replaced someone
 }
 
 TEST(IntroAlert, ASecondMessageFromSomeoneAlreadyWaitingIsSilent) {
-  EXPECT_FALSE(introAlertDue(HoldResult::Held, 2));
+  EXPECT_FALSE(introAlertDue(HoldResult::Held, 1, 2));
 }
 
 TEST(IntroAlert, NothingThatHoldsNothingNewAlerts) {
-  EXPECT_FALSE(introAlertDue(HoldResult::Duplicate, 1));
-  EXPECT_FALSE(introAlertDue(HoldResult::RefusedFull, 0));
-  EXPECT_FALSE(introAlertDue(HoldResult::Replay, 1));
-  EXPECT_FALSE(introAlertDue(HoldResult::Invalid, 0));
+  EXPECT_FALSE(introAlertDue(HoldResult::Duplicate, 0, 1));
+  EXPECT_FALSE(introAlertDue(HoldResult::RefusedFull, 0, 0));
+  EXPECT_FALSE(introAlertDue(HoldResult::Replay, 0, 1));
+  EXPECT_FALSE(introAlertDue(HoldResult::Invalid, 0, 0));
 }
 
 TEST(IntroAlert, ASenderWhoseCountWentBackToZeroAlertsAgainOnItsNextMessage) {
   HeldIntros<32, 2> held;
   Key k = keyOf(10);
+  size_t before = held.countFrom(k.b);
   HoldResult r = held.hold(k.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
-  EXPECT_TRUE(introAlertDue(r, held.countFrom(k.b)));
+  EXPECT_TRUE(introAlertDue(r, before, held.countFrom(k.b)));
+  before = held.countFrom(k.b);
   r = held.hold(k.b, dec(2, "b"), 2, nullptr, 0, 0, 2);
-  EXPECT_FALSE(introAlertDue(r, held.countFrom(k.b))) << "1 -> 2";
+  EXPECT_FALSE(introAlertDue(r, before, held.countFrom(k.b))) << "1 -> 2";
   held.drop(k.b, [](const HeldIntro&) {});                  // declined: 2 -> 0, silent
+  before = held.countFrom(k.b);
   r = held.hold(k.b, dec(3, "c"), 3, nullptr, 0, 0, 3);
-  EXPECT_TRUE(introAlertDue(r, held.countFrom(k.b))) << "0 -> 1 again";
+  EXPECT_TRUE(introAlertDue(r, before, held.countFrom(k.b))) << "0 -> 1 again";
+}
+
+TEST(IntroAlert, ReplacingTheSendersOwnOldestMessageDoesNotAlertAgain) {
+  // Review finding 5: queue full, and this sender's one held message is the oldest. Its next
+  // message replaces it (HeldReplaced), so the count stays 1 -> 1: no second alert.
+  HeldIntros<2, 2> small;
+  Key x = keyOf(1), y = keyOf(2);
+  ASSERT_EQ(small.hold(x.b, dec(1, "x1"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(small.hold(y.b, dec(1, "y1"), 2, nullptr, 0, 0, 2), HoldResult::Held);
+  const size_t before = small.countFrom(x.b);
+  HeldIntro replaced;
+  const HoldResult r = small.hold(x.b, dec(2, "x2"), 3, nullptr, 0, 0, 3, &replaced);
+  ASSERT_EQ(r, HoldResult::HeldReplaced);
+  ASSERT_EQ(memcmp(replaced.pub_key, x.b, PUB_KEY_SIZE), 0) << "it replaced its own message";
+  EXPECT_FALSE(introAlertDue(r, before, small.countFrom(x.b)));
+}
+
+// ---- The popup text (task F3 #2495, review finding 7) ----------------------------------
+
+namespace {
+int sixPx(const char* s) { return (int)strlen(s) * 6; }   // a size-1 font: 6 px a character
+}  // namespace
+
+TEST(IntroAlertText, AWideScreenShowsTheFullLabelAndName) {
+  char out[80];
+  fitAlertText(out, sizeof(out), "Alice", 300, sixPx);
+  EXPECT_STREQ(out, "Message request: Alice");
+}
+
+TEST(IntroAlertText, ALongNameIsCutWithDots) {
+  char out[80];
+  fitAlertText(out, sizeof(out), "Bartholomew-the-Third", 180, sixPx);   // 30 characters fit
+  EXPECT_STREQ(out, "Message request: Bartholomew..");
+  EXPECT_LE(sixPx(out), 180);
+}
+
+TEST(IntroAlertText, A128PixelScreenFallsBackToTheShortLabel) {
+  char out[80];
+  // A 128x64 OLED: 128 - 4*2 = 120 px, 20 characters. The long label leaves 3 for the name.
+  fitAlertText(out, sizeof(out), "Bartholomew", 120, sixPx);
+  EXPECT_STREQ(out, "Request: Bartholomew");
+  EXPECT_LE(sixPx(out), 120);
+}
+
+TEST(IntroAlertText, AShortNameKeepsTheLongLabelWhenItFits) {
+  char out[80];
+  fitAlertText(out, sizeof(out), "Bo", 120, sixPx);   // "Message request: Bo" is 19
+  EXPECT_STREQ(out, "Message request: Bo");
+}
+
+TEST(IntroAlertText, NothingFitsLeavesTheShortestFormForTheDisplayToClip) {
+  char out[80];
+  fitAlertText(out, sizeof(out), "Alice", 10, sixPx);
+  EXPECT_STREQ(out, "Request: A..");
+}
+
+TEST(IntroAlertText, NoNameAndATinyBufferAreSafe) {
+  char out[80];
+  fitAlertText(out, sizeof(out), nullptr, 300, sixPx);
+  EXPECT_STREQ(out, "Message request: ");
+  char tiny[8];
+  fitAlertText(tiny, sizeof(tiny), "Alice", 300, sixPx);
+  EXPECT_EQ(strlen(tiny), 7u) << "snprintf truncates; never overflows";
 }
 
 int main(int argc, char** argv) {

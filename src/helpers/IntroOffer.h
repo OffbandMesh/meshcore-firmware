@@ -24,6 +24,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "IntroHold.h"
@@ -185,10 +186,33 @@ inline bool holdChangesCount(HoldResult r) {
 }
 
 // Alert on the radio itself (task F3 #2495)? Only for the first message waiting from a
-// sender: a new message that took its count to 1. A second message from someone already
-// waiting stays silent (plan choice 10), and nothing that lowers a count ever alerts.
-inline bool introAlertDue(HoldResult r, size_t count_after) {
-  return holdChangesCount(r) && count_after == 1;
+// sender: a new message held when nothing from that sender was waiting before. A second
+// message from someone already waiting stays silent (plan choice 10), and so does a message
+// that made room by replacing that same sender's own oldest one (count 1 -> 1).
+inline bool introAlertDue(HoldResult r, size_t count_before, size_t count_after) {
+  return holdChangesCount(r) && count_before == 0 && count_after > 0;
+}
+
+// The on-screen request text (task F3 #2495), fitted to `max_w` as `width(text)` measures it.
+// `name` must already be display-safe (DisplayDriver::translateUTF8ToBlocks). The full label
+// is kept while it leaves room for at least 6 characters of the name; otherwise the short
+// label, so a 128-pixel screen still shows who is asking. A cut name ends in "..". Should even
+// the short label with one character not fit, `out` holds that and the display clips it.
+template <typename Width>
+inline void fitAlertText(char* out, size_t cap, const char* name, int max_w, Width&& width) {
+  static const char* const kLabels[] = {"Message request: ", "Request: "};
+  if (out == nullptr || cap == 0) return;
+  if (name == nullptr) name = "";
+  const size_t full = strnlen(name, kMaxNameLen);
+  for (size_t li = 0; li < 2; li++) {
+    // The shortest name worth this label: 6 for the long one, 1 for the short one.
+    const size_t floor = li == 0 ? (full < 6 ? full : 6) : (full < 1 ? full : 1);
+    for (size_t l = full;; l--) {
+      snprintf(out, cap, "%s%.*s%s", kLabels[li], (int)l, name, l < full ? ".." : "");
+      if (width(out) <= max_w) return;
+      if (l <= floor) break;
+    }
+  }
 }
 
 // The recipient-side notices, gated on the client's opt-in (0xC5 0x1F signal=1).
@@ -201,33 +225,49 @@ inline bool introAlertDue(HoldResult r, size_t count_after) {
 //  - Between sweeps, `changed(key)` queues that sender. The count is read when the notice is
 //    written, not when it is queued, so it is always the count after the operation, and a
 //    key that changes twice before the write goes out once with the final count.
-//  - A full queue falls back to a sweep, whose end marker covers anything it dropped.
-//  - signal=0 (a stock client, or a new connection) clears everything: nothing is sent.
+//  - A full queue falls back to a resync: the radio first writes the same signal=1 frame the
+//    client would get as its echo, then sweeps. The client marks everything unconfirmed at
+//    that frame, so a sender whose count went to 0 while its notice was dropped is cleared at
+//    the end marker, exactly as after a client-initiated sweep.
+//  - signal=0 (a stock client, a new connection, or a disconnect) clears everything: nothing
+//    is sent.
 template <size_t M>
 class InboundNotices {
   KeyQueue<M> _queue;
   SenderSweep _sweep;
   bool _on = false;
+  bool _resync = false;   // a resync frame is owed before the sweep
 
 public:
   bool on() const { return _on; }
-  bool pending() const { return _on && (!_queue.empty() || _sweep.active()); }
+  bool pending() const { return _on && (_resync || !_queue.empty() || _sweep.active()); }
 
+  // The command handler writes the echo itself, so a client-initiated sweep owes no resync.
   void setSignal(bool on) {
     _on = on;
+    _resync = false;
     _queue.clear();
     if (on) _sweep.start(); else _sweep.stop();
   }
 
   void changed(const uint8_t* key) {
     if (!_on || key == nullptr) return;
-    if (!_queue.push(key)) _sweep.start();
+    if (!_queue.push(key)) {
+      _queue.clear();   // the sweep covers every held sender; the resync covers the rest
+      _resync = true;
+      _sweep.start();
+    }
   }
 
-  // `write(key)` builds and writes that sender's notice; `finish()` writes the end marker.
-  template <typename Held, typename Write, typename Finish>
-  size_t drain(const Held& held, Write&& write, Finish&& finish) {
+  // `head()` writes the resync frame, `write(key)` that sender's notice, `finish()` the end
+  // marker. Each returns false when the link refuses, and is retried on a later pass.
+  template <typename Held, typename Head, typename Write, typename Finish>
+  size_t drain(const Held& held, Head&& head, Write&& write, Finish&& finish) {
     if (!_on) return 0;
+    if (_resync) {
+      if (!head()) return 0;
+      _resync = false;
+    }
     return drainStep(_queue, _sweep, held, write, finish);
   }
 };
