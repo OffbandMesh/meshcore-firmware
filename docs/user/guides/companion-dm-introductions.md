@@ -66,8 +66,8 @@ When the first message from a new sender is waiting, your radio tells you:
   including ones without a screen such as the T1000-E. It stays silent when your
   direct-message sounds are off. A second message from someone already waiting doesn't
   sound again.
-- **Radios with a small screen**, including the QCC badge, show **Message request:**
-  and the sender's name for a few seconds. The screen turns on for it only when no app
+- **Radios with a small screen**, including the QCC badge, show **Request:** and
+  the sender's name for a few seconds, cut short with ".." if it is too long for the screen. The screen turns on for it only when no app
   is connected, the same as for a direct message. Touchscreen builds sound the alert but
   don't show the request yet.
 - **The Offband client** shows who is waiting and how many messages they've sent. A

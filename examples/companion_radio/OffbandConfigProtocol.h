@@ -396,8 +396,6 @@ constexpr uint8_t OFFBAND_UI_CLI_REPLY_CONT = 0x1D; // #2215: RESERVED, not sent
 //             and 0x23 (recipient side, #2494). Resets to 0 on every new connection and
 //             when the link drops, so a stock client is never sent them. Every set with
 //             signal=1 starts a 0x23 sweep.
-//     The radio also sends this echo shape UNSOLICITED, with signal=1, when a 0x23 notice
-//     had to be dropped (its queue overflowed). A sweep follows, exactly as after a set.
 //   INTRO_HELD     [0xC5][0x20][ack:4 LE]          radio -> client, UNSOLICITED
 //   INTRO_REVOKED  [0xC5][0x21][ack:4 LE][reason]  radio -> client, UNSOLICITED
 //     reason: 1 queue full or per-sender cap, 2 expired, 3 declined, 4 blocked,
@@ -407,11 +405,12 @@ constexpr uint8_t OFFBAND_UI_CLI_REPLY_CONT = 0x1D; // #2215: RESERVED, not sent
 //     #2494 (Epic F #2490, plan section 3c): `held` messages from that key wait for the
 //     user to accept. held 0 clears the request and carries no name (name_len 0). name is
 //     the name the sender signed, 1-31 bytes, not NUL-terminated, or the radio's own
-//     `intro-XXYYZZ` when it no longer has one. A sweep (after every 0x1F with signal=1,
-//     the client's echo or the radio's unsolicited one) sends one per held sender, then an
-//     end marker: all-zero key, held 0, name_len 0. The client marks every request
-//     unconfirmed at the 0x1F frame, confirms one per 0x23, and drops the rest at the end
-//     marker. Frames go at most one per main-loop pass.
+//     `intro-XXYYZZ` when it no longer has one. A sweep opens with a start marker (all-zero
+//     key, held 0xFF, name_len 0), sends one per held sender, then an end marker (all-zero
+//     key, held 0, name_len 0). The client marks every request unconfirmed at the start
+//     marker, confirms one per 0x23, and drops the rest at the end marker. A sweep follows
+//     every 0x1F with signal=1, and also any notice the radio had to drop (queue overflow).
+//     Frames go at most one per main-loop pass.
 //
 // `ack` is the same 4-byte expected ACK RESP_CODE_SENT carries for that send. Delivery
 // needs no new frame: the ordinary PUSH_CODE_SEND_CONFIRMED for that ack resolves it.

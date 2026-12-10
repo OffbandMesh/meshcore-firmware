@@ -424,7 +424,15 @@ class PendingSenders {
   }
 
 public:
+  static constexpr size_t kSlots = N;
+
   PendingSenders() { clear(); }
+
+  // Slot `i`'s sender, or nullptr for an empty slot: the walk the offer drain's pending
+  // sweep makes (IntroOffer.h). Keys are unique here, so every sender appears once.
+  const uint8_t* senderAt(size_t i) const {
+    return i < N && _slots[i].used ? _slots[i].pub_key : nullptr;
+  }
 
   void clear() {
     memset(_slots, 0, sizeof(_slots));

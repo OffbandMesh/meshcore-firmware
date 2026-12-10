@@ -695,13 +695,16 @@ private:
   offband::intro_dm::PendingSenders<> _pending_intros;
   // #2493 (Epic F): senders waiting to be offered to the client as PUSH_CODE_NEW_ADVERT,
   // written by a paced drain (IntroOffer.h). The queue takes new introductions; the sweep
-  // walks every held sender after a full contacts sync.
+  // walks every held sender after a full contacts sync. The pending sweep walks every
+  // pending sender when the queue overflowed, held or not.
   offband::intro_dm::KeyQueue<8> _intro_offer_q;
   offband::intro_dm::SenderSweep _intro_offer_sweep;
+  offband::intro_dm::SenderSweep _intro_pending_sweep;
   // #2494: 0xC5 0x23 INTRO_INBOUND notices for an opted-in (signal=1) recipient client.
   offband::intro_dm::InboundNotices<8> _intro_inbound;
   bool introOfferPending() const {
-    return !_intro_offer_q.empty() || _intro_offer_sweep.active() || _intro_inbound.pending();
+    return !_intro_offer_q.empty() || _intro_offer_sweep.active() || _intro_pending_sweep.active() ||
+           _intro_inbound.pending();
   }
   void introOfferDrain();
   void holdFromPending(mesh::Packet* packet, const mesh::Identity& sender, const uint8_t* data, size_t len);

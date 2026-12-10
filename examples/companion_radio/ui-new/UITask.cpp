@@ -1318,7 +1318,7 @@ void UITask::notifyIntro(const char* name, uint8_t held) {
     offband::intro_dm::fitAlertText(text, sizeof(text), safe, _display->width() - p * 4,
                                     [this](const char* s) { return (int)_display->getTextWidth(s); });
   } else {
-    snprintf(text, sizeof(text), "Message request: %s", name != NULL ? name : "");
+    snprintf(text, sizeof(text), "Request: %s", name != NULL ? name : "");
   }
   showAlert(text, 5000);
   if (_display != NULL) {

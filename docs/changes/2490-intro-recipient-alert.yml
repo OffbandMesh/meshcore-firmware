@@ -6,7 +6,7 @@ guides:
 reason: >-
   Epic F alerts the recipient to a held introduction. The radio sounds the direct-message
   alert for the first message waiting from a new sender, and radios with a small screen
-  show a "Message request" popup. The Offband client is told who is waiting and how many,
+  show a "Request: <name>" popup. The Offband client is told who is waiting and how many,
   over a new opt-in frame. The radio also stops offering a held sender after every
   contacts sync, which made the Offband client sync once a second; it now offers after a
   full refresh only. The guide gains what the recipient sees and hears, that a stock app
