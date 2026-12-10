@@ -134,5 +134,96 @@ size_t drainStep(KeyQueue<M>& queue, SenderSweep& sweep, const Held& held, Write
   return drainStep(queue, sweep, held, write, [] { return true; });
 }
 
+// ---- INTRO_INBOUND: who is waiting, for the recipient's client (task F2 #2494) ----------
+//
+//   [code][sub][pubkey:32][held][name_len][name:name_len]
+//
+// `held` is how many messages from that key wait for the user to accept. 0 means nothing is
+// waiting any more, and then the frame carries no name. Otherwise `name` is the name the
+// sender signed (K2), unvalidated bytes, not NUL-terminated, 1-31 bytes; the radio's own
+// `intro-XXYYZZ` when it no longer remembers one. An all-zero key with held 0 ends a sweep.
+// `code`/`sub` are the 0xC5 frame and its sub-code (OffbandConfigProtocol.h), passed in so
+// this header stays free of the companion's protocol table.
+constexpr size_t kInboundHeaderLen = 2 + PUB_KEY_SIZE + 2;
+constexpr size_t kInboundMaxLen = kInboundHeaderLen + kMaxNameLen;   // 67
+
+// Returns the frame length, or 0 when it can't be written: no room, no key, a name over 31
+// bytes, or a count above 0 with no name.
+inline size_t encodeInbound(uint8_t* out, size_t cap, uint8_t code, uint8_t sub, const uint8_t* key,
+                            size_t held, const char* name, size_t name_len) {
+  if (out == nullptr || key == nullptr) return 0;
+  if (held == 0) {
+    name_len = 0;
+  } else if (name == nullptr || name_len == 0 || name_len > kMaxNameLen) {
+    return 0;
+  }
+  const size_t len = kInboundHeaderLen + name_len;
+  if (cap < len) return 0;
+  out[0] = code;
+  out[1] = sub;
+  memcpy(&out[2], key, PUB_KEY_SIZE);
+  out[2 + PUB_KEY_SIZE] = (uint8_t)(held > 255 ? 255 : held);
+  out[3 + PUB_KEY_SIZE] = (uint8_t)name_len;
+  if (name_len > 0) memcpy(&out[kInboundHeaderLen], name, name_len);
+  return len;
+}
+
+// The end-of-sweep frame: an all-zero key (never a real sender) with nothing held.
+inline size_t encodeInboundEnd(uint8_t* out, size_t cap, uint8_t code, uint8_t sub) {
+  if (out == nullptr || cap < kInboundHeaderLen) return 0;
+  memset(out, 0, kInboundHeaderLen);
+  out[0] = code;
+  out[1] = sub;
+  return kInboundHeaderLen;
+}
+
+// Did a hold change that sender's held count? Only a new message does. A duplicate retry
+// refreshes an existing entry, and a refusal, replay or invalid message holds nothing, so
+// none of them sends a notice.
+inline bool holdChangesCount(HoldResult r) {
+  return r == HoldResult::Held || r == HoldResult::HeldReplaced;
+}
+
+// The recipient-side notices, gated on the client's opt-in (0xC5 0x1F signal=1).
+//
+//  - Every time the client sets signal=1, sweep: one notice per held sender, then the end
+//    marker. The client treats a sweep as the complete list, so anything that ended while it
+//    was away (an expiry, a decline from another client, a reboot) is cleared. Every set,
+//    not only a change from 0: the client marks its requests unconfirmed at each echo with
+//    signal=1, and would otherwise wait for an end that never comes.
+//  - Between sweeps, `changed(key)` queues that sender. The count is read when the notice is
+//    written, not when it is queued, so it is always the count after the operation, and a
+//    key that changes twice before the write goes out once with the final count.
+//  - A full queue falls back to a sweep, whose end marker covers anything it dropped.
+//  - signal=0 (a stock client, or a new connection) clears everything: nothing is sent.
+template <size_t M>
+class InboundNotices {
+  KeyQueue<M> _queue;
+  SenderSweep _sweep;
+  bool _on = false;
+
+public:
+  bool on() const { return _on; }
+  bool pending() const { return _on && (!_queue.empty() || _sweep.active()); }
+
+  void setSignal(bool on) {
+    _on = on;
+    _queue.clear();
+    if (on) _sweep.start(); else _sweep.stop();
+  }
+
+  void changed(const uint8_t* key) {
+    if (!_on || key == nullptr) return;
+    if (!_queue.push(key)) _sweep.start();
+  }
+
+  // `write(key)` builds and writes that sender's notice; `finish()` writes the end marker.
+  template <typename Held, typename Write, typename Finish>
+  size_t drain(const Held& held, Write&& write, Finish&& finish) {
+    if (!_on) return 0;
+    return drainStep(_queue, _sweep, held, write, finish);
+  }
+};
+
 }  // namespace intro_dm
 }  // namespace offband

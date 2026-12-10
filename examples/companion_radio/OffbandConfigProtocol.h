@@ -386,29 +386,39 @@ constexpr uint8_t OFFBAND_UI_INFO_GET     = 0x1C;   // #1994: the capability adv
 constexpr uint8_t OFFBAND_UI_CLI_REPLY_CONT = 0x1D; // #2215: RESERVED, not sent yet
 // #2432: RESERVED for single-key DM introductions (Feature #2327, owner ruling option (b),
 // 2026-12-02). Contract reconciled with the client (meshcore-client#1267) on #2327.
-// Gated on OFFBAND_INFO_TAG_DM_INTRO (0x09). Not implemented yet.
+// Gated on OFFBAND_INFO_TAG_DM_INTRO (0x09). Implemented by Epics B, C and E (#2330,
+// #2331, #2483); 0x23 by Epic F (#2490).
 //
 //   DMINTRO_GET    [0xC5][0x1E]                    -> [0xC5][0x1E][mode][signal]
 //   DMINTRO_SET    [0xC5][0x1F][mode][signal]      -> [0xC5][0x1F][mode][signal]  (echo)
 //     mode:   0 off, 1 ask (default), 2 auto      recipient: hold-and-ask, or add on arrival
-//     signal: 0 off (default), 1 on               sender: client opts in to 0x20/0x21.
-//             Resets to 0 on every new connection, so a stock client is never sent them.
+//     signal: 0 off (default), 1 on               client opts in to 0x20/0x21 (sender side)
+//             and 0x23 (recipient side, #2494). Resets to 0 on every new connection, so a
+//             stock client is never sent them. Every set with signal=1 starts a 0x23 sweep.
 //   INTRO_HELD     [0xC5][0x20][ack:4 LE]          radio -> client, UNSOLICITED
 //   INTRO_REVOKED  [0xC5][0x21][ack:4 LE][reason]  radio -> client, UNSOLICITED
 //     reason: 1 queue full or per-sender cap, 2 expired, 3 declined, 4 blocked,
 //             5 recipient has introductions off
 //   INTRO_DECLINE  [0xC5][0x22][pubkey:32]         -> [0xC5][0x22][pubkey:32]  (echo)
+//   INTRO_INBOUND  [0xC5][0x23][pubkey:32][held][name_len][name]  radio -> client, UNSOLICITED
+//     #2494 (Epic F #2490, plan section 3c): `held` messages from that key wait for the
+//     user to accept. held 0 clears the request and carries no name (name_len 0). name is
+//     the name the sender signed, 1-31 bytes, not NUL-terminated, or the radio's own
+//     `intro-XXYYZZ` when it no longer has one. A sweep (after every 0x1F with signal=1)
+//     sends one per held sender, then an end marker: all-zero key, held 0, name_len 0.
+//     The client treats a sweep as the complete list.
 //
 // `ack` is the same 4-byte expected ACK RESP_CODE_SENT carries for that send. Delivery
 // needs no new frame: the ordinary PUSH_CODE_SEND_CONFIRMED for that ack resolves it.
 // There is deliberately NO radio-side refusal of a held message's retry: a bare
 // [0xC5][0x7F] names no sub-code, so the client would pin it on whatever settings write
 // was outstanding (reconciliation on #2327).
-constexpr uint8_t OFFBAND_UI_DMINTRO_GET    = 0x1E; // #2432: RESERVED, not implemented yet
-constexpr uint8_t OFFBAND_UI_DMINTRO_SET    = 0x1F; // #2432: RESERVED, not implemented yet
-constexpr uint8_t OFFBAND_UI_INTRO_HELD     = 0x20; // #2432: RESERVED, radio -> client only
-constexpr uint8_t OFFBAND_UI_INTRO_REVOKED  = 0x21; // #2432: RESERVED, radio -> client only
-constexpr uint8_t OFFBAND_UI_INTRO_DECLINE  = 0x22; // #2432: RESERVED, not implemented yet
+constexpr uint8_t OFFBAND_UI_DMINTRO_GET    = 0x1E; // #2432
+constexpr uint8_t OFFBAND_UI_DMINTRO_SET    = 0x1F; // #2432
+constexpr uint8_t OFFBAND_UI_INTRO_HELD     = 0x20; // #2432: radio -> client only
+constexpr uint8_t OFFBAND_UI_INTRO_REVOKED  = 0x21; // #2432: radio -> client only
+constexpr uint8_t OFFBAND_UI_INTRO_DECLINE  = 0x22; // #2432
+constexpr uint8_t OFFBAND_UI_INTRO_INBOUND  = 0x23; // #2494: radio -> client only
 // #2642 (Epic Y #2632): the Queen City Con switch, Settings › Experimental on the GUI.
 // Gated on OFFBAND_INFO_TAG_CONFERENCE (0x0A); a radio without the switch answers
 // ERR_UNSUPPORTED_ACTION.
@@ -424,11 +434,10 @@ constexpr uint8_t OFFBAND_UI_INTRO_DECLINE  = 0x22; // #2432: RESERVED, not impl
 // removes nothing and reports 0 0 0. A SET to 1 while already on joins again, so it is
 // also how a client re-adds a channel the user left. `on` in the SET reply is the value
 // RE-READ after the write, never an echo of the request.
-// 0x23 is NOT free: Epic F's plan (#2490, plan/2490-epic-f, 2026-12-10) claims it for
-// INTRO_INBOUND, radio -> client, built under #2494. These two start above it.
+// These two start above INTRO_INBOUND (0x23, Epic F #2490 / #2494).
 constexpr uint8_t OFFBAND_UI_CONF_GET       = 0x24; // #2642
 constexpr uint8_t OFFBAND_UI_CONF_SET       = 0x25; // #2642
-// Next free sub-code: 0x26 (0x23 is claimed above). 0x7F is OFFBAND_UI_ERR and is not available.
+// Next free sub-code: 0x26. 0x7F is OFFBAND_UI_ERR and is not available.
 
 // === 0xC5 0x1C CAPABILITY ADVERT TAGS (#1994) ================================
 //
