@@ -202,18 +202,58 @@ VERSION_RE = re.compile(
     r"\s*(?P<branch>[^,]+?)\s*,\s*built\s*(?P<built>[^)]+?)\s*\)")
 UPSTREAM_RE = re.compile(r"Upstream MeshCore:\s*(?P<upstream>[^(\r\n]+?)\s*\((?P<date>[^)]*)\)")
 
+# The single-string reply, `<offband>-<meshcore>[-<build tag>]` (#1391).
+#
+# Anchored to a WHOLE line: the string is the entire reply, so a version-shaped
+# token inside log chatter is not the board answering `version`.
+#
+# <offband> is one of exactly two things, and the grammar says so rather than
+# accepting any word: a release version, or a short SHA. That is what keeps
+# `unknown-1.17.0` (a build made without git) and a bare `1.17.0` (a build with
+# no Offband stamp at all) from being read as an identity. The firmware-side
+# grammar is scripts/offband_version.py on firmware-base.
+OB_FIRST_RE = re.compile(
+    r"^[ \t]*(?:->[ \t]*)?"
+    r"(?P<ob>\d+(?:\.\d+){1,3}|[0-9a-f]{7,40})"
+    r"-(?P<mc>\d+\.\d+\.\d+)"
+    r"(?:-(?P<tag>[A-Za-z0-9][A-Za-z0-9_.\-]*))?"
+    r"[ \t\r]*$", re.MULTILINE)
+
+OB_FIRST_NOTE = (
+    "identified by version string: this firmware's `version` reply is "
+    "`<offband>-<meshcore>` and carries no sha, branch, build date or dirty "
+    "flag (#1391). A tagless build reports its short sha as <offband>.")
+
 
 def parse_version(text: str) -> dict:
-    """Parse the `version` reply -- upstream AND Offband build identity.
+    """Parse the `version` reply into the build's identity.
 
-    `ver` returns ONLY the upstream MeshCore string, which is identical across
-    every Offband build. Identifying a measurement by it means the artifact
-    cannot be tied to a build after the fact -- which is exactly what happened
-    to every file measured before this was fixed.
+    The reply has had two shapes since the baseline firmware
+    (`offband-v1.5.0-beta6`), and the runner reads both -- owner ruling
+    2026-12-06, #2479: "accept any firmware from our baseline version and
+    newer".
 
-    The reply spans two lines and only the first carries the CLI's `->` marker,
-    so extract_reply() drops the Offband half. Parse the whole text.
-    See CommonCLI.cpp:643.
+      two-line   built up to 2026-10-19 (#180):
+                     Upstream MeshCore: <v> (<date>)
+                     Offband fork: <git describe> (sha <sha>, <branch>, built <date>)
+                 Only the first line carries the CLI's `->` marker, so
+                 extract_reply() drops the Offband half. Parse the whole text.
+
+      ob-first   built from 2026-10-19 (#1391, 68271fa9; composed at build
+                 time since #2386, 3ec8a5ef):
+                     <offband>-<meshcore>[-<build tag>]
+                 <offband> is the release tag core ("1.7.1"), or the short SHA
+                 when no offband-v* tag was reachable.
+
+    The two do not identify a build equally well, and the result says which it
+    was (`format`) instead of flattening them. The ob-first reply has no
+    branch, no build date, no dirty flag, and no SHA on a tagged build; those
+    keys are left OUT rather than filled with a guess, and `dirty` is None --
+    unknown -- not False.
+
+    `ver` is not a second source on two-line firmware: there it returns only
+    the upstream string, identical across every Offband build. Identifying a
+    measurement by that is what left every early file untraceable.
     """
     out = {"raw": (text or "").strip()}
     m = UPSTREAM_RE.search(text or "")
@@ -222,14 +262,58 @@ def parse_version(text: str) -> dict:
         out["upstream_build_date"] = m.group("date").strip()
     m = VERSION_RE.search(text or "")
     if m:
-        out.update(offband_version=m.group("version").strip(),
+        out.update(format="two-line",
+                   offband_version=m.group("version").strip(),
                    offband_sha=m.group("sha").strip(),
                    offband_branch=m.group("branch").strip(),
                    offband_build_date=m.group("built").strip())
         # A dirty tree means the SHA does NOT identify what was tested. Say so
         # in the artifact rather than letting a later reader assume it does.
         out["dirty"] = out["offband_version"].endswith("-dirty")
+        return out
+    m = OB_FIRST_RE.search(text or "")
+    if m:
+        ob, mc, tag = m.group("ob"), m.group("mc"), m.group("tag")
+        out.update(format="ob-first",
+                   reported="-".join(p for p in (ob, mc, tag) if p),
+                   offband_version=ob, upstream=mc, build_tag=tag,
+                   dirty=None, note=OB_FIRST_NOTE)
+        if "." not in ob:
+            # Tagless build: the Offband half IS the short SHA.
+            out["offband_sha"] = ob
     return out
+
+
+def has_build_identity(build: dict) -> bool:
+    """True when the firmware identified itself as an Offband build.
+
+    The one definition of "this run can state its firmware". It asks for an
+    identity, not for a SHA: keying on the SHA refused every build that reports
+    a release version instead (#2479).
+    """
+    return bool(build.get("offband_version"))
+
+
+def identity_refusal_reason(build: dict) -> str:
+    """Why a run cannot state its firmware. Three cases, three messages.
+
+    They need different responses from the operator, so they must not share
+    one sentence: "retry" printed over a reply that will never parse turns a
+    deterministic refusal into something that reads as flaky.
+    """
+    cannot = "so this run cannot record the firmware it was measured on."
+    if not extract_reply(build.get("raw", "")):
+        return (f"the board did not answer `version`, {cannot} Retry -- the "
+                "read is intermittent (#1035).")
+    if build.get("upstream"):
+        return ("the `version` reply stopped after its first line, and the "
+                f"Offband build identity is on the second, {cannot} Retry -- "
+                "the read is intermittent (#1035).")
+    return ("the board answered `version`, but not in a form this runner "
+            f"recognizes as an Offband build identity, {cannot} Retrying will "
+            "not change that. Recognized: the two-line `Offband fork:` reply, "
+            "and `<offband>-<meshcore>[-<tag>]` where <offband> is a release "
+            "version or a short sha.")
 
 
 def norm_serial(value: str | None) -> str:
@@ -370,6 +454,35 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
               deadline_at, fire, expect_ack) -> dict:
     results = {}
     prev = None
+    # State carried purely so an abort can say WHERE the board stopped talking.
+    # Without it the failure surfaces from the NEXT run's probe and names a
+    # level that had nothing to do with it: on 2026-09-03 photon-c6 died at
+    # tx -5, emitted 27 `level_rejected` records, was counted a completed run,
+    # and reported "4/4 probe sends at tx 22". Two days were spent reading that
+    # as a tx-22 problem. It was the fifth level of the run.
+    last_ok_tx = None
+    last_ok_at = None
+    first_fail_tx = None
+    consecutive_rejects = 0
+    run_started_at = time.time()
+
+    def _state(extra: str) -> str:
+        el = time.time() - run_started_at
+        ok = "none" if last_ok_tx is None else f"tx {last_ok_tx}"
+        if last_ok_at is not None:
+            ok += f" ({el - (time.time() - last_ok_at):.0f}s into the run)"
+        bad = "n/a" if first_fail_tx is None else f"tx {first_fail_tx}"
+        return (
+            f"{extra}\n"
+            f"  last level the board ACCEPTED : {ok}\n"
+            f"  first level that FAILED       : {bad}\n"
+            f"  levels measured this run      : {len(results)} of {len(levels)}\n"
+            f"  elapsed this run              : {el:.0f}s\n"
+            f"  board rebooted during run     : {radio.reset_detected()}\n"
+            f"  NOTE: a tx level named by a later probe error is NOT where the "
+            f"fault started. Read 'first level that FAILED' above."
+        )
+
     for tx in levels:
         if time.time() > deadline_at:
             writer.write({"kind": "deadline", "run": run_index, "at_level": tx})
@@ -379,11 +492,48 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
         if got != str(tx):
             # Never measure a level the board did not accept -- that silently
             # attributes one level's power to another.
+            consecutive_rejects += 1
+            if first_fail_tx is None:
+                first_fail_tx = tx
             writer.write({"kind": "level_rejected", "run": run_index,
-                          "tx": tx, "readback": got})
+                          "tx": tx, "readback": got,
+                          "consecutive": consecutive_rejects,
+                          "last_ok_tx": last_ok_tx})
+            print(f"     !! tx {tx} REJECTED (readback {got!r}) "
+                  f"-- {consecutive_rejects} in a row", flush=True)
+            # An empty readback means the board did not answer `get tx` at all.
+            # Two in a row is not a bad level, it is a board that has stopped
+            # talking, and every level after it is noise. Abort here, where the
+            # information is, instead of grinding through the rest of the range.
+            if consecutive_rejects >= 2:
+                raise SweepAborted(_state(
+                    f"the radio stopped acknowledging commands. {consecutive_rejects} "
+                    f"consecutive levels rejected, readback {got!r} -- it is not "
+                    f"answering `get tx`."))
             continue
+        consecutive_rejects = 0
         m = rf_bench.gated_measure(sa, fire, cycles=cycles, settle=settle,
                                    trigger_dbm=trigger, expect_ack=expect_ack)
+
+        # CRITICAL (Gemini review 2026-09-04) -- time-of-check to time-of-use.
+        # `get tx` was confirmed above, but nothing stopped the board rebooting
+        # between that readback and these bursts. A reboot restores boot-default
+        # TX power, so the burst just measured may have been sent at a
+        # completely different level than the one this record is about to be
+        # labelled with -- a plausible, wrong number written under the wrong tx.
+        # reset_detected() latches, so the first level where it turns true is
+        # the boundary. Everything from here is void.
+        if radio.reset_detected():
+            writer.write({"kind": "level_void", "run": run_index, "tx": tx,
+                          "reason": "board rebooted during or before this "
+                                    "level -- measured power cannot be "
+                                    "attributed to this tx setting",
+                          "discarded": m.get("median_dbm")})
+            raise SweepAborted(_state(
+                f"the board REBOOTED at or before tx {tx}. A reboot restores "
+                f"boot-default TX power, so the reading taken here "
+                f"({m.get('median_dbm')}) cannot be attributed to tx {tx}. "
+                f"Discarded rather than recorded."))
         rec = {
             "kind": "level", "run": run_index, "tx": tx,
             "median_dbm": m.get("median_dbm"),
@@ -394,6 +544,10 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
             "spread_db": m.get("spread_db"),
             "n": m.get("n"), "stale": m.get("stale"),
             "send_failed": m.get("send_failed"), "bad_acks": m.get("bad_acks"),
+            "peak_failed": m.get("peak_failed"),
+            "peak_errors": m.get("peak_errors"),
+            "base_failed": m.get("base_failed"),
+            "base_errors": m.get("base_errors"),
             "note": m.get("note"),
             "contested": m.get("contested"),
             "values": m.get("values"),          # raw captures, always kept
@@ -403,19 +557,45 @@ def run_sweep(sa, radio, levels, cycles, settle, trigger, writer, run_index,
 
         # A level where the radio never confirmed a send is not an RF result at
         # all. Say so loudly instead of letting it read as "weak board".
+        # Every counted failure mode gets said out loud at the moment it
+        # happens. A record in the JSONL is not enough -- the operator is
+        # watching a console, and 27 silent rejections is what cost days.
+        if m.get("peak_failed"):
+            print(f"     !! tx {tx}: {m['peak_failed']}/{cycles} cycles gave an "
+                  f"UNREADABLE peak -- instrument read fault, not RF. "
+                  f"{m.get('peak_errors')}", flush=True)
+        if m.get("base_failed"):
+            print(f"     !! tx {tx}: {m['base_failed']} baseline read(s) FAILED "
+                  f"-- stale detection was OFF for those cycles, so 'stale' "
+                  f"understates. {m.get('base_errors')}", flush=True)
         if m.get("send_failed"):
             print(f"     !! {m['send_failed']}/{cycles} sends UNACKNOWLEDGED "
                   f"-- replies: {m.get('bad_acks')}", flush=True)
-            if not m.get("n"):
-                raise SweepAborted(
-                    f"at tx {tx} the radio acknowledged NONE of {cycles} sends "
-                    f"(replies: {m.get('bad_acks')}). That is a command or "
-                    "firmware fault, not a measurement -- every level below "
-                    "would be meaningless. Fix the send path before sweeping."
-                )
+            if first_fail_tx is None:
+                first_fail_tx = tx
+            # Previously this only aborted when NOTHING was acknowledged. On
+            # 2026-09-03 tx -5 got 10 of 11 sends refused and ONE lucky capture,
+            # so `n` was truthy, the run carried on, and the board was already
+            # gone. A level the board mostly refused is not a measurement, and
+            # the levels after it were all rejected.
+            # Threshold-free rule: MORE refusals than successes. `>= cycles`
+            # was wrong and would not have caught the case it was written for
+            # -- tx -5 refused 10 of 11 with one lucky capture, and 10 >= 11 is
+            # false, so the run carried on past a board that had already gone.
+            # `>=` not `>`: at 5 refused and 5 measured the level is not a
+            # measurement either, and `>` accepted it (Gemini review).
+            if m.get("send_failed") >= (m.get("n") or 0):
+                raise SweepAborted(_state(
+                    f"at tx {tx} the radio refused {m['send_failed']} of {cycles} "
+                    f"sends and completed only {m.get('n') or 0} "
+                    f"(replies: {m.get('bad_acks')}). More refused than "
+                    f"measured -- that is a command or firmware fault, not a "
+                    f"measurement."))
         if m.get("median_dbm") is not None:
             prev = m["median_dbm"]
             results[tx] = rec
+            last_ok_tx = tx
+            last_ok_at = time.time()
         print(f"{tx:>4} {rec['median_dbm'] if rec['median_dbm'] is None else format(rec['median_dbm'], '+9.2f')} "
               f"{'' if rec['step_db'] is None else format(rec['step_db'], '+7.2f')} "
               f"n={rec['n']} stale={rec['stale']} spread={rec['spread_db']}",
@@ -558,10 +738,24 @@ def main(argv=None) -> int:
         radio_params = radio.reply(_key, 3.0)
         if "," in radio_params:
             break
-    version = radio.reply("ver", 3.0)
-    # `version` (CommonCLI.cpp:643) carries the Offband build identity; `ver`
-    # does not and is identical across every Offband build.
+    # `version` (CommonCLI.cpp:643) carries BOTH halves -- the upstream string
+    # and the Offband build identity. `ver` carries only the upstream half and
+    # is identical across every Offband build, so asking for it up front buys
+    # nothing and costs a round trip on a CLI that is measurably unreliable:
+    # photon-c6 dropped `version` in 9 of 36 attempts on one sustained port
+    # (#1035), while `ver` answered every time.
+    #
+    # So: ask `version` first, and only fall back to `ver` if it does not
+    # answer -- at which point the upstream string is all that is still
+    # obtainable, and a canonical run refuses below anyway.
+    #
+    # On firmware built from 2026-10-19 the two commands return the same
+    # single string (#1391), so the order costs nothing there either. The
+    # header's `firmware` is that string as reported.
     build = parse_version(radio.send("version", 4.0))
+    version = build.get("reported") or build.get("upstream", "")
+    if not has_build_identity(build):
+        version = radio.reply("ver", 3.0) or version
 
     # Refuse BEFORE the first measurement, not after a whole sweep of floors.
     try:
@@ -608,9 +802,16 @@ def main(argv=None) -> int:
 
     print(f"{args.board} on {port} | {radio_params} | as-found tx {as_found_tx}")
     print(f"  upstream MeshCore : {build.get('upstream', version)}")
-    print(f"  Offband build     : {build.get('offband_version', 'UNKNOWN')}  "
-          f"sha {build.get('offband_sha', '?')}  {build.get('offband_branch', '?')}  "
-          f"built {build.get('offband_build_date', '?')}")
+    if build.get("format") == "ob-first":
+        # Do not print `sha ?  ?  built ?` here: this firmware never reports
+        # them, and a row of question marks reads as a failed read.
+        print(f"  Offband build     : {build['offband_version']}"
+              + (f"  build tag {build['build_tag']}" if build.get("build_tag") else ""))
+        print(f"  {build['note']}")
+    else:
+        print(f"  Offband build     : {build.get('offband_version', 'UNKNOWN')}  "
+              f"sha {build.get('offband_sha', '?')}  {build.get('offband_branch', '?')}  "
+              f"built {build.get('offband_build_date', '?')}")
     if build.get("dirty"):
         print("  *** BUILD IS -dirty: the SHA does NOT identify what is running")
 
@@ -624,22 +825,25 @@ def main(argv=None) -> int:
     # Refuse, the same way a non-canonical --levels is refused. A deliberate
     # deviation run may proceed: the failure is stamped into the artifact and
     # the row cannot be mistaken for canonical.
-    if not build.get("offband_sha"):
+    #
+    # #2479: the question is whether the board identified its build, not
+    # whether it printed a SHA. Firmware from 2026-10-19 reports a release
+    # version and no SHA; asking for the SHA refused every one of them.
+    if not has_build_identity(build):
         print("  *** could not read an Offband build identity from `version`")
         # Gate on the FLAG, not on method_deviation: that is only populated
         # when --levels is also passed, so keying off it would have made the
         # escape hatch below unreachable for a canonical-levels run.
         if not args.i_am_changing_the_method:
             raise SystemExit(
-                "REFUSING: no Offband build identity could be read from "
-                "`version`, so this run cannot record the firmware it was "
-                "measured on. Firmware is part of the canonical method "
+                f"REFUSING: {identity_refusal_reason(build)}\n"
+                "Firmware is part of the canonical method "
                 "(docs/rf-bench-measurement.md section 0) and an artifact that "
                 "cannot state it is not a canonical row.\n"
                 f"  raw `version` reply: {build.get('raw', '')!r}\n"
-                "Retry -- the read is intermittent (#1035). If you need the "
-                "sweep anyway, re-run with --i-am-changing-the-method, which "
-                "records it as a deviation rather than a canonical row."
+                "If you need the sweep anyway, re-run with "
+                "--i-am-changing-the-method, which records it as a deviation "
+                "rather than a canonical row."
             )
         print("  *** deviation run: proceeding WITHOUT a firmware stamp")
     print(f"ZERO SPAN ASSERTED: {sweep_readback}")
@@ -672,18 +876,41 @@ def main(argv=None) -> int:
     finally:
         restore = args.restore_tx or as_found_tx
         restored = None
+        # CRITICAL (Gemini review 2026-09-04). These used to swallow. A failed
+        # teardown is not a trivial event: it leaves the bench in an UNKNOWN
+        # state for the next run. If `trigger auto` never lands the analyser
+        # stays in `trigger normal`, and the next run's baseline read returns a
+        # held trace instead of the floor -- so run N's silent cleanup failure
+        # surfaces as run N+1's bizarre, unexplained result. That is the exact
+        # class of error this whole rework exists to remove, and leaving it
+        # here because it is "teardown" was the wrong call.
+        teardown_errors = []
         try:
             sa.send("trigger auto")
-        except Exception:
-            pass
+        except Exception as exc:
+            teardown_errors.append(f"trigger auto: {exc}")
+            print(f"*** TEARDOWN FAILED -- analyser may still be in "
+                  f"`trigger normal`, which will corrupt the NEXT run's "
+                  f"baseline: {exc}", file=sys.stderr)
         try:
             if restore:
                 radio.send(f"set tx {restore}", 3.0)
                 restored = radio.reply("get tx", 3.0)
         except Exception as exc:
+            teardown_errors.append(f"restore tx: {exc}")
             print(f"*** COULD NOT RESTORE TX: {exc}", file=sys.stderr)
+        if restore and restored != str(restore):
+            # Not an exception -- the command "succeeded" and the board simply
+            # did not come back with the value. Silent until now.
+            teardown_errors.append(
+                f"restore tx readback mismatch: asked {restore!r}, "
+                f"read {restored!r}")
+            print(f"*** TX NOT RESTORED: asked {restore!r}, board reports "
+                  f"{restored!r} -- it is NOT at the level you left it at",
+                  file=sys.stderr)
         writer.write({"kind": "summary", "runs_completed": completed,
                       "restore_requested": restore, "restored_tx": restored,
+                      "teardown_errors": teardown_errors,
                       "reset_detected": radio.reset_detected(),
                       "ts": _dt.datetime.now(_dt.timezone.utc).isoformat()})
         if radio.reset_detected():
@@ -694,8 +921,18 @@ def main(argv=None) -> int:
         for closeable in (sa, radio, writer):
             try:
                 closeable.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                teardown_errors.append(f"close {type(closeable).__name__}: {exc}")
+                print(f"*** FAILED TO CLOSE {type(closeable).__name__}: {exc}",
+                      file=sys.stderr)
+    # A failed teardown leaves the bench in an unknown state for the next run,
+    # so it must not exit 0 -- a caller or a wrapper that only checks the exit
+    # code would otherwise treat a poisoned bench as a clean finish.
+    if teardown_errors:
+        print(f"*** {len(teardown_errors)} TEARDOWN FAILURE(S) -- the bench is "
+              f"NOT in a known state; check before the next run: "
+              f"{teardown_errors}", file=sys.stderr)
+        return 3
     return 0
 
 

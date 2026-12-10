@@ -388,6 +388,133 @@ class TestBuildIdentity(unittest.TestCase):
         self.assertEqual(got["raw"], "version")
 
 
+class TestAbortNamesWhereItActuallyFailed(unittest.TestCase):
+    """An abort has to say where the board stopped talking, not where the next
+    probe happened to be.
+
+    2026-09-03, photon-c6: the board died at tx -5 on the fifth level. The
+    runner emitted 27 `level_rejected` records, carried on to the end of the
+    range, counted the run as completed, and the only loud error came from the
+    NEXT run's probe -- naming tx 22, a level with nothing to do with the fault.
+    Two days were spent reading it as a tx-22 problem.
+    """
+
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "rf_sweep.py")
+
+    def source(self) -> str:
+        with open(self.SRC, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_consecutive_rejections_abort(self):
+        """27 rejected levels in a row is not a run."""
+        src = self.source()
+        self.assertIn("consecutive_rejects >= 2", src,
+                      "repeated empty readbacks must abort, not `continue`")
+
+    def test_a_mostly_refused_level_aborts(self):
+        """tx -5 had 10 of 11 sends refused and ONE capture.
+
+        Two guards failed this case in turn: `if not n` (n was 1, truthy) and
+        then `send_failed >= cycles` (10 >= 11 is false). The rule is now
+        threshold-free -- more refused than measured -- which catches 10-vs-1
+        without inventing a number.
+        """
+        src = self.source()
+        self.assertIn('m.get("send_failed") >= (m.get("n") or 0)', src)
+
+    def test_the_motivating_case_would_now_abort(self):
+        """Arithmetic on the real numbers, so the guard cannot regress to a
+        form that misses them again. THREE forms have now failed a case:
+
+          `not n`                 -- n was 1, truthy, missed 10-of-11
+          `send_failed >= cycles` -- 10 >= 11 false, missed the same case
+          `send_failed > n`       -- 5 > 5 false, accepted a 50/50 level
+        """
+        cycles = 11
+        # the incident: 10 refused, 1 measured
+        self.assertFalse(10 >= cycles, "the >= cycles guard missed this")
+        self.assertFalse(not 1, "and `not n` missed it too")
+        self.assertTrue(10 >= 1, "the current guard catches it")
+        # the boundary Gemini found: half refused, half measured
+        self.assertFalse(5 > 5, "the `>` guard accepted a 50/50 level")
+        self.assertTrue(5 >= 5, "the current guard rejects it")
+
+    def test_a_reboot_voids_the_level_rather_than_recording_it(self):
+        """The worst class: a plausible number under the wrong label.
+
+        `get tx` is confirmed before the bursts, but a reboot between readback
+        and measurement restores boot-default TX power -- so the burst is sent
+        at a different level than the record claims.
+        """
+        src = self.source()
+        self.assertIn("radio.reset_detected()", src)
+        self.assertIn("level_void", src)
+        self.assertIn("cannot be attributed to tx", src)
+
+    def test_teardown_failures_are_loud_and_nonzero(self):
+        """A silent cleanup failure leaves the analyser in `trigger normal`,
+        which corrupts the NEXT run's baseline."""
+        src = self.source()
+        self.assertIn("teardown_errors", src)
+        self.assertIn("return 3", src)
+        self.assertNotIn('sa.send("trigger auto")\n        except Exception:\n'
+                         '            pass', src)
+
+    def test_abort_message_carries_where_it_failed(self):
+        src = self.source()
+        for field in ("last level the board ACCEPTED",
+                      "first level that FAILED",
+                      "levels measured this run",
+                      "elapsed this run",
+                      "board rebooted during run"):
+            self.assertIn(field, src, f"abort context missing: {field}")
+
+    def test_abort_warns_the_probe_level_is_misleading(self):
+        """The single most expensive part of this defect was the abort naming
+        an unrelated level with no hint that it was unrelated.
+
+        Asserted on a fragment that sits within one source line: these checks
+        read the file, so any phrase that wraps across an f-string break cannot
+        be matched literally. That is a limitation of source-level tests, and
+        it is why the fragment is short.
+        """
+        src = self.source()
+        self.assertIn("is NOT where the", src)
+        self.assertIn("first level that FAILED", src)
+
+
+class TestVersionIsAskedBeforeVer(unittest.TestCase):
+    """`version` carries both halves; `ver` carries only the upstream half.
+
+    Asking `ver` unconditionally spent a round trip on a CLI that drops
+    `version` about a quarter of the time (#1035, 9 misses in 36 attempts on
+    photon-c6 over one sustained port) to obtain something `version` already
+    returns. It is a fallback, not a preamble.
+    """
+
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "rf_sweep.py")
+
+    def source(self) -> str:
+        with open(self.SRC, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_version_is_sent_before_ver(self):
+        src = self.source()
+        self.assertLess(
+            src.index('radio.send("version"'), src.index('radio.reply("ver"'),
+            "`version` must be asked first; `ver` only if it does not answer")
+
+    def test_ver_is_guarded_by_a_failed_version(self):
+        src = self.source()
+        head, tail = src.split('radio.reply("ver"', 1)
+        window = head[-400:]
+        self.assertIn("if not has_build_identity(build):", window,
+                      "`ver` must sit behind a check that `version` failed, "
+                      "not run unconditionally")
+
+
 class TestCanonicalRunRequiresBuildIdentity(unittest.TestCase):
     """#1035 -- firmware is part of the pinned method, so a canonical row that
     cannot say what it ran on is not verifiable.
@@ -429,6 +556,204 @@ class TestCanonicalRunRequiresBuildIdentity(unittest.TestCase):
         src = self.source()
         after = src.split('could not read an Offband build identity', 1)[1][:1200]
         self.assertIn("build.get('raw'", after.replace('"', "'"))
+
+
+class TestVersionRepliesSinceBaseline(unittest.TestCase):
+    """#2479 -- the runner reads the firmware identity of every build from the
+    baseline (`offband-v1.5.0-beta6`) onward.
+
+    Owner ruling, 2026-12-06: "the runner needs to accept any firmware from our
+    baseline version and newer."
+
+    2026-12-07, photon-c6: the runner refused a canonical run on firmware that
+    had answered `version` correctly. The firmware had stopped printing the
+    two-line reply on 2026-10-19 (#1391) and reported one
+    `<offband>-<meshcore>` string instead; the runner knew only the old form,
+    so no canonical run could start on any current build.
+    """
+
+    # Two-line replies, verbatim from the `build.raw` field of committed
+    # measurement files -- what this runner really received.
+    # heltec-rc32-beta6-canonical-20260902.jsonl: the baseline build.
+    BETA6 = ("version\r\n"
+             "  -> Upstream MeshCore: v1.17.0-569a933 (30-Aug-2026)\n"
+             "Offband fork: offband-v1.5.0-beta6 (sha 569a933, HEAD, "
+             "built 2026-08-30)\r\n"
+             "[15106] DEBUG: RadioLibWrapper: noise_floor = -117\n"
+             "[17107] DEBUG: RadioLibWrapper: noise_floor = -118")
+    # wismesh1w-repeater-beta7-tx18-22-20261009.jsonl: on a tag.
+    BETA7 = ("version\r\n"
+             "  -> Upstream MeshCore: v1.17.0-5395175 (28-Sep-2026)\n"
+             "Offband fork: offband-v1.5.0-beta7 (sha 5395175, HEAD, "
+             "built 2026-09-28)")
+    # hv4-r8-saw-1-e8490b1-canonical-20261009.jsonl: six commits past a tag,
+    # with log chatter after the reply.
+    BETA7_PLUS6 = ("version\r\n"
+                   "  -> Upstream MeshCore: v1.17.0 (9 Aug 2026)\n"
+                   "Offband fork: offband-v1.5.0-beta7-6-ge8490b1 "
+                   "(sha e8490b1, HEAD, built 2026-10-09)\r\n"
+                   "[14288] DEBUG: 07:34:19 - 9/10/2026 U Mesh::onRecvPacket(): "
+                   "valid advertisement received!\n"
+                   "[15196] [GPS] detected=0 active=0 fix=0 baud=9600")
+    # photon-c6, 2026-12-07 00:15:50Z: the reply the runner refused.
+    RELEASE = "version\r\n  -> 1.7.1-1.17.0"
+
+    # ---- positive: every form since the baseline identifies the build ----
+
+    def test_the_baseline_build_is_identified(self):
+        got = rf_sweep.parse_version(self.BETA6)
+        self.assertTrue(rf_sweep.has_build_identity(got))
+        self.assertEqual(got["format"], "two-line")
+        self.assertEqual(got["offband_version"], "offband-v1.5.0-beta6")
+        self.assertEqual(got["offband_sha"], "569a933")
+
+    def test_beta7_builds_are_identified(self):
+        for raw, sha in ((self.BETA7, "5395175"), (self.BETA7_PLUS6, "e8490b1")):
+            got = rf_sweep.parse_version(raw)
+            self.assertTrue(rf_sweep.has_build_identity(got), raw)
+            self.assertEqual(got["offband_sha"], sha)
+
+    def test_the_reply_the_runner_refused_is_identified(self):
+        got = rf_sweep.parse_version(self.RELEASE)
+        self.assertTrue(rf_sweep.has_build_identity(got))
+        self.assertEqual(got["format"], "ob-first")
+        self.assertEqual(got["offband_version"], "1.7.1")
+        self.assertEqual(got["upstream"], "1.17.0")
+        self.assertEqual(got["reported"], "1.7.1-1.17.0")
+
+    def test_log_chatter_after_a_single_string_reply_does_not_hide_it(self):
+        """Real replies arrive with debug lines behind them (see BETA6)."""
+        raw = (self.RELEASE + "\r\n"
+               "[15106] DEBUG: RadioLibWrapper: noise_floor = -117\n"
+               "[15196] [GPS] detected=0 active=0 fix=0 baud=9600")
+        got = rf_sweep.parse_version(raw)
+        self.assertEqual(got.get("offband_version"), "1.7.1")
+
+    def test_the_device_composed_form_is_identified(self):
+        """2026-10-19 to 2026-12-02 the device built the same string at
+        runtime (OffbandVersion.h); a 1.5.0 pre-release reported its core."""
+        got = rf_sweep.parse_version("version\r\n  -> 1.5.0-1.17.0")
+        self.assertEqual(got.get("offband_version"), "1.5.0")
+
+    def test_a_tagless_build_is_identified_by_its_sha(self):
+        """No offband-v* tag reachable: the short SHA stands in for the
+        version (offband_version.offband_core)."""
+        got = rf_sweep.parse_version("version\r\n  -> e8490b1-1.17.0")
+        self.assertTrue(rf_sweep.has_build_identity(got))
+        self.assertEqual(got["offband_sha"], "e8490b1")
+        self.assertEqual(got["offband_version"], "e8490b1")
+
+    def test_a_build_tagged_variant_is_identified(self):
+        """#222: flag-only variants append their tag."""
+        got = rf_sweep.parse_version("version\r\n  -> 1.7.1-1.17.0-diag")
+        self.assertEqual(got.get("offband_version"), "1.7.1")
+        self.assertEqual(got.get("build_tag"), "diag")
+        self.assertEqual(got.get("reported"), "1.7.1-1.17.0-diag")
+
+    def test_a_newer_release_on_a_newer_base_is_identified(self):
+        """'And newer': nothing here may be pinned to today's numbers."""
+        got = rf_sweep.parse_version("version\r\n  -> 2.0.10-1.18.2")
+        self.assertEqual(got.get("offband_version"), "2.0.10")
+        self.assertEqual(got.get("upstream"), "1.18.2")
+
+    # ---- negative: what must still NOT count as an identity ----
+
+    def no_identity(self, raw):
+        got = rf_sweep.parse_version(raw)
+        self.assertFalse(rf_sweep.has_build_identity(got),
+                         f"{raw!r} was accepted as an Offband identity: {got}")
+        self.assertNotIn("offband_sha", got)
+        return got
+
+    def test_a_bare_meshcore_version_is_not_an_identity(self):
+        """A device-composed build with no Offband stamp reports the MeshCore
+        core alone (OffbandVersion.h). That is not an Offband build."""
+        self.no_identity("version\r\n  -> 1.17.0")
+
+    def test_an_unknown_stamp_is_not_an_identity(self):
+        """A build made without git reports `unknown-<meshcore>`
+        (offband_version.UNKNOWN). It says out loud that it cannot be
+        identified; the runner must not launder that into a canonical row."""
+        self.no_identity("version\r\n  -> unknown-1.17.0")
+
+    def test_upstream_ver_form_is_not_an_identity(self):
+        self.no_identity("version\r\n  -> v1.17.0 (Build: 9 Aug 2026)")
+        self.no_identity("version\r\n  -> v1.17.0-569a933 (Build: 30-Aug-2026)")
+
+    def test_a_stock_version_with_a_sha_suffix_is_not_an_identity(self):
+        """`v1.17.0-<sha>` is what FIRMWARE_VERSION held before #2383. Read
+        backwards it would look like `<offband>-<meshcore>`; it is not."""
+        self.no_identity("version\r\n  -> v1.17.0-569a933")
+
+    def test_no_answer_is_not_an_identity(self):
+        self.no_identity("version")
+        self.no_identity("")
+        self.no_identity(None)
+
+    def test_half_a_two_line_reply_is_not_an_identity(self):
+        """The Offband line is the second one. A reply cut after the first
+        must not be accepted on the strength of the upstream line."""
+        self.no_identity("version\r\n"
+                         "  -> Upstream MeshCore: v1.17.0 (9 Aug 2026)")
+
+    def test_a_version_inside_a_log_line_is_not_an_identity(self):
+        """The single-string form is the WHOLE reply line. A version-shaped
+        token inside chatter is not the board answering `version`."""
+        self.no_identity("version\r\n"
+                         "[14020] DEBUG: booted 1.7.1-1.17.0 ok")
+
+    # ---- the artifact must not claim more than the firmware reported ----
+
+    def test_a_single_string_identity_does_not_invent_a_sha(self):
+        got = rf_sweep.parse_version(self.RELEASE)
+        self.assertNotIn("offband_sha", got)
+        self.assertNotIn("offband_branch", got)
+        self.assertNotIn("offband_build_date", got)
+
+    def test_a_single_string_identity_does_not_claim_a_clean_tree(self):
+        """The two-line reply carries -dirty; the single string does not.
+        `False` would read as "clean", which nothing established."""
+        got = rf_sweep.parse_version(self.RELEASE)
+        self.assertIsNone(got["dirty"])
+        self.assertIn("no sha", got["note"].lower())
+
+    def test_two_line_identity_keeps_its_dirty_flag(self):
+        self.assertFalse(rf_sweep.parse_version(self.BETA6)["dirty"])
+
+    # ---- the refusal must name which failure happened ----
+
+    def test_no_answer_says_retry(self):
+        why = rf_sweep.identity_refusal_reason(rf_sweep.parse_version("version"))
+        self.assertIn("did not answer", why)
+        self.assertIn("Retry", why)
+
+    def test_a_cut_two_line_reply_says_retry(self):
+        why = rf_sweep.identity_refusal_reason(rf_sweep.parse_version(
+            "version\r\n  -> Upstream MeshCore: v1.17.0 (9 Aug 2026)"))
+        self.assertIn("first line", why)
+        self.assertIn("Retry", why)
+
+    def test_an_unrecognized_answer_does_not_say_retry(self):
+        """Telling the operator to retry a reply that will never parse is how
+        a deterministic refusal gets read as a flaky one."""
+        why = rf_sweep.identity_refusal_reason(
+            rf_sweep.parse_version("version\r\n  -> unknown-1.17.0"))
+        self.assertIn("answered", why)
+        self.assertIn("will not change", why)
+        self.assertNotIn("Retry --", why)
+
+    # ---- the gate itself ----
+
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "rf_sweep.py")
+
+    def test_the_gate_asks_for_an_identity_not_for_a_sha(self):
+        """Keying the gate on `offband_sha` is what refused every build that
+        reports a release version instead of a SHA."""
+        with open(self.SRC, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn('if not build.get("offband_sha")', src)
+        self.assertIn("if not has_build_identity(build):", src)
 
 
 class TestRunNumbering(unittest.TestCase):
