@@ -1442,14 +1442,19 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
   introContactFor(ci, sender.pub_key, p ? p->name : nullptr);
   ci.lastmod = getRTCClock()->getCurrentTime();
 
-  // ask: offer the sender to the client under the name it signed (K6). An introduction no
-  // newer than the last (a replay, a resend, or a sender whose clock went backwards) changes
-  // nothing and is not offered again, but is still answered below (review finding 4).
-  if (noted == NoteResult::Stale) {
-    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X tag %08X not newer: not offered again", sender.pub_key[0],
-                       sender.pub_key[1], (unsigned)in.tag);
-  } else if (_serial->isConnected()) {
-    writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+  // ask: offer the sender to the client under the name it signed (K6), but only the first
+  // time it becomes pending (#2493). An Offband sender introduces again before every attempt
+  // until it hears back, and each re-offer makes the Offband client run another contacts
+  // reconcile. A later introduction refreshes the name; a full contacts sync offers it again.
+  // A replay, resend or backwards clock (Stale) changes nothing but is still answered below.
+  if (offband::intro_dm::offerOnIntro(noted)) {
+    if (_serial->isConnected() && !_intro_offer_q.push(sender.pub_key)) {
+      MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X offer queue full: offered at the next full sync",
+                         sender.pub_key[0], sender.pub_key[1]);
+    }
+  } else {
+    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X tag %08X %s: not offered again", sender.pub_key[0],
+                       sender.pub_key[1], (unsigned)in.tag, noted == NoteResult::Stale ? "not newer" : "already pending");
   }
   // Tell the sender we are holding its messages for our user (K7). Paced, so a replay
   // storm can't make us flood replies.
@@ -5587,6 +5592,30 @@ void MyMesh::loadBlocks() {
 // Uses the live count()/keyAt() each pass; a concurrent REMOVE mid-stream can only
 // shift indices (eventually-consistent snapshot, never a read past the array since
 // the index is re-checked against count() here) -- the app re-syncs if it matters.
+// #2493 (Epic F, F1): write the queued and swept offers of held introductions, while the link
+// accepts. A refusal leaves that sender where it is for the next idle pass, so a room of
+// held senders can't overflow the BLE send queue and lose the overflow (IntroOffer.h).
+void MyMesh::introOfferDrain() {
+  if (!_serial->isConnected()) {
+    // Nobody to offer to. The next client's full contacts sync offers every held sender.
+    _intro_offer_q.clear();
+    _intro_offer_sweep.stop();
+    return;
+  }
+  auto write = [this](const uint8_t* key) -> bool {
+    // Accepted, declined or blocked since it was queued: nothing left to offer.
+    if (_pending_intros.get(key) == nullptr && _held_intros.countFrom(key) == 0) return true;
+    if (lookupContactByPubKey(key, PUB_KEY_SIZE) != NULL) return true;
+    if (_serial->isWriteBusy()) return false;
+    ContactInfo ci;
+    const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
+    introContactFor(ci, key, p ? p->name : nullptr);   // the name they signed (K6)
+    ci.lastmod = getRTCClock()->getCurrentTime();
+    return writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+  };
+  offband::intro_dm::drainStep(_intro_offer_q, _intro_offer_sweep, _held_intros, write);
+}
+
 void MyMesh::blockListDrain() {
   if (_blk_list_i >= _blocks.count()) {              // all keys emitted -> END
     out_frame[0] = offband::RESP_CODE_OFFBAND_BLOCK;
@@ -5950,17 +5979,19 @@ void MyMesh::checkSerialInterface() {
       csReport();                                           // #1299
 #endif
       _iter_started = false;
-      // #2330: a held introduction is offered as a new contact when it arrives, but only to
-      // a client connected at that moment. Offer each held sender again after a contacts
-      // sync, so a client that connected later can still accept. Best effort: a refused
-      // push is offered again on the next sync.
-      _held_intros.forEachSender([&](const uint8_t* key) {
-        ContactInfo ci;
-        const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
-        introContactFor(ci, key, p ? p->name : nullptr);   // the name they signed (K6)
-        writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
-      });
+      // #2330 / #2493: a held sender is offered when it first introduces, but only to a client
+      // connected then. Offer every held sender again after a FULL sync, so a client that
+      // connected later (or a stock user who refreshes) can still accept. Never after a
+      // since-filtered sync: that is the Offband client's reconcile, and re-offering after it
+      // looped once a second (meshcore-client#1399). The sweep is paced by introOfferDrain().
+      // A stall abort or the APP_START terminator never reaches here, so neither re-offers.
+      if (offband::intro_dm::reofferAfterSync(_iter_filter_since, offband::intro_dm::SyncEnd::Normal)) {
+        _intro_offer_sweep.start();
+      }
     }
+  } else if (introOfferPending()      // #2493: paced offers of held introductions, one
+             && !_serial->isWriteBusy()) {  // write per idle pass, after any contacts sync
+    introOfferDrain();
   //} else if (!_serial->isWriteBusy()) {
   //  checkConnections();    // TODO - deprecate the 'Connections' stuff
   }

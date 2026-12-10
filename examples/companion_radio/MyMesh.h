@@ -73,6 +73,7 @@
 #include <helpers/IdentityStore.h>
 #include <helpers/BlockStore.h>   // #241: portable pubkey block list (receive-side)
 #include <helpers/IntroHold.h>    // #2330: held single-key DM introductions
+#include <helpers/IntroOffer.h>   // #2493: when and how a held sender is offered to the client
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/StaticPoolPacketManager.h>
 #include <target.h>
@@ -692,6 +693,13 @@ private:
   size_t releaseHeldIntros(const ContactInfo& from);
   // #2483 E2: senders whose DMK1 verified under `ask`, whose TXT_MSGs we decrypt and hold.
   offband::intro_dm::PendingSenders<> _pending_intros;
+  // #2493 (Epic F): senders waiting to be offered to the client as PUSH_CODE_NEW_ADVERT,
+  // written by a paced drain (IntroOffer.h). The queue takes new introductions; the sweep
+  // walks every held sender after a full contacts sync.
+  offband::intro_dm::KeyQueue<8> _intro_offer_q;
+  offband::intro_dm::SenderSweep _intro_offer_sweep;
+  bool introOfferPending() const { return !_intro_offer_q.empty() || _intro_offer_sweep.active(); }
+  void introOfferDrain();
   void holdFromPending(mesh::Packet* packet, const mesh::Identity& sender, const uint8_t* data, size_t len);
   // #2331 (sending side): contacts known to hold our key, and the introduced first attempt.
   offband::intro_dm::ProvenSet<> _proven;

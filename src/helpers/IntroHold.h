@@ -211,6 +211,18 @@ public:
     return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;
   }
 
+  static constexpr size_t kSlots = N;
+
+  // The key held in slot `i` when that slot is the first used one for its sender, else
+  // nullptr. A paced drain walks the distinct senders with a plain index across loop
+  // passes, so nothing has to be copied out of the queue (#2493).
+  const uint8_t* senderAt(size_t i) const {
+    if (i >= N || !_slots[i].used) return nullptr;
+    for (size_t j = 0; j < i; j++)
+      if (_slots[j].used && sameKey(_slots[j], _slots[i].pub_key)) return nullptr;
+    return _slots[i].pub_key;
+  }
+
   // Call `visit(key)` once for each distinct sender with something held, so a client that
   // connects after the hold can still be offered them. Returns how many senders.
   template <typename F>
