@@ -536,6 +536,36 @@ TEST(IntroInboundCount, ReleasingNothingReportsNothing) {
       << "releaseHeldIntros sends a notice only when this is above 0";
 }
 
+// ---- On-device alert (task F3 #2495) -------------------------------------------------
+
+TEST(IntroAlert, TheFirstMessageWaitingFromASenderAlerts) {
+  EXPECT_TRUE(introAlertDue(HoldResult::Held, 1));
+  EXPECT_TRUE(introAlertDue(HoldResult::HeldReplaced, 1));   // the newcomer that replaced someone
+}
+
+TEST(IntroAlert, ASecondMessageFromSomeoneAlreadyWaitingIsSilent) {
+  EXPECT_FALSE(introAlertDue(HoldResult::Held, 2));
+}
+
+TEST(IntroAlert, NothingThatHoldsNothingNewAlerts) {
+  EXPECT_FALSE(introAlertDue(HoldResult::Duplicate, 1));
+  EXPECT_FALSE(introAlertDue(HoldResult::RefusedFull, 0));
+  EXPECT_FALSE(introAlertDue(HoldResult::Replay, 1));
+  EXPECT_FALSE(introAlertDue(HoldResult::Invalid, 0));
+}
+
+TEST(IntroAlert, ASenderWhoseCountWentBackToZeroAlertsAgainOnItsNextMessage) {
+  HeldIntros<32, 2> held;
+  Key k = keyOf(10);
+  HoldResult r = held.hold(k.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  EXPECT_TRUE(introAlertDue(r, held.countFrom(k.b)));
+  r = held.hold(k.b, dec(2, "b"), 2, nullptr, 0, 0, 2);
+  EXPECT_FALSE(introAlertDue(r, held.countFrom(k.b))) << "1 -> 2";
+  held.drop(k.b, [](const HeldIntro&) {});                  // declined: 2 -> 0, silent
+  r = held.hold(k.b, dec(3, "c"), 3, nullptr, 0, 0, 3);
+  EXPECT_TRUE(introAlertDue(r, held.countFrom(k.b))) << "0 -> 1 again";
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

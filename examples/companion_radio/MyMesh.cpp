@@ -1522,6 +1522,17 @@ void MyMesh::holdFromPending(mesh::Packet* packet, const mesh::Identity& sender,
     _intro_inbound.changed(replaced.pub_key);   // #2494: that sender's count went down
   }
   if (holdChangesCount(held)) _intro_inbound.changed(sender.pub_key);   // #2494: not a duplicate
+#ifdef DISPLAY_CLASS
+  // #2495: alert on the radio for the first message waiting from this sender. The tone is
+  // the DM alert under the same scope pref as a DM; the UI only shows (notifyIntro).
+  if (_ui != NULL && introAlertDue(held, _held_intros.countFrom(sender.pub_key))) {
+    ContactInfo named;
+    const PendingSender* p = _pending_intros.get(sender.pub_key);
+    introContactFor(named, sender.pub_key, p ? p->name : nullptr);   // signed name, or intro-XXYYZZ
+    _ui->notifyIntro(named.name, 1);
+    if (_prefs.notify_scope != NOTIFY_SCOPE_NONE) _ui->notify(UIEventType::contactMessage);
+  }
+#endif
   switch (held) {
     case HoldResult::Held:
     case HoldResult::HeldReplaced:

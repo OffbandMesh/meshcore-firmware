@@ -1302,6 +1302,23 @@ void UITask::msgRead(int msgcount) {
 #endif
 }
 
+// #2495 (Epic F): a message from `name` waits for the user to accept it. A popup only, on
+// whatever screen is showing; the mesh layer sounds the DM alert. Same wake rule as a DM:
+// the display comes on only when no client is attached, since a connected app shows it.
+void UITask::notifyIntro(const char* name, uint8_t held) {
+  (void)held;
+  char text[sizeof(_alert)];
+  snprintf(text, sizeof(text), "Message request: %s", name != NULL ? name : "");
+  showAlert(text, 5000);
+  if (_display != NULL) {
+    if (!_display->isOn() && !hasConnection() && _disp_mode != 2) _display->turnOn();   // #542 B1
+    if (_display->isOn()) {
+      _auto_off = millis() + autoOffMillis();
+      _next_refresh = 100;
+    }
+  }
+}
+
 void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount) {
   _msgcount = msgcount;
 
