@@ -24,8 +24,19 @@ A full run is:
 | RBW | 100 kHz |
 | Sweeptime / points | 0.4 s / 290, zero span |
 | Radio | 910.525 MHz, BW 62.5, SF 7, CR 5 |
-| Firmware / role | `offband-v1.5.0-beta6`, repeater |
+| Firmware / role | `offband-v1.5.0-beta6` or newer, repeater |
 | Chain | IPEX pigtail → 40 dB pad → SMA cable, 40.2 dB total, `ext_gain -40.2` |
+
+**Firmware: the baseline or newer.** Owner ruling, 2026-12-06 (#2479): *"the runner needs to accept any firmware from our baseline version and newer."* The baseline is `offband-v1.5.0-beta6`. Every run records the firmware it measured in its header, and `rf_sweep.py` refuses a canonical run when the board does not identify itself as an Offband build.
+
+How a build identifies itself changed on 2026-10-19 (#1391), and the header's `build.format` says which form a row came from:
+
+| Built | `version` reply | What the header can state |
+|---|---|---|
+| up to 2026-10-19 | two lines, the second `Offband fork: <describe> (sha …, <branch>, built …)` | version, sha, branch, build date, dirty flag |
+| from 2026-10-19 | one string, `<offband>-<meshcore>[-<build tag>]` | the release version, or the short sha on a tagless build; **no** branch, build date or dirty flag |
+
+A row from current firmware is therefore identified by its version string. Where the exact commit matters, it comes from the flash record, not from the measurement file.
 
 **−9..22 is not a chosen range — it is the SX1262's entire range.** RadioLib's `SX1262::checkOutputPower` rejects anything outside it, which is why `set tx -10` silently saves a preference the radio never applies. There is nothing to pick.
 
@@ -35,7 +46,7 @@ The level set, cycle count, settle and sweep direction are **test design**. They
 
 **Enforced, not remembered:** `rf_sweep.py` defaults to the canonical set and **refuses** any other `--levels` unless `--i-am-changing-the-method` is passed for an owner-approved one-off diagnostic. Such a run is stamped `method_deviation` in its header and must never be added to the comparison table.
 
-**Cost, stated up front:** 32 levels × 2 runs ≈ 2.5 h of bench time per board at the current per-level cost, plus a flash to beta6 and a second flash to restore the board afterwards.
+**Cost, stated up front:** 32 levels × 2 runs ≈ 2.5 h of bench time per board at the current per-level cost, plus, for a board on firmware older than the baseline, a flash to a baseline-or-newer build and a second flash to restore the board afterwards.
 
 ### Per-board additions to the run definition
 

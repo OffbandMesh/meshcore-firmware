@@ -392,14 +392,26 @@ class TinySASession:
         """
         self.arm_hold()
         seen = []
+        read_failed, read_errors = 0, []
         for _ in range(max(1, samples)):
             time.sleep(max(1.0, seconds / max(1, samples)))
             try:
                 seen.append(self.peak()["value_dbm"])
-            except ValueError:
+            except ValueError as exc:
+                # SAFELANE section 6. Silently dropping these is worse here
+                # than in a level: if EVERY read fails, `seen` is empty and
+                # this returned quiet=None -- which reads like "nothing on the
+                # air" when the truth is "the instrument told us nothing".
+                read_failed += 1
+                if len(read_errors) < 3:
+                    read_errors.append(str(exc)[:120])
                 continue
         return {"samples": seen,
                 "max_dbm": max(seen) if seen else None,
+                "read_failed": read_failed,
+                "read_errors": read_errors,
+                # quiet is None when we do not KNOW, and the caller must not
+                # read that as quiet. read_failed says which kind of None.
                 "quiet": (max(seen) < -55.0) if seen else None}
 
 
@@ -507,8 +519,13 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
     those have completely different causes. Counted separately and reported.
     """
     vals, rejected, stale, send_failed, bad_acks = [], [], 0, 0, []
+    # Every way a cycle can fail gets a counter. Anything without one is the
+    # prohibited silent tier (SAFELANE section 6).
+    peak_failed, peak_errors = 0, []
+    base_failed, base_errors = 0, []
     for _ in range(cycles):
         base = None
+        base_ok = True
         if trigger_dbm is not None:
             # Release the trigger before clearing. arm_hold() clears the MAX
             # HOLD calc but NOT the trigger state -- still armed in `normal`,
@@ -519,10 +536,27 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
             time.sleep(0.8)
             try:
                 base = sess.peak()["value_dbm"]
-            except ValueError:
+            except ValueError as exc:
+                # SAFELANE section 6: this used to set base=None silently, and
+                # `base is None` DISABLES stale detection for the whole level.
+                # A failed baseline read therefore turned off a guard without
+                # anyone knowing -- worse than losing a sample.
                 base = None
+                base_ok = False
+                base_failed += 1
+                base_errors.append(str(exc)[:120])
             sess.send(f"trigger {trigger_dbm}")
             sess.send("trigger normal")
+            if not base_ok:
+                # CRITICAL (Gemini review 2026-09-04). Counting the failure was
+                # not enough. With `base is None` the stale check below is
+                # SKIPPED, so a held trace from the previous cycle is appended
+                # to `vals` as a real measurement -- the failed baseline does
+                # not merely reduce visibility, it disables the guard against
+                # wrong numbers. A cycle whose baseline could not be read is
+                # VOID; it cannot be checked for staleness, so it must not
+                # contribute a value.
+                continue
         else:
             sess.arm_hold()
         ack = fire()
@@ -540,7 +574,14 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         time.sleep(settle)
         try:
             m = sess.peak()
-        except ValueError:
+        except ValueError as exc:
+            # SAFELANE section 6: previously a bare `continue`. The sample
+            # vanished with no counter and no message, so `n` shrank for a
+            # reason that appeared nowhere -- stale, send_failed and rejected
+            # were all counted, this was not.
+            peak_failed += 1
+            if len(peak_errors) < 3:
+                peak_errors.append(str(exc)[:120])
             continue
         v = m["value_dbm"]
         # Never triggered: the held trace is unchanged from the baseline.
@@ -558,12 +599,19 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
             note = (f"THE RADIO NEVER CONFIRMED A SEND ({send_failed}/{cycles} "
                     f"unacknowledged). This is a command/firmware fault, NOT an "
                     f"RF measurement. Replies seen: {bad_acks}")
+        elif peak_failed:
+            note = (f"could not parse a peak on {peak_failed}/{cycles} cycles "
+                    f"-- INSTRUMENT read fault, not an RF result. "
+                    f"Errors: {peak_errors}")
         elif stale:
             note = f"no cycle triggered ({stale}/{cycles} returned the held trace)"
         else:
             note = "no cycle rose above the measured ambient baseline"
         return {"median_dbm": None, "n": 0, "rejected": rejected, "stale": stale,
-                "send_failed": send_failed, "bad_acks": bad_acks, "note": note}
+                "send_failed": send_failed, "bad_acks": bad_acks,
+                "peak_failed": peak_failed, "peak_errors": peak_errors,
+                "base_failed": base_failed, "base_errors": base_errors,
+                "note": note}
 
     ordered = sorted(vals)
     median = _true_median(ordered)
@@ -578,6 +626,13 @@ def gated_measure(sess, fire, cycles: int = 12, settle: float = 6.0,
         "stale": stale,
         "send_failed": send_failed,
         "bad_acks": bad_acks,
+        # Cycles lost to an unreadable instrument, and baseline reads that
+        # failed. A non-zero base_failed means stale detection was OFF for
+        # those cycles, so `stale` understates.
+        "peak_failed": peak_failed,
+        "peak_errors": peak_errors,
+        "base_failed": base_failed,
+        "base_errors": base_errors,
         "values": vals,
         # A wide spread means cycles disagreed -- ambient traffic is landing in
         # some of them. The median still holds, but say so rather than hide it.
@@ -820,11 +875,15 @@ def cmd_peak(args, sess: TinySASession, record: dict) -> int:
     print(f"accumulating MAX HOLD for {args.dwell:.0f}s ...", file=sys.stderr)
     deadline = time.time() + args.dwell
     last = None
+    peak_failed = 0
     while time.time() < deadline:
         time.sleep(min(10.0, max(1.0, args.dwell / 6)))
         try:
             last = sess.peak()
-        except ValueError:
+        except ValueError as exc:
+            peak_failed += 1
+            print(f"  !! unreadable peak ({peak_failed}): {exc}",
+                  file=sys.stderr, flush=True)
             continue
         record["readings"].append({"at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
                                    **last})

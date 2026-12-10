@@ -508,6 +508,82 @@ class TestGatedMeasure(unittest.TestCase):
         self.assertEqual(len(calls), 5)
 
 
+class TestEveryFailureModeIsCounted(unittest.TestCase):
+    """SAFELANE section 6: the silent tier does not exist.
+
+    `stale`, `send_failed` and `rejected` were counted and reported. Two
+    failure modes were not: a peak that would not parse (the sample vanished
+    on a bare `continue`, so `n` shrank for a reason recorded nowhere) and a
+    failed baseline read (which sets base=None and thereby DISABLES stale
+    detection for the level, without saying so).
+    """
+
+    SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "rf_bench.py")
+    SWEEP = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "rf_sweep.py")
+
+    def read(self, p) -> str:
+        with open(p, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_peak_parse_failures_are_counted(self):
+        src = self.read(self.SRC)
+        self.assertIn("peak_failed += 1", src,
+                      "an unparseable peak must be counted, not dropped")
+
+    def test_baseline_failures_are_counted(self):
+        src = self.read(self.SRC)
+        self.assertIn("base_failed += 1", src)
+
+    def test_both_counters_reach_the_caller(self):
+        src = self.read(self.SRC)
+        for k in ('"peak_failed"', '"base_failed"',
+                  '"peak_errors"', '"base_errors"'):
+            self.assertIn(k, src, f"{k} must be returned to the caller")
+
+    def test_the_runner_prints_them(self):
+        """A JSONL record is not enough -- the operator watches a console."""
+        sweep = self.read(self.SWEEP)
+        self.assertIn("UNREADABLE peak", sweep)
+        self.assertIn("baseline read(s) FAILED", sweep)
+
+    def test_no_bare_continue_left_on_a_peak_failure(self):
+        """The shape that hid it: `except ValueError:` followed immediately by
+        `continue`, at ANY indent, with nothing recorded in between.
+
+        Written indentation-agnostically because the first version of this test
+        only matched a 12-space indent and missed the instance in
+        passive_baseline at a different depth. It found one and let one through.
+        """
+        import re
+        src = self.read(self.SRC)
+        bare = re.findall(r"except ValueError[^:]*:\s*\n\s*continue\b", src)
+        self.assertEqual(bare, [],
+                         "a peak failure must be counted before continuing")
+
+    def test_a_failed_baseline_voids_the_cycle(self):
+        """Counting it was not enough (Gemini review 2026-09-04).
+
+        With base=None the stale check `abs(v - base) < 0.01` is SKIPPED, so a
+        held trace from the previous cycle gets appended to `vals` as a real
+        measurement. The failed baseline does not merely reduce visibility --
+        it disables the guard against wrong numbers, so the cycle must not
+        contribute a value at all.
+        """
+        src = self.read(self.SRC)
+        self.assertIn("base_ok = False", src)
+        self.assertIn("if not base_ok:", src)
+
+    def test_passive_baseline_distinguishes_quiet_from_unknown(self):
+        """It returned quiet=None both when the bench was quiet-unknown and
+        when every read failed. Those are not the same and a caller cannot
+        tell them apart without read_failed."""
+        src = self.read(self.SRC)
+        self.assertIn('"read_failed"', src)
+        self.assertIn("read_failed += 1", src)
+
+
 class TestPassiveBaseline(unittest.TestCase):
 
     def test_busy_bench_is_reported_not_assumed_quiet(self):
