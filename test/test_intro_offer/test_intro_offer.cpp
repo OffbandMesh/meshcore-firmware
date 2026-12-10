@@ -228,11 +228,11 @@ constexpr uint8_t kCode = 0xC5, kSub = 0x23;
 
 // One decoded notice, as a client would read it.
 struct Notice {
-  uint8_t seed;   // key[0]; 0 for the end marker
+  uint8_t seed;   // key[0]; 0 for the start and end markers
   bool end;
   uint8_t held;
   std::string name;
-  bool resync = false;   // the 0x1F signal=1 frame written before an overflow sweep
+  bool start = false;   // the start-of-sweep marker: all-zero key, held 0xFF
 };
 
 Notice parse(const uint8_t* f, size_t n) {
@@ -242,9 +242,10 @@ Notice parse(const uint8_t* f, size_t n) {
   EXPECT_EQ(f[1], kSub);
   bool zero = true;
   for (int i = 0; i < PUB_KEY_SIZE; i++) zero = zero && f[2 + i] == 0;
-  x.end = zero;
   x.seed = f[2];
   x.held = f[2 + PUB_KEY_SIZE];
+  x.end = zero && x.held == 0;
+  x.start = zero && x.held == kInboundStartHeld;
   const uint8_t nl = f[3 + PUB_KEY_SIZE];
   EXPECT_EQ(n, kInboundHeaderLen + nl);
   x.name.assign((const char*)&f[kInboundHeaderLen], nl);
@@ -267,9 +268,8 @@ std::vector<Notice> drainAll(InboundNotices<8>& notices, const Held& held, int r
   };
   auto head = [&] {
     if (refused()) return false;
-    Notice x{};
-    x.resync = true;
-    out.push_back(x);
+    uint8_t f[kInboundMaxLen];
+    out.push_back(parse(f, encodeInboundStart(f, sizeof(f), kCode, kSub)));
     return true;
   };
   auto write = [&](const uint8_t* key) {
@@ -376,20 +376,33 @@ TEST(IntroInboundNotices, OptingInSweepsEveryHeldSenderThenTheEndMarker) {
   InboundNotices<8> notices;
   notices.setSignal(true);
   std::vector<Notice> got = drainAll(notices, held);
-  ASSERT_EQ(got.size(), 4u);
-  EXPECT_EQ(got[0].seed, 10); EXPECT_EQ(got[0].held, 2); EXPECT_EQ(got[0].name, "Alice");
-  EXPECT_EQ(got[1].seed, 11); EXPECT_EQ(got[1].held, 1);
-  EXPECT_EQ(got[2].seed, 12); EXPECT_EQ(got[2].held, 1);
-  EXPECT_TRUE(got[3].end);
+  ASSERT_EQ(got.size(), 5u);
+  EXPECT_TRUE(got[0].start) << "every sweep opens with the start marker";
+  EXPECT_FALSE(got[0].end);
+  EXPECT_EQ(got[1].seed, 10); EXPECT_EQ(got[1].held, 2); EXPECT_EQ(got[1].name, "Alice");
+  EXPECT_EQ(got[2].seed, 11); EXPECT_EQ(got[2].held, 1);
+  EXPECT_EQ(got[3].seed, 12); EXPECT_EQ(got[3].held, 1);
+  EXPECT_TRUE(got[4].end);
 }
 
-TEST(IntroInboundNotices, OptingInWithNothingHeldSendsOnlyTheEndMarker) {
+TEST(IntroInboundNotices, OptingInWithNothingHeldSendsOnlyTheMarkers) {
   HeldIntros<32, 2> held;
   InboundNotices<8> notices;
   notices.setSignal(true);
   std::vector<Notice> got = drainAll(notices, held);
-  ASSERT_EQ(got.size(), 1u);
-  EXPECT_TRUE(got[0].end);
+  ASSERT_EQ(got.size(), 2u);
+  EXPECT_TRUE(got[0].start);
+  EXPECT_TRUE(got[1].end);
+}
+
+TEST(IntroInboundFrame, TheStartMarkerIsAnAllZeroKeyWithHeld0xFF) {
+  uint8_t f[kInboundMaxLen];
+  memset(f, 0xEE, sizeof(f));
+  ASSERT_EQ(encodeInboundStart(f, sizeof(f), kCode, kSub), kInboundHeaderLen);
+  for (int i = 0; i < PUB_KEY_SIZE; i++) EXPECT_EQ(f[2 + i], 0);
+  EXPECT_EQ(f[34], 0xFF);
+  EXPECT_EQ(f[35], 0) << "no name";
+  EXPECT_EQ(encodeInboundStart(f, kInboundHeaderLen - 1, kCode, kSub), 0u);
 }
 
 TEST(IntroInboundNotices, EverySetWithSignalOneSweepsAgain) {
@@ -400,8 +413,9 @@ TEST(IntroInboundNotices, EverySetWithSignalOneSweepsAgain) {
   drainAll(notices, held);
   notices.setSignal(true);   // the client set signal=1 again: it expects a fresh list
   std::vector<Notice> got = drainAll(notices, held);
-  ASSERT_EQ(got.size(), 2u);
-  EXPECT_TRUE(got[1].end);
+  ASSERT_EQ(got.size(), 3u);
+  EXPECT_TRUE(got[0].start);
+  EXPECT_TRUE(got[2].end);
 }
 
 TEST(IntroInboundNotices, ASweepSurvivesALinkThatRefusesEveryThirdWrite) {
@@ -410,9 +424,10 @@ TEST(IntroInboundNotices, ASweepSurvivesALinkThatRefusesEveryThirdWrite) {
   InboundNotices<8> notices;
   notices.setSignal(true);
   std::vector<Notice> got = drainAll(notices, held, 3);
-  ASSERT_EQ(got.size(), 21u);
-  for (int i = 0; i < 20; i++) EXPECT_EQ(got[i].seed, 10 + i);
-  EXPECT_TRUE(got[20].end);
+  ASSERT_EQ(got.size(), 22u);
+  EXPECT_TRUE(got[0].start);
+  for (int i = 0; i < 20; i++) EXPECT_EQ(got[i + 1].seed, 10 + i);
+  EXPECT_TRUE(got[21].end);
 }
 
 TEST(IntroInboundNotices, SignalOffClearsWhatWasQueued) {
@@ -435,16 +450,16 @@ TEST(IntroInboundNotices, AFullQueueFallsBackToASweep) {
   for (int i = 0; i < 12; i++) { Key k = keyOf((uint8_t)(10 + i)); notices.changed(k.b); }
   std::vector<Notice> got = drainAll(notices, held);
   ASSERT_FALSE(got.empty());
-  EXPECT_TRUE(got.front().resync) << "the client is told to mark everything unconfirmed first";
+  EXPECT_TRUE(got.front().start) << "the client is told to mark everything unconfirmed first";
   EXPECT_TRUE(got.back().end) << "the overflow became a sweep, closed by the end marker";
   std::vector<int> seen(256, 0);
-  for (const Notice& x : got) if (!x.end && !x.resync) seen[x.seed]++;
+  for (const Notice& x : got) if (!x.end && !x.start) seen[x.seed]++;
   for (int i = 0; i < 12; i++) EXPECT_GE(seen[10 + i], 1) << "sender " << 10 + i;
 }
 
 TEST(IntroInboundNotices, AnOverflowStillClearsASenderWhoseCountWentToZero) {
   // Review finding 3: 12 senders all expire in one pass. Notices for senders 18-21 overflow
-  // the 8-slot queue. Without the resync frame, the sweep that follows lists only senders
+  // the 8-slot queue. Without the start marker, the sweep that follows lists only senders
   // still holding something (none), so the client never learns senders 18-21 went to 0.
   HeldIntros<32, 2> held;
   for (int i = 0; i < 12; i++) {
@@ -456,20 +471,24 @@ TEST(IntroInboundNotices, AnOverflowStillClearsASenderWhoseCountWentToZero) {
   drainAll(notices, held);
   held.expire(100, 50, [&](const HeldIntro& h) { notices.changed(h.pub_key); });
   std::vector<Notice> got = drainAll(notices, held);
-  // The 9th notice overflowed: the queue was cleared and the resync owed. The last three were
+  // The 9th notice overflowed: the queue was cleared and a sweep started. The last three were
   // queued again after that and say 0; the sweep lists no one, since nothing is held.
-  ASSERT_EQ(got.size(), 5u) << "resync, three notices queued after the overflow, end";
-  EXPECT_TRUE(got.front().resync) << "written before anything else";
+  ASSERT_EQ(got.size(), 5u) << "start, three notices queued after the overflow, end";
+  EXPECT_TRUE(got.front().start) << "written before anything else";
   for (size_t i = 1; i + 1 < got.size(); i++) EXPECT_EQ(got[i].held, 0);
-  EXPECT_TRUE(got.back().end) << "at the end marker the client drops all 12, unconfirmed since the resync";
+  EXPECT_TRUE(got.back().end) << "at the end marker the client drops all 12, unconfirmed since the start";
 }
 
-TEST(IntroInboundNotices, AClientInitiatedSweepOwesNoResyncFrame) {
+TEST(IntroInboundNotices, EachSweepHasExactlyOneStartMarker) {
   HeldIntros<32, 2> held;
   fill(held, 2);
   InboundNotices<8> notices;
-  notices.setSignal(true);   // MyMesh writes the echo itself
-  for (const Notice& x : drainAll(notices, held)) EXPECT_FALSE(x.resync);
+  notices.setSignal(true);
+  std::vector<Notice> got = drainAll(notices, held);
+  int starts = 0;
+  for (const Notice& x : got) starts += x.start ? 1 : 0;
+  EXPECT_EQ(starts, 1);
+  EXPECT_TRUE(got.front().start);
 }
 
 TEST(IntroInboundNotices, OneFramePerPassStillDeliversEverything) {
@@ -480,12 +499,12 @@ TEST(IntroInboundNotices, OneFramePerPassStillDeliversEverything) {
   InboundNotices<8> notices;
   notices.setSignal(true);
   std::vector<Notice> got = drainAll(notices, held, 0, true);
-  ASSERT_EQ(got.size(), 21u);
-  for (int i = 0; i < 20; i++) EXPECT_EQ(got[i].seed, 10 + i);
-  EXPECT_TRUE(got[20].end);
+  ASSERT_EQ(got.size(), 22u);
+  for (int i = 0; i < 20; i++) EXPECT_EQ(got[i + 1].seed, 10 + i);
+  EXPECT_TRUE(got[21].end);
 }
 
-TEST(IntroInboundNotices, SignalOffMidResyncSendsNothing) {
+TEST(IntroInboundNotices, SignalOffMidSweepSendsNothing) {
   HeldIntros<32, 2> held;
   fill(held, 2);
   InboundNotices<8> notices;
@@ -494,7 +513,147 @@ TEST(IntroInboundNotices, SignalOffMidResyncSendsNothing) {
   for (int i = 0; i < 12; i++) { Key k = keyOf((uint8_t)(40 + i)); notices.changed(k.b); }
   EXPECT_TRUE(notices.pending());
   notices.setSignal(false);   // the link dropped, or a new client's APP_START
-  EXPECT_FALSE(notices.pending()) << "no resync, sweep or notice goes to the next client";
+  EXPECT_FALSE(notices.pending()) << "no marker, sweep or notice goes to the next client";
+}
+
+// ---- One idle pass of the companion's drain (review re-check: the pacing is here) ---------
+
+namespace {
+
+// A recording link for introDrainPass. `busy` makes every writer report Busy.
+struct PassLink {
+  std::vector<std::string> frames;   // "offer:<seed>", "start", "notice:<seed>", "end"
+  bool busy = false;
+  std::vector<uint8_t> skip;         // offer keys (by seed) that report Skipped
+};
+
+template <typename Held, typename Pending>
+bool pass(PassLink& link, KeyQueue<8>& q, SenderSweep& hs, SenderSweep& ps, InboundNotices<8>& in,
+          const Held& held, const Pending& pending) {
+  auto offer = [&](const uint8_t* k) {
+    if (link.busy) return Wrote::Busy;
+    for (uint8_t s : link.skip) if (s == k[0]) return Wrote::Skipped;
+    link.frames.push_back("offer:" + std::to_string(k[0]));
+    return Wrote::Sent;
+  };
+  auto head = [&] {
+    if (link.busy) return Wrote::Busy;
+    link.frames.push_back("start");
+    return Wrote::Sent;
+  };
+  auto notice = [&](const uint8_t* k) {
+    if (link.busy) return Wrote::Busy;
+    link.frames.push_back("notice:" + std::to_string(k[0]));
+    return Wrote::Sent;
+  };
+  auto end = [&] {
+    if (link.busy) return Wrote::Busy;
+    link.frames.push_back("end");
+    return Wrote::Sent;
+  };
+  return introDrainPass(q, hs, ps, in, held, pending, offer, head, notice, end);
+}
+
+}  // namespace
+
+TEST(IntroDrainPass, WritesAtMostOneFramePerPass) {
+  HeldIntros<32, 2> held;
+  fill(held, 3);
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  Key a = keyOf(50), b = keyOf(51);
+  q.push(a.b);
+  q.push(b.b);
+  hs.start();
+  in.setSignal(true);
+  PassLink link;
+  size_t passes = 0;
+  while (!q.empty() || hs.active() || ps.active() || in.pending()) {
+    const size_t before = link.frames.size();
+    pass(link, q, hs, ps, in, held, pending);
+    ASSERT_LE(link.frames.size(), before + 1) << "pass " << passes;
+    ASSERT_LT(++passes, 100u);
+  }
+  // Offers first (queue, then the held sweep), then the notice sweep with its markers.
+  const std::vector<std::string> want = {"offer:50", "offer:51", "offer:10", "offer:11", "offer:12",
+                                         "start", "notice:10", "notice:11", "notice:12", "end"};
+  EXPECT_EQ(link.frames, want);
+}
+
+TEST(IntroDrainPass, ASkippedOfferDoesNotSpendThePass) {
+  HeldIntros<32, 2> held;
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  Key a = keyOf(50), b = keyOf(51);
+  q.push(a.b);
+  q.push(b.b);
+  PassLink link;
+  link.skip = {50};   // accepted since it was queued
+  EXPECT_TRUE(pass(link, q, hs, ps, in, held, pending));
+  EXPECT_EQ(link.frames, std::vector<std::string>{"offer:51"}) << "51 goes out in the same pass";
+  EXPECT_TRUE(q.empty());
+}
+
+TEST(IntroDrainPass, NoticesWaitWhileAnOfferIsRefused) {
+  HeldIntros<32, 2> held;
+  fill(held, 1);
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  in.setSignal(true);
+  Key a = keyOf(50);
+  q.push(a.b);
+  PassLink link;
+  link.busy = true;
+  EXPECT_FALSE(pass(link, q, hs, ps, in, held, pending));
+  EXPECT_TRUE(link.frames.empty());
+  EXPECT_EQ(q.size(), 1u) << "kept for the next pass";
+  link.busy = false;
+  pass(link, q, hs, ps, in, held, pending);
+  EXPECT_EQ(link.frames, std::vector<std::string>{"offer:50"}) << "the offer, not the start marker";
+}
+
+TEST(IntroDrainPass, ThePendingSweepReachesASenderWithNothingHeld) {
+  // Review re-check finding 2: the 9th introducer of a burst usually has nothing held yet.
+  HeldIntros<32, 2> held;
+  PendingSenders<8> pending;
+  Key a = keyOf(60), b = keyOf(61);
+  ASSERT_EQ(pending.note(a.b, "A", 1, 1), NoteResult::New);
+  ASSERT_EQ(pending.note(b.b, "B", 1, 1), NoteResult::New);
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  ps.start();
+  PassLink link;
+  for (int i = 0; i < 10 && (ps.active() || !q.empty()); i++) pass(link, q, hs, ps, in, held, pending);
+  EXPECT_EQ(link.frames, (std::vector<std::string>{"offer:60", "offer:61"}));
+}
+
+TEST(IntroDrainPass, AnUnencodableNoticeIsSkippedNotStalled) {
+  HeldIntros<32, 2> held;
+  fill(held, 2);
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  in.setSignal(true);
+  std::vector<std::string> frames;
+  auto offer = [](const uint8_t*) { return Wrote::Sent; };
+  auto head = [&] { frames.push_back("start"); return Wrote::Sent; };
+  auto notice = [&](const uint8_t* k) {
+    if (k[0] == 10) return Wrote::Skipped;
+    frames.push_back("notice:" + std::to_string(k[0]));
+    return Wrote::Sent;
+  };
+  auto end = [&] { frames.push_back("end"); return Wrote::Sent; };
+  for (int i = 0; i < 10 && in.pending(); i++) introDrainPass(q, hs, ps, in, held, pending, offer, head, notice, end);
+  EXPECT_FALSE(in.pending());
+  EXPECT_EQ(frames, (std::vector<std::string>{"start", "notice:11", "end"}));
 }
 
 namespace {
@@ -667,31 +826,25 @@ namespace {
 int sixPx(const char* s) { return (int)strlen(s) * 6; }   // a size-1 font: 6 px a character
 }  // namespace
 
-TEST(IntroAlertText, AWideScreenShowsTheFullLabelAndName) {
+TEST(IntroAlertText, AWideScreenShowsTheWholeName) {
   char out[80];
   fitAlertText(out, sizeof(out), "Alice", 300, sixPx);
-  EXPECT_STREQ(out, "Message request: Alice");
+  EXPECT_STREQ(out, "Request: Alice");
 }
 
-TEST(IntroAlertText, ALongNameIsCutWithDots) {
+TEST(IntroAlertText, A128PixelScreenFitsAnElevenCharacterName) {
   char out[80];
-  fitAlertText(out, sizeof(out), "Bartholomew-the-Third", 180, sixPx);   // 30 characters fit
-  EXPECT_STREQ(out, "Message request: Bartholomew..");
-  EXPECT_LE(sixPx(out), 180);
-}
-
-TEST(IntroAlertText, A128PixelScreenFallsBackToTheShortLabel) {
-  char out[80];
-  // A 128x64 OLED: 128 - 4*2 = 120 px, 20 characters. The long label leaves 3 for the name.
+  // A 128x64 OLED: 128 - 4*2 = 120 px, 20 characters.
   fitAlertText(out, sizeof(out), "Bartholomew", 120, sixPx);
   EXPECT_STREQ(out, "Request: Bartholomew");
   EXPECT_LE(sixPx(out), 120);
 }
 
-TEST(IntroAlertText, AShortNameKeepsTheLongLabelWhenItFits) {
+TEST(IntroAlertText, ALongNameIsCutWithDots) {
   char out[80];
-  fitAlertText(out, sizeof(out), "Bo", 120, sixPx);   // "Message request: Bo" is 19
-  EXPECT_STREQ(out, "Message request: Bo");
+  fitAlertText(out, sizeof(out), "Bartholomew-the-Third", 120, sixPx);
+  EXPECT_STREQ(out, "Request: Bartholom..");
+  EXPECT_LE(sixPx(out), 120);
 }
 
 TEST(IntroAlertText, NothingFitsLeavesTheShortestFormForTheDisplayToClip) {
@@ -703,7 +856,7 @@ TEST(IntroAlertText, NothingFitsLeavesTheShortestFormForTheDisplayToClip) {
 TEST(IntroAlertText, NoNameAndATinyBufferAreSafe) {
   char out[80];
   fitAlertText(out, sizeof(out), nullptr, 300, sixPx);
-  EXPECT_STREQ(out, "Message request: ");
+  EXPECT_STREQ(out, "Request: ");
   char tiny[8];
   fitAlertText(tiny, sizeof(tiny), "Alice", 300, sixPx);
   EXPECT_EQ(strlen(tiny), 7u) << "snprintf truncates; never overflows";

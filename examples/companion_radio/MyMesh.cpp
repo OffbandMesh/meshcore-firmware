@@ -1454,12 +1454,10 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
   // A replay, resend or backwards clock (Stale) changes nothing but is still answered below.
   if (offband::intro_dm::offerOnIntro(noted)) {
     if (_serial->isConnected() && !_intro_offer_q.push(sender.pub_key)) {
-      // Nine new introducers before one idle pass. The sweep offers every sender with a
-      // message held, which is every one with something to accept. A sender whose message
-      // arrives while the sweep runs is queued by the hold; one whose message arrives after
-      // it ends is offered at the next full sync.
-      _intro_offer_sweep.start();
-      MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X offer queue full: sweeping held senders",
+      // Nine new introducers before one idle pass. Walk every pending sender, held or not:
+      // this one is pending (just noted) and usually has nothing held yet.
+      _intro_pending_sweep.start();
+      MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X offer queue full: sweeping pending senders",
                          sender.pub_key[0], sender.pub_key[1]);
     }
   } else {
@@ -5636,46 +5634,37 @@ void MyMesh::loadBlocks() {
 // accepts. A refusal leaves that sender where it is for the next idle pass, so a room of
 // held senders can't overflow the BLE send queue and lose the overflow (IntroOffer.h).
 void MyMesh::introOfferDrain() {
+  using offband::intro_dm::Wrote;
   if (!_serial->isConnected()) {
     // Nobody to offer to. The next client's full contacts sync offers every held sender.
     _intro_offer_q.clear();
     _intro_offer_sweep.stop();
+    _intro_pending_sweep.stop();
     return;
   }
-  // At most ONE frame per pass. ESP32 BLE's isWriteBusy() only looks at the last frame
-  // actually sent, not at what writeFrame() has queued, so a loop that writes while the
-  // link accepts fills the whole send queue in one pass and the next command response or
-  // MSG_WAITING push is refused and lost. A skipped key writes nothing and doesn't count.
-  bool sent = false;
-  auto write = [this, &sent](const uint8_t* key) -> bool {
+  // One frame at most per pass, offers before notices: introDrainPass (IntroOffer.h), which
+  // is where the pacing lives and is tested. These callbacks only write.
+  auto frame = [this](size_t n) { return _serial->writeFrame(out_frame, n) != 0 ? Wrote::Sent : Wrote::Busy; };
+  auto offer = [this](const uint8_t* key) -> Wrote {
     // Accepted, declined or blocked since it was queued: nothing left to offer.
-    if (_pending_intros.get(key) == nullptr && _held_intros.countFrom(key) == 0) return true;
-    if (lookupContactByPubKey(key, PUB_KEY_SIZE) != NULL) return true;
-    if (sent || _serial->isWriteBusy()) return false;
+    if (_pending_intros.get(key) == nullptr && _held_intros.countFrom(key) == 0) return Wrote::Skipped;
+    if (lookupContactByPubKey(key, PUB_KEY_SIZE) != NULL) return Wrote::Skipped;
+    if (_serial->isWriteBusy()) return Wrote::Busy;
     ContactInfo ci;
     const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
     introContactFor(ci, key, p ? p->name : nullptr);   // the name they signed (K6)
     ci.lastmod = getRTCClock()->getCurrentTime();
-    sent = writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
-    return sent;
+    return writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci) ? Wrote::Sent : Wrote::Busy;
   };
-  offband::intro_dm::drainStep(_intro_offer_q, _intro_offer_sweep, _held_intros, write);
-  if (sent || !_intro_offer_q.empty() || _intro_offer_sweep.active()) return;   // offers first
-
   // #2494: INTRO_INBOUND, the count read now, after whatever changed it.
-  auto head = [this, &sent]() -> bool {
-    // A notice was dropped on overflow: the same frame as the 0x1F set echo with signal=1,
-    // at which the client marks every request unconfirmed before the sweep that follows.
-    if (sent || _serial->isWriteBusy()) return false;
-    out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
-    out_frame[1] = offband::OFFBAND_UI_DMINTRO_SET;
-    out_frame[2] = _prefs.dm_intro_mode;
-    out_frame[3] = 1;
-    sent = _serial->writeFrame(out_frame, 4) != 0;
-    return sent;
+  auto head = [this, &frame]() -> Wrote {
+    if (_serial->isWriteBusy()) return Wrote::Busy;
+    return frame(offband::intro_dm::encodeInboundStart(out_frame, sizeof(out_frame),
+                                                       offband::RESP_CODE_OFFBAND_DEVICE_UI,
+                                                       offband::OFFBAND_UI_INTRO_INBOUND));
   };
-  auto notice = [this, &sent](const uint8_t* key) -> bool {
-    if (sent || _serial->isWriteBusy()) return false;
+  auto notice = [this, &frame](const uint8_t* key) -> Wrote {
+    if (_serial->isWriteBusy()) return Wrote::Busy;
     const size_t held = _held_intros.countFrom(key);
     ContactInfo ci;
     const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
@@ -5684,19 +5673,17 @@ void MyMesh::introOfferDrain() {
                                                       offband::RESP_CODE_OFFBAND_DEVICE_UI,
                                                       offband::OFFBAND_UI_INTRO_INBOUND, key, held,
                                                       ci.name, strlen(ci.name));
-    if (n == 0) return true;   // unencodable: skip, never stall
-    sent = _serial->writeFrame(out_frame, n) != 0;
-    return sent;
+    return n == 0 ? Wrote::Skipped : frame(n);   // unencodable: skip, never stall
   };
-  auto end = [this, &sent]() -> bool {
-    if (sent || _serial->isWriteBusy()) return false;
-    const size_t n = offband::intro_dm::encodeInboundEnd(out_frame, sizeof(out_frame),
-                                                         offband::RESP_CODE_OFFBAND_DEVICE_UI,
-                                                         offband::OFFBAND_UI_INTRO_INBOUND);
-    sent = _serial->writeFrame(out_frame, n) != 0;
-    return sent;
+  auto end = [this, &frame]() -> Wrote {
+    if (_serial->isWriteBusy()) return Wrote::Busy;
+    return frame(offband::intro_dm::encodeInboundEnd(out_frame, sizeof(out_frame),
+                                                     offband::RESP_CODE_OFFBAND_DEVICE_UI,
+                                                     offband::OFFBAND_UI_INTRO_INBOUND));
   };
-  _intro_inbound.drain(_held_intros, head, notice, end);
+  offband::intro_dm::introDrainPass(_intro_offer_q, _intro_offer_sweep, _intro_pending_sweep,
+                                    _intro_inbound, _held_intros, _pending_intros, offer, head,
+                                    notice, end);
 }
 
 void MyMesh::blockListDrain() {

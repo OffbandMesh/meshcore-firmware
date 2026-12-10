@@ -178,6 +178,16 @@ inline size_t encodeInboundEnd(uint8_t* out, size_t cap, uint8_t code, uint8_t s
   return kInboundHeaderLen;
 }
 
+// The start-of-sweep frame: an all-zero key with held 0xFF, no name. It opens every sweep,
+// so the client marks its requests unconfirmed here and not at a 0x1F echo, which a stale
+// unsolicited copy could be confused with when the client has its own 0x1F set in flight.
+constexpr uint8_t kInboundStartHeld = 0xFF;
+inline size_t encodeInboundStart(uint8_t* out, size_t cap, uint8_t code, uint8_t sub) {
+  const size_t n = encodeInboundEnd(out, cap, code, sub);
+  if (n != 0) out[2 + PUB_KEY_SIZE] = kInboundStartHeld;
+  return n;
+}
+
 // Did a hold change that sender's held count? Only a new message does. A duplicate retry
 // refreshes an existing entry, and a refusal, replay or invalid message holds nothing, so
 // none of them sends a notice.
@@ -194,24 +204,18 @@ inline bool introAlertDue(HoldResult r, size_t count_before, size_t count_after)
 }
 
 // The on-screen request text (task F3 #2495), fitted to `max_w` as `width(text)` measures it.
-// `name` must already be display-safe (DisplayDriver::translateUTF8ToBlocks). The full label
-// is kept while it leaves room for at least 6 characters of the name; otherwise the short
-// label, so a 128-pixel screen still shows who is asking. A cut name ends in "..". Should even
-// the short label with one character not fit, `out` holds that and the display clips it.
+// `name` must already be display-safe (DisplayDriver::translateUTF8ToBlocks). The text is
+// "Request: <name>" (owner's wording, 2026-12-10); a name too wide is cut and ends in "..".
+// Should even one character not fit, `out` holds that and the display clips it.
 template <typename Width>
 inline void fitAlertText(char* out, size_t cap, const char* name, int max_w, Width&& width) {
-  static const char* const kLabels[] = {"Message request: ", "Request: "};
   if (out == nullptr || cap == 0) return;
   if (name == nullptr) name = "";
   const size_t full = strnlen(name, kMaxNameLen);
-  for (size_t li = 0; li < 2; li++) {
-    // The shortest name worth this label: 6 for the long one, 1 for the short one.
-    const size_t floor = li == 0 ? (full < 6 ? full : 6) : (full < 1 ? full : 1);
-    for (size_t l = full;; l--) {
-      snprintf(out, cap, "%s%.*s%s", kLabels[li], (int)l, name, l < full ? ".." : "");
-      if (width(out) <= max_w) return;
-      if (l <= floor) break;
-    }
+  const size_t floor = full < 1 ? full : 1;
+  for (size_t l = full;; l--) {
+    snprintf(out, cap, "Request: %.*s%s", (int)l, name, l < full ? ".." : "");
+    if (width(out) <= max_w || l <= floor) return;
   }
 }
 
@@ -225,10 +229,10 @@ inline void fitAlertText(char* out, size_t cap, const char* name, int max_w, Wid
 //  - Between sweeps, `changed(key)` queues that sender. The count is read when the notice is
 //    written, not when it is queued, so it is always the count after the operation, and a
 //    key that changes twice before the write goes out once with the final count.
-//  - A full queue falls back to a resync: the radio first writes the same signal=1 frame the
-//    client would get as its echo, then sweeps. The client marks everything unconfirmed at
-//    that frame, so a sender whose count went to 0 while its notice was dropped is cleared at
-//    the end marker, exactly as after a client-initiated sweep.
+//  - Every sweep opens with the start marker. The client marks every request unconfirmed
+//    there, confirms one per notice, and drops the unconfirmed at the end marker.
+//  - A full queue falls back to a sweep, start marker included, so a sender whose count went
+//    to 0 while its notice was dropped is still cleared at the end marker.
 //  - signal=0 (a stock client, a new connection, or a disconnect) clears everything: nothing
 //    is sent.
 template <size_t M>
@@ -236,41 +240,75 @@ class InboundNotices {
   KeyQueue<M> _queue;
   SenderSweep _sweep;
   bool _on = false;
-  bool _resync = false;   // a resync frame is owed before the sweep
+  bool _start = false;   // the start marker is owed before the sweep
+
+  void sweep() {
+    _start = true;
+    _sweep.start();
+  }
 
 public:
   bool on() const { return _on; }
-  bool pending() const { return _on && (_resync || !_queue.empty() || _sweep.active()); }
+  bool pending() const { return _on && (_start || !_queue.empty() || _sweep.active()); }
 
-  // The command handler writes the echo itself, so a client-initiated sweep owes no resync.
   void setSignal(bool on) {
     _on = on;
-    _resync = false;
+    _start = false;
     _queue.clear();
-    if (on) _sweep.start(); else _sweep.stop();
+    _sweep.stop();
+    if (on) sweep();
   }
 
   void changed(const uint8_t* key) {
     if (!_on || key == nullptr) return;
     if (!_queue.push(key)) {
-      _queue.clear();   // the sweep covers every held sender; the resync covers the rest
-      _resync = true;
-      _sweep.start();
+      _queue.clear();   // the sweep lists every held sender; the start marker clears the rest
+      sweep();
     }
   }
 
-  // `head()` writes the resync frame, `write(key)` that sender's notice, `finish()` the end
+  // `head()` writes the start marker, `write(key)` that sender's notice, `finish()` the end
   // marker. Each returns false when the link refuses, and is retried on a later pass.
   template <typename Held, typename Head, typename Write, typename Finish>
   size_t drain(const Held& held, Head&& head, Write&& write, Finish&& finish) {
     if (!_on) return 0;
-    if (_resync) {
+    if (_start) {
       if (!head()) return 0;
-      _resync = false;
+      _start = false;
     }
     return drainStep(_queue, _sweep, held, write, finish);
   }
 };
+
+// What one frame-writer callback did. `Skipped` means there was nothing to write for that key
+// (accepted since, or unencodable): it moves on without spending the pass's one frame.
+enum class Wrote : uint8_t { Sent, Skipped, Busy };
+
+// One idle pass of the companion's intro drain (Epic F). Writes AT MOST ONE frame: ESP32
+// BLE's isWriteBusy() looks only at the last frame actually sent, so a pass that wrote while
+// the link accepted would fill the whole send queue and starve the next command response.
+// Offers go first (the queue, then the held sweep, then the pending sweep); notices only once
+// no offer is waiting. Returns true if a frame was written.
+template <size_t M, size_t K, typename Held, typename Pending, typename Offer, typename Head,
+          typename Notice, typename End>
+bool introDrainPass(KeyQueue<M>& offers, SenderSweep& held_sweep, SenderSweep& pending_sweep,
+                    InboundNotices<K>& inbound, const Held& held, const Pending& pending,
+                    Offer&& offer, Head&& head, Notice&& notice, End&& end) {
+  bool sent = false;
+  auto once = [&sent](Wrote w) -> bool {
+    if (w == Wrote::Sent) sent = true;
+    return w != Wrote::Busy;
+  };
+  auto offer1 = [&](const uint8_t* k) { return !sent && once(offer(k)); };
+  drainStep(offers, held_sweep, held, offer1);
+  KeyQueue<1> none;
+  drainStep(none, pending_sweep, pending, offer1);
+  if (sent || !offers.empty() || held_sweep.active() || pending_sweep.active()) return sent;
+  inbound.drain(held, [&] { return !sent && once(head()); },
+                [&](const uint8_t* k) { return !sent && once(notice(k)); },
+                [&] { return !sent && once(end()); });
+  return sent;
+}
 
 }  // namespace intro_dm
 }  // namespace offband
