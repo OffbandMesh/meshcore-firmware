@@ -1308,7 +1308,18 @@ void UITask::msgRead(int msgcount) {
 void UITask::notifyIntro(const char* name, uint8_t held) {
   (void)held;
   char text[sizeof(_alert)];
-  snprintf(text, sizeof(text), "Message request: %s", name != NULL ? name : "");
+  if (_display != NULL) {
+    // The name is signed bytes from the air: blocks for non-ASCII, nothing for controls, and
+    // cut to the popup's inner width at the popup's text size (see the alert render below).
+    char safe[offband::intro_dm::kMaxNameLen + 1];
+    _display->translateUTF8ToBlocks(safe, name != NULL ? name : "", sizeof(safe));
+    _display->setTextSize(1);
+    const int p = _display->height() / 32;
+    offband::intro_dm::fitAlertText(text, sizeof(text), safe, _display->width() - p * 4,
+                                    [this](const char* s) { return (int)_display->getTextWidth(s); });
+  } else {
+    snprintf(text, sizeof(text), "Message request: %s", name != NULL ? name : "");
+  }
   showAlert(text, 5000);
   if (_display != NULL) {
     if (!_display->isOn() && !hasConnection() && _disp_mode != 2) _display->turnOn();   // #542 B1
