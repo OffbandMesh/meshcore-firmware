@@ -150,6 +150,16 @@ public:
     return false;
   }
 
+  // #2495 (Epic F, #2327 plan section 3c): a message from `name` is held for the user to
+  // accept, and it is the first one waiting from that sender. Show it; never sound it. The
+  // mesh layer sounds the ordinary DM alert itself, through notify() and the same scope
+  // pref as a DM, so every UI with a buzzer is heard, including ones with no screen.
+  //
+  // The default is EMPTY, deliberately unlike notifyChannel(): a UI that doesn't opt in
+  // shows nothing, rather than a generic event that could look like a delivered DM.
+  // `held` is how many are waiting, for a UI that shows a count.
+  virtual void notifyIntro(const char* name, uint8_t held) { (void)name; (void)held; }
+
   // #542 B1: OLED mode (0 auto, 1 always-on, 2 always-off). No-op default: UIs
   // without a controllable display inherit it and are unaffected. Applied live from
   // the 0xC5 display SET sub-code and at boot.

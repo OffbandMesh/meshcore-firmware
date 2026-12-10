@@ -184,6 +184,13 @@ inline bool holdChangesCount(HoldResult r) {
   return r == HoldResult::Held || r == HoldResult::HeldReplaced;
 }
 
+// Alert on the radio itself (task F3 #2495)? Only for the first message waiting from a
+// sender: a new message that took its count to 1. A second message from someone already
+// waiting stays silent (plan choice 10), and nothing that lowers a count ever alerts.
+inline bool introAlertDue(HoldResult r, size_t count_after) {
+  return holdChangesCount(r) && count_after == 1;
+}
+
 // The recipient-side notices, gated on the client's opt-in (0xC5 0x1F signal=1).
 //
 //  - Every time the client sets signal=1, sweep: one notice per held sender, then the end
