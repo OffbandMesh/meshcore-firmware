@@ -47,8 +47,8 @@ TEST(IntroOfferRule, AFullSyncThatEndedNormallyReoffers) {
 }
 
 TEST(IntroOfferRule, ASecondFullSyncReoffersAgain) {
-  // No once-per-connection latch: a stock user's manual refresh is the recovery path for
-  // a missed offer, and it must keep working.
+  // The once-per-connection latch (SyncReoffer) never applies to a full sync: a stock
+  // user's manual refresh is the recovery path for a missed offer, and it must keep working.
   EXPECT_TRUE(reofferAfterSync(0, SyncEnd::Normal));
   EXPECT_TRUE(reofferAfterSync(0, SyncEnd::Normal));
 }
@@ -62,6 +62,44 @@ TEST(IntroOfferRule, ASinceFilteredSyncNeverReoffers) {
 TEST(IntroOfferRule, AnAbortedOrTerminatedSyncDoesNotReoffer) {
   EXPECT_FALSE(reofferAfterSync(0, SyncEnd::Aborted));
   EXPECT_FALSE(reofferAfterSync(0, SyncEnd::Terminated));
+}
+
+// ---- Once per connection: the first sync re-offers, filtered or not ------------------
+
+TEST(SyncReoffer, TheFirstFilteredSyncOfAConnectionReoffers) {
+  SyncReoffer s;
+  EXPECT_TRUE(s.onSyncEnd(0x6B16ADD2u, SyncEnd::Normal));   // a stock reconnect, say
+}
+
+TEST(SyncReoffer, ALaterFilteredSyncDoesNotReoffer) {
+  // The #1399 loop: a client that re-syncs on every offer gets one round, not one a second.
+  SyncReoffer s;
+  EXPECT_TRUE(s.onSyncEnd(5, SyncEnd::Normal));
+  EXPECT_FALSE(s.onSyncEnd(6, SyncEnd::Normal));
+  EXPECT_FALSE(s.onSyncEnd(7, SyncEnd::Normal));
+}
+
+TEST(SyncReoffer, AFullSyncStillReoffersEveryTime) {
+  SyncReoffer s;
+  EXPECT_TRUE(s.onSyncEnd(5, SyncEnd::Normal));
+  EXPECT_TRUE(s.onSyncEnd(0, SyncEnd::Normal));
+  EXPECT_TRUE(s.onSyncEnd(0, SyncEnd::Normal));
+}
+
+TEST(SyncReoffer, AnUnfinishedSyncNeitherReoffersNorUsesUpTheFirst) {
+  SyncReoffer s;
+  EXPECT_FALSE(s.onSyncEnd(5, SyncEnd::Aborted));
+  EXPECT_FALSE(s.onSyncEnd(5, SyncEnd::Terminated));
+  EXPECT_TRUE(s.onSyncEnd(5, SyncEnd::Normal));   // the first that finished still counts
+}
+
+TEST(SyncReoffer, ANewConnectionReoffersOnceMore) {
+  SyncReoffer s;
+  EXPECT_TRUE(s.onSyncEnd(5, SyncEnd::Normal));
+  EXPECT_FALSE(s.onSyncEnd(6, SyncEnd::Normal));
+  s.reset();
+  EXPECT_TRUE(s.onSyncEnd(6, SyncEnd::Normal));
+  EXPECT_FALSE(s.onSyncEnd(7, SyncEnd::Normal));
 }
 
 // ---- The key queue -------------------------------------------------------------------
