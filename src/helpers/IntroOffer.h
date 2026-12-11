@@ -48,6 +48,24 @@ inline bool reofferAfterSync(uint32_t since, SyncEnd end) {
   return since == 0 && end == SyncEnd::Normal;
 }
 
+// The same rule with one addition: the FIRST sync of a connection that ends normally also
+// re-offers, filtered or not. A client that reconnects and asks only for contacts changed
+// since its last sync would otherwise never hear of a sender that introduced while it was
+// away. Latched, so a client that re-syncs on every offer (meshcore-client#1399) gets one
+// extra round per connection and no loop. `reset()` at each new connection.
+class SyncReoffer {
+  bool _done = false;
+
+public:
+  void reset() { _done = false; }
+  bool onSyncEnd(uint32_t since, SyncEnd end) {
+    if (end != SyncEnd::Normal) return false;   // the latch waits for a sync that finished
+    bool first = !_done;
+    _done = true;
+    return first || reofferAfterSync(since, end);
+  }
+};
+
 // A small FIFO of full keys waiting to be written, without duplicates. `push` refuses when
 // full; the caller falls back to a sweep of the held queue, which covers every sender that
 // has something held.

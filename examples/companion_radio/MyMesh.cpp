@@ -4564,6 +4564,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     // it off, so a stock client connecting after an Offband one is never sent them.
     _intro_signal = false;
     _intro_inbound.setSignal(false);   // #2494: nothing queued for the last client is sent
+    _intro_sync_reoffer.reset();       // #2493: this connection's first sync re-offers
 
     // #178: a reconnect (the client's connect-thrash) can land here mid-stream.
     // Emit the in-flight stream's terminator BEFORE clearing it, so the client's
@@ -6051,11 +6052,13 @@ void MyMesh::checkSerialInterface() {
       _iter_started = false;
       // #2330 / #2493: a held sender is offered when it first introduces, but only to a client
       // connected then. Offer every held sender again after a FULL sync, so a client that
-      // connected later (or a stock user who refreshes) can still accept. Never after a
-      // since-filtered sync: that is the Offband client's reconcile, and re-offering after it
-      // looped once a second (meshcore-client#1399). The sweep is paced by introOfferDrain().
-      // A stall abort or the APP_START terminator never reaches here, so neither re-offers.
-      if (offband::intro_dm::reofferAfterSync(_iter_filter_since, offband::intro_dm::SyncEnd::Normal)) {
+      // connected later (or a stock user who refreshes) can still accept, and after the first
+      // sync of a connection of any kind, so a client that reconnects with a since-filtered
+      // sync hears of them too. Never after a later filtered sync: that is the Offband
+      // client's reconcile, and re-offering after every one looped once a second
+      // (meshcore-client#1399). The sweep is paced by introOfferDrain(). A stall abort or the
+      // APP_START terminator never reaches here, so neither re-offers.
+      if (_intro_sync_reoffer.onSyncEnd(_iter_filter_since, offband::intro_dm::SyncEnd::Normal)) {
         _intro_offer_sweep.start();
       }
     }
@@ -6149,6 +6152,7 @@ void MyMesh::loop() {
     _intro_signal = false;
     _intro_inbound.setSignal(false);
   }
+  if (_serial != nullptr && !_serial->isConnected()) _intro_sync_reoffer.reset();   // #2493
 #if OFFBAND_SCREEN_UI
   badgeSendTick();   // #1227
 #endif

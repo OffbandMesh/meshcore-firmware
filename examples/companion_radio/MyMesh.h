@@ -700,6 +700,8 @@ private:
   offband::intro_dm::KeyQueue<8> _intro_offer_q;
   offband::intro_dm::SenderSweep _intro_offer_sweep;
   offband::intro_dm::SenderSweep _intro_pending_sweep;
+  // #2493: which contacts syncs re-offer held senders; reset at each new connection.
+  offband::intro_dm::SyncReoffer _intro_sync_reoffer;
   // #2494: 0xC5 0x23 INTRO_INBOUND notices for an opted-in (signal=1) recipient client.
   offband::intro_dm::InboundNotices<8> _intro_inbound;
   bool introOfferPending() const {
