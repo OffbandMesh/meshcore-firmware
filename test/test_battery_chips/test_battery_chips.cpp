@@ -202,6 +202,29 @@ TEST(Gauge, LittleEndianWordsAndTemperature) {
   EXPECT_EQ(gaugeDeciCelsius(2700), -32);    // below zero stays signed
 }
 
+// #2313: external power is REG0B's power-good bit, and nothing else in the byte.
+TEST(Charger, PowerGoodIsBitTwoOnly) {
+  EXPECT_TRUE(chargerPowerGood(0x04));
+  EXPECT_TRUE(chargerPowerGood(0x5C));    // VBUS CDP, fast charge, power good
+  EXPECT_FALSE(chargerPowerGood(0x00));
+  EXPECT_FALSE(chargerPowerGood(0xFB));   // every bit but power good
+}
+
+// #2313: the board's read interval. A missing first read, or a millis() wrap,
+// must not stall the reading at its last value.
+TEST(ReadDue, FirstReadIsAlwaysDue) { EXPECT_TRUE(readDue(false, 123, 123, 5000)); }
+
+TEST(ReadDue, WaitsThePeriod) {
+  EXPECT_FALSE(readDue(true, 1000, 1000, 5000));
+  EXPECT_FALSE(readDue(true, 1000, 5999, 5000));
+  EXPECT_TRUE(readDue(true, 1000, 6000, 5000));
+}
+
+TEST(ReadDue, SurvivesMillisWrap) {
+  EXPECT_FALSE(readDue(true, 0xFFFFF000u, 0xFFFFFF00u, 5000));
+  EXPECT_TRUE(readDue(true, 0xFFFFF000u, 0x00000400u, 5000));   // 5120 ms on, across the wrap
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

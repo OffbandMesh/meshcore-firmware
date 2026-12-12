@@ -170,6 +170,10 @@ public:
   // `mah`, whether it was written now or already held it.
   virtual uint16_t getStockBatteryCapacity() const { return 0; }
   virtual bool setBatteryCapacity(uint16_t mah) { (void)mah; return false; }
+  // #2313: a fuel gauge's own state of charge, 0-100, or -1 when the board has
+  // none or its reading isn't usable. The device's screens then fall back to
+  // their voltage curve. The companion protocol still carries millivolts only.
+  virtual int getBattPercent() { return -1; }
 
   // Runtime watchdog (#446 / mirrors nRF52 #257). startWatchdog() once after
   // begin(); feedWatchdog() from the MAIN LOOP each iteration, so a hung loop

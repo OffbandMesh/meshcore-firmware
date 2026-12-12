@@ -180,6 +180,18 @@ inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
   return s;
 }
 
+// REG0B, the system status byte: power good (bit 2). The board's
+// external-power signal (#2313): A1 saw it agree with VBUS_GD in all 3,152
+// samples, and as a status bit it doesn't wait on the charger's ADC.
+constexpr uint8_t kChargerRegStatus = 0x0B;
+inline bool chargerPowerGood(uint8_t reg0b) { return reg0b & 0x04; }
+
+// Whether a cached reading is old enough to read again: always when there
+// is none yet. Unsigned subtraction, so millis() wrapping doesn't stall it.
+inline bool readDue(bool have, uint32_t last_ms, uint32_t now_ms, uint32_t period_ms) {
+  return !have || uint32_t(now_ms - last_ms) >= period_ms;
+}
+
 // The names follow XPowersLib's BusStatus order. Not every code is checked
 // against this exact part, so the probe logs the raw code beside the name and
 // the code is what counts.

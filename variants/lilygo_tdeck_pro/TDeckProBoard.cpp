@@ -1,18 +1,5 @@
 #include <Arduino.h>
 #include "TDeckProBoard.h"
-#include "MeshLog.h"
-
-// #2312: written only when the gauge's Design Capacity differs, since a write
-// throws away what the gauge has learned about the cell. The result is logged
-// by name either way, so a boot shows what the gauge was given.
-bool TDeckProBoard::setBatteryCapacity(uint16_t mah) {
-  const uint32_t t0 = millis();
-  const offband::power::GaugeCapResult r = _gauge.setCapacity(mah);
-  mesh_log_line(MLOG_BOOT, "[batt] gauge capacity %u mAh: %s (%lu ms)\n", unsigned(mah),
-                offband::power::gaugeCapResultName(r), (unsigned long)(millis() - t0));
-  return r == offband::power::GaugeCapResult::Written || r == offband::power::GaugeCapResult::Unchanged;
-}
-
 #include <MeshLog.h>
 #include <helpers/BootBeacon.h>
 #include <helpers/LogMirrorUart.h>
@@ -25,6 +12,54 @@ bool TDeckProBoard::setBatteryCapacity(uint16_t mah) {
 #include "rom/gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "soc/io_mux_reg.h"
+
+// #2312: written only when the gauge's Design Capacity differs, since a write
+// throws away what the gauge has learned about the cell. The result is logged
+// by name either way, so a boot shows what the gauge was given.
+bool TDeckProBoard::setBatteryCapacity(uint16_t mah) {
+  const uint32_t t0 = millis();
+  const offband::power::GaugeCapResult r = _gauge.setCapacity(mah);
+  mesh_log_line(MLOG_BOOT, "[batt] gauge capacity %u mAh: %s (%lu ms)\n", unsigned(mah),
+                offband::power::gaugeCapResultName(r), (unsigned long)(millis() - t0));
+  _batt_have = false;   // a new capacity changes the state of charge: read it afresh
+  return r == offband::power::GaugeCapResult::Written || r == offband::power::GaugeCapResult::Unchanged;
+}
+
+void TDeckProBoard::refreshGauge() {
+  const uint32_t now = millis();
+  if (!offband::power::readDue(_batt_have, _batt_at, now, kBattReadMs)) return;
+  _gauge.read(&_batt);   // on failure it leaves mv 0, valid false: "no reading"
+  _batt_have = true;     // a failure is cached too, so a dead gauge isn't polled every frame
+  _batt_at = now;
+}
+
+uint16_t TDeckProBoard::getBattMilliVolts() {
+  refreshGauge();
+  return _batt.valid ? _batt.mv : 0;
+}
+
+int TDeckProBoard::getBattPercent() {
+  refreshGauge();
+  return _batt.valid ? int(_batt.soc) : -1;
+}
+
+bool TDeckProBoard::isExternalPowered() {
+  using namespace offband::power;
+  const uint32_t now = millis();
+  if (readDue(_ext_have, _ext_at, now, kBattReadMs)) {
+    uint8_t st = 0;
+    Wire.beginTransmission(kChargerAddr);
+    Wire.write(kChargerRegStatus);
+    bool ok = Wire.endTransmission(false) == 0 && Wire.requestFrom(int(kChargerAddr), 1) == 1;
+    if (ok) st = uint8_t(Wire.read());
+    // A failed read keeps the last answer: a transient NACK while on USB must
+    // not read as "on battery" to the low-voltage cutoff (Epic C) for 5 s.
+    if (ok) _ext = chargerPowerGood(st);
+    _ext_have = true;
+    _ext_at = now;
+  }
+  return _ext;
+}
 
 void TDeckProBoard::begin() {
   ESP32Board::begin();
