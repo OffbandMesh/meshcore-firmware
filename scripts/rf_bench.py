@@ -745,7 +745,10 @@ def _redact_deep(obj):
     if isinstance(obj, str):
         return redact_text(obj)
     if isinstance(obj, dict):
-        return {k: _redact_deep(v) for k, v in obj.items()}
+        # Keys too. A dict keyed by device text (a reply-to-count map, say)
+        # carried that text to disk unredacted (Gemini review, 2026-12-11).
+        return {(redact_text(k) if isinstance(k, str) else k): _redact_deep(v)
+                for k, v in obj.items()}
     if isinstance(obj, list):
         return [_redact_deep(v) for v in obj]
     return obj
