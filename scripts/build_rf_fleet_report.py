@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate the fleet TX-power comparison page from the measurement JSONL.
 
-The board comparison is the deliverable. Photon-1W is held out of the tested
-tables while #1021 is open and appears only in the preliminary section. Every
+The board comparison is the deliverable. Photon-1W is held out of the comparison
+(owner ruling 2026-08-31, until its open issues are resolved; #1021 is the open
+one) and has a section of its own, plus its row in the full matrix. Every
 figure a board contributed is read from docs/measurements/ at build time where
 a machine-readable run exists. The older boards predate the runner and their
 figures are transcribed from docs/rf-tx-power-results.md -- those are marked
@@ -12,6 +13,7 @@ figures are transcribed from docs/rf-tx-power-results.md -- those are marked
 """
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 
@@ -43,6 +45,36 @@ SERIES = [
     ("Heltec V4-R8 SAW", "#e87ba4", "#d55181"),
 ]
 
+# Measured on the canonical method but HELD OUT of the comparison. Owner ruling
+# 2026-08-31: the Photon-1W stays out of the tested table until its open issues
+# are resolved (#1021 is the open one). It keeps its matrix row, updated to the
+# canonical run, and gets a section of its own. It never enters SERIES, so it is
+# never drawn on the comparison chart and never counted as compared.
+# Colour: slot 6 (green) of the same palette, so the board keeps one hue if it
+# joins the comparison later. Checked with the five above as a six-colour set on
+# 2026-12-10: light passes with the same three contrast warnings, dark passes
+# outright.
+HELD = [
+    ("MeshSmith Photon-1W", "#008a17", "#0aac23"),
+]
+
+HELD_FILES = {
+    "MeshSmith Photon-1W": "photon-1w-canonical-20261211.jsonl",
+}
+
+# An earlier canonical sweep of the same held-out board. The newest sweep is the
+# board's matrix row and the subject of its section; the earlier one is read by
+# the same mechanical check and set beside it there, level by level, so a repeat
+# sweep adds to the record instead of replacing it.
+HELD_PRIOR = {
+    "MeshSmith Photon-1W": "photon-1w-canonical-20261207.jsonl",
+}
+
+HELD_WHY = {
+    "MeshSmith Photon-1W": ("held out of the comparison until its open issues are "
+                            "resolved (owner ruling 2026-08-31; #1021 is open)"),
+}
+
 CANON_FILES = {
     "Heltec V4.3":      "heltec-v43-beta6-canonical-20260831.jsonl",
     "Heltec T096":      "heltec-t096-beta6-canonical-20260831.jsonl",
@@ -62,9 +94,6 @@ CANON_NOTES = {
 # Why each board is not in the comparison. Stated per board: the reasons differ
 # and the difference decides how much bench time each one costs.
 PENDING = [
-    ("MeshSmith Photon-1W",
-     "covers every level on beta6, but as two single-run sweeps rather than one "
-     "2-run canonical run -- per-level repeatability was never established"),
     ("Heltec V4.2",
      "measured on the fabricated 5-12,16-22 spec; never swept below 5 or at 13-15"),
     ("RAK3401",
@@ -117,10 +146,12 @@ NON_CANON = {
     "RAK3401":     ("rak3401-bench-3-beta6-full-20260830.jsonl", 1, "10-22, pre-PA-swap"),
 }
 
-# Full canonical level coverage, but assembled from two single-run sweeps rather
-# than one 2-run canonical run, so per-level repeatability was never established.
-PHOTON = [("photon-1w-beta6-lowsweep-20260830.jsonl", 1),
-          ("photon-1w-beta6-full-postcycle-20260830.jsonl", 1)]
+# The Photon's August 2026 readings: full level coverage, but assembled from two
+# single-run sweeps. They were its matrix row until the first canonical sweep
+# (2026-12-07) replaced them; they stay here as the reference curve in the
+# Photon section.
+PHOTON_AUG = [("photon-1w-beta6-lowsweep-20260830.jsonl", 1),
+              ("photon-1w-beta6-full-postcycle-20260830.jsonl", 1)]
 
 CANON_LO, CANON_HI = -9, 22
 
@@ -152,32 +183,60 @@ def collect() -> dict[str, dict]:
     -9..22 in full. That is the mechanical form of the requirement: every board
     measured at the same levels by the same method, or it is not a comparison.
     """
-    out: dict[str, dict] = {}
-    for name, _l, _d in SERIES:
-        runs: dict[int, dict[int, float]] = {}
-        fw = "firmware unrecorded"
-        for line in (MEAS / CANON_FILES[name]).open(encoding="utf-8"):
-            d = json.loads(line)
-            if d.get("kind") == "header":
-                # The build stamp the runner read from `version`; a canonical
-                # run refuses to start without one (#1035), so this is never
-                # inferred.
-                fw = ((d.get("build") or {}).get("offband_version")
-                      or d.get("firmware") or fw)
-            if d.get("kind") == "level" and d.get("median_dbm") is not None:
-                runs.setdefault(d["run"], {})[d["tx"]] = d["median_dbm"]
-        r1, r2 = runs.get(1, {}), runs.get(2, {})
-        levels = sorted(set(r1) | set(r2))
-        if levels != list(range(CANON_LO, CANON_HI + 1)):
-            raise SystemExit(
-                f"{name}: {len(levels)} levels ({levels[0]}..{levels[-1]}) is not the "
-                f"canonical {CANON_LO}..{CANON_HI} set -- refusing to put a "
-                "non-canonical run in the comparison")
-        agree = sum(1 for t in r1 if t in r2 and abs(r1[t] - r2[t]) < 0.01)
-        dev = max((abs(r1[t] - r2[t]) for t in r1 if t in r2), default=0.0)
-        out[name] = {"r1": r1, "r2": r2, "agree": agree, "n": len(r1), "dev": dev, "fw": fw,
-                     "span": max(r1.values()) - min(r1.values()),
-                     "lo": min(r1.values()), "hi": max(r1.values())}
+    return {name: _collect_one(name, CANON_FILES[name]) for name, _l, _d in SERIES}
+
+
+def collect_held() -> dict[str, dict]:
+    """The held-out boards, through the same mechanical check as collect().
+
+    Held out of the comparison is a ruling about the chart, not a lower bar: a
+    board only counts as measured the same way if its run is the full canonical
+    set, so it is read by the same code that refuses anything else.
+    """
+    return {name: _collect_one(name, HELD_FILES[name]) for name, _l, _d in HELD}
+
+
+def _collect_one(name: str, filename: str) -> dict:
+    runs: dict[int, dict[int, float]] = {}
+    fw = "firmware unrecorded"
+    for line in (MEAS / filename).open(encoding="utf-8"):
+        d = json.loads(line)
+        if d.get("kind") == "header":
+            # The build stamp the runner read from `version`; a canonical
+            # run refuses to start without one (#1035), so this is never
+            # inferred.
+            fw = ((d.get("build") or {}).get("offband_version")
+                  or d.get("firmware") or fw)
+        if d.get("kind") == "level" and d.get("median_dbm") is not None:
+            runs.setdefault(d["run"], {})[d["tx"]] = d["median_dbm"]
+    r1, r2 = runs.get(1, {}), runs.get(2, {})
+    levels = sorted(set(r1) | set(r2))
+    if levels != list(range(CANON_LO, CANON_HI + 1)):
+        raise SystemExit(
+            f"{name}: {len(levels)} levels ({levels[0]}..{levels[-1]}) is not the "
+            f"canonical {CANON_LO}..{CANON_HI} set -- refusing to put a "
+            "non-canonical run in the comparison")
+    agree = sum(1 for t in r1 if t in r2 and abs(r1[t] - r2[t]) < 0.01)
+    dev = max((abs(r1[t] - r2[t]) for t in r1 if t in r2), default=0.0)
+    return {"r1": r1, "r2": r2, "agree": agree, "n": len(r1), "dev": dev, "fw": fw,
+            "span": max(r1.values()) - min(r1.values()),
+            "lo": min(r1.values()), "hi": max(r1.values())}
+
+
+def read_detail(filename: str) -> dict:
+    """Header, per-run floor and trigger, every level record and the summary."""
+    out: dict = {"header": {}, "starts": {}, "levels": {}, "summary": {}}
+    for line in (MEAS / filename).open(encoding="utf-8"):
+        d = json.loads(line)
+        kind = d.get("kind")
+        if kind == "header":
+            out["header"] = d
+        elif kind == "run_start":
+            out["starts"][d["run"]] = d
+        elif kind == "level":
+            out["levels"][(d["run"], d["tx"])] = d
+        elif kind == "summary":
+            out["summary"] = d
     return out
 
 
@@ -198,12 +257,11 @@ def collect_all() -> list[dict]:
             method += "; " + CANON_NOTES[name].split(" (")[0]
         rows.append({"name": name, "curve": d["r1"], "r2": d["r2"],
                      "status": "canonical", "method": method})
-    photon = {}
-    for fn, run in PHOTON:
-        photon.update(read_curve(fn, run))
-    rows.append({"name": "MeshSmith Photon-1W", "curve": dict(sorted(photon.items())),
-                 "r2": None, "status": "partial",
-                 "method": "-9..22 but as two single-run sweeps"})
+    held = collect_held()
+    for name, _l, _d in HELD:
+        d = held[name]
+        rows.append({"name": name, "curve": d["r1"], "r2": d["r2"], "status": "held",
+                     "method": f"-9..22, 2 runs, {d['fw']}; held out of the comparison"})
     for name, (fn, run, method) in NON_CANON.items():
         rows.append({"name": name, "curve": read_curve(fn, run), "r2": None,
                      "status": "old", "method": method})
@@ -270,6 +328,13 @@ def build_chart(data: dict[str, dict]) -> str:
     # drive 4 -- where two of the three boards measured so far overshoot
     parts.append(f'<line class="marker" x1="{px(4):.1f}" y1="{T}" x2="{px(4):.1f}" y2="{T+PH}"/>')
     parts.append(f'<text class="marklab" x="{px(4)+5:.1f}" y="{T+13}">drive 4</text>')
+    return _svg("chart", "hit", "cross",
+                "Conducted output power against commanded tx level for the boards "
+                "measured on the canonical method", "".join(parts))
+
+
+def _svg(svg_id: str, hit_id: str, cross_id: str, label: str, marks: str) -> str:
+    """The shared frame: grid, ticks, axis titles, crosshair and hover target."""
     gx = "".join(
         f'<line class="grid" x1="{px(t):.1f}" y1="{T}" x2="{px(t):.1f}" y2="{T+PH}"/>'
         f'<text class="tick" x="{px(t):.1f}" y="{T+PH+18}" text-anchor="middle">{t}</text>'
@@ -278,19 +343,285 @@ def build_chart(data: dict[str, dict]) -> str:
         f'<line class="grid" x1="{L}" y1="{py(v):.1f}" x2="{L+PW}" y2="{py(v):.1f}"/>'
         f'<text class="tick" x="{L-10}" y="{py(v)+4:.1f}" text-anchor="end">{v}</text>'
         for v in range(0, 31, 5))
-    return f"""<svg id="chart" viewBox="0 0 {W} {H}" role="img"
-     aria-label="Conducted output power against commanded tx level for the boards measured on the canonical method">
+    return f"""<svg id="{svg_id}" viewBox="0 0 {W} {H}" role="img"
+     aria-label="{label}">
   {gx}{gy}
-  {''.join(parts)}
-  <line id="cross" class="cross" x1="0" y1="{T}" x2="0" y2="{T+PH}" style="opacity:0"/>
-  <rect id="hit" x="{L}" y="{T}" width="{PW}" height="{PH}" fill="transparent"/>
+  {marks}
+  <line id="{cross_id}" class="cross" x1="0" y1="{T}" x2="0" y2="{T+PH}" style="opacity:0"/>
+  <rect id="{hit_id}" x="{L}" y="{T}" width="{PW}" height="{PH}" fill="transparent"/>
   <text class="axis" x="{L+PW/2:.1f}" y="{H-10}" text-anchor="middle">commanded set tx</text>
   <text class="axis" transform="translate(16,{T+PH/2:.1f}) rotate(-90)" text-anchor="middle">dBm at antenna port</text>
 </svg>"""
 
 
+def fmt_tx(t: int) -> str:
+    return f"&minus;{-t}" if t < 0 else str(t)
+
+
+def fmt_db(v: float, nd: int = 2) -> str:
+    """Signed, with a real minus sign."""
+    return f"{v:+.{nd}f}".replace("-", "&minus;")
+
+
+def tx_spans(ts) -> str:
+    """Levels as text; three or more consecutive levels collapse to 'a to b'."""
+    ts = sorted(ts)
+    if not ts:
+        return "none"
+    groups = [[ts[0]]]
+    for t in ts[1:]:
+        if t == groups[-1][-1] + 1:
+            groups[-1].append(t)
+        else:
+            groups.append([t])
+    bits: list[str] = []
+    for g in groups:
+        if len(g) >= 3:
+            bits.append(f"{fmt_tx(g[0])} to {fmt_tx(g[-1])}")
+        else:
+            bits.extend(fmt_tx(t) for t in g)
+    return ", ".join(bits)
+
+
+def day_label(ts: str) -> str:
+    """A sweep's short name, from its own header timestamp (UTC): 'Dec 11'."""
+    day = datetime.date.fromisoformat(ts[:10])
+    return f"{day:%b} {day.day}"
+
+
+def photon_section(d: dict, slot: int) -> tuple[str, dict]:
+    """The held-out Photon-1W: its newest canonical sweep against its earlier
+    canonical sweep and its own August sweeps.
+
+    Every figure and every claim in this section is computed here from the
+    measurement files. Where a sentence states something a sweep must have got
+    right (no lost capture, no reset, no method deviation), the build stops
+    instead of printing it if the file says otherwise.
+    """
+    name = "MeshSmith Photon-1W"
+    fn, pfn = HELD_FILES[name], HELD_PRIOR[name]
+    r1, r2 = d["r1"], d["r2"]
+    levels = list(range(CANON_LO, CANON_HI + 1))
+    n_reads = 2 * len(levels)
+    aug: dict[int, float] = {}
+    for afn, run in PHOTON_AUG:
+        aug.update(read_curve(afn, run))
+    if sorted(aug) != levels:
+        raise SystemExit(f"{name}: the August sweeps do not cover {CANON_LO}..{CANON_HI}")
+
+    def checked(filename: str) -> dict:
+        """Read a sweep and stop the build unless it is whole and clean."""
+        out = read_detail(filename)
+        h, s = out["header"], out["summary"]
+        whole = len(out["levels"]) == n_reads and all(
+            rec["n"] == h["cycles"] and not rec.get("stale") and not rec.get("send_failed")
+            and not rec.get("peak_failed") and not rec.get("base_failed")
+            for rec in out["levels"].values())
+        if not whole:
+            raise SystemExit(f"{filename}: not every level kept all {h['cycles']} captures")
+        if (h.get("method_deviation") is not None or s.get("reset_detected")
+                or s.get("teardown_errors") or s.get("runs_completed") != 2):
+            raise SystemExit(
+                f"{filename}: deviation, reset, teardown error or missing run on record")
+        return out
+
+    det, pdet = checked(fn), checked(pfn)
+    hdr, starts, lv = det["header"], det["starts"], det["levels"]
+    phdr, pstarts, plv = pdet["header"], pdet["starts"], pdet["levels"]
+    cycles = hdr["cycles"]
+    lab, plab = day_label(hdr["ts"]), day_label(phdr["ts"])
+    if lab == plab or hdr["ts"] <= phdr["ts"]:
+        raise SystemExit(f"{name}: {fn} is not the later of the two canonical sweeps")
+    # The earlier sweep's medians, through the same canonical-set check.
+    prior = _collect_one(name, pfn)
+    p1, p2 = prior["r1"], prior["r2"]
+    ptop = max(p1.values())
+    same_fw = hdr["firmware"] == phdr["firmware"]
+    all4 = [t for t in levels
+            if max(r1[t], r2[t], p1[t], p2[t]) - min(r1[t], r2[t], p1[t], p2[t]) < 0.01]
+    cross = {t: max(abs(a - b) for a in (r1[t], r2[t]) for b in (p1[t], p2[t]))
+             for t in levels}
+    cross_db, cross_tx = max((v, t) for t, v in cross.items())
+    over1 = [t for t in levels if cross[t] > 1.01]
+
+    top = max(r1.values())
+    top_lv = [t for t in levels if abs(r1[t] - top) < 0.01 and abs(r2[t] - top) < 0.01]
+    same1 = [t for t in levels if abs(r1[t] - aug[t]) < 0.01]
+    same2 = [t for t in levels if abs(r2[t] - aug[t]) < 0.01]
+    gaps = sorted(((max(abs(r1[t] - aug[t]), abs(r2[t] - aug[t])), t) for t in levels),
+                  reverse=True)
+    (worst_db, worst_tx), next_db = gaps[0], gaps[1][0]
+    ident_from = CANON_HI + 1
+    for t in reversed(levels):
+        if abs(r1[t] - r2[t]) >= 0.01:
+            break
+        ident_from = t
+
+    def back(c: dict[int, float]) -> list[int]:
+        return [t for t in levels[1:] if c[t] < c[t - 1] - 0.01]
+
+    b1, b2, ba = back(r1), back(r2), back(aug)
+    both = [t for t in b1 if t in b2]
+    one = sorted(set(b1) ^ set(b2))
+    steps = "; ".join(
+        f"tx {fmt_tx(t)} ({fmt_db(r1[t] - r1[t - 1])} and {fmt_db(r2[t] - r2[t - 1])}&nbsp;dB)"
+        for t in sorted(both, key=lambda t: r1[t] - r1[t - 1]))
+    one_txt = f" One run only does so at tx {tx_spans(one)}." if one else ""
+    aug_txt = ("August did so at the same levels." if sorted(ba) == sorted(both)
+               else f"August did so at tx {tx_spans(ba)}.")
+    pboth = [t for t in back(p1) if t in back(p2)]
+    prior_back_txt = (f"Both runs of the {plab} sweep did so at the same levels."
+                      if sorted(pboth) == sorted(both)
+                      else f"Both runs of the {plab} sweep did so at tx {tx_spans(pboth)}.")
+
+    # The run-start floor read: name whichever run read higher, never assume.
+    hi_run = 1 if starts[1]["floor_dbm"] >= starts[2]["floor_dbm"] else 2
+    sh, sl = starts[hi_run], starts[3 - hi_run]
+    low_hi = min((r1 if hi_run == 1 else r2).values())
+    samples = ", ".join(fmt_db(v, 1) for v in sh["floor_samples"])
+    cont = {run: [t for t in levels if lv[(run, t)].get("contested")] for run in (1, 2)}
+    n_cont = len(cont[1]) + len(cont[2])
+    lone = n_cont > 0 and all(
+        sum(1 for v in lv[(run, t)]["values"]
+            if abs(v - lv[(run, t)]["median_dbm"]) >= 2.0) == 1
+        for run in (1, 2) for t in cont[run])
+    lone_txt = (f" In each of them exactly one capture of the {cycles} sits 2&nbsp;dB or more "
+                "from the median." if lone else "")
+    widest = max(rec["spread_db"] for rec in lv.values())
+    if n_cont:
+        cont_txt = (f"{n_cont} of the {n_reads} level reads carry the runner's "
+                    "<code>contested</code> flag, its marker for a wide spread between "
+                    f"captures: run 1 at tx {tx_spans(cont[1])}; run 2 at tx "
+                    f"{tx_spans(cont[2])}.{lone_txt} The figures on this page are medians.")
+    else:
+        cont_txt = (f"None of the {n_reads} level reads carries the runner's "
+                    "<code>contested</code> flag, its marker for a wide spread between "
+                    f"captures. The widest spread at any level is {widest:.2f}&nbsp;dB.")
+    pn_cont = sum(1 for rec in plv.values() if rec.get("contested"))
+    prior_txt = (f"The {plab} sweep carried that flag on {pn_cont} of its {n_reads} reads, and "
+                 f"its run-start floor reads were {fmt_db(pstarts[1]['floor_dbm'])} and "
+                 f"{fmt_db(pstarts[2]['floor_dbm'])}&nbsp;dBm.")
+
+    # Marks, bottom to top: August reference, run 1 line, run 2 rings.
+    def pts(c: dict[int, float]) -> str:
+        return " ".join(f"{px(t):.1f},{py(v):.1f}" for t, v in sorted(c.items()))
+
+    marks = [f'<polyline class="saug" points="{pts(aug)}"/>',
+             f'<polyline class="s{slot}" points="{pts(r1)}"/>']
+    marks += [f'<circle class="ring s{slot}" cx="{px(t):.1f}" cy="{py(v):.1f}" r="4"/>'
+              for t, v in sorted(r2.items())]
+    last = max(r1)
+    marks.append(f'<text class="dlab ink" x="{px(last)+12:.1f}" y="{py(r1[last])+4:.1f}">'
+                 f'{fmt_db(r1[last])}</text>')
+    marks.append(f'<line class="marker" x1="{px(4):.1f}" y1="{T}" x2="{px(4):.1f}" y2="{T+PH}"/>')
+    marks.append(f'<text class="marklab" x="{px(4)+5:.1f}" y="{T+13}">drive 4</text>')
+    chart = _svg("pchart", "phit", "pcross",
+                 "Conducted output power against commanded tx level for the MeshSmith "
+                 f"Photon-1W: both runs of the {hdr['ts'][:10]} sweep and the August 2026 "
+                 "sweeps",
+                 "".join(marks))
+
+    def differs(t: int) -> bool:
+        vals = (aug[t], p1[t], p2[t], r1[t], r2[t])
+        return max(vals) - min(vals) >= 0.01
+
+    diff_lv = [t for t in levels if differs(t)]
+    diff_rows = "".join(
+        f"<tr><th scope='row' class='num'>{fmt_tx(t)}</th><td class='num'>{fmt_db(aug[t])}</td>"
+        f"<td class='num'>{fmt_db(p1[t])}</td><td class='num'>{fmt_db(p2[t])}</td>"
+        f"<td class='num'>{fmt_db(r1[t])}</td><td class='num'>{fmt_db(r2[t])}</td></tr>"
+        for t in diff_lv)
+
+    rp = hdr["radio_parsed"]
+    day, pday = hdr["ts"][:10], phdr["ts"][:10]
+    fw_txt = ("on the same firmware" if same_fw
+              else f"on Offband <code>{phdr['firmware']}</code>")
+    peak_txt = ("Its peak is the same figure." if abs(ptop - top) < 0.01
+                else f"Its peak was {fmt_db(ptop)}&nbsp;dBm.")
+    over_txt = (f" It is above 1.00&nbsp;dB at tx {tx_spans(over1)}, and at no other level."
+                if over1 else "")
+    if sh["floor_dbm"] - sl["floor_dbm"] >= 3.0:
+        floor_txt = (
+            f"Run {hi_run}'s noise-floor read returned {fmt_db(sh['floor_dbm'])}&nbsp;dBm "
+            f"against run {3 - hi_run}'s {fmt_db(sl['floor_dbm'])}, which put its capture "
+            f"trigger at {fmt_db(sh['trigger_dbm'], 1)}&nbsp;dBm against "
+            f"{fmt_db(sl['trigger_dbm'], 1)}. The four samples behind that read are {samples}"
+            f"&nbsp;dBm. The lowest run-{hi_run} median, {fmt_db(low_hi)}&nbsp;dBm, sits "
+            f"{low_hi - sh['trigger_dbm']:.1f}&nbsp;dB above that trigger, and no capture was "
+            "lost. The cause of the higher floor read is not established.")
+    else:
+        floor_txt = (
+            f"The two run-start noise-floor reads are {fmt_db(starts[1]['floor_dbm'])} and "
+            f"{fmt_db(starts[2]['floor_dbm'])}&nbsp;dBm.")
+    html = f"""<section id="photon-1w">
+  <h2>MeshSmith Photon-1W &mdash; measured the same way, held out of the comparison</h2>
+  <p>Measured {day} on Offband <code>{hdr["firmware"]}</code> as the board sat, not flashed:
+  tx &minus;9 to 22, {hdr["runs"]} runs, {cycles} captures per level, {hdr["settle_s"]}&nbsp;s
+  settle, no method deviation on record and no device reset during the sweep. All {n_reads}
+  level reads kept every capture. This is the board's second sweep on the canonical method; the
+  first, on {pday} {fw_txt}, is set beside it below.</p>
+  <p>It is <strong>not on the chart above</strong>: the owner's ruling of 2026-08-31 keeps it out
+  of the tested comparison until its open issues are resolved, and
+  <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is still open.
+  Its row in the full matrix carries this sweep, the most recent.</p>
+  <figure>
+    {chart}
+    <div class="legend">
+      <span class='lg'><i class='key k{slot}'></i>{lab} run 1</span>
+      <span class='lg'><i class='key dot k{slot}r'></i>{lab} run 2</span>
+      <span class='lg'><i class='key kaug'></i>August 2026<span class='sub'>two single-run sweeps, beta6</span></span>
+    </div>
+    <figcaption>MeshSmith Photon-1W only. Median of {cycles} gated single-burst captures per
+    level, SF{rp["sf"]} / BW&nbsp;{rp["bw_khz"]}&nbsp;kHz / CR&nbsp;4:{rp["cr"]} at
+    {rp["freq_mhz"]}&nbsp;MHz. The line is {lab} run 1, the rings are {lab} run 2, the
+    dashed line is August. The {plab} sweep is in the table below, not on the chart. Hover for
+    values.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Peak {fmt_db(top)}&nbsp;dBm at tx {tx_spans(top_lv)}, in both runs.</strong></li>
+    <li><strong>Against the {plab} sweep:</strong> all four runs read the same figure at
+    {len(all4)} of {len(levels)} levels. {peak_txt} The largest difference between a run of one
+    sweep and a run of the other is {cross_db:.2f}&nbsp;dB, at tx {fmt_tx(cross_tx)}.{over_txt}</li>
+    <li>Run 1 reads exactly the August figure at {len(same1)} of {len(levels)} levels and run 2
+    at {len(same2)}. The largest difference from August is {worst_db:.2f}&nbsp;dB, at tx
+    {fmt_tx(worst_tx)}: {fmt_db(r1[worst_tx])} and {fmt_db(r2[worst_tx])} in this sweep,
+    {fmt_db(p1[worst_tx])} and {fmt_db(p2[worst_tx])} on {plab}, against
+    {fmt_db(aug[worst_tx])} in August. No other level of this sweep differs from August by more
+    than {next_db:.2f}&nbsp;dB. The cause of the tx {fmt_tx(worst_tx)} difference has not been
+    investigated.</li>
+    <li>The two runs of this sweep are identical at {d["agree"]} of {d["n"]} levels, and at
+    every level from tx {fmt_tx(ident_from)} up. The largest run-to-run difference is
+    {d["dev"]:.2f}&nbsp;dB.</li>
+    <li>Both runs read lower than the level beneath them at {steps}.{one_txt}
+    {prior_back_txt} {aug_txt}</li>
+  </ul>
+  <h3>Levels where any of the five curves differs</h3>
+  <table class="mini tight"><thead><tr><th class="num">tx</th><th class="num">August</th>
+  <th class="num">{plab} run 1</th><th class="num">{plab} run 2</th>
+  <th class="num">{lab} run 1</th><th class="num">{lab} run 2</th></tr></thead>
+  <tbody>{diff_rows}</tbody></table>
+  <p class="note">The other {len(levels) - len(diff_lv)} of {len(levels)} levels read the same
+  in all five and are in the matrix below.</p>
+  <div class="panel">
+    <h3>Caveats on this sweep</h3>
+    <p>{floor_txt}</p>
+    <p>{cont_txt}</p>
+    <p>{prior_txt}</p>
+    <p>No reference board was measured in this session, so absolute dBm carries the same caveat
+    as the rest of this page.</p>
+  </div>
+  <p class="sub">Data: <code>docs/measurements/{fn}</code>. Earlier canonical sweep:
+  <code>{pfn}</code>. August reference:
+  {" and ".join(f"<code>{afn}</code>" for afn, _r in PHOTON_AUG)}.</p>
+</section>"""
+    curves = {f"{lab} run 1": {str(k): v for k, v in r1.items()},
+              f"{lab} run 2": {str(k): v for k, v in r2.items()},
+              "August 2026": {str(k): v for k, v in aug.items()}}
+    return html, curves
+
+
 PILL = {"canonical": ("ok", "canonical"),
-        "partial":   ("wait", "partial"),
+        "held":      ("wait", "held out"),
         "old":       ("wait", "old method")}
 
 
@@ -304,7 +635,7 @@ def matrix(rows_in: list[dict]) -> str:
     """
     txs = list(range(X0, X1 + 1))
     head = "".join(f"<th class='num'>{t}</th>" for t in txs)
-    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES, start=1)}
+    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES + HELD, start=1)}
     out = []
     for r in rows_in:
         name = r["name"]
@@ -339,14 +670,14 @@ def matrix(rows_in: list[dict]) -> str:
 def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
     """What each row still needs before it counts as canonical."""
     out = []
-    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES, start=1)}
+    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES + HELD, start=1)}
     detail = dict(PENDING)
     for r in rows_in:
         name = r["name"]
         si, fem, _u = META[name]
         cls, label = PILL[r["status"]]
         swatch = key_of.get(name, "blank")
-        if r["status"] == "canonical":
+        if r["status"] in ("canonical", "held"):
             d = data[name]
             why = (f"{d['agree']}/{d['n']} levels identical between runs, max "
                    f"{d['dev']:.2f} dB; span {d['span']:.2f} dB "
@@ -354,6 +685,8 @@ def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
             if name in CANON_NOTES:
                 why += (f". Deviation on record: {CANON_NOTES[name]} -- owner ruling "
                         "owed on whether the row stands")
+            if r["status"] == "held":
+                why += f". Nothing more owed on method; {HELD_WHY[name]}"
         else:
             why = detail.get(name, "needs a canonical -9..22 run")
         out.append(f"<tr><th scope='row'><i class='key {swatch}'></i>{name}</th>"
@@ -379,18 +712,26 @@ def historical_table() -> str:
 
 def main() -> None:
     data = collect()
+    held = collect_held()
     rows_all = collect_all()
-    allser = SERIES
+    # The held-out boards take the slots after the compared ones, so every board
+    # has one hue wherever it is drawn. Only SERIES reaches the comparison chart.
+    allser = SERIES + HELD
+    held_slot = len(SERIES) + 1
     # Two families of class, because SVG and HTML colour through different
     # properties:
     #   .s* / .s*f / .s*t  -> SVG marks     (stroke / fill)
     #   .k*                -> HTML swatches (background)
+    #   .k*r               -> HTML ring swatch, for a series drawn as rings
     # `fill` does nothing on an HTML <i>, so the legend, the table row keys and
     # the tooltip need background rules of their own or they render invisible
     # while the chart itself looks correct.
     series_css_l = "".join(
         f".s{i}{{stroke:{l}}} .s{i}f{{fill:{l}}} .s{i}t{{fill:{l}}} .k{i}{{background:{l}}}\n"
         for i, (_n, l, _d) in enumerate(allser, start=1))
+    series_css_l += "".join(
+        f".k{i}r{{background:transparent;border:2px solid {l}}}\n"
+        for i, (_n, l, _d) in enumerate(HELD, start=held_slot))
 
     # Fully-qualified descendant selectors rather than CSS nesting: a bare
     # `.s1 {}` nested inside a `:root[...]` block relies on native nesting and
@@ -400,7 +741,9 @@ def main() -> None:
         return "".join(
             f"{scope} .s{i}{{stroke:{d}}} {scope} .s{i}f{{fill:{d}}} "
             f"{scope} .s{i}t{{fill:{d}}} {scope} .k{i}{{background:{d}}}\n"
-            for i, (_n, _l, d) in enumerate(allser, start=1))
+            for i, (_n, _l, d) in enumerate(allser, start=1)) + "".join(
+            f"{scope} .k{i}r{{border-color:{d}}}\n"
+            for i, (_n, _l, d) in enumerate(HELD, start=held_slot))
 
     series_css_media = dark_rules(':root:not([data-theme="light"])')
     series_css_stamp = dark_rules(':root[data-theme="dark"]')
@@ -409,18 +752,40 @@ def main() -> None:
         f"<span class='sub'>{META[n][1]}</span></span>"
         for i, (n, _l, _d) in enumerate(SERIES, start=1))
 
-    payload = json.dumps({
-        "series": [n for n, _l, _d in SERIES],
-        "curves": {n: {str(k): v for k, v in data[n]["r1"].items()}
-                   for n, _l, _d in SERIES},
-        "geom": {"L": L, "T": T, "PW": PW, "PH": PH, "X0": X0, "X1": X1, "W": W},
-    })
+    photon_html, photon_curves = photon_section(held["MeshSmith Photon-1W"], held_slot)
+    geom = {"L": L, "T": T, "PW": PW, "PH": PH, "X0": X0, "X1": X1, "W": W}
+    # One entry per chart on the page; the hover script wires each the same way.
+    payload = json.dumps([
+        {"svg": "chart", "hit": "hit", "cross": "cross",
+         "series": [n for n, _l, _d in SERIES],
+         "keys": [f"k{i}" for i in range(1, len(SERIES) + 1)],
+         "curves": {n: {str(k): v for k, v in data[n]["r1"].items()}
+                    for n, _l, _d in SERIES},
+         "geom": geom},
+        {"svg": "pchart", "hit": "phit", "cross": "pcross",
+         "series": list(photon_curves),
+         "keys": [f"k{held_slot}", f"dot k{held_slot}r", "kaug"],
+         "curves": photon_curves,
+         "geom": geom},
+    ])
     done, waiting = len(SERIES), len(PENDING)
+    # Measured on the canonical method: the compared boards plus the held-out
+    # ones. `done` stays the number actually compared.
+    canon_n = done + len(HELD)
+    total = canon_n + waiting
     _r8 = data["Heltec V4-R8 SAW"]
     r8_dev9 = abs(_r8["r1"][-9] - _r8["r2"][-9])
     r8_dev8 = abs(_r8["r1"][-8] - _r8["r2"][-8])
 
-    html = f"""<title>Offband Radio TX Power</title>
+    status_html = status_table(rows_all, {**data, **held})
+
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offband Radio TX Power</title>
+<meta name="claude:search" content="Offband's RF bench report of conducted transmit power for LoRa mesh radio boards, measured level by level from tx -9 to 22. A line chart compares the boards measured on the canonical method, a full matrix lists every board at every level it was swept, and a separate section covers the MeshSmith Photon-1W. Also called the fleet TX power report or the radio table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
@@ -478,6 +843,9 @@ svg{{display:block;width:100%;min-width:44rem;height:auto}}
 .axis{{font-size:12px}}
 polyline[class^=s]{{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}}
 .dlab{{font-family:Archivo,sans-serif;font-size:12px;font-weight:600}}
+.dlab.ink{{fill:var(--ink)}}
+polyline.saug{{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4}}
+.ring{{fill:var(--surface);stroke-width:1.5}}
 .cap{{stroke:var(--surface);stroke-width:2}}
 .cross{{stroke:var(--ink-2);stroke-width:1;stroke-dasharray:3 3}}
 .marker{{stroke:var(--warn);stroke-width:1;stroke-dasharray:4 3;opacity:.8}}
@@ -497,6 +865,8 @@ polyline[class^=s]{{fill:none;stroke-width:2;stroke-linejoin:round;stroke-lineca
 .lg .sub{{font-weight:400}}
 .key{{width:11px;height:11px;border-radius:2px;display:inline-block;flex:0 0 auto}}
 .key.blank{{background:transparent;border:1px dashed var(--rule)}}
+.key.dot{{border-radius:50%}}
+.key.kaug{{width:18px;height:0;border-top:2px dashed var(--muted);border-radius:0;background:none}}
 #tip{{position:fixed;pointer-events:none;opacity:0;transition:opacity .1s;z-index:9;
   background:var(--surface);border:1px solid var(--rule);border-radius:5px;padding:.55rem .7rem;
   box-shadow:var(--shadow);font-family:"IBM Plex Mono",monospace;font-size:.76rem;
@@ -552,6 +922,10 @@ th[scope=row] .key{{margin-right:.4rem;vertical-align:-1px}}
 .note{{font-size:.78rem;color:var(--muted);margin:.45rem 0 0}}
 table.mini{{width:auto;margin:.2rem 0 .4rem}}
 table.mini th,table.mini td{{padding:.25rem .7rem .25rem 0;border-bottom:1px solid var(--rule)}}
+/* A table is stretched to full width as a flex item; `tight` keeps a short
+   numeric table at its natural width so its columns stay next to each other. */
+table.mini.tight{{align-self:flex-start}}
+table.mini.tight th,table.mini.tight td{{padding-left:1.1rem}}
 tr.r2>*{{border-bottom:2px solid var(--rule)}}
 tr.r2 td{{color:var(--muted)}}
 .panel{{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--warn);
@@ -568,19 +942,22 @@ code{{font-family:"IBM Plex Mono",monospace;font-size:.85em;background:var(--sun
 footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);font-size:.84rem}}
 @media (prefers-reduced-motion:reduce){{*{{transition:none!important}}}}
 </style>
+</head>
+<body>
 
 <div class="wrap">
 
 <header>
-  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-10-09</div>
-  <h1>{done} of {done + waiting} radios measured the same way</h1>
+  <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-12-11</div>
+  <h1>{canon_n} of {total} radios measured the same way</h1>
   <p class="lede">A comparison is only a comparison when every board was measured at the same
-  levels by the same method. {done} are. The other {waiting} are listed with no numbers until
-  they have been.</p>
+  levels by the same method. {canon_n} are. {done} of them are compared below; MeshSmith
+  Photon-1W is measured the same way but held out of the comparison, and has a section of its
+  own further down. The other {waiting} are listed with no numbers until they have been.</p>
 </header>
 
 <div class="stats">
-  <div class="stat"><span class="v">{done}/{done + waiting}</span><span class="k">on canonical method</span></div>
+  <div class="stat"><span class="v">{canon_n}/{total}</span><span class="k">on canonical method</span></div>
   <div class="stat"><span class="v">32</span><span class="k">levels, &minus;9 to 22</span></div>
   <div class="stat"><span class="v">2</span><span class="k">runs per board</span></div>
   <div class="stat"><span class="v">0.50</span><span class="k">dB instrument step</span></div>
@@ -639,7 +1016,7 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   boards is a sharper fact than one board doing something odd.</p>
   <div class="panel">
     <h3>Do not trust a single run at &minus;9 or &minus;8</h3>
-    <p>Run-to-run disagreement at the bottom two levels, measured on all five canonical boards:</p>
+    <p>Run-to-run disagreement at the bottom two levels, measured on the five boards in the comparison:</p>
     <table class="mini"><thead><tr><th>Board</th><th class="num">tx &minus;9</th><th class="num">tx &minus;8</th></tr></thead><tbody>
     <tr><th scope="row">Heltec T096</th><td class="num">1.00</td><td class="num">0.50</td></tr>
     <tr><th scope="row">Heltec V4.3</th><td class="num">0.50</td><td class="num">0.50</td></tr>
@@ -654,6 +1031,8 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
     universal nor large, and the two FEM-less boards do not show it at all.</p>
   </div>
 </section>
+
+{photon_html}
 
 <section>
   <h2>Full matrix &mdash; every board</h2>
@@ -672,7 +1051,7 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 <section>
   <h2>What each board still needs</h2>
   <p>Rows here are updated as boards are re-measured, never removed.</p>
-  <div class="scroll"><table>{status_table(rows_all, data)}</table></div>
+  <div class="scroll"><table>{status_html}</table></div>
 </section>
 
 <section>
@@ -708,8 +1087,11 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
     <strong>These rows are comparable to each other.</strong> A canonical row with a recorded
     deviation carries it in its Method cell and in the status table; it is not hidden and not
     silently demoted.</p>
-    <p><span class="pill wait">partial</span> full level coverage, but assembled from two
-    single-run sweeps, so per-level repeatability was never established.</p>
+    <p><span class="pill wait">held out</span> measured on the canonical method, both runs, and
+    shown in this matrix, but kept off the comparison chart until the board's open issues are
+    resolved. That is MeshSmith Photon-1W, on Offband <code>{held["MeshSmith Photon-1W"]["fw"]}</code>;
+    <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is the open
+    issue.</p>
     <p><span class="pill wait">old method</span> either a runner sweep on a level set that is not
     canonical, or a pre-runner reading with no recorded RBW, cycles, settle, chain or instrument
     firmware. <strong>Real measurements, kept, but not comparable to the canonical rows</strong>
@@ -723,7 +1105,8 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   canonical &minus;9..22 set.</strong> Method of record: <code>docs/rf-bench-measurement.md</code>
   &sect;0. Series colours are slots 1&ndash;5 of the validated categorical palette, re-checked as a
   five-colour set in both modes on 2026-10-09; light mode carries contrast warnings on three slots, so
-  every series is direct-labelled and the full matrix is present as relief.
+  every series is direct-labelled and the full matrix is present as relief. The held-out
+  Photon-1W uses slot 6, checked with the five as a six-colour set in both modes on 2026-12-10.
 </footer>
 
 </div>
@@ -731,48 +1114,54 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 <div id="tip" role="status" aria-live="polite"></div>
 <script>
 (function(){{
-  var D = {payload};
-  var svg=document.getElementById('chart'), hit=document.getElementById('hit'),
-      cross=document.getElementById('cross'), tip=document.getElementById('tip');
-  if(!svg||!hit) return;
-  var g=D.geom;
-  function txAt(clientX){{
-    var r=svg.getBoundingClientRect(), sx=(clientX-r.left)/r.width*g.W;
-    var t=Math.round(g.X0+(sx-g.L)/g.PW*(g.X1-g.X0));
-    return Math.max(g.X0,Math.min(g.X1,t));
-  }}
-  function show(e){{
-    var t=txAt(e.clientX), rows='', k=String(t);
-    D.series.forEach(function(n,i){{
-      var v=D.curves[n][k];
-      if(v===undefined) return;
-      rows+='<div class="r"><span><i class="key k'+(i+1)+'"></i>'+n+'</span><span>'+
-            (v>=0?'+':'')+v.toFixed(2)+'</span></div>';
-    }});
-    if(!rows){{ hide(); return; }}
-    tip.innerHTML='<b>set tx '+t+'</b>'+rows;
-    tip.style.opacity=1;
-    var r=svg.getBoundingClientRect(), x=r.left+(g.L+(t-g.X0)/(g.X1-g.X0)*g.PW)/g.W*r.width;
-    var tw=tip.offsetWidth;
-    tip.style.left=Math.min(window.innerWidth-tw-12,Math.max(12,x+14))+'px';
-    tip.style.top=Math.max(12,e.clientY-tip.offsetHeight/2)+'px';
-    var cx=g.L+(t-g.X0)/(g.X1-g.X0)*g.PW;
-    cross.setAttribute('x1',cx); cross.setAttribute('x2',cx); cross.style.opacity=1;
-  }}
-  function hide(){{ tip.style.opacity=0; cross.style.opacity=0; }}
-  hit.addEventListener('mousemove',show);
-  hit.addEventListener('mouseleave',hide);
-  hit.addEventListener('touchmove',function(e){{ if(e.touches[0]) show(e.touches[0]); }},{{passive:true}});
+  var CHARTS = {payload};
+  var tip=document.getElementById('tip');
+  CHARTS.forEach(function(D){{
+    var svg=document.getElementById(D.svg), hit=document.getElementById(D.hit),
+        cross=document.getElementById(D.cross);
+    if(!svg||!hit||!cross) return;
+    var g=D.geom;
+    function txAt(clientX){{
+      var r=svg.getBoundingClientRect(), sx=(clientX-r.left)/r.width*g.W;
+      var t=Math.round(g.X0+(sx-g.L)/g.PW*(g.X1-g.X0));
+      return Math.max(g.X0,Math.min(g.X1,t));
+    }}
+    function show(e){{
+      var t=txAt(e.clientX), rows='', k=String(t);
+      D.series.forEach(function(n,i){{
+        var v=D.curves[n][k];
+        if(v===undefined) return;
+        rows+='<div class="r"><span><i class="key '+D.keys[i]+'"></i>'+n+'</span><span>'+
+              (v>=0?'+':'')+v.toFixed(2)+'</span></div>';
+      }});
+      if(!rows){{ hide(); return; }}
+      tip.innerHTML='<b>set tx '+t+'</b>'+rows;
+      tip.style.opacity=1;
+      var r=svg.getBoundingClientRect(), x=r.left+(g.L+(t-g.X0)/(g.X1-g.X0)*g.PW)/g.W*r.width;
+      var tw=tip.offsetWidth;
+      tip.style.left=Math.min(window.innerWidth-tw-12,Math.max(12,x+14))+'px';
+      tip.style.top=Math.max(12,e.clientY-tip.offsetHeight/2)+'px';
+      var cx=g.L+(t-g.X0)/(g.X1-g.X0)*g.PW;
+      cross.setAttribute('x1',cx); cross.setAttribute('x2',cx); cross.style.opacity=1;
+    }}
+    function hide(){{ tip.style.opacity=0; cross.style.opacity=0; }}
+    hit.addEventListener('mousemove',show);
+    hit.addEventListener('mouseleave',hide);
+    hit.addEventListener('touchmove',function(e){{ if(e.touches[0]) show(e.touches[0]); }},{{passive:true}});
+  }});
 }})();
 </script>
+</body>
+</html>
 """
     OUT.write_text(html, encoding="utf-8")
     print(f"wrote {OUT}  ({len(html):,} bytes)")
-    for n, _l, _d in SERIES:
-        d = data[n]
+    for n, _l, _d in SERIES + HELD:
+        d = {**data, **held}[n]
+        tag = "  [held out of the comparison]" if n in held else ""
         print(f"  {n:14} {d['n']} levels  {d['agree']}/{d['n']} identical  "
               f"max {d['dev']:.2f} dB  span {d['span']:.2f} dB "
-              f"({d['lo']:+.2f} to {d['hi']:+.2f})")
+              f"({d['lo']:+.2f} to {d['hi']:+.2f}){tag}")
     print(f"  pending: {len(PENDING)} board(s), no numbers published")
 
 

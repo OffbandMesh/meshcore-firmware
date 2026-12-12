@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-08-30 (RAK3401 added -- reaches +29.30, within a step of RAK spec, but only on some builds and the low state still appears intermittently)
+**Last updated:** 2026-12-11 (Photon-1W swept a second time on the canonical method, on Offband 1.7.1. Same curve as 2026-12-07: peak +29.30 dBm, and the two days' two-run means never differ by more than 1 dB. tx 0 read +15.30 in one run and +17.30 in the other. See its note.) Prior: 2026-12-07 (Photon-1W re-measured -- its first complete two-run canonical sweep, on Offband 1.7.1. Same curve as August within 1 dB, except tx 0, which reads 2 dB lower. See its note.)
 
 ---
 
@@ -52,7 +52,9 @@ curves are in their notes below.
   14 +26.30, 15 +26.30.
 - **Photon** below tx 16: 10 +28.30, 11 +28.30, 12 +28.30, 13 +28.30,
   14 +28.80, 15 +28.80. Its real control range is **below tx 10** and is the
-  only board here swept into negative drive — see its note.
+  only board here swept into negative drive — see its note. (These are the
+  August figures. The 2026-12-07 canonical sweep reads +28.80 at tx 13 and the
+  same as August at the other five, in both runs.)
 
 ⚠ **The RAK3401 column is provisional — it is `RAK3401-radio-3`, the board with
 the failing PA.** There is only one RAK3401 in the registry; every measurement
@@ -68,7 +70,7 @@ provisional until it is — a post-repair sweep is what makes it trustworthy.
 
 *RC52 has a FEM but performs as though it does not — see [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858).*
 
-**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3**, **HV4.3 run 1** and **RAK3401 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step.
+**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3**, **HV4.3 run 1** and **RAK3401 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step. The **Photon** column is the August sweep (run 1 of `photon-1w-beta6-full-postcycle-20260830.jsonl`); the 2026-12-07 canonical sweep reads the same +29.30 at all seven levels shown, in both of its runs.
 
 | Board | Silicon | FEM | Peak | At tx 22 | Tracks `set tx`? |
 |---|---|---|---|---|---|
@@ -255,6 +257,86 @@ Related: [#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984). Th
 ### Photon-1W — reaches 1 W, but `set tx` does essentially nothing
 
 `photon-c6` (MeshSmith Photon-1W: Seeed XIAO ESP32-C6 + Ebyte E22-900M30S, SX1262 with an integrated 1 W PA). Measured on `offband-v1.5.0-beta6` (sha `569a933`), repeater role, after a power cycle. **The only board here swept into negative drive.**
+
+#### Re-measured 2026-12-11 on Offband 1.7.1 — second canonical sweep
+
+Same unit, measured as it sat, **not flashed**: `version` replied `1.7.1-1.17.0`, the same reply as on 2026-12-07. Canonical method — tx −9..22, 2 runs, 11 captures per level — radio `910.525,62.5,7,5`, chain `rc52-bench` at 40.2 dB. All 64 levels returned 11 of 11 captures, none stale, none flagged `contested`, and the run recorded no reset.
+
+```
+ tx               -9     -8     -7     -6     -5     -4     -3     -2     -1      0
+Aug 30         +8.31  +8.31  +9.31 +11.80 +11.30 +13.30 +13.30 +13.30 +15.30 +17.30
+Dec 7 run 1    +8.31  +8.31 +10.30 +12.30 +11.30 +13.30 +13.30 +12.80 +14.30 +15.30
+Dec 7 run 2    +7.81  +7.81  +9.31 +11.80 +11.30 +13.30 +13.30 +13.30 +14.80 +15.30
+Dec 11 run 1   +7.31  +7.81  +8.31 +11.30 +10.80 +13.30 +13.30 +12.80 +14.30 +15.30
+Dec 11 run 2   +7.81  +7.81  +9.31 +11.30 +11.30 +13.30 +13.30 +13.30 +14.80 +17.30
+
+ tx                1      2      3      4      5      6      7      8      9     10
+Aug 30        +18.30 +19.30 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+Dec 7 run 1   +17.30 +19.30 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+Dec 7 run 2   +18.30 +19.30 +20.30 +24.80 +22.30 +25.30 +24.30 +25.30 +26.30 +28.30
+Dec 11 run 1  +17.30 +18.80 +20.30 +24.80 +21.80 +24.80 +23.30 +24.30 +26.30 +28.30
+Dec 11 run 2  +18.30 +18.80 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+
+ tx               11     12     13     14     15     16     17     18     19     20     21     22
+Aug 30        +28.30 +28.30 +28.30 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec 7 run 1   +28.30 +28.30 +28.80 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec 7 run 2   +28.30 +28.30 +28.80 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec 11 run 1  +28.30 +28.30 +28.30 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec 11 run 2  +28.30 +28.30 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+```
+
+- **Peak unchanged: +29.30 dBm.** Both runs hold it from tx 15 through tx 22, and run 2 reaches it at tx 14. On 2026-12-07 and in August it was first reached at tx 16.
+- **Same curve as 2026-12-07.** All four December runs read the same figure at 13 of 32 levels. Taking the mean of each sweep's two runs, the two days agree exactly at 18 levels and never differ by more than 1.00 dB.
+- **tx 0 read both of its earlier values in one sweep:** +15.30 in run 1, the 2026-12-07 figure, and +17.30 in run 2, the August figure. It is the only level where the two runs of this sweep differ by more than 1.00 dB. **Cause not investigated.**
+- **Run 2 reads the same as or higher than run 1 at every level:** identical at 17, higher by 0.50 dB at 11, by 1.00 dB at 3 (tx −7, 1 and 7) and by 2.00 dB at tx 0. Run 1 matches the August curve exactly at 15 of 32 levels, run 2 at 24. **Cause not investigated.**
+- **The backward steps reproduce again.** tx 5 drops 3.00 dB in both runs; tx 7 drops 1.50 dB in run 1 and 1.00 in run 2. tx −5 and tx −2 each read 0.50 dB below the level beneath them in run 1 only.
+- **No control board was measured in this session**, so the caveat at the top of this page applies to these absolute values too.
+
+Four things a reader of the raw file should know:
+
+- **Run 1's noise-floor read came in high** — −50.60 dBm against −62.85 for run 2 — which put run 1's trigger at −10.7 dBm against −16.8. One of the four samples behind that read is +28.8 dBm. The lowest run-1 median is +7.31, 18.0 dB above that trigger, and no capture was lost. Cause not established.
+- **`repeat` was off as found and was left off.** On 2026-12-07 it was on as found, switched off for the sweep and switched back on afterward, so both sweeps were measured with it off. The bench command log holds no entry for this board between the two sweeps; what turned it off is not established.
+- **The board had been power-cycled.** Its USB connection stopped answering the evening before, and the board was unplugged and re-plugged about two and a half hours before the sweep began.
+- **The chain was not re-described for this sweep.** It is recorded as assumed unchanged from 2026-12-07.
+
+Data: `photon-1w-canonical-20261211.jsonl`, runner at commit `e061bc5e`.
+
+#### Re-measured 2026-12-07 on Offband 1.7.1 — first complete two-run canonical sweep
+
+Same unit, measured as it sat, **not flashed**: `version` replied `1.7.1-1.17.0` (Offband 1.7.1 on MeshCore 1.17.0). Canonical method — tx −9..22, 2 runs, 11 captures per level — radio `910.525,62.5,7,5`, chain `rc52-bench` at 40.2 dB. All 64 levels returned 11 of 11 captures, none stale, and the run recorded no reset.
+
+```
+ tx            -9     -8     -7     -6     -5     -4     -3     -2     -1      0
+Aug 30     +8.31  +8.31  +9.31 +11.80 +11.30 +13.30 +13.30 +13.30 +15.30 +17.30
+Dec run 1  +8.31  +8.31 +10.30 +12.30 +11.30 +13.30 +13.30 +12.80 +14.30 +15.30
+Dec run 2  +7.81  +7.81  +9.31 +11.80 +11.30 +13.30 +13.30 +13.30 +14.80 +15.30
+
+ tx             1      2      3      4      5      6      7      8      9     10
+Aug 30    +18.30 +19.30 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+Dec run 1 +17.30 +19.30 +20.30 +25.30 +22.30 +25.30 +24.30 +24.80 +26.80 +28.30
+Dec run 2 +18.30 +19.30 +20.30 +24.80 +22.30 +25.30 +24.30 +25.30 +26.30 +28.30
+
+ tx            11     12     13     14     15     16     17     18     19     20     21     22
+Aug 30    +28.30 +28.30 +28.30 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec run 1 +28.30 +28.30 +28.80 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+Dec run 2 +28.30 +28.30 +28.80 +28.80 +28.80 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30 +29.30
+```
+
+- **Peak unchanged: +29.30 dBm from tx 16 through tx 22, in both runs.**
+- **Same curve as August.** Run 1 matches the August curve exactly at 25 of 32 levels and run 2 at 24. Every other level is within 1.0 dB, with one exception.
+- **The exception is tx 0: +15.30 in both runs, against +17.30 in August** — 2.0 dB lower. The two December runs agree with each other there. **Cause not investigated.**
+- **Run-to-run:** identical from tx 10 up, within 1.0 dB below it.
+- **The backward steps reproduce on newer firmware.** tx 5, tx 7 and tx −5 each read below the level beneath them in both runs — the same three points as August. tx 5 drops 3.00 dB in run 1 and 2.50 in run 2; tx 7 drops 1.00 dB in both.
+- **No control board was measured in this session**, so the caveat at the top of this page applies to these absolute values too.
+
+Two things a reader of the raw file should know:
+
+- **Run 2's noise-floor read came in high** — −32.4 dBm against −63.1 for run 1 — which put run 2's trigger at −1.5 dBm where it normally sits near −17. The lowest run-2 median is +7.81, 9.3 dB above that trigger, and no capture was lost. Cause not established.
+- **Seven of the 64 levels are flagged `contested`** (spread above 3.0 dB). In each, the spread comes from one capture that reads 2 dB or more below the other ten; the medians are unaffected.
+
+Data: `photon-1w-canonical-20261207.jsonl`. The run was made from the working tree that became commit `e061bc5e` ([#2479](https://github.com/OffbandMesh/meshcore-firmware/issues/2479)); the file's header names `e73ba59c`, the commit before it, because those changes were uncommitted at the time.
+
+#### August 2026 measurement (beta6)
 
 **Full curve, drive −9 to 22:**
 
