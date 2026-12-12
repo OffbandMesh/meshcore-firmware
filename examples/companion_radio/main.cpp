@@ -4,6 +4,7 @@
 #include <helpers/diagnostics/StallWatch.h>
 #include <helpers/diagnostics/ResetTrace.h>   // #2263: what each loop stage was doing at a reset
 #include <helpers/LowBattHandoff.h>
+#include <helpers/power/BatteryCapacity.h>   // #2312
 #include "MyMesh.h"
 
 // #740: raw-UART0 boot beacon. This translation unit owns the single
@@ -767,6 +768,15 @@ void setup() {
   the_mesh.applyGpsPrefs();
   CW_PHASE("post:applyGpsPrefs");
 #endif
+
+  // #2312: a board whose fuel gauge needs the cell's capacity gets the setting,
+  // or its stock cell when the setting is unset. Here, before the UI loop runs,
+  // so nothing else is on the board bus; the board writes only on a change.
+  if (const uint16_t stock = board.getStockBatteryCapacity()) {
+    board.setBatteryCapacity(
+        offband::power::batteryCapacityTarget(the_mesh.getNodePrefs()->batt_capacity_mah, stock));
+    CW_PHASE("post:setBatteryCapacity");
+  }
 
 #ifdef DISPLAY_CLASS
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved

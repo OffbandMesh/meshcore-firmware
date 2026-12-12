@@ -163,6 +163,14 @@ public:
   virtual uint8_t getShutdownReason() const { return 0; }
   virtual const char* getShutdownReasonString(uint8_t reason) { return "Not available"; }
 
+  // #2312: the fitted cell's capacity, for a board with a fuel gauge that
+  // needs it. getStockBatteryCapacity() is the cell the board ships with, in
+  // mAh; 0 means the board takes no capacity, so the setting is hidden and
+  // never applied. setBatteryCapacity() returns true once the gauge holds
+  // `mah`, whether it was written now or already held it.
+  virtual uint16_t getStockBatteryCapacity() const { return 0; }
+  virtual bool setBatteryCapacity(uint16_t mah) { (void)mah; return false; }
+
   // Runtime watchdog (#446 / mirrors nRF52 #257). startWatchdog() once after
   // begin(); feedWatchdog() from the MAIN LOOP each iteration, so a hung loop
   // trips it -> auto-reset. Default no-op; boards with a runtime watchdog
