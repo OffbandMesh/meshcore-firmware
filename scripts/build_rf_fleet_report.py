@@ -195,12 +195,16 @@ def _collect_one(name: str, filename: str) -> dict:
         if d.get("kind") == "level" and d.get("median_dbm") is not None:
             runs.setdefault(d["run"], {})[d["tx"]] = d["median_dbm"]
     r1, r2 = runs.get(1, {}), runs.get(2, {})
-    levels = sorted(set(r1) | set(r2))
-    if levels != list(range(CANON_LO, CANON_HI + 1)):
-        raise SystemExit(
-            f"{name}: {len(levels)} levels ({levels[0]}..{levels[-1]}) is not the "
-            f"canonical {CANON_LO}..{CANON_HI} set -- refusing to put a "
-            "non-canonical run in the comparison")
+    # Each run on its own. The union of the two passed a file whose second run
+    # stopped early, and the page then said "2 runs" over half a row (Gemini
+    # review, 2026-12-11).
+    canon = list(range(CANON_LO, CANON_HI + 1))
+    for label, run in (("run 1", r1), ("run 2", r2)):
+        if sorted(run) != canon:
+            raise SystemExit(
+                f"{name}: {label} has {len(run)} measured levels, not the "
+                f"canonical {CANON_LO}..{CANON_HI} set -- refusing to put a "
+                "non-canonical run in the comparison")
     agree = sum(1 for t in r1 if t in r2 and abs(r1[t] - r2[t]) < 0.01)
     dev = max((abs(r1[t] - r2[t]) for t in r1 if t in r2), default=0.0)
     return {"r1": r1, "r2": r2, "agree": agree, "n": len(r1), "dev": dev, "fw": fw,
@@ -750,9 +754,24 @@ def main() -> None:
     ])
     done, waiting = len(SERIES), len(PENDING)
     total = done + waiting
-    _r8 = data["Heltec V4-R8 SAW"]
-    r8_dev9 = abs(_r8["r1"][-9] - _r8["r2"][-9])
-    r8_dev8 = abs(_r8["r1"][-8] - _r8["r2"][-8])
+    # Run-to-run difference at the bottom two levels, every compared board, from
+    # the files. The panel's rows and its one-sentence claim are both built from
+    # this, and the build stops if the files stop supporting the claim. Four of
+    # these rows were typed-in numbers and only the Photon-1W was checked
+    # (Gemini review, 2026-12-11).
+    panel_order = ["Heltec T096", "Heltec V4.3", "Heltec RC32", "Heltec RCC6",
+                   "Heltec V4-R8 SAW", PHOTON]
+    if sorted(panel_order) != sorted(n for n, _l, _d in SERIES):
+        raise SystemExit("the -9/-8 panel does not list exactly the compared boards")
+    panel = {n: (abs(data[n]["r1"][-9] - data[n]["r2"][-9]),
+                 abs(data[n]["r1"][-8] - data[n]["r2"][-8])) for n in panel_order}
+    over = [(n, t) for n in panel_order for t, v in zip((-9, -8), panel[n]) if v > 0.51]
+    if over != [("Heltec T096", -9)]:
+        raise SystemExit("the -9/-8 panel says only Heltec T096 exceeds one step, and "
+                         f"only at -9; the files say {over}")
+    panel_rows = "\n".join(
+        f'    <tr><th scope="row">{n}</th><td class="num">{d9:.2f}</td>'
+        f'<td class="num">{d8:.2f}</td></tr>' for n, (d9, d8) in panel.items())
 
     # The Photon-1W against the other compared boards, run 1 of each: the curves
     # the chart draws. Each sentence built from these is checked here first, and
@@ -777,10 +796,6 @@ def main() -> None:
     if not ph_r1[5] < ph_r1[4] - 0.01:
         raise SystemExit(f"{PHOTON}: run 1 does not fall back at drive 5; the drive-4 "
                          "sentence says it does")
-    ph_dev9, ph_dev8 = abs(ph_r1[-9] - ph_r2[-9]), abs(ph_r1[-8] - ph_r2[-8])
-    if max(ph_dev9, ph_dev8) > 0.51:
-        raise SystemExit(f"{PHOTON}: run-to-run difference at -9 or -8 exceeds one step; "
-                         "the panel says only T096 does")
     ph_dev_tx = [t for t in levels if abs(abs(ph_r1[t] - ph_r2[t]) - ph["dev"]) < 0.01]
     ph_day = datetime.date.fromisoformat(
         read_detail(CANON_FILES[PHOTON])["header"]["ts"][:10]).isoformat()
@@ -1036,12 +1051,7 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
     <h3>Do not trust a single run at &minus;9 or &minus;8</h3>
     <p>Run-to-run disagreement at the bottom two levels, measured on the six boards in the comparison:</p>
     <table class="mini"><thead><tr><th>Board</th><th class="num">tx &minus;9</th><th class="num">tx &minus;8</th></tr></thead><tbody>
-    <tr><th scope="row">Heltec T096</th><td class="num">1.00</td><td class="num">0.50</td></tr>
-    <tr><th scope="row">Heltec V4.3</th><td class="num">0.50</td><td class="num">0.50</td></tr>
-    <tr><th scope="row">Heltec RC32</th><td class="num">0.00</td><td class="num">0.42</td></tr>
-    <tr><th scope="row">Heltec RCC6</th><td class="num">0.00</td><td class="num">0.00</td></tr>
-    <tr><th scope="row">Heltec V4-R8 SAW</th><td class="num">{r8_dev9:.2f}</td><td class="num">{r8_dev8:.2f}</td></tr>
-    <tr><th scope="row">MeshSmith Photon-1W</th><td class="num">{ph_dev9:.2f}</td><td class="num">{ph_dev8:.2f}</td></tr>
+{panel_rows}
     </tbody></table>
     <p><strong>Only T096 exceeds one quantisation step, and only at &minus;9.</strong> An earlier
     version of this panel said both KCT8103L boards showed "a full 1&nbsp;dB swing" &mdash; V4.3's
