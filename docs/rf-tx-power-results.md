@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-12-11 (Photon-1W swept a second time on the canonical method, on Offband 1.7.1. Same curve as 2026-12-07: peak +29.30 dBm, and the two days' two-run means never differ by more than 1 dB. tx 0 read +15.30 in one run and +17.30 in the other. See its note.) Prior: 2026-12-07 (Photon-1W re-measured -- its first complete two-run canonical sweep, on Offband 1.7.1. Same curve as August within 1 dB, except tx 0, which reads 2 dB lower. See its note.)
+**Last updated:** 2026-12-11 (Photon-1W is now a canonical row in the fleet comparison, by owner ruling of 2026-12-11. It was swept a second time on the canonical method the same day, on Offband 1.7.1. Same curve as 2026-12-07: peak +29.30 dBm, and the two days' two-run means never differ by more than 1 dB. tx 0 read +15.30 in one run and +17.30 in the other. See its note.) Prior: 2026-12-07 (Photon-1W re-measured -- its first complete two-run canonical sweep, on Offband 1.7.1. Same curve as August within 1 dB, except tx 0, which reads 2 dB lower. See its note.)
 
 ---
 
@@ -63,7 +63,7 @@ say "bench-3" (a naming error, not a second unit). The +29.30 figures were
 captured during one of that board's good intervals, while it read −17.60/−18.60
 for most of the same session.
 
-Ben replaced the faulty PA module on 2026-08-30 and the fault cleared
+The owner replaced the faulty PA module on 2026-08-30 and the fault cleared
 ([#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984)). **The
 board has not been re-measured since the swap.** Treat this column as
 provisional until it is — a post-repair sweep is what makes it trustworthy.
@@ -257,6 +257,8 @@ Related: [#984](https://github.com/OffbandMesh/meshcore-firmware/issues/984). Th
 ### Photon-1W — reaches 1 W, but `set tx` does essentially nothing
 
 `photon-c6` (MeshSmith Photon-1W: Seeed XIAO ESP32-C6 + Ebyte E22-900M30S, SX1262 with an integrated 1 W PA). Measured on `offband-v1.5.0-beta6` (sha `569a933`), repeater role, after a power cycle. **The only board here swept into negative drive.**
+
+**Status, 2026-12-11: canonical, and in the fleet comparison.** Owner ruling, 2026-12-11: "Change Photon-1W to Canonical, held out should no longer be true." That ends the ruling of 2026-08-31, which kept the board out of the tested comparison. In the fleet report (`docs/rf-fleet-report.html`) its matrix rows are the two runs of the 2026-12-11 sweep below, and its line on the comparison chart is run 1. [#1021](https://github.com/OffbandMesh/meshcore-firmware/issues/1021), about its power dial, is still open.
 
 #### Re-measured 2026-12-11 on Offband 1.7.1 — second canonical sweep
 

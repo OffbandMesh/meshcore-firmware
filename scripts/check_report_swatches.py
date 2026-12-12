@@ -26,11 +26,15 @@ def main() -> int:
     # Deliberate no-colour placeholders. These must still RESOLVE to something
     # visible (a border), or a pending row's swatch becomes an invisible gap
     # that shifts its label -- the phantom-indent bug in a different form.
+    # `kaug` is the dashed-line key for a reference curve: no fill, a dashed top
+    # border in a theme token. `background:none` paints nothing, so only a real
+    # background or a border of any side counts as visible.
     flat = s.replace(" ", "")
-    for name in ("bandkey", "blank"):
+    for name in ("bandkey", "blank", "kaug"):
         if f".key.{name}{{" in flat:
             rule = flat.split(f".key.{name}{{", 1)[1].split("}", 1)[0]
-            if "background:" in rule or "border:" in rule:
+            if (re.search(r"background:(?!none|transparent)", rule)
+                    or re.search(r"border(-top|-right|-bottom|-left)?:", rule)):
                 defined.add(name)
 
     used: set[str] = set()
@@ -54,7 +58,7 @@ def main() -> int:
     # Every categorical class must also have a dark-mode rule, or the dark page
     # silently renders the light palette. Placeholders are exempt: they are
     # styled from theme tokens, which already swap.
-    placeholders = {"bandkey", "blank"}
+    placeholders = {"bandkey", "blank", "kaug"}
     for k in sorted(defined - placeholders):
         if not re.search(rf"\]\s*\.{k}\s*\{{\s*background:", s):
             problems.append(f".{k} has no dark-mode background rule")
