@@ -60,7 +60,7 @@ public:
   size_t sensorReadings(offband::gui::SensorReading* out, size_t max) override;
   int sensorCount() override;
   const char* sensorName(uint8_t channel) override;
-  bool gpsLines(char* fix, size_t fn, char* alt, size_t an) override;
+  bool gpsLines(char* fix, size_t fn, char* alt, size_t an, char* next, size_t nn) override;
   bool gpsLiveFix() override;
   uint32_t utcNow() override;
   void sendAdvert() override;
@@ -89,6 +89,7 @@ public:
   offband::gui::GuiPrefs& guiPrefs() override;
   void prefsChanged() override;
   void savePrefsNow() override;
+  bool pressCaughtInRefresh() override;   // #2430
   offband::gui::NodeSettings nodeSettings() override;
   void setNodeSettings(const offband::gui::NodeSettings& s) override;
   void radioStats(offband::gui::RadioStats* out) override;

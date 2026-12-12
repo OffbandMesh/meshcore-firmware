@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include <helpers/GpsPowerMode.h>
@@ -666,6 +668,179 @@ TEST(GpsPowerMode, AWaitSpanningTheMillisRolloverStillEnds) {
   }
   EXPECT_TRUE(attempted_after_wrap)
       << "no attempt after the rollover -- GPS would stay dark until a reboot";
+}
+
+// ---- the GUI's settings write (#2361) ---------------------------------------------------
+
+// A new mode goes through setGpsMode(), whatever else changed with it: that one call
+// stores both fields and applies the interval too.
+TEST(GpsPrefsWrite, ANewModeIsAModeWrite) {
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::On, GpsMode::PowerSave, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::PowerSave, GpsMode::Off, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::Off, GpsMode::On, 60, 60));
+  EXPECT_EQ(GpsPrefsWrite::Mode, gpsPrefsWrite(GpsMode::On, GpsMode::Off, 60, 300))
+      << "mode and interval together must be one write, not a mode write plus an apply";
+}
+
+TEST(GpsPrefsWrite, ANewIntervalAloneIsOnlyApplied) {
+  EXPECT_EQ(GpsPrefsWrite::Interval, gpsPrefsWrite(GpsMode::PowerSave, GpsMode::PowerSave, 60, 300));
+  EXPECT_EQ(GpsPrefsWrite::Interval, gpsPrefsWrite(GpsMode::Off, GpsMode::Off, 300, 10));
+}
+
+// The Privacy and Contacts pages write the same struct: with nothing about GPS changed,
+// GPS is left alone, so their taps don't re-arm the power machine or rewrite the prefs.
+TEST(GpsPrefsWrite, NothingChangedTouchesNothing) {
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_EQ(GpsPrefsWrite::None, gpsPrefsWrite(m, m, 60, 60)) << gpsModeName(m);
+}
+
+// ---- #2430: only an explicit user selection changes the setting -----------------------
+
+// The guard's positive case: the stored pair is the selection, so nothing is touched.
+TEST(GpsSelectionGuard, ASettingStillAsSelectedIsLeftAlone) {
+  for (uint8_t m : {(uint8_t)0, (uint8_t)1, (uint8_t)2, kGpsModeUnset}) {
+    for (uint8_t en : {(uint8_t)0, (uint8_t)1}) {
+      const GpsSelection sel = gpsSelectionOf(m, en);
+      uint8_t mode = m, enabled = en;
+      EXPECT_TRUE(gpsSelectionHolds(sel, mode, enabled));
+      EXPECT_FALSE(gpsSelectionRestore(sel, mode, enabled));
+      EXPECT_EQ(m, mode);
+      EXPECT_EQ(en, enabled);
+    }
+  }
+}
+
+// The incident, 2026-12-01: Power save selected, then the boolean cleared by something
+// that was not a selection. The guard must see it and put Power save back.
+TEST(GpsSelectionGuard, PowerSaveTurnedOffBehindTheWritersBackIsRestored) {
+  const GpsSelection sel = gpsSelectionOf((uint8_t)GpsMode::PowerSave, 1);
+  uint8_t mode = (uint8_t)GpsMode::PowerSave, enabled = 0;   // the unselected write
+  ASSERT_EQ(GpsMode::Off, gpsModeFromPrefs(mode, enabled)) << "what the device showed";
+  EXPECT_FALSE(gpsSelectionHolds(sel, mode, enabled));
+  EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+  EXPECT_EQ((uint8_t)GpsMode::PowerSave, mode);
+  EXPECT_EQ(1, enabled);
+  EXPECT_EQ(GpsMode::PowerSave, gpsModeFromPrefs(mode, enabled));
+}
+
+// The mode byte alone is checked too: with the boolean off the resolved mode is Off
+// either way, but the byte is what Off-then-On returns to (#1555), so a change to it
+// is a change to the user's setting.
+TEST(GpsSelectionGuard, AChangedModeByteUnderOffIsRestored) {
+  const GpsSelection sel = gpsSelectionOf((uint8_t)GpsMode::PowerSave, 0);
+  uint8_t mode = (uint8_t)GpsMode::On, enabled = 0;
+  ASSERT_EQ(gpsModeFromPrefs(sel.mode, sel.enabled), gpsModeFromPrefs(mode, enabled));
+  EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+  EXPECT_EQ((uint8_t)GpsMode::PowerSave, mode);
+}
+
+// Every unselected direction is caught, not only the one that was seen.
+TEST(GpsSelectionGuard, EveryUnselectedChangeIsRestored) {
+  const uint8_t modes[] = {0, 1, 2, kGpsModeUnset};
+  for (uint8_t sm : modes)
+    for (uint8_t se : {(uint8_t)0, (uint8_t)1})
+      for (uint8_t nm : modes)
+        for (uint8_t ne : {(uint8_t)0, (uint8_t)1}) {
+          if (sm == nm && se == ne) continue;
+          const GpsSelection sel = gpsSelectionOf(sm, se);
+          uint8_t mode = nm, enabled = ne;
+          EXPECT_TRUE(gpsSelectionRestore(sel, mode, enabled));
+          EXPECT_EQ(sm, mode);
+          EXPECT_EQ(se, enabled);
+        }
+}
+
+// The default-constructed selection is "unset, disabled", never a mode: a guard that ran
+// before the load would see a difference, which is why MyMesh holds it off until then.
+TEST(GpsSelectionGuard, TheDefaultSelectionNamesNoMode) {
+  const GpsSelection sel;
+  EXPECT_EQ(kGpsModeUnset, sel.mode);
+  EXPECT_EQ(0, sel.enabled);
+}
+
+// The picker: Power save offered only where the build runs it, in GpsMode order.
+TEST(GpsPicker, OffersTheModesTheBuildRuns) {
+  EXPECT_EQ(3, gpsPickCount(true));
+  EXPECT_EQ(2, gpsPickCount(false));
+  EXPECT_EQ(GpsMode::Off, gpsPickMode(0));
+  EXPECT_EQ(GpsMode::On, gpsPickMode(1));
+  EXPECT_EQ(GpsMode::PowerSave, gpsPickMode(2));
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_EQ(m, gpsPickMode((int)m)) << "the picker's current index is the mode's value";
+}
+
+// Positive: a pick of a different mode changes the setting.
+TEST(GpsPicker, APickOfAnotherModeChangesIt) {
+  EXPECT_TRUE(gpsPickChanges(GpsMode::PowerSave, 0, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::PowerSave, 1, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::Off, 2, 3));
+  EXPECT_TRUE(gpsPickChanges(GpsMode::On, 0, 2));
+}
+
+// Negative: re-picking the current mode, or anything outside the list, writes nothing.
+// The cursor opens on the current mode, so Enter straight after opening is a no-op.
+TEST(GpsPicker, RePickingTheCurrentModeOrOutsideTheListChangesNothing) {
+  for (GpsMode m : {GpsMode::Off, GpsMode::On, GpsMode::PowerSave})
+    EXPECT_FALSE(gpsPickChanges(m, (int)m, 3)) << gpsModeName(m);
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, -1, 3));
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, 3, 3));
+  EXPECT_FALSE(gpsPickChanges(GpsMode::On, 2, 2)) << "Power save is not on the list without the duty cycle";
+}
+
+// ---- #2430: what the text UIs say for a powered-off receiver --------------------------
+
+static std::string dark(GpsMode m, GpsActivity a, uint32_t wait_s) {
+  char buf[16];
+  formatGpsDark(m, a, wait_s, buf, sizeof buf);
+  return buf;
+}
+
+// Not `wait`: on Linux <sys/wait.h> declares `pid_t wait(int*)`, and `wait(0)` is then
+// ambiguous, since 0 converts to a pointer as well. MinGW has no wait(), so Windows hid it.
+static std::string waitText(uint32_t s) {
+  char buf[8];
+  formatGpsWait(s, buf, sizeof buf);
+  return buf;
+}
+
+// Positive: the wait reads short and rounds up, so it only ever counts down.
+TEST(GpsDarkText, TheWaitIsShortAndRoundsUp) {
+  EXPECT_EQ("now", waitText(0));
+  EXPECT_EQ("40s", waitText(40));
+  EXPECT_EQ("2m", waitText(70));
+  EXPECT_EQ("42m", waitText(42 * 60));
+  EXPECT_EQ("1h", waitText(3600));
+  EXPECT_EQ("4h", waitText(3 * 3600 + 1));
+}
+
+// Positive: each setting says what it is.
+TEST(GpsDarkText, EachSettingSaysWhatItIs) {
+  EXPECT_EQ("off", dark(GpsMode::Off, GpsActivity::Off, 0));
+  EXPECT_EQ("save 42m", dark(GpsMode::PowerSave, GpsActivity::Sleeping, 42 * 60));
+  EXPECT_EQ("save 4h", dark(GpsMode::PowerSave, GpsActivity::BackedOff, 4 * 3600));
+  EXPECT_EQ("save", dark(GpsMode::PowerSave, GpsActivity::Searching, 0));
+  EXPECT_EQ("no power", dark(GpsMode::On, GpsActivity::On, 0));
+}
+
+// Negative, the incident: no Power save or On state ever reads "off". Only the Off
+// setting does.
+TEST(GpsDarkText, OnlyTheOffSettingReadsOff) {
+  for (GpsMode m : {GpsMode::On, GpsMode::PowerSave})
+    for (GpsActivity a : {GpsActivity::Off, GpsActivity::On, GpsActivity::Searching,
+                          GpsActivity::Sleeping, GpsActivity::BackedOff})
+      for (uint32_t w : {0u, 59u, 3600u, 28800u})
+        EXPECT_EQ(std::string::npos, dark(m, a, w).find("off")) << gpsModeName(m);
+}
+
+// Negative: a short buffer is cut, never overrun, and an empty one is left alone.
+TEST(GpsDarkText, AShortBufferIsCutNotOverrun) {
+  char buf[5];
+  memset(buf, 'x', sizeof buf);
+  formatGpsDark(GpsMode::PowerSave, GpsActivity::BackedOff, 4 * 3600, buf, sizeof buf);
+  EXPECT_STREQ("save", buf);
+  char none[1] = {'x'};
+  formatGpsDark(GpsMode::Off, GpsActivity::Off, 0, none, 0);
+  EXPECT_EQ('x', none[0]);
 }
 
 int main(int argc, char** argv) {

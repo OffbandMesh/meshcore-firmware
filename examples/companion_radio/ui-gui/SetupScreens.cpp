@@ -552,7 +552,11 @@ void GuiShell::buildNodePage(lv_obj_t* content) {
   keySummary(_model->selfKey(), v, sizeof v);
   setRow(body, nKey, "Public key", nullptr, v, kRo, false, false, false);
   setSection(body, "Location");
-  setRow(body, nGps, "GPS", "Position from the receiver", nullptr, kTog, s.gps_on, false, false);
+  // #2361: Off, On or Power save where this build runs Power save (the T-Deck Pro), Off or
+  // On everywhere else. #2430: a picker on every build, never a toggle -- a toggle let one
+  // stray press change the setting.
+  setRow(body, nGps, "GPS", "Position from the receiver", offband::gpsModeName(s.gps_mode), kSel, false, false,
+         false);
   positionText(s.lat_e6, s.lon_e6, v, sizeof v);
   // With GPS on, the position comes from the fix; set here only with it off.
   setRow(body, nPos, "Position", s.gps_on ? "From GPS" : "Set here", v, s.gps_on ? kRo : kNav, false, false, false);
@@ -601,13 +605,15 @@ void GuiShell::buildSensorsPage(lv_obj_t* content) {
   static SensorReading r[24];   // off the stack; the GUI is single-threaded
   const size_t n = _model->sensorReadings(r, 24);
   const int found = _model->sensorCount();
-  char a[32], b[24], v[16], u[8], line[40];
+  char a[32], b[24], v[16], u[8], line[40], nx[16];
   uint8_t id = 0;
 
-  if (_model->gpsLines(a, sizeof a, b, sizeof b)) {   // the GPS module, without the position
+  if (_model->gpsLines(a, sizeof a, b, sizeof b, nx, sizeof nx)) {   // the GPS module, without the position
     setSection(body, "GPS");
     // kInfo: read-only, but USR steps through them, so buttons scroll too.
     setRow(body, id++, "Fix", nullptr, a, kInfo, false, false, false);
+    // #2430: when Power save tries next. The page refreshes every 5 s, so it counts down.
+    if (nx[0]) setRow(body, id++, "Next try", nullptr, nx, kInfo, false, false, false);
     setRow(body, id++, "Altitude", nullptr, b, kInfo, false, false, false);
   }
 
@@ -1006,9 +1012,9 @@ void GuiShell::setRowPressed(uint8_t id) {
     switch (id) {
       case nName: openSetText(); break;
       case nGps:
-        s.gps_on = !s.gps_on;
-        _model->setNodeSettings(s);
-        rebuild();
+        // #2430: the press opens the picker and changes nothing. Stepping to the next mode
+        // here let one stray press take Power save to Off.
+        openSetSheet(SetSheet::Pick, id);
         break;
       case nPos:
         _pad_stage = 0;
@@ -1354,6 +1360,12 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
             [](lv_event_t* e) {
               GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
               if (self->_ss_dragged) return;   // the end of a drag, not a pick
+              // #2430: a touch made while the refresh drew this picker was aimed at what
+              // was on screen before it. For GPS that is not a choice, so it is ignored.
+              if (self->_set_page == SetPage::Node && self->_ss_row == nGps &&
+                  self->_model->pressCaughtInRefresh()) {
+                return;
+              }
               const int w = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))) - 1);
               self->_ss_cur = self->_ss_top + w;
               self->later([](GuiShell* g) { g->setSheetCommit(); });
@@ -1687,7 +1699,7 @@ const char* GuiShell::pickTitle(const char** sub) {
     *sub = "Kept for the app's log download, and on USB serial";
     return "Serial log";
   }
-  if (_set_page == SetPage::Node) return "GPS interval";
+  if (_set_page == SetPage::Node) return _ss_row == nGps ? "GPS" : "GPS interval";
   if (_set_page == SetPage::Contacts) {
     *sub = "Nodes farther away aren't added";
     return "Up to";
@@ -1731,7 +1743,9 @@ int GuiShell::pickCount() {
   if (_set_page == SetPage::Power) return int(kOffCount);
   if (_set_page == SetPage::Sensors) return 2;   // °F, °C
   if (_set_page == SetPage::Debug) return int(kLogCount);
-  if (_set_page == SetPage::Node) return int(kGpsCount);
+  if (_set_page == SetPage::Node) {
+    return _ss_row == nGps ? offband::gpsPickCount(_model->nodeSettings().gps_power_save) : int(kGpsCount);
+  }
   if (_set_page == SetPage::Contacts) return int(kHopCount);
   if (_set_page == SetPage::Privacy) return _ss_row == pLoc ? 2 : 3;
   if (_set_page == SetPage::Msg) return _ss_row == mDefault ? 3 : 2;
@@ -1765,7 +1779,9 @@ int GuiShell::pickCurrent() {
   }
   if (_set_page == SetPage::Node || _set_page == SetPage::Contacts || _set_page == SetPage::Privacy) {
     const NodeSettings s = _model->nodeSettings();
-    if (_set_page == SetPage::Node) return choiceIndex(kGpsChoices, kGpsCount, s.gps_secs);
+    if (_set_page == SetPage::Node) {
+      return _ss_row == nGps ? int(s.gps_mode) : choiceIndex(kGpsChoices, kGpsCount, s.gps_secs);
+    }
     if (_set_page == SetPage::Contacts) return choiceIndex(kHopChoices, kHopCount, s.auto_hops);
     switch (_ss_row) {
       case pLoc: return s.share_location ? 1 : 0;
@@ -1804,7 +1820,13 @@ void GuiShell::pickText(int i, char* out, size_t n) {
     textf(out, n, "%s", logName(i));
     return;
   }
-  if (_set_page == SetPage::Node) return durationText(kGpsChoices[i], out, n);
+  if (_set_page == SetPage::Node) {
+    if (_ss_row == nGps) {
+      textf(out, n, "%s", offband::gpsModeName(offband::gpsPickMode(i)));
+      return;
+    }
+    return durationText(kGpsChoices[i], out, n);
+  }
   if (_set_page == SetPage::Contacts) return hopLimitText(kHopChoices[i], out, n);
   if (_set_page == SetPage::Privacy) {
     textf(out, n, "%s", _ss_row == pLoc ? (i ? "On" : "Off") : telemetryText(uint8_t(i)));
@@ -1860,6 +1882,14 @@ void GuiShell::pickApply(int i) {
   }
   if (_set_page == SetPage::Node || _set_page == SetPage::Contacts || _set_page == SetPage::Privacy) {
     NodeSettings s = _model->nodeSettings();
+    if (_set_page == SetPage::Node && _ss_row == nGps) {
+      // #2430: only a pick of a different mode writes; re-picking the current one is a no-op.
+      if (!offband::gpsPickChanges(s.gps_mode, i, offband::gpsPickCount(s.gps_power_save))) return;
+      s.gps_mode = offband::gpsPickMode(i);   // gps-writer: the picker's view model, stored through setGpsMode()
+      s.gps_on = s.gps_mode != offband::GpsMode::Off;
+      _model->setNodeSettings(s);
+      return;
+    }
     if (_set_page == SetPage::Node) {
       s.gps_secs = kGpsChoices[i];
     } else if (_set_page == SetPage::Contacts) {

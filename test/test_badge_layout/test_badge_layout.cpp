@@ -165,6 +165,26 @@ TEST(BadgeLayoutGps, NoGpsModuleFitsTheSettingsRow) {
   EXPECT_LE(textPx(kFixed, " GPS ") + textPx(kFixed, gpsState(true, false, false, 0).c_str()), kScreenPx);
 }
 
+// #2430: the GPS screen's first line with the receiver unpowered comes from the setting.
+// On 2026-12-01 a Power-save sleep read "GPS is off".
+TEST(BadgeLayoutGps, OnlyTheOffSettingSaysGpsIsOff) {
+  EXPECT_STREQ(" GPS is off", gpsDarkLine(offband::GpsMode::Off));
+  EXPECT_STREQ("", gpsDarkLine(offband::GpsMode::PowerSave))
+      << "the next line already says when Power save tries next";
+  EXPECT_STREQ(" GPS has no power", gpsDarkLine(offband::GpsMode::On));
+  EXPECT_EQ(nullptr, strstr(gpsDarkLine(offband::GpsMode::On), "off"));
+}
+
+// The longest of them fits the screen, and "no power" fits Settings' GPS row.
+TEST(BadgeLayoutGps, TheDarkWordingFits) {
+  EXPECT_LE(textPx(kFixed, gpsDarkLine(offband::GpsMode::On)), kScreenPx);
+  char buf[16];
+  offband::formatGpsDark(offband::GpsMode::On, offband::GpsActivity::On, 0, buf, sizeof buf);
+  EXPECT_LE(textPx(kFixed, " GPS ") + textPx(kFixed, buf), kScreenPx);
+  offband::formatGpsDark(offband::GpsMode::PowerSave, offband::GpsActivity::BackedOff, 28800, buf, sizeof buf);
+  EXPECT_LE(textPx(kFixed, " GPS ") + textPx(kFixed, buf), kScreenPx);
+}
+
 TEST(BadgeLayoutGps, UtcTimeOfDay) {
   char buf[12];
   formatUtcTime(kNow + 42, buf, sizeof(buf));

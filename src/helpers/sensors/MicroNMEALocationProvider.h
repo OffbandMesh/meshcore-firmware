@@ -6,6 +6,7 @@
 #include <helpers/RefCountedDigitalPin.h>
 #include <MeshLog.h>  // #411: [GPSPARSE] routed through the serial-capture sink
 #include "NmeaGsa.h"
+#include "GpsEnabledRule.h"
 
 #ifndef GPS_EN
     #ifdef PIN_GPS_EN
@@ -150,11 +151,9 @@ public :
     bool isEnabled() override {
         // directly read the enable pin if present as gps can be
         // activated/deactivated outside of here ...
-        if (_pin_en != -1) {
-            return digitalRead(_pin_en) == GPS_EN_ACTIVE;
-        } else {
-            return true; // no enable so must be active
-        }
+        // #2359: with no enable pin, a power object answers (GpsEnabledRule.h).
+        return offband::gpsEnabledRule(_pin_en, _pin_en != -1 ? digitalRead(_pin_en) : 0,
+                                       GPS_EN_ACTIVE, _peripher_power);
     }
 
     void syncTime() override { nmea.clear(); LocationProvider::syncTime(); }

@@ -1,0 +1,25 @@
+schema_version: 1
+issue: 2346
+impact: none
+reason: >-
+  The T-Deck Pro ships only as diagnostic images. Its guide is still the
+  unpublished draft at
+  docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, which moves into
+  docs/user/ when a release carries a non-diagnostic T-Deck Pro image. This Epic
+  adds a GPS section to that draft (step 6). The section covers the three modes
+  and how to pick them on the radio or from the client. It says GPS starts On,
+  and why: on the unit tested, a power cut cost the GPS 35 minutes to its next
+  position. It also says that on a diagnostic image the side-port log is dark
+  while the GPS is off, and quotes the two lines that bracket the gap. The
+  catalog entry (features.yml, tdeck-pro) now names the GPS default, and its
+  evidence names the two flags. No published guide changes. #2430 then made
+  the GUI's GPS row open a picker on every GUI build, so one stray press can't
+  change the setting: Off, On or Power save on the T-Deck Pro, and Off or On on
+  the HV4 TFT, R8 and T-Deck GUI builds, whose row was an on/off toggle. The
+  draft guide's step 6 says so, and that a Power-save sleep shows "Asleep" or
+  "No sky", not "Off", with the time to the next try on Settings › Sensors. No
+  published guide describes the GUI's GPS row (the observer guide covers the
+  client's control, which is unchanged), so none changes. The same fix stops
+  the badge's GPS screen and the ui-new and ui-tiny GPS pages from showing
+  "off" while Power save sleeps; the QCC badge guide's GPS section already
+  describes what the screen shows then ("next try in …") and stays true.

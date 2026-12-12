@@ -2604,7 +2604,7 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.bw = LORA_BW;
   _prefs.cr = LORA_CR;
   _prefs.tx_power_dbm = LORA_TX_POWER;
-  _prefs.gps_enabled = DEFAULT_GPS_ENABLED;   // off unless the board says otherwise (#1236)
+  _prefs.gps_enabled = DEFAULT_GPS_ENABLED;   // off unless the board says otherwise (#1236)  // gps-writer: default before the load
   _prefs.gps_interval = 0;      // No automatic GPS updates by default
   //_prefs.rx_delay_base = 10.0f;  enable once new algo fixed
   _prefs.setRepeatEn(false);
@@ -2752,8 +2752,12 @@ void MyMesh::begin(bool has_display) {
   _prefs.sf = constrain(_prefs.sf, 5, 12);
   _prefs.cr = constrain(_prefs.cr, 5, 8);
   _prefs.tx_power_dbm = constrain(_prefs.tx_power_dbm, -9, MAX_LORA_TX_POWER);
-  _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
+  _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1  // gps-writer: boot clamp of the loaded value
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
+#if ENV_INCLUDE_GPS == 1
+  // #2430: what was loaded is the user's selection until they select another.
+  recordGpsSelection("the saved settings at boot");
+#endif
 
   // #1655: a persisted repeat flag must not outlive the frequency it was granted on.
   // The frequency is checked when repeat is SET and never when a packet is forwarded, so
@@ -4022,7 +4026,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         uint32_t want_s;
         memcpy(&want_s, &cmd_frame[3], 4);
         _prefs.gps_ps_interval_s = offband::gpsPsIntervalForWrite(want_s);
-        setGpsMode((offband::GpsMode)cmd_frame[2]);   // saves both fields once
+        setGpsMode((offband::GpsMode)cmd_frame[2], "client app (0xC5)");   // saves both fields once
         MESH_DEBUG_PRINTLN("[0xC5] gps mode -> %d, ps interval %lu s via client",
                            (int)gpsMode(), (unsigned long)_prefs.gps_ps_interval_s);
       }
@@ -5284,8 +5288,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         #if ENV_INCLUDE_GPS == 1
         // Update node preferences for GPS settings
         if (strcmp(sp, "gps") == 0) {
-          _prefs.gps_enabled = (np[0] == '1') ? 1 : 0;
-          savePrefs();
+          setGpsEnabled(np[0] == '1', "client app (custom var gps)");   // #2430: saves and applies
         } else if (strcmp(sp, "gps_interval") == 0) {
           uint32_t interval_seconds = atoi(np);
           _prefs.gps_interval = constrain(interval_seconds, 0, 86400);
@@ -6008,6 +6011,9 @@ void MyMesh::loop() {
 #if defined(OFFBAND_GUI) && ENV_INCLUDE_GPS == 1
   _gui_fix.update(_ms->getMillis(), sensors.gpsHasFix());
 #endif
+#if ENV_INCLUDE_GPS == 1
+  gpsSelectionGuard();   // #2430: only a user selection changes the GPS setting
+#endif
 
   if (_cli_rescue) {
     checkCLIRescueCmd();
@@ -6390,6 +6396,49 @@ bool MyMesh::placePublicInSlot0(const char* name, bool live) {
   return true;
 }
 
+#if ENV_INCLUDE_GPS == 1
+// #2430: the GPS setting changes only when the user selects a value. These are its only
+// writers after boot, and every call leaves a line naming the control it came from.
+void MyMesh::recordGpsSelection(const char* src) {
+  _gps_selection = offband::gpsSelectionOf(_prefs.gps_mode, _prefs.gps_enabled);
+  _gps_selection_set = true;
+  mesh_log_line(MLOG_BOOT, "[gps] setting %s (stored=%u enabled=%u), from %s\n",
+                offband::gpsModeName(gpsMode()), (unsigned)_prefs.gps_mode,
+                (unsigned)_prefs.gps_enabled, src);
+}
+
+void MyMesh::setGpsMode(offband::GpsMode m, const char* src) {
+  _prefs.gps_mode = offband::gpsStoredModeForPick(m, _prefs.gps_mode);   // gps-writer: user selection
+  _prefs.gps_enabled = offband::gpsEnabledForMode(m);                    // gps-writer: user selection
+  recordGpsSelection(src);
+  savePrefs();
+  applyGpsPrefs();   // pushes the hardware and bumps the generation, so the machine re-arms
+}
+
+void MyMesh::setGpsEnabled(bool on, const char* src) {
+  _prefs.gps_enabled = on ? 1 : 0;   // gps-writer: user selection (the on/off switch)
+  recordGpsSelection(src);
+  savePrefs();
+  applyGpsPrefs();
+}
+
+void MyMesh::gpsSelectionGuard() {
+  if (!_gps_selection_set) return;   // before begin() has loaded the prefs
+  // Nothing but setGpsMode()/setGpsEnabled() may write these, and both re-record the
+  // selection, so a difference is a writer that bypassed them: a new code path, a stray
+  // pointer, a corrupt reload. Put the selection back, and say so at ERROR with both values.
+  const uint8_t was_mode = _prefs.gps_mode, was_en = _prefs.gps_enabled;
+  if (!offband::gpsSelectionRestore(_gps_selection, _prefs.gps_mode, _prefs.gps_enabled)) return;   // gps-writer: the guard restoring the selection
+  mesh_log_line(MLOG_ERROR,
+                "[gps] ERROR: stored setting changed without a user selection: stored=%u enabled=%u, "
+                "selected stored=%u enabled=%u. Restored the selection.\n",
+                (unsigned)was_mode, (unsigned)was_en, (unsigned)_gps_selection.mode,
+                (unsigned)_gps_selection.enabled);
+  savePrefs();
+  applyGpsPrefs();
+}
+#endif
+
 #if defined(OFFBAND_GPS_POWER_SAVE)
 // #1556: Power save's duty cycle.
 //
@@ -6437,6 +6486,15 @@ void MyMesh::gpsPowerLoop() {
     _gps_wait_ms = 0;
   }
 
+  // #2359: logged BEFORE the power is applied. On a board whose GPS shares a pad with
+  // the log line, switching it off darkens the log, and this line is the reason and
+  // the planned wait for that gap.
+  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
+    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
+                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
+                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
+  }
+
   const int8_t want = a.gps_on ? 1 : 0;
   if (want != _gps_applied) {
     _gps_applied = want;
@@ -6455,11 +6513,6 @@ void MyMesh::gpsPowerLoop() {
       mesh_log_line(MLOG_ERROR, "[gps] state drift: want=%d hardware=%d\n", (int)want,
                     snap.active ? 1 : 0);
     }
-  }
-  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
-    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
-                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
-                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
   }
 }
 #endif
