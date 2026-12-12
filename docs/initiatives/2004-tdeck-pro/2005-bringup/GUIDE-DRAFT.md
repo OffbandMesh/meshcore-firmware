@@ -37,6 +37,7 @@ What has been checked, and how:
 | GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
 | GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
+| Battery level and size | Not yet checked on a radio. The fuel gauge's reading, the battery-size write and the percentage are tested in CI against a simulated gauge; a reading on a T-Deck Pro V1.1 is the next check. |
 
 ## Before you start
 
@@ -168,9 +169,23 @@ log on the side connector share a pin. Before the log stops, it prints
 sent on the side connector; the USB log still has them. With the GPS set to Off, the
 side-port log stays dark until the GPS is turned on again.
 
+### 7. Check the battery
+
+- **The percentage** on the home screen and in **Settings › Power › Now** comes from the
+  radio's fuel gauge, a chip that counts the charge going into and out of the battery. It
+  doesn't guess from the voltage, as most radios do. **Now** shows the voltage beside it.
+- **Battery size**, in **Settings › Power**, is the capacity of the battery fitted. The
+  gauge needs it to turn what it counts into a percentage. It starts at the stock battery,
+  1,400 mAh. If you fit a different battery, set its capacity here, from 500 to
+  10,000 mAh in steps of 100. The gauge takes the new size straight away, and the radio
+  keeps it across restarts.
+- **Use the stock cell** appears once you have set a size, and goes back to 1,400 mAh.
+- The Offband client shows the battery from the voltage the radio sends, as it does for
+  every radio, so its percentage can differ from the one on the radio's screen.
+
 ## Not yet supported
 
-The battery gauge and charging status, the motion sensor, the light sensor, the SD
+Charging status, the motion sensor, the light sensor, the SD
 card, 4G and audio are not used by this image. Each is planned as its own
 feature. Touch works only on units with the CST3530 touch chip; V1.1 also shipped with a
 CST328, which this image does not drive.
@@ -190,4 +205,7 @@ CST328, which this image does not drive.
   took 35 minutes to find a position. Set it to On, give it a view of the sky, and wait.
 - **The side-port log stops.** Check the GPS setting: the side-port log is dark whenever
   the GPS is off, and between Power save tries (step 6). The USB log carries on.
+- **The battery shows — · 0%.** The fuel gauge didn't answer. The diagnostic log has a
+  `[batt] gauge capacity` line at start-up, which then ends in `bus-error`; report it with
+  that log.
 - **You need the factory firmware back.** Restore the backup you took before flashing.
