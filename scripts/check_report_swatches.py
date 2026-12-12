@@ -27,14 +27,16 @@ def main() -> int:
     # visible (a border), or a pending row's swatch becomes an invisible gap
     # that shifts its label -- the phantom-indent bug in a different form.
     # `kaug` is the dashed-line key for a reference curve: no fill, a dashed top
-    # border in a theme token. `background:none` paints nothing, so only a real
-    # background or a border of any side counts as visible.
+    # border in a theme token. `background:none` paints nothing and neither does
+    # `border:none` or `border:0`, so only a real background or a border with a
+    # width, on any side, counts as visible.
     flat = s.replace(" ", "")
     for name in ("bandkey", "blank", "kaug"):
         if f".key.{name}{{" in flat:
             rule = flat.split(f".key.{name}{{", 1)[1].split("}", 1)[0]
             if (re.search(r"background:(?!none|transparent)", rule)
-                    or re.search(r"border(-top|-right|-bottom|-left)?:", rule)):
+                    or re.search(r"border(-top|-right|-bottom|-left)?:(?!none|0(?![.\d]))",
+                                 rule)):
                 defined.add(name)
 
     used: set[str] = set()

@@ -681,19 +681,6 @@ def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
             f"<th>What it needs</th></tr></thead><tbody>{''.join(out)}</tbody>")
 
 
-def historical_table() -> str:
-    txs = list(range(16, 23))
-    head = "".join(f"<th class='num'>{t}</th>" for t in txs)
-    rows = []
-    for name, c in HISTORICAL.items():
-        si, fem, _u = META[name]
-        tds = "".join(f"<td class='num'>{c[t]:+.2f}</td>" for t in txs)
-        rows.append(f"<tr><th scope='row'>{name}</th><td class='sub'>{si}</td>"
-                    f"<td class='sub'>{fem}</td>{tds}</tr>")
-    return (f"<thead><tr><th>Board</th><th>Silicon</th><th>FEM</th>{head}</tr></thead>"
-            f"<tbody>{''.join(rows)}</tbody>")
-
-
 def main() -> None:
     data = collect()
     rows_all = collect_all()
