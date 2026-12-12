@@ -107,6 +107,14 @@ inline int batteryPercent(uint16_t mv, uint16_t empty_mv, uint16_t full_mv) {
   return pct > 100UL ? 100 : (int)pct;   // monotonic, so unreachable; kept as a floor
 }
 
+// #2313: the percentage a screen shows. A board's fuel gauge, when it has one
+// and its reading is usable (0-100), knows the cell's capacity; anything else
+// (-1 "none", or a value out of range) falls back to the voltage curve.
+inline int displayBatteryPercent(int gauge_pct, uint16_t mv, uint16_t empty_mv, uint16_t full_mv) {
+  if (gauge_pct >= 0 && gauge_pct <= 100) return gauge_pct;
+  return batteryPercent(mv, empty_mv, full_mv);
+}
+
 // An exponential moving average of the reading, in millivolts. The accumulator holds
 // kWeight times the average, so the integer division cannot eat a slow drift the way
 // `avg += (mv - avg) / N` does once the difference falls under N.

@@ -729,7 +729,8 @@ bool UITask::gpsEnabled() const {
 uint8_t UITask::battPercent() const {
   const uint16_t full = (_prefs && _prefs->batt_full_mv) ? _prefs->batt_full_mv : uint16_t(BATT_MAX_MILLIVOLTS);
   const uint16_t mv = _batt.seeded() ? _batt.value() : getBattMilliVolts();
-  return uint8_t(offband::batteryPercent(mv, BATT_MIN_MILLIVOLTS, full));
+  // #2313: a board's gauge, which knows the cell's capacity, before the curve.
+  return uint8_t(offband::displayBatteryPercent(board.getBattPercent(), mv, BATT_MIN_MILLIVOLTS, full));
 }
 
 // Epic L (#1610): the zone the GUI shows the time in, set here or from the

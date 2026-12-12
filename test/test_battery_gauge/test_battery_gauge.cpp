@@ -715,6 +715,25 @@ TEST(FullPoint, ResetForgetsAPendingWindow) {
   EXPECT_EQ(0, run(l, t, 10, 4148, false));
 }
 
+// #2313: a board's fuel gauge before the curve, and only when it is a percentage.
+// Broken the other way, a gauge-less board would show -1 cast to 255 %, or a
+// T-Deck Pro would show the curve's guess beside a gauge that knows the cell.
+TEST(DisplayBatteryPercent, GaugeWinsWhenItHasAReading) {
+  EXPECT_EQ(48, offband::displayBatteryPercent(48, 4119, 3000, 4200));
+  EXPECT_EQ(0, offband::displayBatteryPercent(0, 4119, 3000, 4200));
+  EXPECT_EQ(100, offband::displayBatteryPercent(100, 3500, 3000, 4200));
+}
+
+TEST(DisplayBatteryPercent, NoGaugeIsTheCurve) {
+  for (uint16_t mv : {uint16_t(2900), uint16_t(3600), uint16_t(4119), uint16_t(4300)})
+    EXPECT_EQ(offband::batteryPercent(mv, 3000, 4200), offband::displayBatteryPercent(-1, mv, 3000, 4200)) << mv;
+}
+
+TEST(DisplayBatteryPercent, OutOfRangeGaugeIsTheCurve) {
+  EXPECT_EQ(offband::batteryPercent(4119, 3000, 4200), offband::displayBatteryPercent(101, 4119, 3000, 4200));
+  EXPECT_EQ(offband::batteryPercent(4119, 3000, 4200), offband::displayBatteryPercent(-2, 4119, 3000, 4200));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

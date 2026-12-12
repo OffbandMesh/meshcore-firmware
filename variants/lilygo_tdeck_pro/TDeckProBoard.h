@@ -56,9 +56,28 @@ public:
   uint16_t getStockBatteryCapacity() const override { return BATT_STOCK_CAPACITY_MAH; }
   bool setBatteryCapacity(uint16_t mah) override;
 
+  // #2313: the battery from the gauge, external power from the charger. Each
+  // is read at most every kBattReadMs and kept between, since the screens
+  // ask every frame. A failed or implausible gauge read is 0 mV and -1 %,
+  // "no reading"; a failed charger read keeps the last answer ("not external"
+  // until the first good one).
+  static constexpr uint32_t kBattReadMs = 5000;
+  uint16_t getBattMilliVolts() override;
+  int getBattPercent() override;
+  bool isExternalPowered() override;
+
 private:
   // On the board Wire (SDA 13, SCL 14), shared with touch and the keyboard,
   // and only ever used from the loop task (plan row 3).
   offband::power::Bq27220WireBus _gauge_bus;
   offband::power::Bq27220 _gauge;
+
+  offband::power::GaugeReading _batt = {};
+  bool _batt_have = false;
+  uint32_t _batt_at = 0;
+  bool _ext = false;
+  bool _ext_have = false;
+  uint32_t _ext_at = 0;
+
+  void refreshGauge();
 };
