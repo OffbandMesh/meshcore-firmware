@@ -27,7 +27,7 @@ enum NodeRowId : uint8_t { nName, nKey, nGps, nPos, nGpsSecs };
 enum PrivacyRow : uint8_t { pLoc, pAcks, pBase, pLocTel, pEnv };
 enum ContactsRow : uint8_t { cAuto, cChat, cRpt, cRoom, cSens, cHops, cCount };
 enum ConnRow : uint8_t { bOn, bPin, bPhone };
-enum PowerRow : uint8_t { wNow, wFull, wLearn, wShut, wOff, wTouch };
+enum PowerRow : uint8_t { wNow, wFull, wLearn, wShut, wOff, wTouch, wCap, wCapStock };
 enum ActRow : uint8_t { aAdvert, aTime, aReboot, aPaths };
 enum DebugRow : uint8_t { gLog, gBoots, gReset };
 // The auto-add bits (MyMesh AUTO_ADD_*), in the rows' order.
@@ -901,6 +901,15 @@ void GuiShell::buildPowerPage(lv_obj_t* content) {
   if (d.full_pinned) {
     setRow(body, wLearn, "Learn again", "The next full charge sets it", nullptr, kVal, false, false, false);
   }
+  // #2312: only on a board whose fuel gauge takes the fitted cell's capacity.
+  if (d.cap_stock) {
+    mahText(d.cap_mah, v, sizeof v);
+    setRow(body, wCap, "Battery size", d.cap_set ? "Set here" : "The stock cell", v, kVal, false, false, false);
+    if (d.cap_set) {
+      mahText(d.cap_stock, v, sizeof v);
+      setRow(body, wCapStock, "Use the stock cell", v, nullptr, kVal, false, false, false);
+    }
+  }
   voltsText(d.shutdown_mv, v, sizeof v);
   setRow(body, wShut, "Shut down below", "Low-voltage protection", v, kRo, false, false, false);
   setSection(body, "Screen");
@@ -1093,6 +1102,12 @@ void GuiShell::setRowPressed(uint8_t id) {
       case wLearn:
         _model->learnFullAgain();
         _set_focus_row = wFull;   // its row goes
+        rebuild();
+        break;
+      case wCap: openSetSheet(SetSheet::Step, id); break;
+      case wCapStock:
+        _model->setBatteryCapacity(0);
+        _set_focus_row = wCap;   // its row goes
         rebuild();
         break;
       case wOff: openSetSheet(SetSheet::Pick, id); break;
@@ -1378,8 +1393,17 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
     }
     case SetSheet::Step: {   // TX power, Brightness (mockup 4), Full charge at
       const bool bright = _set_page == SetPage::Display;
-      const bool full = _set_page == SetPage::Power;
-      if (bright) {
+      const bool cap = _set_page == SetPage::Power && _ss_row == wCap;
+      const bool full = _set_page == SetPage::Power && !cap;
+      if (cap) {
+        DeviceInfo d{};
+        _model->deviceInfo(&d);
+        _ss_spec = kCapStep;
+        int m = d.cap_mah;   // inside the range, to the nearest step
+        m = m < kCapStep.min ? kCapStep.min : m > kCapStep.max ? kCapStep.max : m;
+        _ss_val = kCapStep.min + (m - kCapStep.min + kCapStep.step / 2) / kCapStep.step * kCapStep.step;
+        title("Battery size", "The fitted cell's capacity, for the fuel gauge");
+      } else if (bright) {
         _ss_spec = StepSpec{10, 100, 10};
         _ss_val = _model->guiPrefs().brightness;
         title("Brightness", nullptr);
@@ -1411,7 +1435,12 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
       lv_obj_t* plus = button(st, 1, "+", _t.ink, _t.line, false);
       lv_obj_set_flex_grow(plus, 0);
       lv_obj_set_width(plus, 40);
-      if (bright) textf(v, sizeof v, "10 – 100%%");
+      if (cap) {
+        char lo[16], hi[16];
+        mahText(uint32_t(kCapStep.min), lo, sizeof lo);
+        mahText(uint32_t(kCapStep.max), hi, sizeof hi);
+        textf(v, sizeof v, "%s – %s", lo, hi);
+      } else if (bright) textf(v, sizeof v, "10 – 100%%");
       else if (full) textf(v, sizeof v, "3.90 – 4.25 V");
       else textf(v, sizeof v, "0 – %d dBm · this board's maximum", int(_model->txMax()));
       _ss_limit = label(sheet, FontRole::Meta, _t.dim, v);
@@ -1671,12 +1700,15 @@ void GuiShell::setSheetStep(int dir) {
 
 void GuiShell::stepText(int v, char* out, size_t n) {
   if (_set_page == SetPage::Display) pctText(v, out, n);
+  else if (_set_page == SetPage::Power && _ss_row == wCap) mahText(uint32_t(v), out, n);
   else if (_set_page == SetPage::Power) voltsText(uint32_t(v), out, n);
   else dbmText(v, out, n);
 }
 
 void GuiShell::stepApply(int v) {
-  if (_set_page == SetPage::Power) {
+  if (_set_page == SetPage::Power && _ss_row == wCap) {
+    _model->setBatteryCapacity(uint16_t(v));   // the stepper keeps it inside the range
+  } else if (_set_page == SetPage::Power) {
     _model->setFullMv(uint16_t(v));   // the stepper keeps it inside the band
   } else if (_set_page == SetPage::Display) {
     _model->guiPrefs().brightness = uint8_t(v);

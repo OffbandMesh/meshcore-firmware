@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include <helpers/GpsPowerMode.h>
+#include "../power/BatteryCapacity.h"
 
 namespace offband {
 namespace gui {
@@ -179,6 +180,11 @@ void buildText(const char* sha, const char* ymd, char* out, size_t n);
 const char* resetName(uint32_t code);
 // Power › Full charge at, mV: the full-point learner's band (BatteryGauge.h).
 constexpr StepSpec kFullStep{3900, 4250, 10};
+// Power › Battery size, mAh (#2312): the setting's range (BatteryCapacity.h).
+constexpr StepSpec kCapStep{offband::power::kBattCapMinMah, offband::power::kBattCapMaxMah,
+                            offband::power::kBattCapStepMah};
+// "1,400 mAh".
+void mahText(uint32_t mah, char* out, size_t n);
 
 // ------------------------------------------------------------- radio
 

@@ -25,6 +25,7 @@
 #include <helpers/gui/hw/LvglPort.h>
 #include <helpers/gui/hw/TDeckInput.h>
 #include <helpers/gui/hw/Tca8418Keyboard.h>
+#include <helpers/power/BatteryCapacity.h>   // #2312
 #include <helpers/ui/OffbandSplash.h>   // offbandShortVersion
 #include <helpers/ui/ScreenOff.h>
 
@@ -1478,6 +1479,12 @@ void UITask::deviceInfo(DeviceInfo* d) {
   d->batt_pct = battPercent();
   d->full_mv = (_prefs && _prefs->batt_full_mv) ? _prefs->batt_full_mv : uint16_t(BATT_MAX_MILLIVOLTS);
   d->full_pinned = _prefs && _prefs->batt_full_user;
+  d->cap_stock = board.getStockBatteryCapacity();
+  if (d->cap_stock) {
+    const uint16_t pref = _prefs ? _prefs->batt_capacity_mah : 0;
+    d->cap_mah = offband::power::batteryCapacityTarget(pref, d->cap_stock);
+    d->cap_set = offband::power::batteryCapacityValid(pref);
+  }
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
   d->shutdown_mv = AUTO_SHUTDOWN_MILLIVOLTS;
 #endif
@@ -1538,6 +1545,19 @@ void UITask::learnFullAgain() {
   _prefs->batt_full_user = 0;
   _full_learner.reset();   // watch again from the next charge
   _prefs_dirty = true;
+}
+
+// #2312: saved now, then given to the gauge, which writes only on a change.
+// Saved first so that the gauge and the setting never disagree after a
+// restart: the next boot applies the saved value again.
+bool UITask::setBatteryCapacity(uint16_t mah) {
+  const uint16_t stock = board.getStockBatteryCapacity();
+  if (!_prefs || !stock) return false;
+  if (mah != 0 && !offband::power::batteryCapacityValid(mah)) return false;
+  _prefs->batt_capacity_mah = mah;
+  _prefs_dirty = true;
+  savePrefsNow();
+  return board.setBatteryCapacity(offband::power::batteryCapacityTarget(mah, stock));
 }
 
 // The caplog switch the app and the CLI use; it writes the prefs itself.

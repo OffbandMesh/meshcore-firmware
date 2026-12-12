@@ -203,6 +203,12 @@ void voltsText(uint32_t mv, char* out, size_t n) {
   textf(out, n, "%lu.%02lu V", (unsigned long)(c / 100), (unsigned long)(c % 100));
 }
 
+void mahText(uint32_t mah, char* out, size_t n) {
+  char x[16];
+  thousands(mah, x, sizeof x);
+  textf(out, n, "%s mAh", x);
+}
+
 void batteryNowText(uint32_t mv, int pct, char* out, size_t n) {
   char v[16];
   voltsText(mv, v, sizeof v);

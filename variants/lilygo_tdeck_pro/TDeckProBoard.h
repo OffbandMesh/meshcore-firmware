@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Arduino.h>
+#include <Wire.h>
 #include "helpers/ESP32Board.h"
 #include <helpers/RefCountedDigitalPin.h>
+#include "helpers/power/Bq27220Wire.h"
 
 // #2359: the MIA-M10Q's power, as the GPS provider's power object.
 //
@@ -30,10 +32,18 @@ public:
   bool isOn() const override { return _powered; }
 };
 
+// The cell LilyGo fits, in mAh: the value its factory firmware gives the
+// gauge (examples/factory2/factory.ino:35, branch HD-V2-250915).
+#ifndef BATT_STOCK_CAPACITY_MAH
+  #define BATT_STOCK_CAPACITY_MAH 1400
+#endif
+
 // LilyGo T-Deck Pro V1.1 (e-paper). Pins from LilyGo's V1.1 schematic and
 // examples/factory2/utilities.h, branch HD-V2-250915 (#2015).
 class TDeckProBoard : public ESP32Board {
 public:
+  TDeckProBoard() : _gauge_bus(Wire), _gauge(_gauge_bus) {}
+
   TDeckProGpsPower gps_power;
 
   void begin();
@@ -41,4 +51,14 @@ public:
   const char* getManufacturerName() const override {
     return "LilyGo T-Deck Pro";
   }
+
+  // #2312: the BQ27220 takes the fitted cell's capacity from the setting.
+  uint16_t getStockBatteryCapacity() const override { return BATT_STOCK_CAPACITY_MAH; }
+  bool setBatteryCapacity(uint16_t mah) override;
+
+private:
+  // On the board Wire (SDA 13, SCL 14), shared with touch and the keyboard,
+  // and only ever used from the loop task (plan row 3).
+  offband::power::Bq27220WireBus _gauge_bus;
+  offband::power::Bq27220 _gauge;
 };

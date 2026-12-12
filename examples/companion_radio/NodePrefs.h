@@ -214,6 +214,10 @@ public:
   // marks the second case, which auto-learn then leaves alone.
   uint16_t batt_full_mv = 0;
   uint8_t batt_full_user = 0;
+  // #2312: the fitted cell's capacity in mAh, for a board whose fuel gauge needs it
+  // (MainBoard::getStockBatteryCapacity() non-zero). 0 = the board's stock cell, so a
+  // device saved before this existed, with no `bcap` key, takes the stock cell.
+  uint16_t batt_capacity_mah = 0;
   // #1420: the tune chosen for each sound event, as a tune-table id.
   //
   // 0xFF is "nothing chosen yet", deliberately NOT 0 -- 0 is the id of Silent, which is
@@ -260,6 +264,7 @@ private:
       def("scroff", _parent->ui_screen_secs);     // #1245
       def("bfull", _parent->batt_full_mv);        // #1254
       def("bfuser", _parent->batt_full_user);     // #1254
+      def("bcap", _parent->batt_capacity_mah);    // #2312
       // #1420: per-event tune ids. 0xFF means unset; see the members for why these are
       // six keys and not one blob.
       def("t_dm", _parent->ui_tone_dm);

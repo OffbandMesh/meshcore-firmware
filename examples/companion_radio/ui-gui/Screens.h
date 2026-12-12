@@ -88,6 +88,9 @@ struct DeviceInfo {
   int batt_pct;
   uint16_t full_mv;                      // in effect: learned, pinned, or the board's
   bool full_pinned;
+  uint16_t cap_stock;                    // #2312: the stock cell, mAh; 0: the board takes no capacity
+  uint16_t cap_mah;                      // the capacity in effect: set here, or the stock cell's
+  bool cap_set;                          // set here, not the stock cell
   uint16_t shutdown_mv;                  // 0: none in this build
   uint8_t log_index;                     // logName()
   uint8_t boot_attempt, boot_limit;      // SafeBoot; limit 0: none here
@@ -191,6 +194,9 @@ public:
   virtual bool setBlePin(uint32_t pin) = 0;      // 0: a new one each boot; used from the next pairing
   virtual bool setFullMv(uint16_t mv) = 0;       // pins it; false outside the learner's band
   virtual void learnFullAgain() = 0;             // drops it; the next full charge teaches it
+  // #2312: the fitted cell's capacity, mAh, saved and given to the gauge now; 0 goes
+  // back to the stock cell. False if it isn't in range or the gauge didn't take it.
+  virtual bool setBatteryCapacity(uint16_t mah) { (void)mah; return false; }
   virtual bool setLogLevel(int index) = 0;       // logName(); false if not saved
   // Actions (G5): each false if it didn't happen.
   virtual bool advertNow() = 0;                  // zero-hop

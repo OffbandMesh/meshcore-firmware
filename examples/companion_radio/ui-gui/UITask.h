@@ -103,6 +103,7 @@ public:
   bool setBlePin(uint32_t pin) override;
   bool setFullMv(uint16_t mv) override;
   void learnFullAgain() override;
+  bool setBatteryCapacity(uint16_t mah) override;
   bool setLogLevel(int index) override;
   bool advertNow() override;
   bool syncTimeFromGps() override;

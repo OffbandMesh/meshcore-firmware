@@ -1,5 +1,17 @@
 #include <Arduino.h>
 #include "TDeckProBoard.h"
+#include "MeshLog.h"
+
+// #2312: written only when the gauge's Design Capacity differs, since a write
+// throws away what the gauge has learned about the cell. The result is logged
+// by name either way, so a boot shows what the gauge was given.
+bool TDeckProBoard::setBatteryCapacity(uint16_t mah) {
+  const uint32_t t0 = millis();
+  const offband::power::GaugeCapResult r = _gauge.setCapacity(mah);
+  mesh_log_line(MLOG_BOOT, "[batt] gauge capacity %u mAh: %s (%lu ms)\n", unsigned(mah),
+                offband::power::gaugeCapResultName(r), (unsigned long)(millis() - t0));
+  return r == offband::power::GaugeCapResult::Written || r == offband::power::GaugeCapResult::Unchanged;
+}
 
 #include <MeshLog.h>
 #include <helpers/BootBeacon.h>
