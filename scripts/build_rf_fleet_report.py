@@ -756,6 +756,11 @@ def main() -> None:
     if over != [("Heltec T096", -9)]:
         raise SystemExit("the -9/-8 panel says only Heltec T096 exceeds one step, and "
                          f"only at -9; the files say {over}")
+    # Drive 20, run 1 of each (the run the chart draws), for the sentence on the
+    # two boards with no front-end module. Computed: the typed-in +27.30 for
+    # V4.3 was its run 2, half a dB under the line on the chart.
+    c6_20, c32_20, v43_20 = (data[n]["r1"][20] for n in
+                             ("Heltec RCC6", "Heltec RC32", "Heltec V4.3"))
     panel_rows = "\n".join(
         f'    <tr><th scope="row">{n}</th><td class="num">{d9:.2f}</td>'
         f'<td class="num">{d8:.2f}</td></tr>' for n, (d9, d8) in panel.items())
@@ -1015,8 +1020,8 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   ruling (<a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1347">#1347</a>).</p>
   <p><strong>Heltec RCC6 and RC32 joined the canonical set on 2026-09-01 and 2026-09-02 and are
   not part of that comparison.</strong> Neither carries <strong>any front-end module</strong>, so
-  their curves sit roughly 9&nbsp;dB below the pair &mdash; +18.30 and +18.30 against V4.3's
-  +27.30 at drive 20. Reading that gap as the KCT8103L's contribution is the obvious
+  their curves sit roughly 9&nbsp;dB below the pair &mdash; {fmt_db(c6_20)} and {fmt_db(c32_20)} against V4.3's
+  {fmt_db(v43_20)} at drive 20. Reading that gap as the KCT8103L's contribution is the obvious
   interpretation, but it is a <em>between-board</em> difference, not a measurement of FEM gain;
   that would need one board measured with its FEM on and off.</p>
   <p><strong>Both FEM-less boards do the same third thing at drive 4</strong>, and they do it to
