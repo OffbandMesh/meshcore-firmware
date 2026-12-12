@@ -22,6 +22,10 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
         with INT 15 and the key backlight, drains it in the panel's BUSY wait, and never
         lets a Backspace repeat become Back; the driver never starts a bus; and the
         native suite runs the key-map tests
+    the battery (#2144, A4 #2314): the board's voltage, percentage and external-power
+        calls are its own, the BQ27220 is built on the board's Wire, nothing in the
+        variant or the gauge's bus starts or opens a second I2C bus, boot applies the
+        capacity setting, and the native suite runs the gauge and charger tests
 
 Source assertions: the bench unit (C5, #2037) is what shows the panel and radio work.
 
@@ -39,6 +43,12 @@ VARIANT = ROOT / "variants" / "lilygo_tdeck_pro"
 INI = VARIANT / "platformio.ini"
 TARGET = VARIANT / "target.cpp"
 BOARD = VARIANT / "TDeckProBoard.cpp"
+BOARD_H = VARIANT / "TDeckProBoard.h"
+GAUGE_WIRE = ROOT / "src" / "helpers" / "power" / "Bq27220Wire.h"
+MAIN = ROOT / "examples" / "companion_radio" / "main.cpp"
+# The battery's host tests (#2312, #2313): the gauge driver, the charger byte and
+# read interval, and the percentage a screen shows.
+BATTERY_TESTS = ("test_bq27220", "test_battery_chips", "test_battery_gauge")
 DISPLAY = ROOT / "src" / "helpers" / "ui" / "GxEPDDisplay.cpp"
 EINK_PANEL = ROOT / "src" / "helpers" / "gui" / "hw" / "EinkPanel.cpp"
 UITASK = ROOT / "examples" / "companion_radio" / "ui-gui" / "UITask.cpp"
@@ -271,6 +281,15 @@ def native_ignored(root_ini):
     return {n.strip() for n in re.split(r"[,\s]+", t.group(1)) if n.strip()} if t else set()
 
 
+def native_filter(root_ini):
+    """The tests [env:native]'s test_filter names, or an empty set when it runs them all."""
+    m = re.search(r"^\[env:native\]\s*\n(.*?)(?=^\[)", root_ini, re.M | re.S)
+    if not m:
+        return set()
+    t = re.search(r"^test_filter\s*=\s*(.*?)(?=^\S)", strip_comments(m.group(1), ";") + "\nend", re.M | re.S)
+    return {n.strip() for n in re.split(r"[,\s]+", t.group(1)) if n.strip()} if t else set()
+
+
 def keyboard_failures(gui_env, uitask, kb_driver, root_ini):
     """The GUI env's keyboard (#2149-#2152): the TCA8418 driver on the board's Wire.
 
@@ -315,13 +334,76 @@ def keyboard_failures(gui_env, uitask, kb_driver, root_ini):
     return out
 
 
+def _cpp_code(text):
+    """C++ with both comment forms removed, so prose naming a pattern doesn't read as code."""
+    return strip_comments(re.sub(r"/\*.*?\*/", " ", text, flags=re.S), "//")
+
+
+def _body(code, qualified):
+    """The body of `qualified()`'s definition, up to its closing brace at column 0, or None."""
+    m = re.search(r"%s\s*\(\s*\)\s*\{(.*?)^\}" % re.escape(qualified), code, re.S | re.M)
+    return m.group(1) if m else None
+
+
+def battery_failures(board_h, board, gauge_wire, main, root_ini):
+    """The battery reading (#2144): the board's own calls, on the board's one I2C bus.
+
+    Without the overrides every reader falls back to ESP32Board's ADC read of a pin this
+    board doesn't wire, and the status bar, the app and telemetry show an empty cell. The
+    gauge, the charger, touch and the keyboard share SDA 13 / SCL 14; a second bus or a
+    second begin on those pins breaks every device on them.
+    """
+    out = []
+    h = _cpp_code(board_h)
+    cpp = _cpp_code(board)
+    # What each definition must read: the gauge's cached reading, or the charger's byte.
+    for sig, name, source, what in (
+            (r"uint16_t\s+getBattMilliVolts\s*\(\s*\)", "getBattMilliVolts", "refreshGauge", "the gauge"),
+            (r"int\s+getBattPercent\s*\(\s*\)", "getBattPercent", "refreshGauge", "the gauge"),
+            (r"bool\s+isExternalPowered\s*\(\s*\)", "isExternalPowered", "chargerPowerGood", "the charger")):
+        if not re.search(sig + r"\s*(?:override|final)(?:\s+(?:override|final))?\s*;", h):
+            out.append("TDeckProBoard.h must override %s(): without it the battery reads from a pin "
+                       "this board doesn't wire" % name)
+        body = _body(cpp, "TDeckProBoard::" + name)
+        if body is None:
+            out.append("TDeckProBoard.cpp must define TDeckProBoard::%s()" % name)
+        elif not re.search(r"\b%s\s*\(" % source, body):
+            out.append("TDeckProBoard::%s() must read %s (%s): anything else is a guess at the "
+                       "battery" % (name, what, source))
+    if not re.search(r"_gauge_bus\s*[({]\s*Wire\s*[)}]", h):
+        out.append("TDeckProBoard.h must build the fuel gauge on the board's Wire (_gauge_bus(Wire)): "
+                   "it shares SDA 13 / SCL 14 with the charger, touch and the keyboard")
+    for where, code in (("TDeckProBoard.h", h), ("TDeckProBoard.cpp", cpp), ("Bq27220Wire.h", _cpp_code(gauge_wire))):
+        if re.search(r"\bWire1\b|\bTwoWire\s*[({]|\bTwoWire\s+\w+\s*[({=;]", code):
+            out.append("%s opens a second I2C controller: the gauge and charger are on the board's Wire" % where)
+        if re.search(r"\b\w+\s*(?:\.|->)\s*begin\s*\(\s*(?:PIN_BOARD_SDA|13\b|\))", code):
+            out.append("%s starts an I2C bus: ESP32Board::begin() has, and a second begin on the same "
+                       "pins breaks every device on them" % where)
+    if not re.search(r"board\.setBatteryCapacity\s*\(", _cpp_code(main)):
+        out.append("main.cpp must apply the battery-capacity setting at boot (board.setBatteryCapacity): "
+                   "the gauge's percentage is only right for the cell it was told about (#2312)")
+    ignored = native_ignored(root_ini)
+    filt = native_filter(root_ini)
+    for t in BATTERY_TESTS:
+        if ignored is not None and t in ignored:
+            out.append("[env:native] ignores %s: CI would never run the battery tests" % t)
+        if filt and t not in filt:
+            out.append("[env:native]'s test_filter leaves out %s: CI would never run the battery tests" % t)
+        if not (ROOT / "test" / t).is_dir():
+            out.append("test/%s is missing" % t)
+    return out
+
+
 def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitask=None, driver=None,
-             kb_driver=None, root_ini=None):
+             kb_driver=None, root_ini=None, board_h=None, gauge_wire=None, main=None):
     out = target_failures(target) + board_failures(board)
     uitask = uitask if uitask is not None else UITASK.read_text()
     driver = driver if driver is not None else TOUCH_DRIVER.read_text()
     kb_driver = kb_driver if kb_driver is not None else KB_DRIVER.read_text()
     root_ini = root_ini if root_ini is not None else ROOT_INI.read_text()
+    out += battery_failures(board_h if board_h is not None else BOARD_H.read_text(), board,
+                            gauge_wire if gauge_wire is not None else GAUGE_WIRE.read_text(),
+                            main if main is not None else MAIN.read_text(), root_ini)
     out += init_replay_failures(uitask)
     display = display if display is not None else DISPLAY.read_text()
     panel = panel if panel is not None else EINK_PANEL.read_text()
@@ -672,6 +754,101 @@ def test_negative_the_key_map_tests_ignored_on_a_continuation_line_is_caught():
     root = ROOT_INI.read_text()
     _kb_fails_with("never run the key-map tests",
                    root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_ignore =\n  test_tdeck_pro_keys\n  test_kiss_modem,"))
+
+
+def _batt_fails_with(fragment, board=None, board_h=None, gauge_wire=None, main=None, root_ini=None):
+    r = _real()
+    got = failures(r[0], r[1], board if board is not None else r[2], r[3], root_ini=root_ini,
+                   board_h=board_h, gauge_wire=gauge_wire, main=main)
+    assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
+
+
+def test_negative_the_battery_override_dropped_is_caught():
+    _batt_fails_with("must override getBattMilliVolts()", board_h=_sub(
+        BOARD_H.read_text(), "  uint16_t getBattMilliVolts() override;\n", ""))
+
+
+def test_negative_the_external_power_definition_dropped_is_caught():
+    cpp = BOARD.read_text()
+    start = cpp.index("bool TDeckProBoard::isExternalPowered() {")
+    _batt_fails_with("must define TDeckProBoard::isExternalPowered()", board=cpp[:start])
+
+
+def test_negative_the_percent_override_dropped_is_caught():
+    _batt_fails_with("must override getBattPercent()", board_h=_sub(
+        BOARD_H.read_text(), "  int getBattPercent() override;\n", ""))
+
+
+def test_negative_the_gauge_on_a_second_wire_is_caught():
+    _batt_fails_with("on the board's Wire (_gauge_bus(Wire))", board_h=_sub(
+        BOARD_H.read_text(), "_gauge_bus(Wire)", "_gauge_bus(Wire1)"))
+
+
+def test_negative_the_charger_on_a_second_controller_is_caught():
+    _batt_fails_with("TDeckProBoard.cpp opens a second I2C controller", board=_sub(
+        BOARD.read_text(), "Wire.beginTransmission(kChargerAddr);", "Wire1.beginTransmission(kChargerAddr);"))
+
+
+def test_negative_a_new_twowire_in_the_board_is_caught():
+    _batt_fails_with("TDeckProBoard.h opens a second I2C controller", board_h=_sub(
+        BOARD_H.read_text(), "  offband::power::Bq27220 _gauge;\n",
+        "  offband::power::Bq27220 _gauge;\n  TwoWire _bus2 = TwoWire(1);\n"))
+
+
+def test_negative_the_gauge_bus_starting_the_bus_is_caught():
+    _batt_fails_with("Bq27220Wire.h starts an I2C bus", gauge_wire=_sub(
+        GAUGE_WIRE.read_text(), "    _wire.beginTransmission(_addr);", "    _wire.begin(13, 14);\n    _wire.beginTransmission(_addr);"))
+
+
+def test_negative_the_capacity_not_applied_at_boot_is_caught():
+    _batt_fails_with("apply the battery-capacity setting at boot", main=_sub(
+        MAIN.read_text(), "board.setBatteryCapacity(", "board.getStockBatteryCapacity() + ("))
+
+
+def test_negative_the_battery_tests_ignored_is_caught():
+    root = ROOT_INI.read_text()
+    _batt_fails_with("never run the battery tests",
+                     root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_ignore = test_kiss_modem, test_bq27220,"))
+
+
+def test_negative_the_override_hidden_in_a_block_comment_is_caught():
+    _batt_fails_with("must override getBattMilliVolts()", board_h=_sub(
+        BOARD_H.read_text(), "  uint16_t getBattMilliVolts() override;\n", "  /* uint16_t getBattMilliVolts() override; */\n"))
+
+
+def test_negative_a_constant_battery_reading_is_caught():
+    cpp = BOARD.read_text()
+    start = cpp.index("uint16_t TDeckProBoard::getBattMilliVolts() {")
+    end = cpp.index("\n}\n", start) + 3
+    _batt_fails_with("getBattMilliVolts() must read the gauge",
+                     board=cpp[:start] + "uint16_t TDeckProBoard::getBattMilliVolts() {\n  return 3700;\n}\n" + cpp[end:])
+
+
+def test_negative_external_power_not_from_the_charger_is_caught():
+    cpp = BOARD.read_text()
+    _batt_fails_with("isExternalPowered() must read the charger",
+                     board=_sub(cpp, "if (ok) _ext = chargerPowerGood(st);", "if (ok) _ext = true;"))
+
+
+def test_negative_a_brace_initialized_second_bus_started_is_caught():
+    cpp = BOARD.read_text() + "\nTwoWire s_bus2{1};\nvoid startBus2() {\n  s_bus2.begin(13, 14);\n}\n"
+    got = failures(*_real()[:2], cpp, _real()[3])
+    assert any("TDeckProBoard.cpp opens a second I2C controller" in f for f in got), got
+    assert any("TDeckProBoard.cpp starts an I2C bus" in f for f in got), got
+
+
+def test_negative_a_test_filter_leaving_out_the_battery_tests_is_caught():
+    root = ROOT_INI.read_text()
+    _batt_fails_with("test_filter leaves out test_bq27220",
+                     root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_filter = test_tdeck_pro_keys\ntest_ignore = test_kiss_modem,"))
+
+
+def test_prose_and_brace_init_are_not_flagged():
+    h = _sub(BOARD_H.read_text(), "_gauge_bus(Wire)", "_gauge_bus{Wire}")
+    h = _sub(h, "  offband::power::Bq27220 _gauge;\n",
+             "  offband::power::Bq27220 _gauge;\n  /* never Wire1, never Wire.begin(13, 14) */\n  // nor TwoWire(1)\n")
+    got = battery_failures(h, BOARD.read_text(), GAUGE_WIRE.read_text(), MAIN.read_text(), ROOT_INI.read_text())
+    assert not got, got
 
 
 def test_negative_a_renamed_section_is_not_a_silent_pass():
