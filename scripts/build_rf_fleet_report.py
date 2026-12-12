@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate the fleet TX-power comparison page from the measurement JSONL.
 
-The board comparison is the deliverable. Photon-1W is held out of the comparison
-(owner ruling 2026-08-31, until its open issues are resolved; #1021 is the open
-one) and has a section of its own, plus its row in the full matrix. Every
+The board comparison is the deliverable. Photon-1W is in it by owner ruling of
+2026-12-11 ("Change Photon-1W to Canonical, held out should no longer be
+true."), which ended the ruling of 2026-08-31 that kept it out. It also keeps a
+section of its own, because it has two canonical sweeps and an August reference
+to set beside each other. Every
 figure a board contributed is read from docs/measurements/ at build time where
 a machine-readable run exists. The older boards predate the runner and their
 figures are transcribed from docs/rf-tx-power-results.md -- those are marked
@@ -21,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MEAS = ROOT / "docs" / "measurements"
 OUT = ROOT / "docs" / "rf-fleet-report.html"
 
-# Categorical slots 1-5 of the validated default palette, in fixed order.
+# Categorical slots 1-6 of the validated default palette, in fixed order.
 # validate_palette.js: light ALL PASS (contrast WARN -> relief shipped as direct
 # labels + table view); dark ALL PASS. Never cycle, never re-order per chart.
 # Only boards measured on the CANONICAL method appear in the comparison:
@@ -37,43 +39,23 @@ OUT = ROOT / "docs" / "rf-fleet-report.html"
 # whose dark steps sat outside the dark lightness band; they were replaced by
 # the palette's own slots when the fifth board arrived, so the set validates
 # whole.
+# The MeshSmith Photon-1W is the sixth series, slot 6 (green) of the same
+# palette. It was measured on the canonical method on 2026-12-07 and 2026-12-11
+# and kept out of the comparison under the owner's ruling of 2026-08-31; the
+# owner's ruling of 2026-12-11 put it in. The six-colour set was validated on
+# the adjacent pairlist on 2026-12-10 and again on 2026-12-11: light passes with
+# contrast warnings on three slots (relief = direct labels + the matrix), dark
+# passes outright.
+PHOTON = "MeshSmith Photon-1W"
+
 SERIES = [
     ("Heltec V4.3",      "#2a78d6", "#3987e5"),
     ("Heltec T096",      "#eb6834", "#d95926"),
     ("Heltec RCC6",      "#1baf7a", "#199e70"),
     ("Heltec RC32",      "#eda100", "#c98500"),
     ("Heltec V4-R8 SAW", "#e87ba4", "#d55181"),
+    (PHOTON,             "#008a17", "#0aac23"),
 ]
-
-# Measured on the canonical method but HELD OUT of the comparison. Owner ruling
-# 2026-08-31: the Photon-1W stays out of the tested table until its open issues
-# are resolved (#1021 is the open one). It keeps its matrix row, updated to the
-# canonical run, and gets a section of its own. It never enters SERIES, so it is
-# never drawn on the comparison chart and never counted as compared.
-# Colour: slot 6 (green) of the same palette, so the board keeps one hue if it
-# joins the comparison later. Checked with the five above as a six-colour set on
-# 2026-12-10: light passes with the same three contrast warnings, dark passes
-# outright.
-HELD = [
-    ("MeshSmith Photon-1W", "#008a17", "#0aac23"),
-]
-
-HELD_FILES = {
-    "MeshSmith Photon-1W": "photon-1w-canonical-20261211.jsonl",
-}
-
-# An earlier canonical sweep of the same held-out board. The newest sweep is the
-# board's matrix row and the subject of its section; the earlier one is read by
-# the same mechanical check and set beside it there, level by level, so a repeat
-# sweep adds to the record instead of replacing it.
-HELD_PRIOR = {
-    "MeshSmith Photon-1W": "photon-1w-canonical-20261207.jsonl",
-}
-
-HELD_WHY = {
-    "MeshSmith Photon-1W": ("held out of the comparison until its open issues are "
-                            "resolved (owner ruling 2026-08-31; #1021 is open)"),
-}
 
 CANON_FILES = {
     "Heltec V4.3":      "heltec-v43-beta6-canonical-20260831.jsonl",
@@ -81,7 +63,20 @@ CANON_FILES = {
     "Heltec RCC6":      "heltec-rcc6-beta6-canonical-20260901.jsonl",
     "Heltec RC32":      "heltec-rc32-beta6-canonical-20260902.jsonl",
     "Heltec V4-R8 SAW": "hv4-r8-saw-1-e8490b1-canonical-20261009.jsonl",
+    PHOTON:             "photon-1w-canonical-20261211.jsonl",
 }
+
+# An earlier canonical sweep of a compared board. The newest sweep is the
+# board's row and its line on the chart; the earlier one is read by the same
+# mechanical check and set beside it in the board's own section, level by level,
+# so a repeat sweep adds to the record instead of replacing it.
+PRIOR_FILES = {
+    PHOTON: "photon-1w-canonical-20261207.jsonl",
+}
+
+# Series that are also drawn as rings somewhere on the page (a second run set
+# against the first), and so need a ring swatch for that legend.
+RINGED = [PHOTON]
 
 # A canonical run that carries a recorded deviation says so in its own Method
 # cell and in the status table. The row is not silently promoted or demoted:
@@ -186,16 +181,6 @@ def collect() -> dict[str, dict]:
     return {name: _collect_one(name, CANON_FILES[name]) for name, _l, _d in SERIES}
 
 
-def collect_held() -> dict[str, dict]:
-    """The held-out boards, through the same mechanical check as collect().
-
-    Held out of the comparison is a ruling about the chart, not a lower bar: a
-    board only counts as measured the same way if its run is the full canonical
-    set, so it is read by the same code that refuses anything else.
-    """
-    return {name: _collect_one(name, HELD_FILES[name]) for name, _l, _d in HELD}
-
-
 def _collect_one(name: str, filename: str) -> dict:
     runs: dict[int, dict[int, float]] = {}
     fw = "firmware unrecorded"
@@ -257,11 +242,6 @@ def collect_all() -> list[dict]:
             method += "; " + CANON_NOTES[name].split(" (")[0]
         rows.append({"name": name, "curve": d["r1"], "r2": d["r2"],
                      "status": "canonical", "method": method})
-    held = collect_held()
-    for name, _l, _d in HELD:
-        d = held[name]
-        rows.append({"name": name, "curve": d["r1"], "r2": d["r2"], "status": "held",
-                     "method": f"-9..22, 2 runs, {d['fw']}; held out of the comparison"})
     for name, (fn, run, method) in NON_CANON.items():
         rows.append({"name": name, "curve": read_curve(fn, run), "r2": None,
                      "status": "old", "method": method})
@@ -271,8 +251,10 @@ def collect_all() -> list[dict]:
     return rows
 
 
-W, H = 860, 430
-L, R, T, B = 62, 108, 26, 52
+# The right margin holds the direct labels. It is sized for the longest board
+# name ("MeshSmith Photon-1W"); the plot itself keeps its 690 px width.
+W, H = 904, 430
+L, R, T, B = 62, 152, 26, 52
 Y0, Y1 = 6.0, 32.0
 PW, PH = W - L - R, H - T - B
 
@@ -390,16 +372,16 @@ def day_label(ts: str) -> str:
 
 
 def photon_section(d: dict, slot: int) -> tuple[str, dict]:
-    """The held-out Photon-1W: its newest canonical sweep against its earlier
-    canonical sweep and its own August sweeps.
+    """The Photon-1W's own section: its newest canonical sweep (the one on the
+    comparison chart) against its earlier canonical sweep and its August sweeps.
 
     Every figure and every claim in this section is computed here from the
     measurement files. Where a sentence states something a sweep must have got
     right (no lost capture, no reset, no method deviation), the build stops
     instead of printing it if the file says otherwise.
     """
-    name = "MeshSmith Photon-1W"
-    fn, pfn = HELD_FILES[name], HELD_PRIOR[name]
+    name = PHOTON
+    fn, pfn = CANON_FILES[name], PRIOR_FILES[name]
     r1, r2 = d["r1"], d["r2"]
     levels = list(range(CANON_LO, CANON_HI + 1))
     n_reads = 2 * len(levels)
@@ -554,16 +536,17 @@ def photon_section(d: dict, slot: int) -> tuple[str, dict]:
             f"The two run-start noise-floor reads are {fmt_db(starts[1]['floor_dbm'])} and "
             f"{fmt_db(starts[2]['floor_dbm'])}&nbsp;dBm.")
     html = f"""<section id="photon-1w">
-  <h2>MeshSmith Photon-1W &mdash; measured the same way, held out of the comparison</h2>
+  <h2>MeshSmith Photon-1W &mdash; two canonical sweeps and the August reference</h2>
   <p>Measured {day} on Offband <code>{hdr["firmware"]}</code> as the board sat, not flashed:
   tx &minus;9 to 22, {hdr["runs"]} runs, {cycles} captures per level, {hdr["settle_s"]}&nbsp;s
   settle, no method deviation on record and no device reset during the sweep. All {n_reads}
   level reads kept every capture. This is the board's second sweep on the canonical method; the
   first, on {pday} {fw_txt}, is set beside it below.</p>
-  <p>It is <strong>not on the chart above</strong>: the owner's ruling of 2026-08-31 keeps it out
-  of the tested comparison until its open issues are resolved, and
-  <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is still open.
-  Its row in the full matrix carries this sweep, the most recent.</p>
+  <p>It is <strong>on the comparison chart above</strong>, drawn from run 1 of this sweep, by the
+  owner's ruling of 2026-12-11. From 2026-08-31 until that ruling it was kept out of the tested
+  comparison. <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a>,
+  the issue about its power dial, is still open. Its row in the full matrix carries this sweep,
+  the most recent.</p>
   <figure>
     {chart}
     <div class="legend">
@@ -621,7 +604,6 @@ def photon_section(d: dict, slot: int) -> tuple[str, dict]:
 
 
 PILL = {"canonical": ("ok", "canonical"),
-        "held":      ("wait", "held out"),
         "old":       ("wait", "old method")}
 
 
@@ -635,7 +617,7 @@ def matrix(rows_in: list[dict]) -> str:
     """
     txs = list(range(X0, X1 + 1))
     head = "".join(f"<th class='num'>{t}</th>" for t in txs)
-    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES + HELD, start=1)}
+    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES, start=1)}
     out = []
     for r in rows_in:
         name = r["name"]
@@ -670,14 +652,14 @@ def matrix(rows_in: list[dict]) -> str:
 def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
     """What each row still needs before it counts as canonical."""
     out = []
-    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES + HELD, start=1)}
+    key_of = {n: f"k{i}" for i, (n, _l, _d) in enumerate(SERIES, start=1)}
     detail = dict(PENDING)
     for r in rows_in:
         name = r["name"]
         si, fem, _u = META[name]
         cls, label = PILL[r["status"]]
         swatch = key_of.get(name, "blank")
-        if r["status"] in ("canonical", "held"):
+        if r["status"] == "canonical":
             d = data[name]
             why = (f"{d['agree']}/{d['n']} levels identical between runs, max "
                    f"{d['dev']:.2f} dB; span {d['span']:.2f} dB "
@@ -685,8 +667,6 @@ def status_table(rows_in: list[dict], data: dict[str, dict]) -> str:
             if name in CANON_NOTES:
                 why += (f". Deviation on record: {CANON_NOTES[name]} -- owner ruling "
                         "owed on whether the row stands")
-            if r["status"] == "held":
-                why += f". Nothing more owed on method; {HELD_WHY[name]}"
         else:
             why = detail.get(name, "needs a canonical -9..22 run")
         out.append(f"<tr><th scope='row'><i class='key {swatch}'></i>{name}</th>"
@@ -712,12 +692,11 @@ def historical_table() -> str:
 
 def main() -> None:
     data = collect()
-    held = collect_held()
     rows_all = collect_all()
-    # The held-out boards take the slots after the compared ones, so every board
-    # has one hue wherever it is drawn. Only SERIES reaches the comparison chart.
-    allser = SERIES + HELD
-    held_slot = len(SERIES) + 1
+    # Every board has one hue wherever it is drawn: its slot in SERIES.
+    slot_of = {n: i for i, (n, _l, _d) in enumerate(SERIES, start=1)}
+    ringed = [(slot_of[n], l, d) for n, l, d in SERIES if n in RINGED]
+    photon_slot = slot_of[PHOTON]
     # Two families of class, because SVG and HTML colour through different
     # properties:
     #   .s* / .s*f / .s*t  -> SVG marks     (stroke / fill)
@@ -728,10 +707,10 @@ def main() -> None:
     # while the chart itself looks correct.
     series_css_l = "".join(
         f".s{i}{{stroke:{l}}} .s{i}f{{fill:{l}}} .s{i}t{{fill:{l}}} .k{i}{{background:{l}}}\n"
-        for i, (_n, l, _d) in enumerate(allser, start=1))
+        for i, (_n, l, _d) in enumerate(SERIES, start=1))
     series_css_l += "".join(
         f".k{i}r{{background:transparent;border:2px solid {l}}}\n"
-        for i, (_n, l, _d) in enumerate(HELD, start=held_slot))
+        for i, l, _d in ringed)
 
     # Fully-qualified descendant selectors rather than CSS nesting: a bare
     # `.s1 {}` nested inside a `:root[...]` block relies on native nesting and
@@ -741,9 +720,9 @@ def main() -> None:
         return "".join(
             f"{scope} .s{i}{{stroke:{d}}} {scope} .s{i}f{{fill:{d}}} "
             f"{scope} .s{i}t{{fill:{d}}} {scope} .k{i}{{background:{d}}}\n"
-            for i, (_n, _l, d) in enumerate(allser, start=1)) + "".join(
+            for i, (_n, _l, d) in enumerate(SERIES, start=1)) + "".join(
             f"{scope} .k{i}r{{border-color:{d}}}\n"
-            for i, (_n, _l, d) in enumerate(HELD, start=held_slot))
+            for i, _l, d in ringed)
 
     series_css_media = dark_rules(':root:not([data-theme="light"])')
     series_css_stamp = dark_rules(':root[data-theme="dark"]')
@@ -752,7 +731,8 @@ def main() -> None:
         f"<span class='sub'>{META[n][1]}</span></span>"
         for i, (n, _l, _d) in enumerate(SERIES, start=1))
 
-    photon_html, photon_curves = photon_section(held["MeshSmith Photon-1W"], held_slot)
+    ph = data[PHOTON]
+    photon_html, photon_curves = photon_section(ph, photon_slot)
     geom = {"L": L, "T": T, "PW": PW, "PH": PH, "X0": X0, "X1": X1, "W": W}
     # One entry per chart on the page; the hover script wires each the same way.
     payload = json.dumps([
@@ -764,20 +744,48 @@ def main() -> None:
          "geom": geom},
         {"svg": "pchart", "hit": "phit", "cross": "pcross",
          "series": list(photon_curves),
-         "keys": [f"k{held_slot}", f"dot k{held_slot}r", "kaug"],
+         "keys": [f"k{photon_slot}", f"dot k{photon_slot}r", "kaug"],
          "curves": photon_curves,
          "geom": geom},
     ])
     done, waiting = len(SERIES), len(PENDING)
-    # Measured on the canonical method: the compared boards plus the held-out
-    # ones. `done` stays the number actually compared.
-    canon_n = done + len(HELD)
-    total = canon_n + waiting
+    total = done + waiting
     _r8 = data["Heltec V4-R8 SAW"]
     r8_dev9 = abs(_r8["r1"][-9] - _r8["r2"][-9])
     r8_dev8 = abs(_r8["r1"][-8] - _r8["r2"][-8])
 
-    status_html = status_table(rows_all, {**data, **held})
+    # The Photon-1W against the other compared boards, run 1 of each: the curves
+    # the chart draws. Each sentence built from these is checked here first, and
+    # the build stops instead of printing one the files do not support.
+    levels = list(range(CANON_LO, CANON_HI + 1))
+    others = [n for n, _l, _d in SERIES if n != PHOTON]
+    ph_r1, ph_r2 = ph["r1"], ph["r2"]
+    margin = {t: ph_r1[t] - max(data[n]["r1"][t] for n in others) for t in levels}
+    m_lo, m_hi = min(margin.values()), max(margin.values())
+    if m_lo <= 0:
+        raise SystemExit(f"{PHOTON}: not the highest run-1 curve at every level; the "
+                         "comparison paragraph says it is")
+    m_lo_tx = [t for t in levels if abs(margin[t] - m_lo) < 0.01]
+    m_hi_tx = [t for t in levels if abs(margin[t] - m_hi) < 0.01]
+    ph_top = max(ph_r1.values())
+    next_top = max(max(data[n]["r1"].values()) for n in others)
+    ph_flat_from = CANON_HI + 1
+    for t in reversed(levels):
+        if min(ph_r1[t], ph_r2[t]) < ph_top - 1.0 - 0.001:
+            break
+        ph_flat_from = t
+    if not ph_r1[5] < ph_r1[4] - 0.01:
+        raise SystemExit(f"{PHOTON}: run 1 does not fall back at drive 5; the drive-4 "
+                         "sentence says it does")
+    ph_dev9, ph_dev8 = abs(ph_r1[-9] - ph_r2[-9]), abs(ph_r1[-8] - ph_r2[-8])
+    if max(ph_dev9, ph_dev8) > 0.51:
+        raise SystemExit(f"{PHOTON}: run-to-run difference at -9 or -8 exceeds one step; "
+                         "the panel says only T096 does")
+    ph_dev_tx = [t for t in levels if abs(abs(ph_r1[t] - ph_r2[t]) - ph["dev"]) < 0.01]
+    ph_day = datetime.date.fromisoformat(
+        read_detail(CANON_FILES[PHOTON])["header"]["ts"][:10]).isoformat()
+
+    status_html = status_table(rows_all, data)
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -949,15 +957,14 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 
 <header>
   <div class="eyebrow">Offband &middot; RF bench &middot; conducted power &middot; 2026-12-11</div>
-  <h1>{canon_n} of {total} radios measured the same way</h1>
+  <h1>{done} of {total} radios measured the same way</h1>
   <p class="lede">A comparison is only a comparison when every board was measured at the same
-  levels by the same method. {canon_n} are. {done} of them are compared below; MeshSmith
-  Photon-1W is measured the same way but held out of the comparison, and has a section of its
-  own further down. The other {waiting} are listed with no numbers until they have been.</p>
+  levels by the same method. {done} are, and they are compared below. The other {waiting} are
+  listed with no numbers until they have been.</p>
 </header>
 
 <div class="stats">
-  <div class="stat"><span class="v">{canon_n}/{total}</span><span class="k">on canonical method</span></div>
+  <div class="stat"><span class="v">{done}/{total}</span><span class="k">on canonical method</span></div>
   <div class="stat"><span class="v">32</span><span class="k">levels, &minus;9 to 22</span></div>
   <div class="stat"><span class="v">2</span><span class="k">runs per board</span></div>
   <div class="stat"><span class="v">0.50</span><span class="k">dB instrument step</span></div>
@@ -970,9 +977,12 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   SF7 / BW&nbsp;62.5&nbsp;kHz / CR&nbsp;4:5 at 910.525&nbsp;MHz,
   repeater role; <code>offband-v1.5.0-beta6</code> for the four September boards,
   <code>offband-v1.5.0-beta7-6-ge8490b1</code> (<code>heltec_v4_r8_repeater_diag</code>) for the
-  V4-R8 SAW. Hover for values. Run 2 is in the matrix below: the September four agree at every
+  V4-R8 SAW, Offband <code>{ph["fw"]}</code> for the Photon-1W ({ph_day}). Hover for values.
+  Run 2 is in the matrix below: the September four agree at every
   level to within one 0.5&nbsp;dB step, except at drive &minus;9; the V4-R8 SAW run differs by up to
-  1.0&nbsp;dB at 11 levels, see its Method note.</figcaption>
+  1.0&nbsp;dB at 11 levels, see its Method note; the Photon-1W's two runs differ at
+  {ph["n"] - ph["agree"]} levels, by up to {ph["dev"]:.2f}&nbsp;dB (tx {tx_spans(ph_dev_tx)}),
+  see its section.</figcaption>
 </figure>
 
 <section>
@@ -983,7 +993,8 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   <strong>drives 4 to 12</strong>.</p>
   <p><strong>Heltec V4.3 overshoots at drive 4</strong> (+17.30) and falls back at drive 5
   (+14.80). <strong>T096 climbs straight through</strong> (+14.30, then +14.80). Both land on
-  the same +14.80. MeshSmith Photon-1W, measured earlier, also overshoots at drive 4.</p>
+  the same +14.80. MeshSmith Photon-1W also overshoots at drive 4 ({fmt_db(ph_r1[4])}) and
+  falls back at drive 5 ({fmt_db(ph_r1[5])}).</p>
   <p>All three run the identical RadioLib PA table, so <strong>the table alone does not explain
   it</strong> &mdash; something board-side gates whether that configuration overshoots. That
   makes T096 the control for the <code>optimize=false</code> experiment in
@@ -1014,15 +1025,23 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is about that
   region, and two FEM-less boards agreeing with each other and disagreeing with both KCT8103L
   boards is a sharper fact than one board doing something odd.</p>
+  <p><strong>MeshSmith Photon-1W joined the comparison on 2026-12-11</strong>, by the owner's
+  ruling of that day. It carries the E22 1&nbsp;W module and is the highest curve at every level,
+  by {m_lo:.2f}&nbsp;dB at the least (tx {tx_spans(m_lo_tx)}) and {m_hi:.2f}&nbsp;dB at the most
+  (tx {tx_spans(m_hi_tx)}). Its peak is {fmt_db(ph_top)}&nbsp;dBm against {fmt_db(next_top)} for
+  the next highest board. Both of its runs stay within 1.0&nbsp;dB of that peak from tx
+  {fmt_tx(ph_flat_from)} up, so its top {CANON_HI - ph_flat_from + 1} settings give close to one
+  power level. Its own section below sets this sweep beside its earlier one.</p>
   <div class="panel">
     <h3>Do not trust a single run at &minus;9 or &minus;8</h3>
-    <p>Run-to-run disagreement at the bottom two levels, measured on the five boards in the comparison:</p>
+    <p>Run-to-run disagreement at the bottom two levels, measured on the six boards in the comparison:</p>
     <table class="mini"><thead><tr><th>Board</th><th class="num">tx &minus;9</th><th class="num">tx &minus;8</th></tr></thead><tbody>
     <tr><th scope="row">Heltec T096</th><td class="num">1.00</td><td class="num">0.50</td></tr>
     <tr><th scope="row">Heltec V4.3</th><td class="num">0.50</td><td class="num">0.50</td></tr>
     <tr><th scope="row">Heltec RC32</th><td class="num">0.00</td><td class="num">0.42</td></tr>
     <tr><th scope="row">Heltec RCC6</th><td class="num">0.00</td><td class="num">0.00</td></tr>
     <tr><th scope="row">Heltec V4-R8 SAW</th><td class="num">{r8_dev9:.2f}</td><td class="num">{r8_dev8:.2f}</td></tr>
+    <tr><th scope="row">MeshSmith Photon-1W</th><td class="num">{ph_dev9:.2f}</td><td class="num">{ph_dev8:.2f}</td></tr>
     </tbody></table>
     <p><strong>Only T096 exceeds one quantisation step, and only at &minus;9.</strong> An earlier
     version of this panel said both KCT8103L boards showed "a full 1&nbsp;dB swing" &mdash; V4.3's
@@ -1083,15 +1102,11 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
     <p><span class="pill ok">canonical</span> &minus;9..22, all 32 levels, 2 runs, repeater,
     11 cycles, 3.0&nbsp;s settle, RBW 100&nbsp;kHz, on the firmware the row's Method cell names
     (<code>offband-v1.5.0-beta6</code> for the September four,
-    <code>offband-v1.5.0-beta7-6-ge8490b1</code> diag build for the V4-R8 SAW).
+    <code>offband-v1.5.0-beta7-6-ge8490b1</code> diag build for the V4-R8 SAW,
+    Offband <code>{ph["fw"]}</code> for the Photon-1W).
     <strong>These rows are comparable to each other.</strong> A canonical row with a recorded
     deviation carries it in its Method cell and in the status table; it is not hidden and not
     silently demoted.</p>
-    <p><span class="pill wait">held out</span> measured on the canonical method, both runs, and
-    shown in this matrix, but kept off the comparison chart until the board's open issues are
-    resolved. That is MeshSmith Photon-1W, on Offband <code>{held["MeshSmith Photon-1W"]["fw"]}</code>;
-    <a href="https://github.com/OffbandMesh/meshcore-firmware/issues/1021">#1021</a> is the open
-    issue.</p>
     <p><span class="pill wait">old method</span> either a runner sweep on a level set that is not
     canonical, or a pre-runner reading with no recorded RBW, cycles, settle, chain or instrument
     firmware. <strong>Real measurements, kept, but not comparable to the canonical rows</strong>
@@ -1103,10 +1118,9 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
   Generated by <code>scripts/build_rf_fleet_report.py</code> from <code>docs/measurements/*.jsonl</code>.
   <strong>The build refuses to place a board in the comparison unless its run covers the full
   canonical &minus;9..22 set.</strong> Method of record: <code>docs/rf-bench-measurement.md</code>
-  &sect;0. Series colours are slots 1&ndash;5 of the validated categorical palette, re-checked as a
-  five-colour set in both modes on 2026-10-09; light mode carries contrast warnings on three slots, so
-  every series is direct-labelled and the full matrix is present as relief. The held-out
-  Photon-1W uses slot 6, checked with the five as a six-colour set in both modes on 2026-12-10.
+  &sect;0. Series colours are slots 1&ndash;6 of the validated categorical palette, checked as a
+  six-colour set in both modes on 2026-12-11; light mode carries contrast warnings on three slots, so
+  every series is direct-labelled and the full matrix is present as relief.
 </footer>
 
 </div>
@@ -1156,12 +1170,11 @@ footer{{border-top:1px solid var(--rule);padding-top:1.1rem;color:var(--muted);f
 """
     OUT.write_text(html, encoding="utf-8")
     print(f"wrote {OUT}  ({len(html):,} bytes)")
-    for n, _l, _d in SERIES + HELD:
-        d = {**data, **held}[n]
-        tag = "  [held out of the comparison]" if n in held else ""
-        print(f"  {n:14} {d['n']} levels  {d['agree']}/{d['n']} identical  "
+    for n, _l, _d in SERIES:
+        d = data[n]
+        print(f"  {n:19} {d['n']} levels  {d['agree']}/{d['n']} identical  "
               f"max {d['dev']:.2f} dB  span {d['span']:.2f} dB "
-              f"({d['lo']:+.2f} to {d['hi']:+.2f}){tag}")
+              f"({d['lo']:+.2f} to {d['hi']:+.2f})")
     print(f"  pending: {len(PENDING)} board(s), no numbers published")
 
 
