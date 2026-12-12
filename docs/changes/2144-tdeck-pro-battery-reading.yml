@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 2144
+impact: none
+reason: >-
+  Epic A of the T-Deck Pro battery Feature (#2140): the board reads its battery from the
+  BQ27220 fuel gauge and its external power from the charger's power-good bit, the gauge
+  is told the fitted cell's capacity from a new Battery size setting on the GUI's Power
+  page (default the stock 1,400 mAh cell), and the GUI's percentage comes from the gauge.
+  The board class gains three silent-default calls (getBattPercent, the stock capacity and
+  setBatteryCapacity), so every other board keeps its voltage curve and shows no Battery
+  size row; the companion protocol still carries millivolts. The T-Deck Pro images are
+  bring-up diagnostic images in no release, so no published guide changes; the
+  unpublished draft, docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, now
+  says where the percentage comes from, how to set the battery size, and what a gauge
+  that doesn't answer looks like.
