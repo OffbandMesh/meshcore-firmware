@@ -6,6 +6,7 @@
   #include "helpers/ui/LedActivity.h"
 #endif
 #include "helpers/diagnostics/CrashLog.h"   // #1075: the [shutdown] line
+#include "helpers/diagnostics/ResetTrace.h"   // #2263
 #include "helpers/ui/OffbandSplash.h"
 #include <helpers/ui/KeyNav.h>
 #include <helpers/ui/ScreenName.h>   // #973: null-first screen labels for the trace
@@ -1779,7 +1780,9 @@ void UITask::loop() {
   // badge used to take a fresh eight-sample ADC read on every redraw and show it, which
   // is why a transmit or a noisy sample moved the number on its own.
   if ((long)(millis() - _next_batt_read) >= 0) {
-    _batt.feed(getBattMilliVolts());
+    const uint16_t raw_mv = getBattMilliVolts();
+    _batt.feed(raw_mv);
+    offband::resetTraceSetBattery(raw_mv);   // #2263: the raw reading, for a brown-out's record
     _next_batt_read = millis() + 1000;
     // #1254: the same reading teaches the learner where this cell's 100% is. A value
     // the user pinned is theirs -- auto-learn does not touch it until they clear it.

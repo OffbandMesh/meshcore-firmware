@@ -70,6 +70,19 @@ bool lastResetWasUnclean();
  */
 uint16_t bootBattMilliVolts();
 
+/**
+ * #2310: when this boot followed a SafeBoot hold, the reset reason that
+ * started the hold (the chip's esp_reset_reason() code from that boot), or
+ * -1 when the boot was not held. Without it, a hold's last boot reports only
+ * "woke from deep sleep", and the brownout or watchdog behind it is lost.
+ * ESP32 only: nRF52 keeps SafeBoot's state in 8 bits and has no room for it,
+ * so it always returns -1 there, and where SafeBoot is compiled out.
+ */
+int heldResetReason();
+
+/** #2310: how many SafeBoot sleeps the hold behind heldResetReason() took; 0 when none. */
+uint16_t heldSleeps();
+
 #if defined(NRF52_PLATFORM)
 /**
  * #1626: restart, and have the next boot count as a wake from SafeBoot's own

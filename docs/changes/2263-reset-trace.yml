@@ -1,0 +1,17 @@
+schema_version: 1
+issue: 2263
+impact: none
+reason: >-
+  Diagnostics only. Every ESP32 build now keeps a record across a reset and
+  prints it on the next boot as a "[reset]" line: why the last boot ended,
+  what each core was doing, uptime, battery, and whether the panic path ran.
+  After a panic, a "[panic]" line gives the code address and backtrace, and
+  ends with "|<-CORRUPTED" when the stack could not be trusted. Both lines go
+  to the USB console, the crash-log ring and, on boards with a card, the SD
+  log. They label themselves and are read by whoever decodes a support log
+  against the image, not by the radio's owner. No command, setting, default,
+  client field or over-the-air behavior changes. The bench build that forces
+  each kind of reset is behind OFFBAND_DIAG_FORCED_CRASH, never set in a
+  committed env, and CI fails an image that contains it. SafeBoot's held
+  resets now report the reset that started the hold, which changes only that
+  log line. No user guide describes these lines, so no guide changes.

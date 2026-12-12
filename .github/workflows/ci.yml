@@ -363,6 +363,15 @@ jobs:
       - name: Release workflows build clean, never from a cached object tree
         run: python scripts/check_release_no_build_cache.py
 
+      # #2268: the bench's forced-crash flag makes a board reset itself three times
+      # after every power-up. It is set on the bench command line for one flash and
+      # must never be in an env or a workflow, diag ones included.
+      - name: Forced-crash guard self-test
+        run: python scripts/test_check_forced_crash_absent.py
+
+      - name: No build config sets the forced-crash flag
+        run: python scripts/check_forced_crash_absent.py
+
       # #1994: two efforts claiming one wire number, or anything appended to upstream's
       # device-info frame. Both compile perfectly and only misbehave against a live
       # client, so they are checked rather than reviewed.

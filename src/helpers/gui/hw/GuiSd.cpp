@@ -7,6 +7,7 @@
 
 #include <Arduino.h>
 #include <MeshLog.h>
+#include <helpers/diagnostics/ResetTrace.h>   // #2263
 
 using namespace offband::gui;
 
@@ -96,6 +97,7 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
   if (!_begun) return;   // no owner tag yet: an archive opened now would be nobody's
   switch (_mon.poll(now_ms)) {
     case SdAction::Mount: {
+      offband::ResetTraceScope rt(offband::Activity::SdMount);   // #2263: mount + archive open
       const uint32_t t0 = millis();
       const MountOutcome r = _card.mount();
       const uint32_t took = millis() - t0;
@@ -115,6 +117,7 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
       return;
     }
     case SdAction::Probe: {
+      offband::ResetTraceScope rt(offband::Activity::SdMount);   // #2263
       const uint32_t t0 = millis();
       const bool ok = _card.probe();
       const uint32_t took = millis() - t0;
@@ -131,9 +134,13 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
       break;
   }
 #ifdef OFFBAND_SD_DIAG_LOG
-  if (_mon.working()) _diag.tick(now_ms);   // diag builds: the log to the card
+  if (_mon.working()) {
+    offband::ResetTraceScope rt(offband::Activity::SdWrite);   // #2263
+    _diag.tick(now_ms);   // diag builds: the log to the card
+  }
 #endif
   if (!_mon.working() || !_arch.ready()) return;
+  offband::ResetTraceScope rt(offband::Activity::SdWrite);   // #2263: catch-up and rewrites below
 
   bool ok = true;
   const uint32_t t0 = millis();
@@ -176,6 +183,7 @@ uint16_t GuiSd::waiting(const MsgStore& live) const {
 }
 
 bool GuiSd::format(uint32_t now_ms, MsgStore& live) {
+  offband::ResetTraceScope rt(offband::Activity::SdWrite);   // #2263
   closeArchive();
   const bool ok = _card.format();
   if (ok) {

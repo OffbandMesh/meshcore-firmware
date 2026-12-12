@@ -199,6 +199,8 @@ NOT_A_SETTING: dict[str, str] = {
                        "a client connected over BLE has no use for switching BLE off",
     "disableBluetooth": "runtime radio state, not stored -- it does not survive a reboot, and "
                         "a client connected over BLE has no use for switching BLE off",
+    "resetTraceSetBattery": "#2266: feeds the battery reading into the reset-trace record in "
+                            "retained RAM; a diagnostic, never stored and never a setting",
 }
 SETTER_CALL_RE = re.compile(
     r"\b(?:the_mesh\s*\.|_task\s*->|offband\s*::)\s*"
