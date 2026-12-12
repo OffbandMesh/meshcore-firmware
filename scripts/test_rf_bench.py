@@ -289,6 +289,18 @@ class TestLog(unittest.TestCase):
             json.loads(body)  # still valid JSON after redaction
             self.assertNotIn("hunter2supersecret", body)
 
+    def test_a_secret_used_as_a_dict_key_is_redacted(self):
+        """A map keyed by device text (reply -> count) must not carry that
+        text to disk: redaction covers keys, not only values."""
+        out = rf_bench._redact_deep({"bad_acks": {"  > hunter2supersecret": 3}})
+        self.assertNotIn("hunter2supersecret", repr(out))
+        self.assertEqual(list(out["bad_acks"].values()), [3])
+
+    def test_ordinary_keys_survive_redaction(self):
+        rec = {"median_dbm": 1.5, "tx": -9, "run": 2, "spread_db": 0.5,
+               "radio_parsed": {"freq_mhz": 910.525, "sf": 7}}
+        self.assertEqual(rf_bench._redact_deep(rec), rec)
+
     def test_secret_is_redacted_at_capture_not_just_on_write(self):
         """The record must never HOLD a secret, even before it is written.
 
