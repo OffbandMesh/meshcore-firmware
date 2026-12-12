@@ -795,7 +795,9 @@ static std::string dark(GpsMode m, GpsActivity a, uint32_t wait_s) {
   return buf;
 }
 
-static std::string wait(uint32_t s) {
+// Not `wait`: on Linux <sys/wait.h> declares `pid_t wait(int*)`, and `wait(0)` is then
+// ambiguous, since 0 converts to a pointer as well. MinGW has no wait(), so Windows hid it.
+static std::string waitText(uint32_t s) {
   char buf[8];
   formatGpsWait(s, buf, sizeof buf);
   return buf;
@@ -803,12 +805,12 @@ static std::string wait(uint32_t s) {
 
 // Positive: the wait reads short and rounds up, so it only ever counts down.
 TEST(GpsDarkText, TheWaitIsShortAndRoundsUp) {
-  EXPECT_EQ("now", wait(0));
-  EXPECT_EQ("40s", wait(40));
-  EXPECT_EQ("2m", wait(70));
-  EXPECT_EQ("42m", wait(42 * 60));
-  EXPECT_EQ("1h", wait(3600));
-  EXPECT_EQ("4h", wait(3 * 3600 + 1));
+  EXPECT_EQ("now", waitText(0));
+  EXPECT_EQ("40s", waitText(40));
+  EXPECT_EQ("2m", waitText(70));
+  EXPECT_EQ("42m", waitText(42 * 60));
+  EXPECT_EQ("1h", waitText(3600));
+  EXPECT_EQ("4h", waitText(3 * 3600 + 1));
 }
 
 // Positive: each setting says what it is.
