@@ -252,6 +252,8 @@ const char* panicRecordLine() { return s_line; }
 // injection cannot reach that walk: the steps that rely on it are skipped.
 bool panicRecordWalks() { return ESP_ARDUINO_VERSION_MAJOR < 3; }
 
+bool panicRecordKept() { return true; }
+
 bool panicRecordReported(uint32_t* pc, bool* corrupt, bool* has_reason) {
   if (pc) *pc = s_reported_pc;
   if (corrupt) *corrupt = s_reported_corrupt;
@@ -304,6 +306,7 @@ namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
 bool panicRecordWalks() { return false; }
+bool panicRecordKept() { return false; }
 bool panicRecordReported(uint32_t*, bool*, bool*) { return false; }
 void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
@@ -314,6 +317,7 @@ namespace offband {
 void panicRecordReport() {}
 const char* panicRecordLine() { return ""; }
 bool panicRecordWalks() { return false; }
+bool panicRecordKept() { return false; }
 bool panicRecordReported(uint32_t*, bool*, bool*) { return false; }
 void panicRecordInjectBadSp(uint8_t) {}
 }  // namespace offband
