@@ -11,7 +11,7 @@
 # importing it, it is already pinned to one exact version in every workflow and
 # in README.md, and scripts/check_pio_pinned.py asserts those agree. Listing it
 # here would put that pin in two places.
-Pillow==12.2.0
+Pillow==13.0.0
 paho-mqtt==1.6.1
 pyserial==3.5
 PyYAML==6.0.3
