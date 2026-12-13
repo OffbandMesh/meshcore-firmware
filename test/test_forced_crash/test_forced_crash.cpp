@@ -16,6 +16,45 @@ ForcedCrashState st(uint8_t step, uint8_t attempted) { return ForcedCrashState{s
 constexpr uint32_t kLater = kForcedCrashDelayMs + 1000;
 }  // namespace
 
+// #2355, WR8 2026-12-13 on Arduino 3: step 4 was skipped and the sequence
+// stopped there, because a skip ended the boot's turn with nothing left to
+// reset the board. A skip has to run straight on to the next step.
+TEST(ForcedCrash, SkippedStepsRunStraightOnToTheNext) {
+  ForcedCrashState s = st(3, 0);
+  uint8_t skipped = 0;
+  EXPECT_EQ(ForcedCrashAction::Done, forcedCrashSkip(s, kLater, /*walks=*/false, /*twdt_on=*/true, &skipped))
+      << "steps 4 and 5 skipped must end the sequence, not stall it";
+  EXPECT_EQ(5, s.step);
+  EXPECT_EQ(0b11000, skipped);
+}
+
+TEST(ForcedCrash, NothingIsSkippedWhenEveryStepCanRun) {
+  ForcedCrashState s = st(3, 0);
+  uint8_t skipped = 0;
+  EXPECT_EQ(ForcedCrashAction::BadSp, forcedCrashSkip(s, kLater, true, true, &skipped));
+  EXPECT_EQ(3, s.step);
+  EXPECT_EQ(0, skipped);
+}
+
+TEST(ForcedCrash, AnUnwatchedLoopSkipsOnlyTheTaskWatchdogStep) {
+  ForcedCrashState s = st(1, 0);
+  uint8_t skipped = 0;
+  EXPECT_EQ(ForcedCrashAction::Panic, forcedCrashSkip(s, kLater, true, /*twdt_on=*/false, &skipped));
+  EXPECT_EQ(2, s.step);
+  EXPECT_EQ(0b00010, skipped);
+}
+
+// #2355, WR8 2026-12-13: on Arduino 3 step 3 passed on the reset kind alone,
+// the record unchecked, because the check keyed on the record walking frames.
+TEST(ForcedCrash, EveryPanicStepChecksAKeptRecord) {
+  EXPECT_TRUE(forcedCrashChecksRecord(3, true)) << "Arduino 3 keeps a record; step 3 must check it";
+  EXPECT_TRUE(forcedCrashChecksRecord(4, true));
+  EXPECT_TRUE(forcedCrashChecksRecord(5, true));
+  EXPECT_FALSE(forcedCrashChecksRecord(3, false)) << "no record kept (RISC-V): nothing to check";
+  EXPECT_FALSE(forcedCrashChecksRecord(1, true)) << "a watchdog step has no record rule";
+  EXPECT_FALSE(forcedCrashChecksRecord(2, true));
+}
+
 TEST(ForcedCrash, WaitsForTheDelayBeforeActing) {
   EXPECT_EQ(ForcedCrashAction::Wait, forcedCrashDecide(true, st(0, 0), kForcedCrashDelayMs - 1, false));
   EXPECT_EQ(ForcedCrashAction::IntWdt, forcedCrashDecide(true, st(0, 0), kForcedCrashDelayMs, false));

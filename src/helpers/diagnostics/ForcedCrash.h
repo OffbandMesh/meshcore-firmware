@@ -24,8 +24,10 @@
 //                must still be the first crash, not the walk's, and say
 //                CORRUPTED
 //      Steps 3-5 PASS only if the [panic] record names the deliberate fault,
-//      not an address inside the recorder. Steps 4-5 are skipped, and said
-//      so, on a chip whose record has no frame walk (RISC-V).
+//      not an address inside the recorder, wherever the build keeps a record.
+//      Steps 4-5 are skipped, and said so, where the record does not walk the
+//      frames itself (Arduino 3, where the core walks; RISC-V), and the
+//      sequence goes straight on.
 //   3. after step 5 is reported, prints "[forced] sequence complete" once.
 // Each attempt runs inside ResetTraceScope(FORCED_CRASH, step), so the next
 // boot's [reset] line must also name it. State lives in RTC memory: it
@@ -64,6 +66,25 @@ struct ForcedCrashState {
 
 // Pure: what to do now. `state_valid` is false on power-on noise. Host-tested.
 ForcedCrashAction forcedCrashDecide(bool state_valid, const ForcedCrashState& s, uint32_t now_ms, bool acted);
+
+// Pure: the action for this boot once the steps this build cannot run are
+// skipped. Starting from `st` (not attempted), each step that cannot run is
+// counted as finished and the next one decided, until one can run or the
+// sequence is Done. `walks` = the panic record walks frames itself (steps 4-5
+// need it); `twdt_on` = the loop task is on the task watchdog (step 2 needs
+// it). Each skipped step's bit (1 << (n - 1)) is set in *skipped, and `st`
+// ends on the step to attempt. A skip must not end the boot's turn: before
+// this, a skipped step returned with nothing left to run until a reset that
+// never came, and the Arduino 3 bench stopped after step 3 (#2355, WR8
+// 2026-12-13). Host-tested.
+ForcedCrashAction forcedCrashSkip(ForcedCrashState& st, uint32_t now_ms, bool walks, bool twdt_on,
+                                  uint8_t* skipped);
+
+// Pure: whether step n's boot checks the [panic] record. Every panic step does
+// wherever the build keeps a record, whether or not it walks the frames
+// itself; on Arduino 3 the core walks them and the record must still name the
+// fault (#2355, WR8 2026-12-13: step 3 passed on the reset kind alone).
+bool forcedCrashChecksRecord(uint8_t step_1based, bool record_kept);
 
 // The reset kind step n (1-based) is meant to produce.
 ForcedResetKind forcedCrashExpected(uint8_t step_1based);

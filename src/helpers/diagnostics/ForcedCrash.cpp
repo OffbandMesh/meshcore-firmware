@@ -35,6 +35,23 @@ ForcedCrashAction forcedCrashDecide(bool state_valid, const ForcedCrashState& s,
   }
 }
 
+ForcedCrashAction forcedCrashSkip(ForcedCrashState& st, uint32_t now_ms, bool walks, bool twdt_on,
+                                  uint8_t* skipped) {
+  for (;;) {
+    const ForcedCrashAction a = forcedCrashDecide(true, st, now_ms, false);
+    const bool skip = (a == ForcedCrashAction::TaskWdt && !twdt_on) ||
+                      ((a == ForcedCrashAction::BadSp || a == ForcedCrashAction::BadSpNested) && !walks);
+    if (!skip) return a;
+    st.step = uint8_t(st.step + 1);
+    st.attempted = 0;
+    if (skipped) *skipped = uint8_t(*skipped | (1u << (st.step - 1)));
+  }
+}
+
+bool forcedCrashChecksRecord(uint8_t n, bool record_kept) {
+  return record_kept && forcedCrashExpected(n) == ForcedResetKind::Panic;
+}
+
 ForcedResetKind forcedCrashExpected(uint8_t n) {
   switch (n) {
     case 1: return ForcedResetKind::IntWdt;
@@ -128,7 +145,7 @@ void forcedCrashTick(uint32_t now_ms) {
     const ForcedResetKind want = forcedCrashExpected(n);
     const ForcedResetKind got = thisBootKind();
     bool ok = want == got;
-    if (want == ForcedResetKind::Panic && panicRecordWalks()) {
+    if (forcedCrashChecksRecord(n, panicRecordKept())) {
       uint32_t pc = 0;
       bool corrupt = false;
       bool has_reason = false;
@@ -144,30 +161,29 @@ void forcedCrashTick(uint32_t now_ms) {
     st.step = n;   // moves on either way: a FAIL is reported, never retried forever
     st.attempted = 0;
     store(st.step, st.attempted);
-    a = forcedCrashDecide(true, st, now_ms, false);
   }
 
   s_acted = true;
+  // Skip, and say so, the steps this build cannot run, then go straight on to
+  // the next one this boot. The loop task off the task watchdog would make
+  // step 2 hang forever instead of resetting; a record that doesn't walk the
+  // frames itself (Arduino 3, RISC-V) has no walk for steps 4-5 to corrupt.
+  uint8_t skipped = 0;
+  a = forcedCrashSkip(st, now_ms, panicRecordWalks(), esp_task_wdt_status(nullptr) == ESP_OK, &skipped);
+  for (uint8_t i = 1; i <= kForcedCrashSteps; i++) {
+    if (!(skipped & (1u << (i - 1)))) continue;
+    crashLogf("[forced] step %u %s: SKIPPED, %s", unsigned(i), forcedCrashStepName(i),
+              forcedCrashExpected(i) == ForcedResetKind::TaskWdt
+                  ? "the loop task is not on the task watchdog"
+                  : "this build's panic record does not walk the frames itself");
+  }
+  if (skipped) store(st.step, 0);
   if (a == ForcedCrashAction::Done) {
     crashLogf("[forced] sequence complete (power-cycle to repeat)");
     return;
   }
 
   const uint8_t n = uint8_t(st.step + 1);
-  if (a == ForcedCrashAction::TaskWdt && esp_task_wdt_status(nullptr) != ESP_OK) {
-    // Not subscribed: spinning would hang the loop forever instead of resetting.
-    crashLogf("[forced] step %u %s: SKIPPED, the loop task is not on the task watchdog", unsigned(n),
-              forcedCrashStepName(n));
-    store(n, 0);
-    return;
-  }
-  if ((a == ForcedCrashAction::BadSp || a == ForcedCrashAction::BadSpNested) && !panicRecordWalks()) {
-    crashLogf("[forced] step %u %s: SKIPPED, this chip's panic record has no frame walk", unsigned(n),
-              forcedCrashStepName(n));
-    store(n, 0);
-    return;
-  }
-
   store(st.step, 1);   // attempted: the next boot checks what reset it got
   crashLogf("[forced] step %u of %u: %s in 1 s", unsigned(n), unsigned(kForcedCrashSteps), forcedCrashStepName(n));
   delay(1000);   // let the line reach the UART mirror

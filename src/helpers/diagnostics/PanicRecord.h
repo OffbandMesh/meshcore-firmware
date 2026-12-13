@@ -34,6 +34,10 @@ const char* panicRecordLine();
 // True where the record walks frames (Xtensa with OFFBAND_PANIC_RECORD).
 bool panicRecordWalks();
 
+// True where a panic leaves a record at all (Xtensa with OFFBAND_PANIC_RECORD,
+// on either Arduino core); RISC-V marks only that the panic path ran.
+bool panicRecordKept();
+
 // What panicRecordReport() reported this boot: false if there was no
 // plausible record. For the forced-crash bench check (#2268, #2355).
 bool panicRecordReported(uint32_t* pc, bool* corrupt, bool* has_reason);
