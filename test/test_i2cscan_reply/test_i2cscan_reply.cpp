@@ -105,9 +105,39 @@ TEST(I2cScanReply, ANarrowBufferIsNeverOverrunAndStillSaysItWasCut) {
     // Once the header and the longest tail both fit, a reply that left addresses out
     // must say so. Below that there is no room to say anything, and the guarantee
     // does not apply.
+    // The tail must carry the exact number left out, not just the word "more":
+    // a "+0 more" on a cut list reads as complete.
     const size_t header = strlen("i2cscan: 16 found:");
-    if (cap >= header + offband::kI2cScanReplyTailMax + 1 && count(r, " 0x") < 16) {
-      EXPECT_NE(std::string::npos, r.find(" more (caplog)")) << "cap " << cap << ": " << r;
+    const int listed = count(r, " 0x");
+    if (cap >= header + offband::kI2cScanReplyTailMax + 1 && listed < 16) {
+      const std::string tail = " +" + std::to_string(16 - listed) + " more (caplog)";
+      EXPECT_EQ(r.size() - tail.size(), r.rfind(tail)) << "cap " << cap << ": " << r;
+    }
+  }
+}
+
+// The longest tail the header reserves for, " +255 more (caplog)", is 19
+// characters. Drive the 3-digit tails at every capacity, with the threshold
+// taken from the literal text rather than from the constant under test, so a
+// constant that is too small shows up as an overrun or a missing tail.
+TEST(I2cScanReply, ThreeDigitTailsAreNeverOverrunOrDropped) {
+  const size_t longest = strlen(" +255 more (caplog)");
+  EXPECT_EQ(longest, offband::kI2cScanReplyTailMax);
+  for (uint8_t total : {100, 112, 255}) {
+    for (size_t cap = 1; cap <= kReplyCap; cap++) {
+      char buf[kReplyCap + 32];
+      memset(buf, 'Z', sizeof(buf));
+      formatI2cScanReply(buf, cap, kSixteen, 16, total);
+      for (size_t i = cap; i < sizeof(buf); i++) {
+        ASSERT_EQ('Z', buf[i]) << "total " << (int)total << " byte " << i << " past cap " << cap;
+      }
+      const std::string r(buf, strnlen(buf, cap));
+      const std::string head = "i2cscan: " + std::to_string(total) + " found:";
+      if (cap >= head.size() + longest + 1) {
+        const int listed = count(r, " 0x");
+        const std::string tail = " +" + std::to_string(total - listed) + " more (caplog)";
+        EXPECT_EQ(r.size() - tail.size(), r.rfind(tail)) << "cap " << cap << ": " << r;
+      }
     }
   }
 }
