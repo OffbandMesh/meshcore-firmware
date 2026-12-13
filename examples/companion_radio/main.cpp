@@ -9,6 +9,7 @@
 // constructor(101) instance; see helpers/BootBeacon.h for why it exists.
 #define OFFBAND_BEACON_DEFINE_CTOR
 #include "helpers/BootBeacon.h"
+#include <helpers/diagnostics/HeapStages.h>   // #2515: internal RAM by boot stage, diag only
 #if ENV_INCLUDE_GPS == 1
 #include <helpers/GpsPowerMode.h>   // #1554/#1556: Off/On/Power-save with backoff
 #endif
@@ -44,12 +45,12 @@
   // #740: mirrored to the raw-UART0 beacon as well -- the CrashLog ring rides
   // USB-CDC, which on a native-USB S3 dies with the chip and therefore can
   // never witness a failed boot.
-  #define CW_PHASE(name) do { OFFBAND_BEACON(name); offband::crashLogf("[setup] phase: %s", name); } while (0)
+  #define CW_PHASE(name) do { OFFBAND_BEACON(name); OFFBAND_HEAP_STAGE(name); offband::crashLogf("[setup] phase: %s", name); } while (0)
 #else
   // #740: non-observer companions have no CrashLog phase tracing. The beacon
   // works everywhere, so the phase markers still reach UART0 when
   // OFFBAND_BOOT_BEACON is set, and compile to nothing when it is not.
-  #define CW_PHASE(name) OFFBAND_BEACON(name)
+  #define CW_PHASE(name) do { OFFBAND_BEACON(name); OFFBAND_HEAP_STAGE(name); } while (0)
 #endif
 
 // #472 (was #377, nRF52-only): uniform boot-survival CrashLog for ALL non-observer
@@ -319,6 +320,7 @@ void setup() {
   // #740: first statement in setup(), ahead of Serial.begin() -- the beacon does
   // not depend on the Arduino core, so this lands even if Serial.begin() stalls.
   OFFBAND_BEACON("setup:ENTRY -- before Serial.begin");
+  OFFBAND_HEAP_STAGE("setup:ENTRY");   // #2515: what the framework and constructors left
 
 #if defined(OFFBAND_POWER_TELEMETRY_SWEEP)
   // #766: BOOT-TIME ADC sweep -- runs HERE, as the second statement in setup(),
@@ -816,6 +818,7 @@ void setup() {
 
   emitBootSummary();   // #1073
   CW_PHASE("setup:DONE");
+  OFFBAND_HEAP_STAGES_REPORT();   // #2515; repeated from loop() once USB is up
 }
 
 // #763: sampling cadence for the battery discharge trace. 30 s -> 120 samples
@@ -950,6 +953,19 @@ void loop() {
     if (s_mem_ms == 0 || now_ms - s_mem_ms >= (uint32_t)OFFBAND_MEM_TELEMETRY_MS) {
       s_mem_ms = now_ms;
       emitMemStatusLine();
+    }
+  }
+#endif
+
+#if defined(OFFBAND_HEAP_STAGES) && defined(ESP32)
+  {
+    // #2515: the boot's table again at 15 s and 60 s. Lines printed during
+    // boot never reach a native-USB host.
+    static uint8_t s_reports = 0;
+    const uint32_t at = s_reports == 0 ? 15000 : 60000;
+    if (s_reports < 2 && millis() >= at) {
+      s_reports++;
+      OFFBAND_HEAP_STAGES_REPORT();
     }
   }
 #endif

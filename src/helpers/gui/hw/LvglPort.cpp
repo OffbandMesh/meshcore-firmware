@@ -203,8 +203,18 @@ bool lvglBegin(GuiPanel& panel) {
   const uint32_t px = uint32_t(panel.width()) * kDrawBufLines;
   const size_t bytes = px * sizeof(lv_color_t);
 
+#ifdef GUI_PANEL_EINK
+  // The e-paper flush copies pixels into the panel's frame buffer with the
+  // CPU, so nothing DMAs from these buffers: PSRAM serves them and the 30 KB
+  // of internal RAM stays free (#2515). Internal RAM only if PSRAM can't.
+  constexpr uint32_t kBufCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  void* b1 = heap_caps_malloc_prefer(bytes, 2, kBufCaps, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  void* b2 = heap_caps_malloc_prefer(bytes, 2, kBufCaps, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+  // The colour panel's SPI driver DMAs straight from these: internal RAM only.
   void* b1 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   void* b2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+#endif
   if (!b1 || !b2) {
     heap_caps_free(b1);
     heap_caps_free(b2);

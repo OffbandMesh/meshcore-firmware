@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 #include <esp_heap_caps.h>
+#include <helpers/diagnostics/HeapStages.h>   // #2515
 #include <helpers/ChannelKeys.h>
 #include <lvgl.h>
 
@@ -196,7 +197,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #endif
 
   GuiPanel* panel = static_cast<GuiPanel*>(display);
+  OFFBAND_HEAP_STAGE("gui:before lvglBegin");   // #2515
   _gui_ok = panel && lvglBegin(*panel);
+  OFFBAND_HEAP_STAGE("gui:after lvglBegin");
   mesh_log_line(MLOG_BOOT, "[gui] lvgl %s %dx%d bufs=%uB int free=%u largest=%u\n",
                 _gui_ok ? "up" : "FAILED", display ? display->width() : 0,
                 display ? display->height() : 0, (unsigned)lvglDrawBufBytes(),
