@@ -32,12 +32,39 @@ updates:
   # release path, and `ci-green` is a required merge gate for every PR in the
   # repository (#477). A stale action is a stale gate.
   #
-  # `/` covers both .github/workflows/ and .github/actions/**, which is what
-  # scripts/check_action_versions.py reads as one set -- a bump that moved a
-  # workflow but not the composite action would fail that guard, so Dependabot
-  # and the guard agree by construction.
+  # DIRECTORIES, and a correction (#2465).
+  #
+  # An earlier version of this comment claimed `/` covers both
+  # .github/workflows/ and .github/actions/**, so that Dependabot and
+  # scripts/check_action_versions.py "agree by construction." That was WRONG,
+  # and PR #2465 is the counterexample: the grouped bump moved every workflow
+  # to actions/cache@v6 and actions/setup-python@v7 and left
+  # .github/actions/setup-build-environment/action.yml on v5 and v6, which the
+  # guard correctly failed as drift, which failed config-lint, which failed the
+  # required ci-green gate.
+  #
+  # What GitHub actually documents for `directory: /` on this ecosystem:
+  # "Dependabot will search the /.github/workflows directory, as well as the
+  # action.yml/action.yaml file from the root directory." A composite action at
+  # .github/actions/<name>/action.yml is in neither place, and the reference
+  # documents no key for one.
+  #
+  # So `directories` below is a BEST EFFORT, not a proven fix. The plural key,
+  # its list form and the `*` wildcard are all documented, but only with
+  # bundler and composer examples -- GitHub does not document whether the
+  # github-actions ecosystem resolves an action.yml inside a globbed directory.
+  # It is listed because it costs nothing and may work; if Dependabot logs an
+  # unresolvable directory, delete the second entry, not this comment.
+  #
+  # THE GUARD IS THE BACKSTOP, not Dependabot. check_action_versions.py reads
+  # workflows and composite actions as one set and fails closed on drift, so
+  # the worst case is a grouped bump that needs one manual follow-up commit on
+  # the composite action -- visible, in CI, before merge. That is the design:
+  # the guard does not trust this file to be complete.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       # Weekly, not daily. Action releases are not security-urgent -- genuine
       # vulnerabilities come through Dependabot ALERTS, which are not on this
