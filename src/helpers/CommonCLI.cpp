@@ -11,6 +11,8 @@
 #include "TxtDataHelpers.h"
 #include <RTClib.h>
 #include "MeshLog.h"   // serial-capture sink control (#395 caplog verbs)
+#include <helpers/diagnostics/CrashLog.h>   // #1055: offband::i2cScan() for the i2cscan verb
+#include <helpers/diagnostics/I2cScanReply.h>   // #1055: the verb's reply text, host-tested
 // #1060: `caplog forward` and the forward fields of `caplog status`, shared with
 // the observer. With OFFBAND_CAPLOG_FORWARD the role provides caplogForwarder()
 // and caplogForwardLinkUp(); nothing else of its WiFi stack is needed here.
@@ -1162,6 +1164,24 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     } else if (sender_timestamp == 0 && memcmp(command, "caplog dump", 11) == 0 && (command[11] == 0 || command[11] == ' ')) {
       meshLogDumpSerial();
       strcpy(reply, "   EOF");
+    } else if (sender_timestamp == 0 && memcmp(command, "i2cscan", 7) == 0 && (command[7] == 0 || command[7] == ' ')) {
+      // #1055: ask the board what is actually on its primary I2C bus. Serial-only,
+      // same gate as `caplog dump`. The walk covers 0x08-0x77 on the bus AS
+      // ALREADY CONFIGURED (-1, -1 = no Wire re-init), so the answer is about the
+      // bus the firmware is using. On a healthy bus it takes about 17 ms (Photon-1W
+      // C6, pioarduino 55.x, #2208). On the IDF 5.3 framework the same walk never
+      // returned on that board and the task watchdog reset it (#2196), so it stays
+      // local-console only: an operator there sees a hang, a remote caller would not.
+      // Every ACK also goes through crashLogf, so the full list is in the caplog
+      // ring even when the 160-byte reply has to truncate it.
+#if defined(OFFBAND_CRASHLOG_ESP32)
+      uint8_t found[16];
+      const uint8_t n = offband::i2cScan(-1, -1, "cli", found, (uint8_t)sizeof(found));
+      const uint8_t stored = (n < sizeof(found)) ? n : (uint8_t)sizeof(found);
+      offband::formatI2cScanReply(reply, 160, found, stored, n);
+#else
+      strcpy(reply, "i2cscan: not available on this platform");
+#endif
 #if defined(WDT_TEST_HANG)
     } else if (sender_timestamp == 0 && memcmp(command, "wdt hang", 8) == 0 && (command[8] == 0 || command[8] == ' ')) {
       // #1159: prove the runtime watchdog on hardware. Console-only AND diag-only
