@@ -4,6 +4,7 @@
 #include <MeshLog.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>   // esp_ptr_external_ram()
 #include <lvgl.h>
 
 #include "../GuiLayout.h"
@@ -207,14 +208,21 @@ bool lvglBegin(GuiPanel& panel) {
   // The e-paper flush copies pixels into the panel's frame buffer with the
   // CPU, so nothing DMAs from these buffers: PSRAM serves them and the 30 KB
   // of internal RAM stays free (#2515). Internal RAM only if PSRAM can't.
-  constexpr uint32_t kBufCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
-  void* b1 = heap_caps_malloc_prefer(bytes, 2, kBufCaps, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  void* b2 = heap_caps_malloc_prefer(bytes, 2, kBufCaps, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  // scripts/check_lvgl_buffers.py holds both branches in place.
+  void* b1 = heap_caps_malloc_prefer(bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  void* b2 = heap_caps_malloc_prefer(bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 #else
   // The colour panel's SPI driver DMAs straight from these: internal RAM only.
   void* b1 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   void* b2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
 #endif
+  // Where each buffer landed, every boot: a fallback to internal RAM, or a
+  // failure, is the first thing a #2515-like report needs to show.
+  mesh_log_line(MLOG_BOOT, "[gui] lvgl bufs %uB: b1=%s b2=%s\n", (unsigned)bytes,
+                !b1 ? "FAILED" : esp_ptr_external_ram(b1) ? "psram" : "internal",
+                !b2 ? "FAILED" : esp_ptr_external_ram(b2) ? "psram" : "internal");
   if (!b1 || !b2) {
     heap_caps_free(b1);
     heap_caps_free(b2);

@@ -7,6 +7,10 @@
 // heapStagesReport() prints the table. It runs at the end of setup() and
 // again from loop() once USB is up, because a native-USB board loses
 // everything printed during boot.
+//
+// Single task only: every caller is setup() or code it calls (UITask::begin),
+// so the table takes no lock. Never call it from a constructor, an ISR or
+// another task.
 
 #if defined(OFFBAND_HEAP_STAGES) && defined(ESP32)
 #include <Arduino.h>
