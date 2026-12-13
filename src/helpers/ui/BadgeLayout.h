@@ -250,11 +250,21 @@ inline void formatGpsState(bool on, bool module, bool fix, long sats, char* out,
 //
 // Rounds UP, deliberately: a row that says "1m" when 70 s remain, then still says "1m"
 // ten seconds later, reads as stuck. Rounding up means the number only ever decreases.
+// #2430: the one implementation is offband::formatGpsWait(), shared with the GUI.
 inline void formatShortDuration(uint32_t secs, char* out, size_t n) {
-  if (secs == 0) snprintf(out, n, "now");
-  else if (secs < 60) snprintf(out, n, "%us", (unsigned)secs);
-  else if (secs < 3600) snprintf(out, n, "%um", (unsigned)((secs + 59) / 60));
-  else snprintf(out, n, "%uh", (unsigned)((secs + 3599) / 3600));
+  offband::formatGpsWait(secs, out, n);
+}
+
+// #2430: the GPS screen's first line while the receiver is unpowered, from the SETTING.
+// "GPS is off" only when it is set Off. Under Power save the line below already says when
+// the next try is, so this one stays empty; set On with no power is a fault, said as one.
+inline const char* gpsDarkLine(offband::GpsMode m) {
+  switch (m) {
+    case offband::GpsMode::Off:       return " GPS is off";
+    case offband::GpsMode::PowerSave: return "";
+    case offband::GpsMode::On:        return " GPS has no power";
+  }
+  return "";
 }
 
 // #1557: the GPS row. The mode is the LABEL, so a person reads what it is set to; what it

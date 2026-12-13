@@ -6,6 +6,7 @@
   #include "helpers/ui/LedActivity.h"
 #endif
 #include "helpers/diagnostics/CrashLog.h"   // #1075: the [shutdown] line
+#include "helpers/diagnostics/ResetTrace.h"   // #2263
 #include "helpers/ui/OffbandSplash.h"
 #include <helpers/ui/KeyNav.h>
 #include <helpers/ui/ScreenName.h>   // #973: null-first screen labels for the trace
@@ -459,15 +460,23 @@ public:
       char buf[50];
       int y = 18;
       bool gps_state = _task->getGPSState();
+      // #2430: an unpowered receiver reads from the SETTING -- "gps off" only when it is
+      // set Off, "gps save 42m" between Power save attempts, "gps no power" set On.
+      char dark[16];
+      offband::formatGpsDark(the_mesh.gpsMode(), the_mesh.gpsActivity(), the_mesh.gpsWaitRemainingS(),
+                             dark, sizeof(dark));
 #ifdef PIN_GPS_SWITCH
       bool hw_gps_state = digitalRead(PIN_GPS_SWITCH);
       if (gps_state != hw_gps_state) {
         strcpy(buf, gps_state ? "gps off(hw)" : "gps off(sw)");
+      } else if (gps_state) {
+        strcpy(buf, "gps on");
       } else {
-        strcpy(buf, gps_state ? "gps on" : "gps off");
+        snprintf(buf, sizeof(buf), "gps %s", dark);
       }
 #else
-      strcpy(buf, gps_state ? "gps on" : "gps off");
+      if (gps_state) strcpy(buf, "gps on");
+      else snprintf(buf, sizeof(buf), "gps %s", dark);
 #endif
       display.setColor(UIColor::primary_txt);
       display.drawTextLeftAlign(0, y, buf);
@@ -1779,7 +1788,9 @@ void UITask::loop() {
   // badge used to take a fresh eight-sample ADC read on every redraw and show it, which
   // is why a transmit or a noisy sample moved the number on its own.
   if ((long)(millis() - _next_batt_read) >= 0) {
-    _batt.feed(getBattMilliVolts());
+    const uint16_t raw_mv = getBattMilliVolts();
+    _batt.feed(raw_mv);
+    offband::resetTraceSetBattery(raw_mv);   // #2263: the raw reading, for a brown-out's record
     _next_batt_read = millis() + 1000;
     // #1254: the same reading teaches the learner where this cell's 100% is. A value
     // the user pinned is theirs -- auto-learn does not touch it until they clear it.
@@ -2063,16 +2074,13 @@ void UITask::toggleGPS() {
     int num = _sensors->getNumSettings();
     for (int i = 0; i < num; i++) {
       if (strcmp(_sensors->getSettingName(i), "gps") == 0) {
-        if (strcmp(_sensors->getSettingValue(i), "1") == 0) {
-          _sensors->setSettingValue("gps", "0");
-          _node_prefs->gps_enabled = 0;
-          notify(UIEventType::ack);
-        } else {
-          _sensors->setSettingValue("gps", "1");
-          _node_prefs->gps_enabled = 1;
-          notify(UIEventType::ack);
-        }
-        the_mesh.savePrefs();
+#if ENV_INCLUDE_GPS == 1
+        // #2430: through the one writer, which records the selection, saves and applies.
+        // It flips the SETTING, not what the hardware shows: Power save holds the receiver
+        // off between attempts, and flipping that would turn on a GPS already set on.
+        the_mesh.setGpsEnabled(the_mesh.gpsMode() == offband::GpsMode::Off, "GPS toggle (ui-new)");
+#endif
+        notify(UIEventType::ack);
         showAlert(_node_prefs->gps_enabled ? "GPS: Enabled" : "GPS: Disabled", 800);
         _next_refresh = 0;
         break;

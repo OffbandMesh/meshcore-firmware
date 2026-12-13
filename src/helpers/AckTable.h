@@ -61,4 +61,20 @@ inline int ackSlotAfter(int idx, int size) {
   return (idx + 1) % size;
 }
 
+// #2331 (Feature #2327): the next slot, skipping PINNED ones. A slot is pinned while its
+// message is held by a recipient awaiting acceptance: its ACK can arrive hours later, and
+// the circular table would otherwise reuse the slot after `size` more sends and lose it
+// (#999). `pinned` is a bitmask, bit i for slot i. If every slot is pinned, the plain next
+// slot is returned: a send must never be refused for want of a slot, and losing the oldest
+// held confirmation is the same eviction #999 already logs.
+inline int ackSlotAfterSkipping(int idx, int size, uint32_t pinned) {
+  if (size <= 0) return 0;
+  int next = (idx + 1) % size;
+  for (int tries = 0; tries < size; tries++) {
+    if (size > 32 || ((pinned >> next) & 1u) == 0) return next;
+    next = (next + 1) % size;
+  }
+  return (idx + 1) % size;
+}
+
 }  // namespace offband

@@ -131,13 +131,21 @@ public:
   void setScreenOffSecs(uint16_t) override {}
   bool buzzerOn() override { return false; }
   void setBuzzerOn(bool) override {}
-  NodeSettings nodeSettings() override { return NodeSettings{}; }
-  void setNodeSettings(const NodeSettings&) override {}
+  // Node: what the page reads, and every write it makes (as UITask applies them).
+  NodeSettings node{};
+  std::vector<NodeSettings> node_set;
+  bool caught = false;   // #2430: the press now acting was replayed after a refresh
+  bool pressCaughtInRefresh() override { return caught; }
+  NodeSettings nodeSettings() override { return node; }
+  void setNodeSettings(const NodeSettings& s) override {
+    node_set.push_back(s);
+    node = s;
+  }
   void radioStats(RadioStats* out) override { *out = RadioStats{}; }
   size_t sensorReadings(SensorReading*, size_t) override { return 0; }
   int sensorCount() override { return 0; }
   const char* sensorName(uint8_t) override { return ""; }
-  bool gpsLines(char*, size_t, char*, size_t) override { return false; }
+  bool gpsLines(char*, size_t, char*, size_t, char*, size_t) override { return false; }
   const uint8_t* selfKey() override {
     static uint8_t k[32] = {1, 2, 3};
     return k;
@@ -345,6 +353,154 @@ protected:
     return lv_obj_get_scroll_bottom(shell->_msg_list);
   }
 };
+
+// ------------------------------------------------------------ GPS mode (#2361)
+
+// Settings > Node, with GPS in `mode` and Power save built in or not.
+class GpsRow : public Gui {
+protected:
+  void openNode(offband::GpsMode mode, bool power_save) {
+    model->node.gps_mode = mode;
+    model->node.gps_on = mode != offband::GpsMode::Off;
+    model->node.gps_power_save = power_save;
+    model->node.gps_secs = 60;
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Node);
+    pump();
+  }
+  // #2430: a tap on the GPS row opens the picker and writes nothing.
+  void openPicker() {
+    const size_t before = model->node_set.size();
+    ASSERT_TRUE(tap("GPS")) << "Node has no GPS row";
+    ASSERT_EQ(shell->_ss, GuiShell::SetSheet::Pick) << "the GPS row didn't open a picker";
+    EXPECT_EQ(model->node_set.size(), before) << "a tap on the row changed the setting";
+  }
+  // A touch on the picker's option `i`.
+  void pick(int i) {
+    lv_obj_t* o = shell->_ss_item[i - shell->_ss_top];
+    ASSERT_NE(o, nullptr) << "no option " << i;
+    lv_event_send(o, LV_EVENT_CLICKED, nullptr);
+    pump();
+  }
+};
+
+// #2430 positive: the T-Deck Pro's row names the mode and opens a picker of all three;
+// a pick of a different one writes it.
+TEST_F(GpsRow, WithPowerSaveTheRowOpensAPickerOfTheThreeModes) {
+  openNode(offband::GpsMode::On, true);
+  EXPECT_TRUE(labelOf("On")) << "the row doesn't name the mode";
+  openPicker();
+  EXPECT_EQ(shell->_ss_count, 3);
+  EXPECT_EQ(shell->_ss_cur, 1) << "the picker doesn't open on the current mode";
+  EXPECT_TRUE(shows("Power save"));
+  pick(2);
+  ASSERT_EQ(model->node_set.size(), 1u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+  openPicker();
+  pick(0);
+  ASSERT_EQ(model->node_set.size(), 2u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::Off);
+  EXPECT_FALSE(model->node.gps_on) << "Off left gps_on set";
+}
+
+// #2430 negative: the incident. Power save, and presses on the row alone -- however many --
+// never reach Off. Only a pick of a different mode writes.
+TEST_F(GpsRow, PressesOnTheRowNeverChangeTheSetting) {
+  openNode(offband::GpsMode::PowerSave, true);
+  for (int i = 0; i < 3; i++) {
+    shell->closeSetSheet();
+    openPicker();
+  }
+  EXPECT_TRUE(model->node_set.empty());
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+}
+
+// #2430 negative: re-picking the mode in effect writes nothing, and neither does Enter or
+// USR straight after the picker opens, since its cursor sits on the current mode.
+TEST_F(GpsRow, RePickingTheCurrentModeOrOpenAtOnceWritesNothing) {
+  openNode(offband::GpsMode::PowerSave, true);
+  openPicker();
+  pick(2);
+  EXPECT_TRUE(model->node_set.empty()) << "re-picking Power save wrote";
+  openPicker();
+  shell->action(offband::gui::Action::Open);
+  pump();
+  EXPECT_TRUE(model->node_set.empty()) << "Open on a fresh picker wrote";
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+}
+
+// #2430 negative: a touch made while the refresh drew the picker, and replayed after it,
+// was aimed at the page underneath. It doesn't pick.
+TEST_F(GpsRow, ATouchCaughtInTheRefreshDoesNotPick) {
+  openNode(offband::GpsMode::PowerSave, true);
+  openPicker();
+  model->caught = true;
+  pick(0);
+  EXPECT_TRUE(model->node_set.empty()) << "a replayed touch turned GPS off";
+  EXPECT_EQ(shell->_ss, GuiShell::SetSheet::Pick) << "the picker closed on a replayed touch";
+  model->caught = false;
+  pick(0);
+  ASSERT_EQ(model->node_set.size(), 1u) << "a deliberate touch after it didn't pick";
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::Off);
+}
+
+// #2430: keys still work, deliberately -- move the cursor, then Open.
+TEST_F(GpsRow, KeysPickByMovingThenOpening) {
+  openNode(offband::GpsMode::On, true);
+  openPicker();
+  shell->action(offband::gui::Action::Next);
+  shell->action(offband::gui::Action::Open);
+  pump();
+  ASSERT_EQ(model->node_set.size(), 1u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+}
+
+// Power save drives the rows that only ask on or off as On: the position comes from GPS.
+TEST_F(GpsRow, PowerSaveCountsAsOnForThePositionRow) {
+  openNode(offband::GpsMode::PowerSave, true);
+  EXPECT_TRUE(labelOf("Power save"));
+  EXPECT_TRUE(labelOf("From GPS")) << "Power save showed the position as set here";
+}
+
+// The HV4 TFT, R8 and T-Deck GUI builds: no Power save. #2430 made their toggle a picker
+// of Off and On, so a stray press there can't change the setting either.
+TEST_F(GpsRow, WithoutPowerSaveItIsAnOffOnPicker) {
+  openNode(offband::GpsMode::On, false);
+  EXPECT_TRUE(labelOf("On")) << "the row doesn't name the setting";
+  openPicker();
+  EXPECT_EQ(shell->_ss_count, 2);
+  EXPECT_FALSE(shows("Power save")) << "Power save offered where nothing runs it";
+  pick(0);
+  ASSERT_EQ(model->node_set.size(), 1u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::Off);
+  openPicker();
+  pick(1);
+  ASSERT_EQ(model->node_set.size(), 2u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::On);
+}
+
+// A stored Power save on a build without it (a downgrade): the picker can still leave it,
+// and opening the picker alone does not.
+TEST_F(GpsRow, WithoutPowerSaveAStoredPowerSaveChangesOnlyOnAPick) {
+  openNode(offband::GpsMode::PowerSave, false);
+  openPicker();
+  EXPECT_TRUE(model->node_set.empty());
+  pick(0);
+  ASSERT_EQ(model->node_set.size(), 1u);
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::Off);
+}
+
+// Other Node rows don't touch the mode.
+TEST_F(GpsRow, OtherRowsLeaveTheModeAlone) {
+  openNode(offband::GpsMode::PowerSave, true);
+  NodeSettings s = model->nodeSettings();
+  s.gps_secs = 300;
+  model->setNodeSettings(s);
+  shell->rebuild();
+  pump();
+  EXPECT_EQ(model->node.gps_mode, offband::GpsMode::PowerSave);
+  EXPECT_TRUE(labelOf("Power save"));
+}
 
 // ------------------------------------------------------------ Bluetooth PIN
 

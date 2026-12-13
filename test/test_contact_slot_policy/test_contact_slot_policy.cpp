@@ -42,6 +42,7 @@ public:
     slots_.resize(kCapacity);
     for (int i = 0; i < kCapacity; i++) {
       slots_[i].flags = 0;
+      slots_[i].type = 1;   // ADV_TYPE_CHAT unless a test says otherwise
       // Distinct, increasing ages so "the oldest" is unambiguous. Slot kAnon is
       // the oldest named contact.
       slots_[i].lastmod = 1000 + (uint32_t)i;
@@ -53,6 +54,7 @@ public:
 
   void makeFavourite(int idx) { slots_[idx].flags |= kFavouriteFlag; }
   void setLastmod(int idx, uint32_t t) { slots_[idx].lastmod = t; }
+  void makeRepeater(int idx) { slots_[idx].type = offband::contacts::kRepeaterType; }
   void favouriteAllNamed() {
     for (int i = kAnon; i < num_contacts; i++) makeFavourite(i);
   }
@@ -346,6 +348,76 @@ TEST(Policy, FavouriteIsBitZeroOfTheFlagsByte) {
 TEST(Policy, AnEmptyScanRangeHasNoVictim) {
   const Table t = fullTable();
   EXPECT_EQ(-1, selectEvictableSlot(kAnon, kAnon, t));
+}
+
+// ───────────────────── #2327 B4: accepting an introduced DM ─────────────────────
+//
+// Owner ruling 2026-12-02: a full table gives up the OLDEST REPEATER. A chat contact
+// can have a DM ACK in flight (#1492); a repeater can't, so none is put at risk.
+
+TEST(IntroductionAdd, FullTableEvictsTheOldestRepeaterNotTheOldestContact) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 40);
+  t.makeRepeater(kAnon + 20);   // the oldest repeater; kAnon itself is an older chat
+  const SlotDecision d = t.decide(AddIntent::Introduction, false);
+  EXPECT_EQ(SlotOutcome::Evict, d.outcome);
+  EXPECT_EQ(kAnon + 20, d.index);
+}
+
+TEST(IntroductionAdd, OldestByLastmodAmongRepeaters) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 5);
+  t.makeRepeater(kAnon + 300);
+  t.setLastmod(kAnon + 300, 1);  // re-dated: now the oldest repeater
+  EXPECT_EQ(kAnon + 300, t.decide(AddIntent::Introduction, false).index);
+}
+
+TEST(IntroductionAdd, NeverTakesAFavouriteRepeater) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 3);
+  t.makeFavourite(kAnon + 3);
+  t.makeRepeater(kAnon + 9);
+  EXPECT_EQ(kAnon + 9, t.decide(AddIntent::Introduction, false).index);
+}
+
+TEST(IntroductionAdd, NoRepeaterRefusesRatherThanTakeAChatContact) {
+  const Table t = fullTable();   // every named slot is a chat contact
+  const SlotDecision d = t.decide(AddIntent::Introduction, true);
+  EXPECT_EQ(SlotOutcome::Refuse, d.outcome);
+  EXPECT_EQ(-1, d.index);
+}
+
+TEST(IntroductionAdd, OnlyFavouriteRepeatersRefuses) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 1);
+  t.makeFavourite(kAnon + 1);
+  EXPECT_EQ(SlotOutcome::Refuse, t.decide(AddIntent::Introduction, false).outcome);
+}
+
+TEST(IntroductionAdd, OverwriteBitIsIrrelevant) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 7);
+  EXPECT_EQ(kAnon + 7, t.decide(AddIntent::Introduction, false).index);
+  EXPECT_EQ(kAnon + 7, t.decide(AddIntent::Introduction, true).index);
+}
+
+TEST(IntroductionAdd, NotFullAppends) {
+  const Table t(10);
+  const SlotDecision d = t.decide(AddIntent::Introduction, false);
+  EXPECT_EQ(SlotOutcome::Append, d.outcome);
+  EXPECT_EQ(kAnon + 10, d.index);
+}
+
+TEST(IntroductionAdd, AnOperatorAddStillIgnoresType) {
+  Table t = fullTable();
+  t.makeRepeater(kAnon + 20);
+  EXPECT_EQ(kAnon, t.decide(AddIntent::Operator, false).index) << "oldest of any type";
+}
+
+TEST(Policy, IntroductionMayEvictRegardlessOfTheAutoAddBit) {
+  EXPECT_TRUE(mayEvictWhenFull(AddIntent::Introduction, false));
+  EXPECT_TRUE(mayEvictWhenFull(AddIntent::Introduction, true));
+  EXPECT_EQ(2, (int)AddIntent::Introduction);
 }
 
 int main(int argc, char** argv) {

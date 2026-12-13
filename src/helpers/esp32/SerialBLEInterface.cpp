@@ -2,6 +2,7 @@
 #include "esp_mac.h"
 #include "../BleReasonStrings.h"   // #1070: shared disconnect-reason decode
 #include "../../MeshLog.h"
+#include "../diagnostics/ResetTrace.h"   // #2263
 
 // #1070: selective BLE diagnostics. Event-level lines only -- connect, MTU,
 // auth, disconnect with a decoded reason, advertising state, and a once-per-
@@ -553,8 +554,11 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
     && millis() >= _last_write + BLE_WRITE_MIN_INTERVAL    // space the writes apart
   ) {
     _last_write = millis();
-    pTxCharacteristic->setValue(send_queue[0].buf, send_queue[0].len);
-    pTxCharacteristic->notify();
+    {
+      offband::ResetTraceScope rt(offband::Activity::BleNotify, send_queue[0].len);   // #2263
+      pTxCharacteristic->setValue(send_queue[0].buf, send_queue[0].len);
+      pTxCharacteristic->notify();
+    }
 
     BLE_DEBUG_PRINTLN("writeBytes: sz=%d, hdr=%d", (uint32_t)send_queue[0].len, (uint32_t) send_queue[0].buf[0]);
 

@@ -1,0 +1,215 @@
+<title>Photon-1W TX Power</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+:root {
+  --ground:#F2F5F6; --surface:#FFFFFF; --sunk:#E8EDEF;
+  --ink:#0F1519; --ink-2:#3C4A51; --muted:#66757C; --rule:#D2DBDE;
+  --accent:#1B6C87; --accent-soft:#D6E7ED;
+  --bad:#A2332C; --bad-soft:#F3DEDC; --good:#2C6B4E; --warn:#8C5F0F; --warn-soft:#F6E9CE;
+  --shadow:0 1px 2px rgba(15,21,25,.06),0 8px 24px -16px rgba(15,21,25,.28);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground:#0C1114; --surface:#141C21; --sunk:#101A1F;
+    --ink:#E4EDF0; --ink-2:#B3C2C8; --muted:#82969E; --rule:#26343A;
+    --accent:#59B6D4; --accent-soft:#16323D;
+    --bad:#E4837A; --bad-soft:#3A211F; --good:#7FBE9C; --warn:#D7A748; --warn-soft:#33280F;
+    --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 30px -18px rgba(0,0,0,.8);
+  }
+}
+:root[data-theme="dark"] {
+  --ground:#0C1114; --surface:#141C21; --sunk:#101a1f;
+  --ink:#E4EDF0; --ink-2:#B3C2C8; --muted:#82969e; --rule:#26343A;
+  --accent:#59B6D4; --accent-soft:#16323D;
+  --bad:#E4837A; --bad-soft:#3A211F; --good:#7FBE9C; --warn:#d7a748; --warn-soft:#33280F;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 10px 30px -18px rgba(0,0,0,.8);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);
+  font-family:"Source Serif 4",Georgia,serif;font-size:17px;line-height:1.6;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:60rem;margin:0 auto;padding:clamp(1.5rem,4vw,3.5rem) clamp(1rem,4vw,2rem) 5rem;
+  display:flex;flex-direction:column;gap:2.25rem}
+h1,h2,h3{font-family:Archivo,"Helvetica Neue",Arial,sans-serif;text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(2rem,5vw,3rem);font-weight:700;letter-spacing:-.02em}
+h2{font-size:1.5rem;font-weight:600;letter-spacing:-.01em;padding-bottom:.5rem;border-bottom:2px solid var(--rule)}
+h3{font-size:1.1rem;font-weight:600;color:var(--ink-2)}
+p{margin:0;max-width:66ch}
+section{display:flex;flex-direction:column;gap:1rem}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--muted)}
+.lede{font-size:1.2rem;color:var(--ink-2);max-width:60ch}
+.pill{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:.7rem;font-weight:600;
+  letter-spacing:.08em;text-transform:uppercase;padding:.2rem .5rem;border-radius:3px}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:1px;
+  background:var(--rule);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.stat{background:var(--surface);padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.3rem}
+.stat .v{font-family:"IBM Plex Mono",monospace;font-size:1.6rem;font-weight:600;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat .k{font-family:"IBM Plex Mono",monospace;font-size:.68rem;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--warn);
+  border-radius:5px;padding:1.1rem 1.3rem;display:flex;flex-direction:column;gap:.6rem;box-shadow:var(--shadow)}
+.panel.crit{border-left-color:var(--bad)}
+.panel h3{font-size:.95rem}
+.panel p{font-size:.95rem;color:var(--ink-2)}
+figure{margin:0;background:var(--surface);border:1px solid var(--rule);border-radius:6px;
+  padding:1rem;box-shadow:var(--shadow);overflow-x:auto}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:.6rem;max-width:66ch}
+svg{display:block;width:100%;min-width:38rem;height:auto}
+.grid{stroke:var(--rule);stroke-width:1}
+.tick,.axis{font-family:"IBM Plex Mono",monospace;fill:var(--muted);font-size:11px}
+.axis{font-size:12px}
+.trace{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.ideal{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4;opacity:.75}
+.dip{fill:var(--bad);stroke:var(--surface);stroke-width:1.5}
+.satband{fill:var(--accent-soft);opacity:.55}
+.satlabel{font-family:"IBM Plex Mono",monospace;font-size:11px;fill:var(--muted)}
+.scroll{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface);
+  box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:.45rem .7rem;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}
+thead th{font-family:"IBM Plex Mono",monospace;font-size:.7rem;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted);background:var(--sunk);position:sticky;top:0}
+tbody tr:last-child td,tbody tr:last-child th{border-bottom:none}
+td.num{text-align:right}
+th[scope=row]{font-family:Archivo,sans-serif;font-weight:600}
+.sub{color:var(--muted);font-size:.82rem}
+tr.bad td{background:var(--bad-soft)}
+tr.bad td:first-child{font-weight:600;color:var(--bad)}
+tr.here th[scope=row],tr.here td{background:var(--accent-soft)}
+ul{margin:0;padding-left:1.1rem;display:flex;flex-direction:column;gap:.5rem;max-width:66ch}
+code{font-family:"IBM Plex Mono",monospace;font-size:.85em;background:var(--sunk);
+  padding:.1rem .3rem;border-radius:3px}
+pre{margin:0;background:var(--sunk);border:1px solid var(--rule);border-radius:5px;padding:.9rem 1rem;
+  overflow-x:auto;font-family:"IBM Plex Mono",monospace;font-size:.82rem;line-height:1.5}
+footer{border-top:1px solid var(--rule);padding-top:1.25rem;color:var(--muted);font-size:.85rem}
+a{color:var(--accent)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Offband &middot; RF bench &middot; measured 2026-08-30</div>
+  <h1>The Photon-1W transmit dial does nothing</h1>
+  <p class="lede">Across <span class="mono">set tx</span> 10&ndash;22 &mdash; the range every client offers and
+  every user touches &mdash; 12&nbsp;dB of commanded change moves the output 1.0&nbsp;dB. The board reaches
+  its rated 1&nbsp;W. It just cannot be turned down.</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><span class="v">+29.30</span><span class="k">dBm at tx 22</span></div>
+  <div class="stat"><span class="v">+1.00</span><span class="k">dB across tx 10&ndash;22</span></div>
+  <div class="stat"><span class="v">20.99</span><span class="k">dB of real range</span></div>
+  <div class="stat"><span class="v">4</span><span class="k">backward drive points</span></div>
+</div>
+
+<figure>
+  <svg viewBox="0 0 720 360" role="img" aria-label="Photon-1W conducted output power against the commanded tx level, drive -9 to 22">
+  <rect class="satband" x="575.7" y="22" width="124.3" height="292"/>
+  <text class="satlabel" x="583.7" y="38">saturated &mdash; tx 16&ndash;22 are the same radio</text>
+  <line class="grid" x1="58.0" y1="22" x2="58.0" y2="314"/><text class="tick" x="58.0" y="332" text-anchor="middle">-9</text><line class="grid" x1="120.1" y1="22" x2="120.1" y2="314"/><text class="tick" x="120.1" y="332" text-anchor="middle">-6</text><line class="grid" x1="182.3" y1="22" x2="182.3" y2="314"/><text class="tick" x="182.3" y="332" text-anchor="middle">-3</text><line class="grid" x1="244.4" y1="22" x2="244.4" y2="314"/><text class="tick" x="244.4" y="332" text-anchor="middle">0</text><line class="grid" x1="306.5" y1="22" x2="306.5" y2="314"/><text class="tick" x="306.5" y="332" text-anchor="middle">3</text><line class="grid" x1="368.6" y1="22" x2="368.6" y2="314"/><text class="tick" x="368.6" y="332" text-anchor="middle">6</text><line class="grid" x1="430.8" y1="22" x2="430.8" y2="314"/><text class="tick" x="430.8" y="332" text-anchor="middle">9</text><line class="grid" x1="492.9" y1="22" x2="492.9" y2="314"/><text class="tick" x="492.9" y="332" text-anchor="middle">12</text><line class="grid" x1="555.0" y1="22" x2="555.0" y2="314"/><text class="tick" x="555.0" y="332" text-anchor="middle">15</text><line class="grid" x1="617.2" y1="22" x2="617.2" y2="314"/><text class="tick" x="617.2" y="332" text-anchor="middle">18</text><line class="grid" x1="679.3" y1="22" x2="679.3" y2="314"/><text class="tick" x="679.3" y="332" text-anchor="middle">21</text><line class="grid" x1="58" y1="269.1" x2="700" y2="269.1"/><text class="tick" x="48" y="273.1" text-anchor="end">10</text><line class="grid" x1="58" y1="212.9" x2="700" y2="212.9"/><text class="tick" x="48" y="216.9" text-anchor="end">15</text><line class="grid" x1="58" y1="156.8" x2="700" y2="156.8"/><text class="tick" x="48" y="160.8" text-anchor="end">20</text><line class="grid" x1="58" y1="100.6" x2="700" y2="100.6"/><text class="tick" x="48" y="104.6" text-anchor="end">25</text><line class="grid" x1="58" y1="44.5" x2="700" y2="44.5"/><text class="tick" x="48" y="48.5" text-anchor="end">30</text>
+  <polyline class="ideal" points="58.0,288.1 78.7,276.8 99.4,265.6 120.1,254.4 140.8,243.1 161.5,231.9 182.3,220.7 203.0,209.4 223.7,198.2 244.4,187.0 265.1,175.7 285.8,164.5 306.5,153.3 327.2,142.1 347.9,130.8 368.6,119.6 389.4,108.4 410.1,97.1 430.8,85.9 451.5,74.7 472.2,63.4 492.9,52.2 513.6,41.0 534.3,29.7 555.0,22.0 575.7,22.0 596.5,22.0 617.2,22.0 637.9,22.0 658.6,22.0 679.3,22.0 700.0,22.0"/>
+  <polyline class="trace" points="58.0,288.1 78.7,288.1 99.4,276.8 120.1,248.9 140.8,254.5 161.5,232.0 182.3,232.0 203.0,232.0 223.7,209.6 244.4,187.1 265.1,175.9 285.8,164.6 306.5,153.4 327.2,97.2 347.9,130.9 368.6,97.2 389.4,108.5 410.1,102.9 430.8,80.4 451.5,63.6 472.2,63.6 492.9,63.6 513.6,63.6 534.3,57.9 555.0,57.9 575.7,52.3 596.5,52.3 617.2,52.3 637.9,52.3 658.6,52.3 679.3,52.3 700.0,52.3"/>
+  <circle class="dip" cx="140.8" cy="254.5" r="4.5"/><circle class="dip" cx="347.9" cy="130.9" r="4.5"/><circle class="dip" cx="389.4" cy="108.5" r="4.5"/><circle class="dip" cx="410.1" cy="102.9" r="4.5"/>
+  <text class="axis" x="379.0" y="352" text-anchor="middle">commanded <tspan class="mono">set tx</tspan></text>
+  <text class="axis" transform="translate(14,168.0) rotate(-90)" text-anchor="middle">dBm at antenna port</text>
+</svg>
+  <figcaption>Conducted output against commanded level, drive &minus;9 to 22, median of 11 gated
+  single-burst captures each. Dashed line is 1:1 tracking anchored at the floor &mdash; what a working
+  dial would look like. Red points go <em>backwards</em>: more commanded power, less output. The whole
+  usable range sits left of drive&nbsp;10.</figcaption>
+</figure>
+
+<section>
+  <h2>What the shape means</h2>
+  <p>The dial is not dead, it is <strong>offset</strong>. There is 21.0&nbsp;dB of genuine control
+  between +8.31 and +29.30&nbsp;dBm &mdash; but essentially all of it lives below
+  drive&nbsp;10, and most below drive&nbsp;4. Above drive&nbsp;16 the E22's amplifier is saturated and every
+  further level is the same radio.</p>
+  <p>&minus;9 is a hard floor, not a choice of sweep range: <code>SX1262::checkOutputPower</code> range-checks
+  &minus;9&hellip;22 and rejects anything lower. Our wrapper discards that return code, so
+  <code>set tx -10</code> would save a preference the radio never applied.</p>
+  <p><strong>This is why it went unnoticed.</strong> From 10&ndash;22 the curve just looks flat, which reads as
+  &ldquo;saturated PA, expected&rdquo;. The pathology only appears below drive&nbsp;5 &mdash; and no other
+  amplifier board in the fleet has ever been swept there.</p>
+</section>
+
+<section>
+  <h2>The backward steps are RadioLib, not the amplifier</h2>
+  <p><code>SX1262::setOutputPower</code> does not pass our number to the chip. It indexes a lookup table at
+  <code>power + 9</code> and programs a <code>(paDutyCycle, hpMax, paVal)</code> triple from it. Every dip we
+  measured lands exactly on a <code>paVal</code> drop:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>set tx</th><th class="num">dBm</th><th class="num">step</th>
+      <th class="num">paDutyCycle</th><th class="num">hpMax</th><th class="num">paVal</th></tr></thead>
+    <tbody><tr><td class="mono">-9</td><td class="mono num">+8.31</td><td class="mono num"></td><td class="mono num">2</td><td class="mono num">2</td><td class="mono num">-5</td></tr><tr><td class="mono">-8</td><td class="mono num">+8.31</td><td class="mono num">+0.00</td><td class="mono num">2</td><td class="mono num">1</td><td class="mono num">0</td></tr><tr><td class="mono">-7</td><td class="mono num">+9.31</td><td class="mono num">+1.00</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">3</td></tr><tr><td class="mono">-6</td><td class="mono num">+11.80</td><td class="mono num">+2.49</td><td class="mono num">1</td><td class="mono num">2</td><td class="mono num">0</td></tr><tr class="bad"><td class="mono">-5</td><td class="mono num">+11.30</td><td class="mono num">-0.50</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">6</td></tr><tr><td class="mono">-4</td><td class="mono num">+13.30</td><td class="mono num">+2.00</td><td class="mono num">1</td><td class="mono num">2</td><td class="mono num">3</td></tr><tr><td class="mono">-3</td><td class="mono num">+13.30</td><td class="mono num">+0.00</td><td class="mono num">2</td><td class="mono num">2</td><td class="mono num">2</td></tr><tr><td class="mono">-2</td><td class="mono num">+13.30</td><td class="mono num">+0.00</td><td class="mono num">4</td><td class="mono num">1</td><td class="mono num">6</td></tr><tr><td class="mono">-1</td><td class="mono num">+15.30</td><td class="mono num">+2.00</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">11</td></tr><tr><td class="mono">0</td><td class="mono num">+17.30</td><td class="mono num">+2.00</td><td class="mono num">2</td><td class="mono num">1</td><td class="mono num">11</td></tr><tr><td class="mono">1</td><td class="mono num">+18.30</td><td class="mono num">+1.00</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">14</td></tr><tr><td class="mono">2</td><td class="mono num">+19.30</td><td class="mono num">+1.00</td><td class="mono num">2</td><td class="mono num">1</td><td class="mono num">14</td></tr><tr><td class="mono">3</td><td class="mono num">+20.30</td><td class="mono num">+1.00</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">20</td></tr><tr><td class="mono">4</td><td class="mono num">+25.30</td><td class="mono num">+5.00</td><td class="mono num">1</td><td class="mono num">1</td><td class="mono num">22</td></tr><tr class="bad"><td class="mono">5</td><td class="mono num">+22.30</td><td class="mono num">-3.00</td><td class="mono num">2</td><td class="mono num">2</td><td class="mono num">11</td></tr><tr><td class="mono">6</td><td class="mono num">+25.30</td><td class="mono num">+3.00</td><td class="mono num">3</td><td class="mono num">1</td><td class="mono num">21</td></tr><tr class="bad"><td class="mono">7</td><td class="mono num">+24.30</td><td class="mono num">-1.00</td><td class="mono num">1</td><td class="mono num">2</td><td class="mono num">17</td></tr><tr><td class="mono">8</td><td class="mono num">+24.80</td><td class="mono num">+0.50</td><td class="mono num">4</td><td class="mono num">2</td><td class="mono num">13</td></tr><tr><td class="mono">9</td><td class="mono num">+26.80</td><td class="mono num">+2.00</td><td class="mono num">1</td><td class="mono num">2</td><td class="mono num">20</td></tr><tr><td class="mono">10</td><td class="mono num">+28.30</td><td class="mono num">+1.50</td><td class="mono num">1</td><td class="mono num">2</td><td class="mono num">22</td></tr><tr><td class="mono">11</td><td class="mono num">+28.30</td><td class="mono num">+0.00</td><td class="mono num">2</td><td class="mono num">2</td><td class="mono num">21</td></tr><tr><td class="mono">12</td><td class="mono num">+28.30</td><td class="mono num">+0.00</td><td class="mono num">3</td><td class="mono num">2</td><td class="mono num">21</td></tr><tr><td class="mono">13</td><td class="mono num">+28.30</td><td class="mono num">+0.00</td><td class="mono num">1</td><td class="mono num">4</td><td class="mono num">19</td></tr><tr><td class="mono">14</td><td class="mono num">+28.80</td><td class="mono num">+0.50</td><td class="mono num">1</td><td class="mono num">4</td><td class="mono num">20</td></tr><tr><td class="mono">15</td><td class="mono num">+28.80</td><td class="mono num">+0.00</td><td class="mono num">3</td><td class="mono num">3</td><td class="mono num">20</td></tr><tr><td class="mono">16</td><td class="mono num">+29.30</td><td class="mono num">+0.50</td><td class="mono num">2</td><td class="mono num">5</td><td class="mono num">19</td></tr><tr><td class="mono">17</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">1</td><td class="mono num">6</td><td class="mono num">22</td></tr><tr><td class="mono">18</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">2</td><td class="mono num">5</td><td class="mono num">22</td></tr><tr><td class="mono">19</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">3</td><td class="mono num">5</td><td class="mono num">22</td></tr><tr><td class="mono">20</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">3</td><td class="mono num">6</td><td class="mono num">22</td></tr><tr><td class="mono">21</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">4</td><td class="mono num">6</td><td class="mono num">22</td></tr><tr><td class="mono">22</td><td class="mono num">+29.30</td><td class="mono num">+0.00</td><td class="mono num">4</td><td class="mono num">7</td><td class="mono num">22</td></tr></tbody>
+  </table></div>
+  <p>Drive&nbsp;5 asks for more power and is handed <code>paVal&nbsp;11</code> where drive&nbsp;4 got 22. That
+  is the &minus;3.00&nbsp;dB step. The table is upstream's, tuned for output at a bare SX1262's own port with no
+  downstream amplifier in the model &mdash; correct for its purpose, wrong for ours.</p>
+  <div class="panel">
+    <h3>Untested: where the wobble is born</h3>
+    <p>The dips certainly <em>trigger</em> on config changes. Whether the chip's own output is non-monotone, or
+    the chip is clean and the amplifier reacts differently to those configurations, is not established &mdash;
+    separating them needs a probe at the amplifier's input, which this board's single IPEX port does not expose.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Against the rest of the fleet</h2>
+  <p>Conducted dBm at 910.525&nbsp;MHz, SF7 / BW 62.5&nbsp;kHz / CR 4:5, same chain and method throughout.</p>
+  <div class="scroll"><table><thead><tr><th>Board</th><th>Silicon</th><th>FEM</th><th class='mono num'>16</th><th class='mono num'>17</th><th class='mono num'>18</th><th class='mono num'>19</th><th class='mono num'>20</th><th class='mono num'>21</th><th class='mono num'>22</th></tr></thead><tbody><tr><th scope='row'>RC52</th><td class='sub'>nRF52840</td><td class='sub'>HT-RA62A</td><td class='mono num'>+13.30</td><td class='mono num'>+14.80</td><td class='mono num'>+14.80</td><td class='mono num'>+17.30</td><td class='mono num'>+18.30</td><td class='mono num'>+19.30</td><td class='mono num'>+20.30</td></tr><tr><th scope='row'>RC32</th><td class='sub'>ESP32-S3</td><td class='sub'>none</td><td class='mono num'>+13.30</td><td class='mono num'>+14.30</td><td class='mono num'>+14.30</td><td class='mono num'>+17.30</td><td class='mono num'>+18.30</td><td class='mono num'>+19.30</td><td class='mono num'>+20.30</td></tr><tr><th scope='row'>RCC6</th><td class='sub'>ESP32-C6</td><td class='sub'>none</td><td class='mono num'>+13.30</td><td class='mono num'>+14.80</td><td class='mono num'>+15.30</td><td class='mono num'>+17.30</td><td class='mono num'>+18.30</td><td class='mono num'>+19.30</td><td class='mono num'>+20.30</td></tr><tr><th scope='row'>RAK4631</th><td class='sub'>nRF52840</td><td class='sub'>none</td><td class='mono num'>+14.30</td><td class='mono num'>+18.30</td><td class='mono num'>+18.30</td><td class='mono num'>+18.80</td><td class='mono num'>+19.30</td><td class='mono num'>+20.30</td><td class='mono num'>+20.30</td></tr><tr><th scope='row'>T096</th><td class='sub'>nRF52840</td><td class='sub'>KCT8103L</td><td class='mono num'>+26.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td></tr><tr><th scope='row'>ST-P</th><td class='sub'>ESP32-S3</td><td class='sub'>GC1109</td><td class='mono num'>+26.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td></tr><tr><th scope='row'>HV4.3</th><td class='sub'>ESP32-S3</td><td class='sub'>KCT8103L</td><td class='mono num'>+26.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td><td class='mono num'>+27.30</td></tr><tr><th scope='row'>RAK3401</th><td class='sub'>nRF52840</td><td class='sub'>SKY66122 1W</td><td class='mono num'>+27.30</td><td class='mono num'>+28.30</td><td class='mono num'>+28.30</td><td class='mono num'>+28.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td></tr><tr class='here'><th scope='row'>Photon-1W</th><td class='sub'>ESP32-C6</td><td class='sub'>E22 1W</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td><td class='mono num'>+29.30</td></tr></tbody></table></div>
+  <p>Photon reaches the highest figure measured on this bench &mdash; and is the least controllable board on it.
+  Peak output and usable dial are independent properties.</p>
+</section>
+
+<section>
+  <h2>Read before quoting any number here</h2>
+  <div class="panel crit">
+    <h3><span class="pill bad">no control</span> The series has had no reference board since 2026-08-25</h3>
+    <p>The <code>ext_gain -40.2</code> chain figure and the four-board +20.30 agreement both date from that day.
+    Every absolute reading since &mdash; Photon included &mdash; was taken with no known-good board measured
+    alongside it. If any part of the chain moved, all of these figures drift together and nothing in the data
+    would show it. <strong>Shape conclusions are unaffected</strong>; absolute dBm values carry the caveat.</p>
+  </div>
+  <div class="panel">
+    <h3><span class="pill warn">provisional</span> The RAK3401 column is the board with the failed amplifier</h3>
+    <p>There is one RAK3401 in the registry. Its +29.30 figures were captured during a good interval while the
+    same board read &minus;17.60 for most of that session. The faulty module has since been swapped and the fault
+    cleared &mdash; but it has not been re-measured since.</p>
+  </div>
+  <p class="sub">Single bench, one chain, one instrument, one operator; not independently reproduced.
+  Chain loss 40.2&nbsp;dB &plusmn;0.6; instrument quantises at 0.5&nbsp;dB. Differences below about
+  1&nbsp;dB are not meaningful.</p>
+</section>
+
+<section>
+  <h2>What happens next</h2>
+  <ul>
+    <li><strong>Keep 0&ndash;22 as the universal input.</strong> Stock clients, our client and the raw CLI all
+    offer it and none can be taught otherwise, so any correction belongs in firmware, below all of them.</li>
+    <li><strong>Test <code>optimize=false</code> first.</strong> One build flag bypasses the lookup table and
+    varies only <code>paVal</code>. If the curve goes monotone, no calibration table is needed at all.</li>
+    <li><strong>If it does not, use <code>setPaTable()</code></strong> &mdash; public RadioLib API for supplying
+    a per-board table. The mechanism already exists; we simply never used it.</li>
+    <li><strong>Sweep the other amplifier boards below drive&nbsp;5.</strong> Nobody has looked there. If they
+    behave the same way, this stops being a Photon problem.</li>
+    <li><strong>Do not cap <code>MAX_LORA_TX_POWER</code> at the knee.</strong> The companion handler rejects
+    rather than clamps, so a stock client sending 22 would get an error and be unable to configure the board.</li>
+  </ul>
+</section>
+
+<footer>
+  Generated by <code>scripts/build_rf_report.py</code> from <code>docs/measurements/*.jsonl</code> &mdash; every
+  figure is read from the data at build time. Photon curve: 32 levels, &minus;9 to 22, firmware
+  <code>offband-v1.5.0-beta6</code> sha <code>569a933</code>, repeater role.
+</footer>
+
+</div>

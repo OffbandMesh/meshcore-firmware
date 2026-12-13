@@ -169,6 +169,9 @@ public:
   virtual void setScreenOffSecs(uint16_t secs) = 0;
   virtual bool buzzerOn() = 0;            // Alert with: Buzzer, or Silent
   virtual void setBuzzerOn(bool on) = 0;
+  // #2430: the press now acting was made during an e-paper refresh and replayed after
+  // it, onto whatever the refresh drew. The GPS picker ignores such a press.
+  virtual bool pressCaughtInRefresh() { return false; }
   // Node, Privacy, Contacts (G4): applied at once, saved on leaving the page.
   virtual offband::gui::NodeSettings nodeSettings() = 0;
   virtual void setNodeSettings(const offband::gui::NodeSettings& s) = 0;
@@ -179,7 +182,8 @@ public:
   virtual size_t sensorReadings(offband::gui::SensorReading* out, size_t max) = 0;
   virtual int sensorCount() = 0;
   virtual const char* sensorName(uint8_t channel) = 0;
-  virtual bool gpsLines(char* fix, size_t fn, char* alt, size_t an) = 0;
+  // #2430: `next` is when Power save tries again ("in 42m"), empty when nothing waits.
+  virtual bool gpsLines(char* fix, size_t fn, char* alt, size_t an, char* next, size_t nn) = 0;
   virtual const uint8_t* selfKey() = 0;   // 32 bytes
   // Connectivity, Power, Debug, About (G5).
   virtual void deviceInfo(DeviceInfo* out) = 0;

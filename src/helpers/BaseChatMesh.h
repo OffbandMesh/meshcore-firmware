@@ -182,7 +182,9 @@ protected:
 public:
   mesh::Packet* createSelfAdvert(const char* name);
   mesh::Packet* createSelfAdvert(const char* name, double lat, double lon);
-  int  sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout);
+  // delay_millis: hold the DM back, e.g. behind a DMK1 introduction (#2483). The timeout counts from now.
+  int  sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout,
+                   uint32_t delay_millis = 0);
   int  sendCommandData(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& est_timeout);
   // #611: out_pkt_hash (optional) receives the transmitted packet's
   // Packet::calculatePacketHash -- MAX_HASH_SIZE bytes -- so a caller can

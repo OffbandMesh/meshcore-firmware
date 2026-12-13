@@ -1,0 +1,10 @@
+schema_version: 1
+issue: 2330
+impact: none
+reason: >-
+  Nothing a user can reach changes yet. Epic B gives a companion the receiving side of
+  single-key DM introductions: it recognizes, holds, offers and delivers them, and keeps
+  a comp.dm_intro setting that defaults to ask. But no firmware sends an introduction
+  until Epic C (#2331), and this Epic does not advertise the DM_INTRO capability tag, so
+  no client is offered the feature. The user guide arrives with Epic C, which is when a
+  user can first see any of it.

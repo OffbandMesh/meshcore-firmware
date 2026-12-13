@@ -2,6 +2,7 @@
 
 #include <MeshCore.h>
 #include <Arduino.h>
+#include "../SafeBoot.h"   // #2310: getResetReason() names the reset behind a SafeBoot hold
 
 #ifndef USER_BTN_PRESSED
 #define USER_BTN_PRESSED LOW
@@ -15,6 +16,7 @@
 #include "soc/rtc.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
+#include "esp32/WdtIdleMask.h"
 #include <driver/rtc_io.h>
 
 class ESP32Board : public mesh::MainBoard {
@@ -38,11 +40,11 @@ public:
     pinMode(PIN_VBAT_READ, INPUT);
    #if ESP_ARDUINO_VERSION_MAJOR < 3
     // adcAttachPin() was REMOVED in Arduino-ESP32 3.x and does not exist in that
-    // core at all. It is still needed on the 2.x core that [esp32_base] pins
-    // (platformio/espressif32@6.11.0), but [esp32c6_base] OVERRIDES the platform
-    // to pioarduino 53.03.13-1, which ships core 3.1.3 -- there the symbol is
-    // absent and analogRead()/analogReadMilliVolts() bind the pin themselves, so
-    // the call is both unavailable and unnecessary.
+    // core at all. It was needed on the 2.x core that [esp32_base] pinned until
+    // #2302 moved every ESP32 env to pioarduino 55.03.311 (core 3.3.11). On 3.x
+    // the symbol is absent and analogRead()/analogReadMilliVolts() bind the pin
+    // themselves, so the call is both unavailable and unnecessary. The guard is
+    // kept so the code still builds on a 2.x core.
     //
     // This stayed latent because no C6 variant defined PIN_VBAT_READ: xiao_c6,
     // lilygo_tlora_c6, m5stack_unit_c6l and meshsmith_photon_esp32c6 all lack a
@@ -109,9 +111,15 @@ public:
     if (_wdt_started) return;
     esp_err_t err;
 #if ESP_IDF_VERSION_MAJOR >= 5
+    // #2480: every core's idle task except the loop's own. "Every core" starved IDLE1
+    // under the loop task and reset healthy dual-core boards. Single-core is unchanged.
     esp_task_wdt_config_t cfg = {};
     cfg.timeout_ms     = timeout_secs * 1000;
-    cfg.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;  // keep idle-task monitoring
+    // The loop task's pinned core (startWatchdog() runs from setup(), in the loop task);
+    // tskNO_AFFINITY becomes -1, "not pinned".
+    const BaseType_t loop_affinity = xTaskGetCoreID(NULL);
+    const int loop_core = (loop_affinity == tskNO_AFFINITY) ? -1 : (int)loop_affinity;
+    cfg.idle_core_mask = offband::esp32::wdtIdleCoreMask(portNUM_PROCESSORS, loop_core);
     cfg.trigger_panic  = true;                            // reset on timeout
     err = esp_task_wdt_init(&cfg);
     if (err == ESP_ERR_INVALID_STATE) {
@@ -363,7 +371,10 @@ public:
   }
 
   uint32_t getResetReason() const override {
-    return esp_reset_reason();
+    // #2310: after a SafeBoot hold the chip reports only SafeBoot's last sleep.
+    // The reset that started the hold is the one every consumer should name.
+    const int held = SafeBoot::heldResetReason();
+    return held >= 0 ? (uint32_t)held : (uint32_t)esp_reset_reason();
   }
 
   // #1075: defined in ESP32Board.cpp, from the shared table in

@@ -119,6 +119,7 @@ ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only, offband::con
           offband::contacts::SlotView v;
           v.flags = table[i].flags;
           v.lastmod = table[i].lastmod;
+          v.type = table[i].type;
           return v;
         });
     switch (d.outcome) {
@@ -484,7 +485,8 @@ mesh::Packet* BaseChatMesh::composeMsgPacket(const ContactInfo& recipient, uint3
   return createDatagram(PAYLOAD_TYPE_TXT_MSG, recipient.id, recipient.getSharedSecret(self_id), temp, len);
 }
 
-int  BaseChatMesh::sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout) {
+int  BaseChatMesh::sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout,
+                               uint32_t delay_millis) {
   mesh::Packet* pkt = composeMsgPacket(recipient, timestamp, attempt, text, expected_ack);
   if (pkt == NULL) return MSG_SEND_FAILED;
 
@@ -492,12 +494,12 @@ int  BaseChatMesh::sendMessage(const ContactInfo& recipient, uint32_t timestamp,
 
   int rc;
   if (recipient.out_path_len == OUT_PATH_UNKNOWN) {
-    sendFloodScoped(recipient, pkt);
-    txt_send_timeout = futureMillis(est_timeout = calcFloodTimeoutMillisFor(t));
+    sendFloodScoped(recipient, pkt, delay_millis);
+    txt_send_timeout = futureMillis(est_timeout = delay_millis + calcFloodTimeoutMillisFor(t));
     rc = MSG_SEND_SENT_FLOOD;
   } else {
-    sendDirect(pkt, recipient.out_path, recipient.out_path_len);
-    txt_send_timeout = futureMillis(est_timeout = calcDirectTimeoutMillisFor(t, recipient.out_path_len));
+    sendDirect(pkt, recipient.out_path, recipient.out_path_len, delay_millis);
+    txt_send_timeout = futureMillis(est_timeout = delay_millis + calcDirectTimeoutMillisFor(t, recipient.out_path_len));
     rc = MSG_SEND_SENT_DIRECT;
   }
   return rc;
@@ -913,7 +915,8 @@ bool BaseChatMesh::addContact(const ContactInfo& contact, offband::contacts::Add
   // favourite -- is a full radio, and the client should hear that as such instead of
   // inferring it from one command's error code. The advert path has its own
   // onContactsFull() call (see onAdvertRecv), so this does not double-notify.
-  if (intent == offband::contacts::AddIntent::Operator) onContactsFull();
+  // #2327 B4: an accepted introduction with no repeater to give up is the same report.
+  if (intent != offband::contacts::AddIntent::Automatic) onContactsFull();
   return false;
 }
 

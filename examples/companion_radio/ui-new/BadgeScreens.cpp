@@ -2335,8 +2335,13 @@ void GpsScreen::summary(UITask* task, char* out, size_t n) {
     return;
   }
   LocationProvider* gps = liveGps(task);
-  const bool fix = gps != nullptr && gps->isValid();
-  formatGpsState(gps != nullptr, gpsModuleFound(), fix, fix ? gps->satellitesCount() : 0, out, n);
+  if (gps == nullptr) {
+    // #2430: an unpowered receiver reads from the setting: "off" only when it is set Off.
+    offband::formatGpsDark(the_mesh.gpsMode(), act, the_mesh.gpsWaitRemainingS(), out, n);
+    return;
+  }
+  const bool fix = gps->isValid();
+  formatGpsState(true, gpsModuleFound(), fix, fix ? gps->satellitesCount() : 0, out, n);
 }
 
 int GpsScreen::suggestedZone(UITask* task) {
@@ -2366,7 +2371,8 @@ void GpsScreen::act() {
     // way out of a four-hour backoff for someone standing outside wondering why their
     // badge has given up, and it is why the counter exists at all.
     the_mesh.setGpsMode(offband::nextGpsMode(the_mesh.gpsMode(),
-                                             MyMesh::gpsPowerSaveAvailable()));
+                                             MyMesh::gpsPowerSaveAvailable()),
+                        "badge GPS screen");
     _task->notify(UIEventType::ack);
     return;
   }
@@ -2389,7 +2395,9 @@ int GpsScreen::render(DisplayDriver& d) {
 
   LocationProvider* gps = liveGps(_task);
   if (gps == nullptr) {
-    line(d, kBody, 1, " GPS is off");
+    // #2430: from the setting. An unpowered receiver is "off" only when it is set Off.
+    const char* dark = badgeui::gpsDarkLine(the_mesh.gpsMode());
+    if (dark[0] != 0) line(d, kBody, 1, dark);
   } else if (!gps->isValid()) {
     // With no module the title says "No GPS Module"; otherwise one is still looking.
     if (gpsModuleFound()) line(d, kBody, 1, " waiting for a fix");

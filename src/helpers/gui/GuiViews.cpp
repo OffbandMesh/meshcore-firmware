@@ -196,6 +196,28 @@ const char* gpsValue(bool present, FixType fix) {
   return "No fix";
 }
 
+const char* gpsShownValue(offband::GpsMode mode, offband::GpsActivity act, bool receiver_on, FixType fix) {
+  if (mode == offband::GpsMode::Off) return "Off";
+  if (!receiver_on) {
+    // Only Power save holds an enabled receiver off. Outside it, an enabled setting with
+    // the receiver unpowered is a fault, and must not read as the setting being Off.
+    if (mode != offband::GpsMode::PowerSave) return "No power";
+    return act == offband::GpsActivity::BackedOff ? "No sky" : "Asleep";
+  }
+  return gpsValue(true, fix);
+}
+
+void gpsNextTry(offband::GpsActivity act, uint32_t wait_s, char* out, size_t n) {
+  if (act != offband::GpsActivity::Sleeping && act != offband::GpsActivity::BackedOff) {
+    put(out, n, "");
+    return;
+  }
+  char when[8];
+  offband::formatGpsWait(wait_s, when, sizeof when);
+  if (wait_s == 0) put(out, n, "%s", when);   // "now"
+  else put(out, n, "in %s", when);
+}
+
 void gpsSub(uint8_t sats, bool clock_synced, char* out, size_t n) {
   put(out, n, "%u sat%s%s", unsigned(sats), sats == 1 ? "" : "s", clock_synced ? " · clock synced" : "");
 }

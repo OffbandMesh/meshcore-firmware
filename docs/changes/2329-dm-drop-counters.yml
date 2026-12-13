@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2329
+impact: none
+reason: >-
+  Nothing a user sees, sets or sends changes. Epic A of the single-key DM Feature
+  (#2327) makes two silent drops countable for diagnostics: a DM from a sender the
+  radio doesn't hold (#2333), and an anonymous request a companion decrypts and has
+  no handler for (#2437). Both write one line at debug level in a caplog capture and
+  keep a running count; neither appears in the app, on a screen, or in a setting.
+  It also adds a pure codec for the introduced-DM format (#2334) that no firmware
+  path calls yet, and a native test environment (#2335). The user guide for
+  introductions comes with the Epics that make them work (#2330, #2331, #2332).

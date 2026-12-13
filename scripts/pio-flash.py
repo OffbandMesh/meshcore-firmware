@@ -156,6 +156,19 @@ def bridge_chip(vid_pid: str) -> Optional[str]:
     return BRIDGE_VENDORS.get((vid_pid or "").split(":")[0].upper())
 
 
+_ESP32_MCU = re.compile(r"^esp32[a-z0-9]*$")
+
+
+def esptool_chip(entry: dict) -> Optional[str]:
+    """#2470: esptool's --chip for a registry entry, from its recorded `mcu`
+    (esp32, esp32s3, esp32c3, esp32c6, ...). esptool then checks the connected chip
+    is that one, which is the check a hard-coded "esp32s3" used to stand in for,
+    wrongly for every other family. None when the entry records no ESP32 mcu: the
+    caller refuses rather than guess."""
+    mcu = str((entry or {}).get("mcu") or "").strip().lower()
+    return mcu if _ESP32_MCU.match(mcu) else None
+
+
 # #503 OWNER RULING: any resolution where VID:PID/port-path is the DECIDING
 # factor requires an explicit, per-invocation human approval. Set only by the
 # top-level --approve-class-match flag, which a session may pass only after
@@ -2504,13 +2517,17 @@ def cmd_erase_region(args, registry):
     out("state (NVS keys, OTA select, app code, etc.) will be GONE.")
     out("------------------------------------------------------------")
 
+    chip = esptool_chip(entry)
+    if chip is None:
+        refuse(f"{args.device}: the registry records no ESP32 `mcu` (got {entry.get('mcu')!r}). "
+               "Record it (e.g. mcu: esp32c6) before erasing; the chip is never guessed (#2470).")
     env_dict = os.environ.copy()
     env_dict["PIO_FLASH_AUTHORIZED"] = "1"
     cmd = [
         "python", "-m", "esptool",
-        "--chip", "esp32s3",
+        "--chip", chip,
         "--port", port["com"],
-        "erase_region", str(args.offset), str(args.size),
+        "erase-region", str(args.offset), str(args.size),
     ]
     rc = subprocess.call(cmd, env=env_dict)
 
@@ -2790,6 +2807,11 @@ def cmd_factory_reset(args, registry):
     Hardcoded for Heltec V4 ESP32-S3 16MB layout: SPIFFS at 0xc90000, size 0x370000.
     """
     port, entry = resolve_device(args.device, registry)
+    # #2470: the erase range below is the 16 MB ESP32-S3 layout's. On any other
+    # chip it would erase the wrong place, or run past the end of a 4 MB flash.
+    if esptool_chip(entry) != "esp32s3":
+        refuse(f"{args.device}: factory-reset's erase range is the 16 MB ESP32-S3 layout's, and this "
+               f"device's mcu is {entry.get('mcu')!r}. Use erase-region with that board's offsets (#2470).")
     _verify_bridge_mac(port, entry, args.device)  # #468: chip resets anyway
     firmware_bin = FIRMWARE_DIR / ".pio" / "build" / args.env / "firmware.bin"
     if not firmware_bin.exists():
@@ -2810,7 +2832,7 @@ def cmd_factory_reset(args, registry):
     # Step 1: erase data partition, keep chip in bootloader for step 2
     erase_cmd = [
         "python", "-m", "esptool",
-        "--chip", "esp32s3",
+        "--chip", esptool_chip(entry),
         "--port", port["com"],
         "--after", "no_reset",
         "erase_region", "0xc90000", "0x370000",

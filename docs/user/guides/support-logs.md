@@ -116,6 +116,14 @@ How to read them:
   sent once persistent mode is on; if the queue fills first, the oldest are
   dropped.
 
+#### What is on the I2C bus (ESP32 boards)
+
+When a report involves a sensor, battery gauge or clock the radio does not see,
+type `i2cscan` at the USB serial console. The reply lists the addresses that
+answered, for example `i2cscan: 1 found: 0x36`, or
+`i2cscan: no device responded (0x08-0x77)`. It works only at the USB serial
+console, not remotely; nRF52 boards reply that it is not available.
+
 ### 3. Review and share the smallest useful report
 
 Open the saved file before sending it. Remove any remaining credentials, network

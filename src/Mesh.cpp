@@ -38,6 +38,18 @@ int Mesh::searchChannelsByHash(const uint8_t* hash, GroupChannel channels[], int
   return 0;  // not found
 }
 
+void Mesh::onAnonDataRecv(Packet* packet, const uint8_t* secret, const Identity& sender, uint8_t* data, size_t len) {
+  // #2329 A5: reached only by a role with no ANON_REQ handler of its own. The packet
+  // passed its MAC check and decrypted, so this is a real message being thrown away.
+  // Count it, and say what it was: byte 4 is the request sub-type every handler reads.
+  // One debug line per packet, nothing louder, so a busy mesh can't flood the log.
+  n_anon_discarded++;
+  MESH_DEBUG_PRINTLN("%s anon req discarded, no handler: sub=%02X len=%u from=%02X%02X (anon_discarded=%lu)",
+                     getLogDateTime(), (uint32_t)(len > 4 ? data[4] : 0xFF), (uint32_t)len,
+                     (uint32_t)sender.pub_key[0], (uint32_t)sender.pub_key[1],
+                     (unsigned long)n_anon_discarded);
+}
+
 DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
   if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TRACE) {
     if (pkt->path_len < MAX_PATH_SIZE) {
@@ -186,8 +198,19 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           }
           if (found) {
             pkt->markDoNotRetransmit();  // packet was for this node, so don't retransmit
+          } else if (pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG &&
+                     onUnknownPeerDataRecv(pkt, src_hash, macAndData, pkt->payload_len - i)) {
+            // #2483 E2: a DM from a sender whose introduction we verified but haven't
+            // accepted. The sub-class decrypted and held it.
+            pkt->markDoNotRetransmit();
           } else {
-            MESH_DEBUG_PRINTLN("%s recv matches no peers, src_hash=%02X", getLogDateTime(), (uint32_t)src_hash);
+            // #2333: count it, and say what was lost. A TXT_MSG here is usually a DM from a
+            // sender who does not hold our key yet (Feature #2327). One line per dropped
+            // packet, at debug level only, so a busy mesh cannot flood the log.
+            n_recv_unknown_peer++;
+            MESH_DEBUG_PRINTLN("%s recv matches no peers, type=%u src_hash=%02X len=%u (unknown_peer=%lu)",
+                               getLogDateTime(), (uint32_t)pkt->getPayloadType(), (uint32_t)src_hash,
+                               (uint32_t)pkt->payload_len, (unsigned long)n_recv_unknown_peer);
           }
         }
         action = routeRecvPacket(pkt);

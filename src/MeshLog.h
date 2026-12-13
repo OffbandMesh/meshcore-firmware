@@ -146,6 +146,24 @@ void mesh_log_line(uint8_t level, const char* fmt, ...)
 void mesh_log_print(uint8_t level, const char* fmt, ...)
     __attribute__((format(printf, 2, 3)));
 
+// #2434: does a line a person must see need its own copy written to the console?
+// `captured` is meshLogRoute(...).capture, `console_free` is g_meshLogMirror.
+// Not when the console carries the framed protocol: raw text would corrupt it.
+// Not when the line was captured: the capture echo is already the console's copy.
+// Otherwise yes, or the line is recorded nowhere a person will see it.
+inline bool meshLogNeedsDirectConsole(bool captured, bool console_free) {
+  return console_free && !captured;
+}
+
+// #2434: for a warning a person must see on any build, at any time after boot,
+// such as the old-partition-table reminder. Like mesh_log_print() it goes through
+// mesh_log_line() and gives the console one copy. Unlike it, it never writes to
+// a console that carries the framed protocol (a USB-serial companion), and it
+// never blocks: the copy is skipped when the TX buffer can't take the whole line,
+// the same rule as the capture echo (#447).
+void mesh_console_line(uint8_t level, const char* fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
 // Waits until the raw UART mirror has sent everything written so far, so a
 // line logged just before a sleep or reset isn't cut off. No-op without it.
 void meshLogDrainUart();

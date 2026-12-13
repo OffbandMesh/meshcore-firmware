@@ -1013,6 +1013,10 @@ void MyMesh::onContactsFull() {
 }
 
 void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) {
+  // #2330: an introduced sender whose advert has now been auto-added is a contact, so
+  // anything held from them is delivered. Only when the record is really in the table:
+  // in manual-add mode this callback is handed a copy that was never stored.
+  if (lookupContactByPubKey(contact.id.pub_key, PUB_KEY_SIZE) != NULL) releaseHeldIntros(contact);
 #ifdef OFFBAND_GUI
   // The advert just received: the contact's last signal.
   _gui_metrics.contacts.onHeard(contact.id.pub_key, _radio->getLastSNR(), (int16_t)_radio->getLastRSSI());
@@ -1101,6 +1105,9 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
 
       // NOTE: the same ACK can be received multiple times!
       expected_ack_table[i].ack = 0; // clear expected hash, now that we have received ACK
+      expected_ack_table[i].pinned = false;   // #2331: an accepted introduction is delivered
+      // #2331: they ACKed a DM from us, so they hold our key.
+      if (expected_ack_table[i].contact) _proven.add(expected_ack_table[i].contact->id.pub_key);
 #ifdef OFFBAND_GUI
       if (_gui_ack_seq[i]) {   // #1464: the stored DM is delivered
         _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Delivered);
@@ -1112,7 +1119,402 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
       return expected_ack_table[i].contact;
     }
   }
+  // #2483 E2/E3: a held or revoked receipt for a DM that arrived direct comes as a bare
+  // ACK, whose reason the mesh doesn't pass up. Consumed here, and NULL, so it is never delivery.
+  // (Path-return receipts are consumed earlier, in onContactPathRecv.)
+  uint32_t value;
+  memcpy(&value, data, 4);
+  if (handleIntroReceipt(value, 0)) return NULL;
   return checkConnectionsAck(data);
+}
+
+// ---- #2330 (Feature #2327): single-key DM introductions, receiving side ---------------
+//
+// The sender introduces itself with a signed DMK1 in an ANON_REQ (plan section 3b, K2-K6),
+// then sends an ordinary TXT_MSG. What happens to the DMK1 is `dm_intro_mode`:
+//   off  -> ignored. No reply, nothing pending, so the TXT_MSG is never decrypted.
+//   ask  -> the sender becomes a verified pending sender, is offered to the client under
+//           the name it signed (PUSH_CODE_NEW_ADVERT), and gets a DMR1. Its TXT_MSGs are
+//           caught at the unknown-sender drop (onUnknownPeerDataRecv), held, and answered
+//           with a held receipt. The user adding them releases the messages and the
+//           ordinary ACKs.
+//   auto -> the sender is added as a contact under that name, so its TXT_MSG is an
+//           ordinary DM.
+// Every hold that ends without delivery sends a revoked receipt, so the sender's
+// "awaiting acceptance" always resolves (plan section 3a).
+
+// Same hold-off as an ordinary DM's ACK (BaseChatMesh.cpp TXT_ACK_DELAY, file-local there).
+static constexpr uint32_t kIntroReceiptDelayMs = 200;
+// Keymind's hold-off for DMR1 (K7).
+static constexpr uint32_t kIntroReplyDelayMs = 300;
+
+// A fresh, not-yet-added contact for an introduced sender, under the name it signed, or a
+// key prefix if none is known.
+static void introContactFor(ContactInfo& ci, const uint8_t* pub_key, const char* name = nullptr) {
+  memset(&ci, 0, sizeof(ci));
+  ci.id = mesh::Identity(pub_key);
+  ci.type = ADV_TYPE_CHAT;
+  ci.out_path_len = OUT_PATH_UNKNOWN;
+  if (name != nullptr && name[0] != 0) {
+    StrHelper::strncpy(ci.name, name, sizeof(ci.name));
+  } else {
+    snprintf(ci.name, sizeof(ci.name), "intro-%02X%02X%02X", pub_key[0], pub_key[1], pub_key[2]);
+  }
+}
+
+// Byte length of a raw MeshCore path_len value. kArrivedDirect carries none.
+static uint8_t pathBytes(uint8_t path_len) {
+  if (path_len == offband::intro_dm::kArrivedDirect) return 0;
+  return (uint8_t)(((path_len >> 6) + 1) * (path_len & 63));
+}
+
+void MyMesh::sendIntroReceipt(const mesh::Identity& to, const uint8_t* path, uint8_t path_len,
+                              uint32_t value, int reason) {
+  // [value:4][reason or 0][random]: six bytes like an ordinary ACK, so each receipt hashes
+  // uniquely in the dedup tables. A stock sender finds no match for a masked value and
+  // ignores it (IntroDm.h).
+  uint8_t extra[6];
+  memcpy(extra, &value, 4);
+  extra[4] = (uint8_t)(reason < 0 ? 0 : reason);
+  getRNG()->random(&extra[5], 1);
+
+  // A message that arrived DIRECT gets a bare ACK, exactly as a stock DM's does: a path
+  // return would carry an empty path, and the sender would replace a good multi-hop route
+  // with zero hops (plan review finding 1). The reason rides at byte 4 as it does in a path
+  // return, but Mesh::onAckRecv passes the sender only the first 4 bytes of an ACK, so the
+  // sender of a direct message sees a revoke without its reason.
+  if (path_len == offband::intro_dm::kArrivedDirect) {
+    mesh::Packet* ack = createAck(extra, sizeof(extra));
+    if (ack == NULL) {
+      MESH_DEBUG_PRINTLN("[intro] receipt dropped: packet pool empty");
+      return;
+    }
+    // As BaseChatMesh::sendAckTo (private there): direct along a known route, else flood.
+    const ContactInfo* c = lookupContactByPubKey(to.pub_key, PUB_KEY_SIZE);
+    if (c != NULL && c->out_path_len != OUT_PATH_UNKNOWN) {
+      sendDirect(ack, c->out_path, c->out_path_len, kIntroReceiptDelayMs);
+      return;
+    }
+    ContactInfo scope_for;   // no route to them: flood it, in their scope
+    introContactFor(scope_for, to.pub_key);
+    sendFloodScoped(scope_for, ack, kIntroReceiptDelayMs);
+    return;
+  }
+
+  uint8_t secret[PUB_KEY_SIZE];
+  self_id.calcSharedSecret(secret, to);
+  mesh::Packet* rpath = createPathReturn(to, secret, path, path_len, PAYLOAD_TYPE_ACK, extra, sizeof(extra));
+  if (rpath == NULL) {
+    MESH_DEBUG_PRINTLN("[intro] receipt dropped: packet pool empty");
+    return;
+  }
+  ContactInfo scope_for;   // sendFloodScoped picks the scope; the contact is not consulted
+  introContactFor(scope_for, to.pub_key);
+  sendFloodScoped(scope_for, rpath, kIntroReceiptDelayMs);
+}
+
+void MyMesh::revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why) {
+  sendIntroReceipt(mesh::Identity(h.pub_key), h.path, h.path_len,
+                   offband::intro_dm::revokedAck(h.ack), (int)why);
+  MESH_DEBUG_PRINTLN("[intro] revoked from=%02X%02X reason=%u", h.pub_key[0], h.pub_key[1], (uint32_t)why);
+}
+
+void MyMesh::deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldIntro& h) {
+  // queueMessage reads the packet's route, path and SNR, so rebuild a stand-in from what
+  // the hold kept. The SNR of an hours-old packet is not known, so it reads 0.
+  mesh::Packet stand_in;
+  const bool direct = h.path_len == offband::intro_dm::kArrivedDirect;
+  stand_in.header = (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT) | (direct ? ROUTE_TYPE_DIRECT : ROUTE_TYPE_FLOOD);
+  stand_in.path_len = direct ? 0 : h.path_len;
+  memcpy(stand_in.path, h.path, pathBytes(h.path_len));
+  stand_in._snr = 0;
+  char text[offband::intro_dm::kMaxHeldText + 1];
+  memcpy(text, h.text, h.text_len);
+  text[h.text_len] = 0;
+  onMessageRecv(from, &stand_in, h.timestamp, text);
+  // The ordinary ACK for that attempt: the sender's client resolves it to delivered.
+  sendIntroReceipt(from.id, h.path, h.path_len, h.ack, 0);
+}
+
+size_t MyMesh::releaseHeldIntros(const ContactInfo& from) {
+  _pending_intros.forget(from.id.pub_key);   // a contact now: its DMs decrypt normally
+  size_t n = _held_intros.release(from.id.pub_key, [&](const offband::intro_dm::HeldIntro& h) {
+    deliverHeld(from, h);
+  });
+  if (n > 0) MESH_DEBUG_PRINTLN("[intro] released %u held from %02X%02X", (uint32_t)n,
+                                from.id.pub_key[0], from.id.pub_key[1]);
+  return n;
+}
+
+// ---- #2331 (Feature #2327): single-key DM introductions, sending side ------------------
+
+uint32_t MyMesh::pinnedAckSlots() const {
+  uint32_t mask = 0;
+  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE && i < 32; i++)
+    if (expected_ack_table[i].pinned) mask |= (1u << i);
+  return mask;
+}
+
+// The rule is IntroDm.h shouldIntroduce(), host-tested; chat contacts only (D13).
+bool MyMesh::introEligible(const ContactInfo& to, uint8_t attempt, const char* text) const {
+  // `held`: a held receipt is still outstanding for a DM to this contact, so they have us
+  // pending and a retry needs no introduction (review finding 2).
+  bool held = false;
+  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++)
+    if (expected_ack_table[i].pinned && expected_ack_table[i].contact == &to) held = true;
+  return offband::intro_dm::shouldIntroduce(to.type == ADV_TYPE_CHAT, _prefs.dm_intro_mode,
+                                            _proven.contains(to.id.pub_key), _introduced.replied(to.id.pub_key),
+                                            held, strlen(text), attempt);
+}
+
+// A plain DM, behind a DMK1 when the contact may not hold our key (E3). Every DM path goes
+// through here: the phone, the GUI (both via cmdSendDirect) and the badge (review finding 5).
+int MyMesh::sendDm(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
+                   uint32_t& expected_ack, uint32_t& est_timeout) {
+  if (introEligible(to, attempt, text))
+    return sendIntroduction(to, timestamp, attempt, text, expected_ack, est_timeout);
+  return sendMessage(to, timestamp, attempt, text, expected_ack, est_timeout);
+}
+
+// The DMK1 (K1-K4). Returns how long to hold the DM back so it arrives after the
+// introduction, or 0 if the introduction couldn't be sent.
+uint32_t MyMesh::sendDmk1(const ContactInfo& to) {
+  using namespace offband::intro_dm;
+  if (to.type != ADV_TYPE_CHAT) return 0;   // belt and braces: see introEligible()
+  const uint32_t tag = getRTCClock()->getCurrentTimeUnique();
+  uint8_t plain[kMaxIntroLen];
+  auto sign = [this](uint8_t* sig, const uint8_t* m, int n) { self_id.sign(sig, m, n); };
+  const size_t n = encodeIntro(plain, sizeof(plain), tag, _prefs.node_name, self_id.pub_key, to.id.pub_key, sign);
+  if (n == 0) return 0;
+  mesh::Packet* pkt = createAnonDatagram(PAYLOAD_TYPE_ANON_REQ, self_id, to.id, to.getSharedSecret(self_id), plain, n);
+  if (pkt == NULL) return 0;
+  const uint32_t airtime = _radio->getEstAirtimeFor(pkt->getRawLength());
+  uint32_t delay;
+  if (to.out_path_len == OUT_PATH_UNKNOWN) {
+    delay = calcFloodTimeoutMillisFor(airtime) / 2;
+    sendFloodScoped(to, pkt);
+  } else {
+    delay = (airtime * 3 + 500) * ((to.out_path_len & 63) + 1);
+    sendDirect(pkt, to.out_path, to.out_path_len);
+  }
+  _introduced.introduced(to.id.pub_key, tag);
+  MESH_DEBUG_PRINTLN("[intro] DMK1 to=%02X%02X tag=%08X %s, DM in %lums", to.id.pub_key[0], to.id.pub_key[1],
+                     (unsigned)tag, to.out_path_len == OUT_PATH_UNKNOWN ? "flood" : "direct", (unsigned long)delay);
+  return delay;
+}
+
+// The introduction, then the ordinary TXT_MSG after K4's delay. The DM is exactly what
+// sendMessage() would send, with the same expected ACK, so a recipient that already holds
+// us reads it as an ordinary DM and the introduction costs only one packet.
+int MyMesh::sendIntroduction(const ContactInfo& to, uint32_t timestamp, uint8_t attempt, const char* text,
+                             uint32_t& expected_ack, uint32_t& est_timeout) {
+  const uint32_t delay = sendDmk1(to);   // 0 if it couldn't go: the DM is sent at once
+  return sendMessage(to, timestamp, attempt, text, expected_ack, est_timeout, delay);
+}
+
+static uint32_t ackValueOf(const uint8_t* p) {
+  uint32_t v;
+  memcpy(&v, p, 4);
+  return v;
+}
+
+// A DMR1 (K7, K8), checked before any other response handling. True if `data` is shaped
+// like one, whatever its fate: a DMR1 that fails its checks is ignored and is NEVER passed
+// on as a login, status or other response (plan section 6, E3).
+bool MyMesh::handleDmr1(const ContactInfo& from, const uint8_t* data, uint8_t len) {
+  using namespace offband::intro_dm;
+  auto verify = [&from](const uint8_t* sig, const uint8_t* m, int n) { return from.id.verify(sig, m, n); };
+  const ReplyResult r = checkReply(data, len, self_id.pub_key, from.id.pub_key, verify, _introduced);
+  if (r == ReplyResult::NotReply) return false;
+  if (r == ReplyResult::Accepted) {
+    // They verified us and hold our messages for their user: no more introductions to
+    // them. NOT "awaiting acceptance": that comes only from a held receipt, because this
+    // reply can leave before our DM has even been sent (review finding 2). Choice 9: no
+    // 0x91 push to the client.
+    MESH_DEBUG_PRINTLN("[intro] DMR1 from %02X%02X: introductions stop", from.id.pub_key[0], from.id.pub_key[1]);
+  } else {
+    MESH_DEBUG_PRINTLN("[intro] DMR1 from %02X%02X ignored (signature or tag)", from.id.pub_key[0], from.id.pub_key[1]);
+  }
+  return true;
+}
+
+// An ACK value that is one of our pending acks XOR a receipt mask: a held or revoked
+// receipt. `reason` is 0 when the receipt came as a bare ACK: the mesh passes up only 4 bytes.
+// Returns true if it was a receipt (consumed: never treated as delivery).
+bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
+  using namespace offband::intro_dm;
+  for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
+    AckTableEntry& e = expected_ack_table[i];
+    if (e.ack == 0) continue;
+    const Receipt r = classify(value, e.ack);
+    if (r == Receipt::None) continue;
+    if (r == Receipt::Held) {
+      if (!e.pinned) { e.pinned = true; e.pinned_at = _ms->getMillis(); }
+      // Earlier attempts of this message will never be answered: free them (IntroDm.h).
+      const uint32_t stale = supersededAttempts(expected_ack_table, EXPECTED_ACK_TABLE_SIZE, i);
+      for (int j = 0; j < EXPECTED_ACK_TABLE_SIZE; j++)
+        if (stale & (1u << j)) { expected_ack_table[j].ack = 0; expected_ack_table[j].pinned = false; }
+      if (_intro_signal && _serial->isConnected()) {
+        out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+        out_frame[1] = offband::OFFBAND_UI_INTRO_HELD;
+        memcpy(&out_frame[2], &e.ack, 4);
+        _serial->writeFrame(out_frame, 6);
+      }
+      MESH_DEBUG_PRINTLN("[intro] held, ack=%08X", (unsigned)e.ack);
+    } else {
+      if (_intro_signal && _serial->isConnected()) {
+        out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+        out_frame[1] = offband::OFFBAND_UI_INTRO_REVOKED;
+        memcpy(&out_frame[2], &e.ack, 4);
+        out_frame[6] = reason;
+        _serial->writeFrame(out_frame, 7);
+      }
+      MESH_DEBUG_PRINTLN("[intro] revoked, ack=%08X reason=%u", (unsigned)e.ack, (uint32_t)reason);
+#ifdef OFFBAND_GUI
+      if (_gui_ack_seq[i]) {   // the on-device thread shows it failed, not sending forever
+        _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Failed);
+        _gui_store_flash.ringChanged(_ms->getMillis());
+        guiStoreChanged(_gui_ack_seq[i]);
+        _gui_ack_seq[i] = 0;
+      }
+#endif
+      e.ack = 0;          // that message is over: free the slot
+      e.pinned = false;
+    }
+    return true;
+  }
+  return false;
+}
+
+void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const mesh::Identity& sender,
+                            uint8_t* data, size_t len) {
+  using namespace offband::intro_dm;
+  Intro in;
+  auto verify = [&sender](const uint8_t* sig, const uint8_t* m, int n) { return sender.verify(sig, m, n); };
+  if (packet->getPayloadType() != PAYLOAD_TYPE_ANON_REQ || !readIntro(data, len, self_id.pub_key, verify, in)) {
+    mesh::Mesh::onAnonDataRecv(packet, secret, sender, data, len);   // counted as discarded (#2437)
+    return;
+  }
+  // A blocked key, introductions off, or someone we already know (K6): ignore it. Nothing
+  // goes pending, so the TXT_MSG that follows is never decrypted, and no reply is sent.
+  if (_blocks.contains(sender.pub_key) || _prefs.dm_intro_mode == 0 ||
+      lookupContactByPubKey(sender.pub_key, PUB_KEY_SIZE) != NULL) {
+    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X ignored (blocked, off or known)", sender.pub_key[0], sender.pub_key[1]);
+    return;
+  }
+
+  ContactInfo ci;
+  if (_prefs.dm_intro_mode == 2) {
+    // auto: added straight away, without passing through the pending list, so a full list
+    // never loses a real pending sender to someone who is added at once (review finding 3).
+    introContactFor(ci, sender.pub_key, in.name);
+    ci.lastmod = getRTCClock()->getCurrentTime();
+    if (addContact(ci, offband::contacts::AddIntent::Automatic)) {
+      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+      ContactInfo* added = lookupContactByPubKey(sender.pub_key, PUB_KEY_SIZE);
+      if (added != NULL) {
+        if (_serial->isConnected()) writeContactRespFrame(PUSH_CODE_NEW_ADVERT, *added);
+        releaseHeldIntros(*added);   // anything held from an earlier `ask`, and forgets the pending entry
+        MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X added as \"%s\"", sender.pub_key[0], sender.pub_key[1], added->name);
+        return;
+      }
+    }
+    // A full table under auto falls back to ask (B4): hold rather than lose the DM.
+  }
+
+  const NoteResult noted = _pending_intros.note(sender.pub_key, in.name, in.name_len, in.tag);
+  if (noted == NoteResult::Invalid) {
+    mesh::Mesh::onAnonDataRecv(packet, secret, sender, data, len);   // counted as discarded
+    return;
+  }
+  const PendingSender* p = _pending_intros.get(sender.pub_key);
+  introContactFor(ci, sender.pub_key, p ? p->name : nullptr);
+  ci.lastmod = getRTCClock()->getCurrentTime();
+
+  // ask: offer the sender to the client under the name it signed (K6). An introduction no
+  // newer than the last (a replay, a resend, or a sender whose clock went backwards) changes
+  // nothing and is not offered again, but is still answered below (review finding 4).
+  if (noted == NoteResult::Stale) {
+    MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X tag %08X not newer: not offered again", sender.pub_key[0],
+                       sender.pub_key[1], (unsigned)in.tag);
+  } else if (_serial->isConnected()) {
+    writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+  }
+  // Tell the sender we are holding its messages for our user (K7). Paced, so a replay
+  // storm can't make us flood replies.
+  if (_pending_intros.replyDue(sender.pub_key, (uint32_t)_ms->getMillis())) {
+    uint8_t reply[kReplyLen];
+    auto sign = [this](uint8_t* sig, const uint8_t* m, int n) { self_id.sign(sig, m, n); };
+    const size_t rlen = encodeReply(reply, sizeof(reply), in.tag, sender.pub_key, sign);
+    mesh::Packet* pkt = rlen ? createDatagram(PAYLOAD_TYPE_RESPONSE, sender, secret, reply, rlen) : NULL;
+    if (pkt != NULL) sendFloodScoped(ci, pkt, kIntroReplyDelayMs);
+  }
+  MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X pending as \"%s\"", sender.pub_key[0], sender.pub_key[1], ci.name);
+}
+
+// A TXT_MSG that matched no contact (Mesh.cpp, #2483 E2). If it decrypts with a verified
+// pending sender's key, hold it (K9). TXT_MSG only: Mesh never calls this for anything else.
+bool MyMesh::onUnknownPeerDataRecv(mesh::Packet* packet, uint8_t src_hash, const uint8_t* mac_and_data,
+                                   int mac_and_data_len) {
+  using namespace offband::intro_dm;
+  return _pending_intros.forEachMatching(src_hash, [&](const PendingSender& p) {
+    if (_blocks.contains(p.pub_key)) return false;
+    mesh::Identity sender(p.pub_key);
+    uint8_t secret[PUB_KEY_SIZE];
+    self_id.calcSharedSecret(secret, sender);
+    uint8_t data[MAX_PACKET_PAYLOAD];
+    const int n = mesh::Utils::MACThenDecrypt(secret, data, mac_and_data, mac_and_data_len);
+    if (n <= 0) return false;   // not this one: try the next with the same hash
+    holdFromPending(packet, sender, data, (size_t)n);
+    return true;                // decrypted: taken, whether or not it could be held
+  });
+}
+
+void MyMesh::holdFromPending(mesh::Packet* packet, const mesh::Identity& sender, const uint8_t* data, size_t len) {
+  using namespace offband::intro_dm;
+  Decoded d;
+  if (!readTxt(data, len, d)) {
+    MESH_DEBUG_PRINTLN("[intro] from=%02X%02X not a plain text DM, dropped", sender.pub_key[0], sender.pub_key[1]);
+    return;
+  }
+  // The ACK the sender expects for this attempt (BaseChatMesh::onPeerDataRecv).
+  uint8_t ack_in[kMaxTxtAckInput];
+  const size_t ack_len = ackInput(ack_in, sizeof(ack_in), d);
+  uint32_t ack = 0;
+  mesh::Utils::sha256((uint8_t*)&ack, 4, ack_in, (int)ack_len, sender.pub_key, PUB_KEY_SIZE);
+  const bool flood = packet->isRouteFlood();
+  const uint8_t in_path_len = flood ? (uint8_t)packet->path_len : kArrivedDirect;
+
+  HeldIntro one;   // a single-entry view, for the revoke path that never queues
+  memcpy(one.pub_key, sender.pub_key, PUB_KEY_SIZE);
+  one.ack = ack;
+  one.path_len = in_path_len;
+  memcpy(one.path, packet->path, pathBytes(in_path_len));
+
+  const uint32_t now = _intro_clock.update((uint32_t)_ms->getMillis());   // uptime seconds; see loop()
+  HeldIntro replaced;
+  const HoldResult held =
+      _held_intros.hold(sender.pub_key, d, ack, packet->path, in_path_len, pathBytes(in_path_len), now, &replaced);
+  // A full queue made room by replacing its oldest: that sender is told it was not accepted.
+  if (held == HoldResult::HeldReplaced) revokeHeld(replaced, RevokeReason::Full);
+  switch (held) {
+    case HoldResult::Held:
+    case HoldResult::HeldReplaced:
+      sendIntroReceipt(sender, one.path, one.path_len, heldAck(ack), 0);
+      MESH_DEBUG_PRINTLN("[intro] held from=%02X%02X len=%u", sender.pub_key[0], sender.pub_key[1],
+                         (uint32_t)d.text_len);
+      break;
+    case HoldResult::Duplicate:    // a resend of a message already held: repeat the receipt
+      sendIntroReceipt(sender, one.path, one.path_len, heldAck(ack), 0);
+      break;
+    case HoldResult::RefusedFull:
+      revokeHeld(one, RevokeReason::Full);
+      break;
+    case HoldResult::Replay:
+    case HoldResult::Invalid:
+      MESH_DEBUG_PRINTLN("[intro] dropped from=%02X%02X (replay or invalid)", sender.pub_key[0], sender.pub_key[1]);
+      break;
+  }
 }
 
 // #456/#464: encode a received-packet RSSI (int dBm) into the int8 reserved2 byte
@@ -1464,6 +1866,7 @@ void MyMesh::sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pk
 void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
                            const char *text) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
+  _proven.add(from.id.pub_key);   // #2331: they DMed us, so they hold our key
 #ifdef OFFBAND_TUNE_TRIGGER
   // A DM can ask for the tune too. Note what that does and does not reach: this handler
   // takes a ContactInfo, so a DM requires an existing contact and therefore a prior
@@ -1790,6 +2193,9 @@ uint8_t MyMesh::onContactRequest(const ContactInfo &contact, uint32_t sender_tim
 }
 
 void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, uint8_t len) {
+  // #2483 E3: a DMR1 first, before any login, status or other response matching (K8). It
+  // must never reach the client as anything else.
+  if (handleDmr1(contact, data, len)) return;
 #if defined(OFFBAND_OBSERVER) && MAX_NEIGHBOURS
   if (onRegionsReply(contact, data, len)) return;   // #1398: our scope query, by key + tag
 #endif
@@ -1897,6 +2303,21 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
       return false;  // DON'T send reciprocal path!
     }
   }
+  // #2331: a held or revoked receipt for an introduction rides in an ACK extra. Consume it
+  // here, where extra_len is known, and let the base update the path without treating it
+  // as delivery. A receipt is NOT proof they hold our key: they answered from the key the
+  // introduction carried, and haven't added us yet, so a plain DM still wouldn't decrypt.
+  // #2483 E2: a receipt only comes as a path return for a DM that arrived by flood, so the
+  // path it carries is real; one that arrived direct is answered with a bare ACK instead.
+  if (extra_type == PAYLOAD_TYPE_ACK && extra != NULL && extra_len >= 4 &&
+      handleIntroReceipt(ackValueOf(extra), extra_len >= 5 ? extra[4] : 0)) {
+    BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, 0, NULL, 0);
+    return false;   // no reciprocal path: they hold no contact for us yet, and would drop it
+  }
+  // #2331: a path return carrying no ACK comes from a node that holds us as a contact. One
+  // carrying an ACK proves that only if the ACK is ours, and processAck() adds it then. An
+  // unmatched one may be a late held or revoked receipt, which proves nothing.
+  if (extra_type != PAYLOAD_TYPE_ACK) _proven.add(contact.id.pub_key);
   // let base class handle received path and data
   return BaseChatMesh::onContactPathRecv(contact, in_path, in_path_len, out_path, out_path_len, extra_type, extra, extra_len);
 }
@@ -2025,7 +2446,7 @@ uint16_t MyMesh::uiSendDirect(const ContactInfo& contact, const char* text) {
   const uint16_t handle = _badge_dms.begin(contact.id.pub_key, timestamp, text);
   if (handle == 0) return 0;
   uint32_t expected_ack = 0, est_timeout = 0;
-  if (sendMessage(contact, timestamp, 0, text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
+  if (sendDm(contact, timestamp, 0, text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
     _badge_dms.sendFailed(handle);
   } else {
     _badge_dms.sent(handle, expected_ack, _ms->getMillis(), est_timeout);
@@ -2117,7 +2538,7 @@ void MyMesh::badgeSendTick() {
     ContactInfo* contact = (dm != NULL) ? lookupContactByPubKey(dm->key, sizeof(dm->key)) : NULL;
     uint32_t expected_ack = 0, est_timeout = 0;
     if (contact == NULL ||
-        sendMessage(*contact, dm->timestamp, dm->attempts, dm->text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
+        sendDm(*contact, dm->timestamp, dm->attempts, dm->text, expected_ack, est_timeout) == MSG_SEND_FAILED) {
       _badge_dms.sendFailed(handle);
     } else {
       _badge_dms.sent(handle, expected_ack, _ms->getMillis(), est_timeout);
@@ -2183,7 +2604,7 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.bw = LORA_BW;
   _prefs.cr = LORA_CR;
   _prefs.tx_power_dbm = LORA_TX_POWER;
-  _prefs.gps_enabled = DEFAULT_GPS_ENABLED;   // off unless the board says otherwise (#1236)
+  _prefs.gps_enabled = DEFAULT_GPS_ENABLED;   // off unless the board says otherwise (#1236)  // gps-writer: default before the load
   _prefs.gps_interval = 0;      // No automatic GPS updates by default
   //_prefs.rx_delay_base = 10.0f;  enable once new algo fixed
   _prefs.setRepeatEn(false);
@@ -2331,8 +2752,12 @@ void MyMesh::begin(bool has_display) {
   _prefs.sf = constrain(_prefs.sf, 5, 12);
   _prefs.cr = constrain(_prefs.cr, 5, 8);
   _prefs.tx_power_dbm = constrain(_prefs.tx_power_dbm, -9, MAX_LORA_TX_POWER);
-  _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
+  _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1  // gps-writer: boot clamp of the loaded value
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
+#if ENV_INCLUDE_GPS == 1
+  // #2430: what was loaded is the user's selection until they select another.
+  recordGpsSelection("the saved settings at boot");
+#endif
 
   // #1655: a persisted repeat flag must not outlive the frequency it was granted on.
   // The frequency is checked when repeat is SET and never when a packet is forwarded, so
@@ -2914,6 +3339,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (sub == offband::OFFBAND_BLOCK_ADD && len >= 2 + PUB_KEY_SIZE) {
       bool ok = _blocks.add(&cmd_frame[2]);
       if (ok) saveBlocks();
+      // #2483 E2: a blocked introducer is no longer pending, and what it sent is not held.
+      _pending_intros.forget(&cmd_frame[2]);
+      _held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
+        revokeHeld(h, offband::intro_dm::RevokeReason::Blocked);
+      });
       out_frame[0] = offband::RESP_CODE_OFFBAND_BLOCK; out_frame[1] = sub; out_frame[2] = ok ? 1 : 0;
       _serial->writeFrame(out_frame, 3);
     } else if (sub == offband::OFFBAND_BLOCK_REMOVE && len >= 2 + PUB_KEY_SIZE) {
@@ -2993,6 +3423,59 @@ void MyMesh::handleCmdFrame(size_t len) {
 
   if (cmd_frame[0] == offband::CMD_OFFBAND_DEVICE_UI && len >= 2) {
     uint8_t sub = cmd_frame[1];
+    // #2330 (Feature #2327): single-key DM introductions. No hardware behind them, so every
+    // companion answers; advertised by OFFBAND_INFO_TAG_DM_INTRO. Frames per #2432.
+    if (sub == offband::OFFBAND_UI_DMINTRO_GET || sub == offband::OFFBAND_UI_DMINTRO_SET) {
+      if (sub == offband::OFFBAND_UI_DMINTRO_SET) {
+        if (len < 4 || cmd_frame[2] > 2 || cmd_frame[3] > 1) {
+          out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+          out_frame[1] = offband::OFFBAND_UI_ERR;
+          out_frame[2] = offband::OFFBAND_UI_ERR_MALFORMED;
+          _serial->writeFrame(out_frame, 3);
+          return;
+        }
+        const uint8_t mode = cmd_frame[2];
+        if (mode == 0 && _prefs.dm_intro_mode != 0) {
+          // Turning introductions off ends every hold: tell each sender (reason 5).
+          _held_intros.dropAll([&](const offband::intro_dm::HeldIntro& h) {
+            revokeHeld(h, offband::intro_dm::RevokeReason::IntroOff);
+          });
+          _pending_intros.clear();   // #2483 E2: and nothing more is decrypted for them
+        }
+        if (_prefs.dm_intro_mode != mode) {
+          _prefs.dm_intro_mode = mode;
+          savePrefs();
+        }
+        _intro_signal = (cmd_frame[3] == 1);
+      }
+      out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+      out_frame[1] = sub;
+      out_frame[2] = _prefs.dm_intro_mode;
+      out_frame[3] = _intro_signal ? 1 : 0;
+      _serial->writeFrame(out_frame, 4);
+      return;
+    }
+    if (sub == offband::OFFBAND_UI_INTRO_DECLINE) {
+      if (len < 2 + PUB_KEY_SIZE) {
+        out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+        out_frame[1] = offband::OFFBAND_UI_ERR;
+        out_frame[2] = offband::OFFBAND_UI_ERR_MALFORMED;
+        _serial->writeFrame(out_frame, 3);
+        return;
+      }
+      _pending_intros.forget(&cmd_frame[2]);   // #2483 E2: stop decrypting their DMs
+      const size_t n = _held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
+        revokeHeld(h, offband::intro_dm::RevokeReason::Declined);
+      });
+      MESH_DEBUG_PRINTLN("[intro] declined from=%02X%02X dropped=%u", cmd_frame[2], cmd_frame[3], (uint32_t)n);
+      out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+      out_frame[1] = sub;
+      memcpy(&out_frame[2], &cmd_frame[2], PUB_KEY_SIZE);
+      _serial->writeFrame(out_frame, 2 + PUB_KEY_SIZE);
+      return;
+    }
+    // INTRO_HELD (0x20) and INTRO_REVOKED (0x21) are radio-to-client only; a request
+    // carrying either falls through to the unknown-sub-code answer below.
     // #509: gate PER SUB-COMMAND, not for the whole command.
     //
     // This used to be one blanket `#ifndef PIN_BUZZER -> ERR_NO_BUZZER` covering the
@@ -3451,6 +3934,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       if (offband::OFFBAND_INFO_TAG_ACK_CAPACITY >= cursor) {
         advert.addByte(offband::OFFBAND_INFO_TAG_ACK_CAPACITY, (uint8_t)EXPECTED_ACK_TABLE_SIZE);
       }
+      // #2331 (Feature #2327): this radio sends and accepts single-key DM introductions and,
+      // once the client opts in with 0xC5 0x1F, pushes 0xC5 0x20/0x21. Every companion.
+      if (offband::OFFBAND_INFO_TAG_DM_INTRO >= cursor) {
+        advert.addFlag(offband::OFFBAND_INFO_TAG_DM_INTRO);
+      }
 
       const size_t area = advert.finish();
       if (advert.stalled()) {
@@ -3538,7 +4026,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         uint32_t want_s;
         memcpy(&want_s, &cmd_frame[3], 4);
         _prefs.gps_ps_interval_s = offband::gpsPsIntervalForWrite(want_s);
-        setGpsMode((offband::GpsMode)cmd_frame[2]);   // saves both fields once
+        setGpsMode((offband::GpsMode)cmd_frame[2], "client app (0xC5)");   // saves both fields once
         MESH_DEBUG_PRINTLN("[0xC5] gps mode -> %d, ps interval %lu s via client",
                            (int)gpsMode(), (unsigned long)_prefs.gps_ps_interval_s);
       }
@@ -3977,6 +4465,9 @@ void MyMesh::handleCmdFrame(size_t len) {
     char *app_name = (char *)&cmd_frame[8];
     cmd_frame[len] = 0; // make app_name null terminated
     MESH_DEBUG_PRINTLN("App %s connected", app_name);
+    // #2330: the 0xC5 0x20/0x21 opt-in belongs to a connection. A new session starts with
+    // it off, so a stock client connecting after an Offband one is never sent them.
+    _intro_signal = false;
 
     // #178: a reconnect (the client's connect-thrash) can land here mid-stream.
     // Emit the in-flight stream's terminator BEFORE clearing it, so the client's
@@ -4258,6 +4749,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       recipient->lastmod = last_mod;
       dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
       writeOKFrame();
+      releaseHeldIntros(*recipient);   // #2330: no-op unless something is held from them
     } else {
       ContactInfo contact;
       updateContactFromFrame(contact, last_mod, cmd_frame, len);
@@ -4267,9 +4759,19 @@ void MyMesh::handleCmdFrame(size_t len) {
       // discovered contacts, a scanned card. A full table gives up its oldest
       // non-favourite rather than refusing the operator, and an eviction is reported
       // to the client as PUSH_CODE_CONTACT_DELETED by onContactOverwrite().
-      if (addContact(contact, offband::contacts::AddIntent::Operator)) {
+      // #2327 B4 (owner ruling 2026-12-02): adding a held introduction's sender is the
+      // accept, and on a full table it gives up the oldest non-favourite REPEATER, never
+      // a chat contact, which may have a DM ACK in flight (#1492).
+      const offband::contacts::AddIntent intent =
+          _held_intros.countFrom(pub_key) > 0 ? offband::contacts::AddIntent::Introduction
+                                              : offband::contacts::AddIntent::Operator;
+      if (addContact(contact, intent)) {
         dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
         writeOKFrame();
+        // #2330: deliver what was held and send the ordinary ACK. A full table with no
+        // repeater to give up refuses above, and the hold stays until it expires.
+        const ContactInfo* added = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+        if (added) releaseHeldIntros(*added);
       } else {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       }
@@ -4786,8 +5288,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         #if ENV_INCLUDE_GPS == 1
         // Update node preferences for GPS settings
         if (strcmp(sp, "gps") == 0) {
-          _prefs.gps_enabled = (np[0] == '1') ? 1 : 0;
-          savePrefs();
+          setGpsEnabled(np[0] == '1', "client app (custom var gps)");   // #2430: saves and applies
         } else if (strcmp(sp, "gps_interval") == 0) {
           uint32_t interval_seconds = atoi(np);
           _prefs.gps_interval = constrain(interval_seconds, 0, 86400);
@@ -5396,6 +5897,16 @@ void MyMesh::checkSerialInterface() {
       csReport();                                           // #1299
 #endif
       _iter_started = false;
+      // #2330: a held introduction is offered as a new contact when it arrives, but only to
+      // a client connected at that moment. Offer each held sender again after a contacts
+      // sync, so a client that connected later can still accept. Best effort: a refused
+      // push is offered again on the next sync.
+      _held_intros.forEachSender([&](const uint8_t* key) {
+        ContactInfo ci;
+        const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
+        introContactFor(ci, key, p ? p->name : nullptr);   // the name they signed (K6)
+        writeContactRespFrame(PUSH_CODE_NEW_ADVERT, ci);
+      });
     }
   //} else if (!_serial->isWriteBusy()) {
   //  checkConnections();    // TODO - deprecate the 'Connections' stuff
@@ -5479,8 +5990,29 @@ void MyMesh::loop() {
 #if OFFBAND_SCREEN_UI
   badgeSendTick();   // #1227
 #endif
+  // #2330: end any held introduction that reached its hold time, and tell its sender.
+  // Once a minute is plenty against a 24 h hold.
+  if (millisHasNowPassed(_next_intro_expiry_check)) {
+    _next_intro_expiry_check = futureMillis(60000);
+    // Uptime, not the RTC: a companion that boots unset and then has its clock set by the
+    // app would see years pass at once and expire everything it held.
+    _held_intros.expire(_intro_clock.update((uint32_t)_ms->getMillis()), offband::intro_dm::kDefaultHoldSecs,
+                        [&](const offband::intro_dm::HeldIntro& h) {
+                          revokeHeld(h, offband::intro_dm::RevokeReason::Expired);
+                        });
+    // #2331: our own held sends. The recipient's hold ends by 24 h, so a pin older than
+    // that can never be resolved by an ACK; free the slot for ordinary use.
+    const unsigned long hold_ms = (unsigned long)offband::intro_dm::kDefaultHoldSecs * 1000UL;
+    for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
+      AckTableEntry& e = expected_ack_table[i];
+      if (e.pinned && (unsigned long)(_ms->getMillis() - e.pinned_at) >= hold_ms) e.pinned = false;
+    }
+  }
 #if defined(OFFBAND_GUI) && ENV_INCLUDE_GPS == 1
   _gui_fix.update(_ms->getMillis(), sensors.gpsHasFix());
+#endif
+#if ENV_INCLUDE_GPS == 1
+  gpsSelectionGuard();   // #2430: only a user selection changes the GPS setting
 #endif
 
   if (_cli_rescue) {
@@ -5562,7 +6094,9 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     timestamp = getRTCClock()->getCurrentTimeUnique();
     result = sendCommandData(to, timestamp, attempt, text, timeout);
   } else {
-    result = sendMessage(to, timestamp, attempt, text, ack, timeout);
+    // #2483 E3: a contact that may not hold our key gets a DMK1 before the attempt, then
+    // the ordinary DM (K4, K11).
+    result = sendDm(to, timestamp, attempt, text, ack, timeout);
   }
   if (result == MSG_SEND_FAILED) return CmdResult::Busy;
 #ifdef OFFBAND_GUI
@@ -5603,6 +6137,11 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     // one flag test when caplog is off. `contact` points into the fixed contacts[] array
     // and cannot dangle; after a reuse it may name a different contact, which is
     // acceptable in a diagnostic line.
+    // #2331: a held receipt can pin the very slot next_ack_idx already points at, after
+    // the skip at the end of the previous send. Step past it before writing.
+    if (pinnedAckSlots() & (1u << next_ack_idx)) {
+      next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
+    }
     const offband::AckEviction evict = offband::ackEvictionOn(
         expected_ack_table[next_ack_idx].ack,
         (uint32_t) expected_ack_table[next_ack_idx].msg_sent,
@@ -5620,7 +6159,10 @@ CmdResult MyMesh::cmdSendDirect(ContactInfo& to, uint32_t timestamp, uint8_t att
     expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis();  // add to circular table
     expected_ack_table[next_ack_idx].ack = ack;
     expected_ack_table[next_ack_idx].contact = &to;
-    next_ack_idx = offband::ackSlotAfter(next_ack_idx, EXPECTED_ACK_TABLE_SIZE);
+    expected_ack_table[next_ack_idx].msg_ts = timestamp;   // #2483: names the message across attempts
+    expected_ack_table[next_ack_idx].pinned = false;   // a fresh send is never held yet
+    // #2331: skip slots pinned by held introductions, so their accept ACK still matches.
+    next_ack_idx = offband::ackSlotAfterSkipping(next_ack_idx, EXPECTED_ACK_TABLE_SIZE, pinnedAckSlots());
   }
   if (flood) *flood = result == MSG_SEND_SENT_FLOOD;
   if (expected_ack) *expected_ack = ack;
@@ -5854,6 +6396,49 @@ bool MyMesh::placePublicInSlot0(const char* name, bool live) {
   return true;
 }
 
+#if ENV_INCLUDE_GPS == 1
+// #2430: the GPS setting changes only when the user selects a value. These are its only
+// writers after boot, and every call leaves a line naming the control it came from.
+void MyMesh::recordGpsSelection(const char* src) {
+  _gps_selection = offband::gpsSelectionOf(_prefs.gps_mode, _prefs.gps_enabled);
+  _gps_selection_set = true;
+  mesh_log_line(MLOG_BOOT, "[gps] setting %s (stored=%u enabled=%u), from %s\n",
+                offband::gpsModeName(gpsMode()), (unsigned)_prefs.gps_mode,
+                (unsigned)_prefs.gps_enabled, src);
+}
+
+void MyMesh::setGpsMode(offband::GpsMode m, const char* src) {
+  _prefs.gps_mode = offband::gpsStoredModeForPick(m, _prefs.gps_mode);   // gps-writer: user selection
+  _prefs.gps_enabled = offband::gpsEnabledForMode(m);                    // gps-writer: user selection
+  recordGpsSelection(src);
+  savePrefs();
+  applyGpsPrefs();   // pushes the hardware and bumps the generation, so the machine re-arms
+}
+
+void MyMesh::setGpsEnabled(bool on, const char* src) {
+  _prefs.gps_enabled = on ? 1 : 0;   // gps-writer: user selection (the on/off switch)
+  recordGpsSelection(src);
+  savePrefs();
+  applyGpsPrefs();
+}
+
+void MyMesh::gpsSelectionGuard() {
+  if (!_gps_selection_set) return;   // before begin() has loaded the prefs
+  // Nothing but setGpsMode()/setGpsEnabled() may write these, and both re-record the
+  // selection, so a difference is a writer that bypassed them: a new code path, a stray
+  // pointer, a corrupt reload. Put the selection back, and say so at ERROR with both values.
+  const uint8_t was_mode = _prefs.gps_mode, was_en = _prefs.gps_enabled;
+  if (!offband::gpsSelectionRestore(_gps_selection, _prefs.gps_mode, _prefs.gps_enabled)) return;   // gps-writer: the guard restoring the selection
+  mesh_log_line(MLOG_ERROR,
+                "[gps] ERROR: stored setting changed without a user selection: stored=%u enabled=%u, "
+                "selected stored=%u enabled=%u. Restored the selection.\n",
+                (unsigned)was_mode, (unsigned)was_en, (unsigned)_gps_selection.mode,
+                (unsigned)_gps_selection.enabled);
+  savePrefs();
+  applyGpsPrefs();
+}
+#endif
+
 #if defined(OFFBAND_GPS_POWER_SAVE)
 // #1556: Power save's duty cycle.
 //
@@ -5901,6 +6486,15 @@ void MyMesh::gpsPowerLoop() {
     _gps_wait_ms = 0;
   }
 
+  // #2359: logged BEFORE the power is applied. On a board whose GPS shares a pad with
+  // the log line, switching it off darkens the log, and this line is the reason and
+  // the planned wait for that gap.
+  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
+    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
+                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
+                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
+  }
+
   const int8_t want = a.gps_on ? 1 : 0;
   if (want != _gps_applied) {
     _gps_applied = want;
@@ -5919,11 +6513,6 @@ void MyMesh::gpsPowerLoop() {
       mesh_log_line(MLOG_ERROR, "[gps] state drift: want=%d hardware=%d\n", (int)want,
                     snap.active ? 1 : 0);
     }
-  }
-  if (a.attempt_started || a.fix_acquired || a.attempt_failed) {
-    mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
-                  a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
-                  (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
   }
 }
 #endif

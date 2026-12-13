@@ -183,10 +183,10 @@ features:
     roles: [companion]
     boards: [lilygo_tdeck_pro]
     availability: {channel: development, verified_releases: []}
-    verification: Bring-up only. Two diagnostic Bluetooth companion images for the T-Deck Pro V1.1 e-paper, one drawing the Offband GUI in black and white and one the text screens. Pins checked against LilyGo's V1.1 schematic and pin header; both envs build in CI with source tests of their pins, shared SPI bus and diag flags, and the GUI's black-and-white conversion and refresh pacing have native tests. The text image drew its home screen on a V1.1 unit; the GUI image has no hardware result yet. The guide is published when a release carries a non-diagnostic T-Deck Pro image. Its draft is docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md.
+    verification: Bring-up only. Two diagnostic Bluetooth companion images for the T-Deck Pro V1.1 e-paper, one drawing the Offband GUI in black and white and one the text screens. Pins checked against LilyGo's V1.1 schematic and pin header; both envs build in CI with source tests of their pins, shared SPI bus and diag flags, and the GUI's black-and-white conversion and refresh pacing have native tests. The text image drew its home screen on a V1.1 unit, and the GUI image its screens. GPS starts On in every T-Deck Pro image, with Off and Power save selectable; On got a position on a V1.1 unit, and Power save is not yet checked on a radio. The guide is published when a release carries a non-diagnostic T-Deck Pro image. Its draft is docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md.
     evidence:
       - path: variants/lilygo_tdeck_pro/platformio.ini
-        contains: ['[env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag]', '[env:LilyGo_TDeck_Pro_companion_radio_ble_diag]', '-D GUI_PANEL_EINK=1', '-D EINK_DISPLAY_MODEL=GxEPD2_310_GDEQ031T10', '-D P_LORA_EN=46']
+        contains: ['[env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag]', '[env:LilyGo_TDeck_Pro_companion_radio_ble_diag]', '-D GUI_PANEL_EINK=1', '-D EINK_DISPLAY_MODEL=GxEPD2_310_GDEQ031T10', '-D P_LORA_EN=46', '-D DEFAULT_GPS_ENABLED=1', '-D OFFBAND_GPS_POWER_SAVE=1']
       - path: variants/lilygo_tdeck_pro/target.cpp
         contains: ['return radio.std_init(&SPI1);']
   - id: okimesh-solar
@@ -260,6 +260,30 @@ features:
         contains: ['if (client_repeat::shouldClearStaleRepeat(_prefs.isRepeatEn(), _prefs.freq)) {', '"[repeat] disabled: %u kHz is not an allowed repeat frequency\n"', 'return client_repeat::isValidFreq(f);']
       - path: scripts/check_repeat_freq_default.py
         contains: ['def is_native_platform(platform):']
+  - id: companion-dm-introductions
+    title: Message someone who doesn't have you as a contact yet
+    coverage: documented
+    guide: guides/companion-dm-introductions.md
+    roles: [companion]
+    boards: [heltec_v3, rak4631]
+    availability: {channel: development, verified_releases: []}
+    verification: >-
+      The Keymind Cascade DMK1/DMR1 format (#2483) is checked with real Ed25519 in
+      test_intro_dmk; the pending-sender hook, holding, replay and reply pacing end to end
+      on real crypto in test_mesh_recv; receipt values, hold queue and ACK-slot pinning in
+      test_intro_dm, test_intro_hold and test_ack_eviction. Companion builds compile. NOT
+      verified on hardware or on the air, and NOT yet checked against a real Keymind radio
+      (#2483 E5). The client's awaiting-acceptance state is built separately
+      (meshcore-client#1267). Not in any release.
+    evidence:
+      - path: src/helpers/IntroDm.h
+        contains: ["constexpr uint8_t kIntroMarker[4] = {'D', 'M', 'K', '1'};", 'kMinIntroLen == 74 && kMaxIntroLen == 104 && kReplyLen == 72', 'if (!is_chat || intro_mode == 0 || proven || !introTextFits(text_len, attempt)) return false;']
+      - path: src/helpers/IntroHold.h
+        contains: ['#define OFFBAND_INTRO_HELD 32', '#define OFFBAND_INTRO_PER_SENDER 2', 'return did_replace ? HoldResult::HeldReplaced : HoldResult::Held;', 'constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;']
+      - path: examples/companion_radio/NodePrefs.h
+        contains: ['def("dm_intro", _parent->dm_intro_mode);', 'uint8_t dm_intro_mode = 1;']
+      - path: examples/companion_radio/MyMesh.cpp
+        contains: ['"intro-%02X%02X%02X"', 'if (handleDmr1(contact, data, len)) return;', 'advert.addFlag(offband::OFFBAND_INFO_TAG_DM_INTRO);']
   - id: repeater-flood-delivery
     title: Get more messages past a busy repeater
     coverage: documented

@@ -35,6 +35,9 @@ public:
 
     virtual size_t print(unsigned char b, int r = DEC) { return 0; }
     virtual size_t print(int v, int r = DEC) { return 0; }
+    // #2335: LocalIdentity::printTo (src/Identity.cpp) ends each line with println(),
+    // and [env:native_mesh_recv] is the first native env to link Identity.cpp.
+    size_t println() { return write("\r\n"); }
     virtual size_t print(unsigned int v, int r = DEC) { return 0; }
     virtual size_t print(long v, int r = DEC) { return 0; }
     virtual size_t print(unsigned long v, int r = DEC) { return 0; }

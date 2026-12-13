@@ -95,6 +95,70 @@ TEST_F(MeshLogPrint, LongLineIsTruncated) {
   EXPECT_EQ(std::string(Serial.captured.size(), 'x'), Serial.captured);
 }
 
+// ------------------------------------------------------------ #2434 mesh_console_line
+// A warning a person must see on any build, at any time: the old-partition-table
+// reminder. It reaches the console when capture is off, which it is by default,
+// and never touches a console that carries the framed protocol.
+
+TEST(MeshLogDirectConsole, OnlyAFreeConsoleWithNoCaptureGetsItsOwnCopy) {
+  EXPECT_TRUE(meshLogNeedsDirectConsole(false, true));    // stock unit: capture off, console free
+  EXPECT_FALSE(meshLogNeedsDirectConsole(true, true));    // the capture echo is the console's copy
+  EXPECT_FALSE(meshLogNeedsDirectConsole(false, false));  // USB-serial companion: protocol line
+  EXPECT_FALSE(meshLogNeedsDirectConsole(true, false));
+}
+
+namespace {
+const char* const kWarn = "[partition] old partition table (app 1920K)\n";
+void warn() { mesh_console_line(MLOG_BOOT, "[partition] old partition table (app %uK)\n", 1920u); }
+}  // namespace
+
+// The defect: on a stock unit (capture off) the warning used to go nowhere.
+TEST_F(MeshLogPrint, ConsoleLineReachesTheConsoleWithCaptureOff) {
+  meshLogSetEnabled(false);
+  warn();
+  EXPECT_EQ(kWarn, Serial.captured);
+  EXPECT_EQ("", ring());
+}
+
+// Capture on with the echo live: the echo is the console's copy, printed once.
+TEST_F(MeshLogPrint, ConsoleLineIsNotDoubledWhenCaptureEchoes) {
+  meshLogSetEnabled(true);
+  meshLogSetMirror(true);
+  warn();
+  EXPECT_EQ(1u, count(Serial.captured, "old partition table"));
+  EXPECT_EQ(1u, count(ring(), "old partition table"));
+}
+
+// A USB-serial companion: Serial carries the framed protocol. Not one byte of
+// raw text may reach it, whatever capture says.
+TEST_F(MeshLogPrint, ConsoleLineNeverWritesTheProtocolLine) {
+  meshLogSetMirror(false);
+  meshLogSetEnabled(false);
+  warn();
+  EXPECT_EQ("", Serial.captured);
+  meshLogSetEnabled(true);
+  warn();
+  EXPECT_EQ("", Serial.captured);
+  EXPECT_EQ(1u, count(ring(), "old partition table"));  // still recorded for the download
+}
+
+// Never blocks: a TX buffer that can't take the whole line skips the copy.
+TEST_F(MeshLogPrint, ConsoleLineSkipsAFullTxBuffer) {
+  meshLogSetEnabled(false);
+  Serial.write_room = 4;
+  warn();
+  Serial.write_room = 1024;
+  EXPECT_EQ("", Serial.captured);
+}
+
+// Unlike mesh_log_print, which writes to the console unconditionally.
+TEST_F(MeshLogPrint, LogPrintStillWritesUnconditionallyAsDocumented) {
+  meshLogSetMirror(false);
+  meshLogSetEnabled(false);
+  printSafeBootLine();
+  EXPECT_EQ(kLine, Serial.captured);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -16,10 +16,10 @@
 - **Why:** the GPS is powered from boot and never used. It costs 16 mA of a 120 mA idle (#2341). Power save gives back nearly all of that and still gives a position and a clock about hourly.
 - **How:**
   - **Reading** the GPS uses our existing auto-baud, input only, at 38400. Nothing is ever sent to the module.
-  - **Power save** cuts `GPS_EN` between fixes, which puts the module in its hardware backup mode. The board's coin cell keeps its clock and satellite data, so it hot-starts.
+  - **Power save** cuts `GPS_EN` between fixes, which puts the module in its hardware backup mode. The board's coin cell was expected to keep its clock and satellite data, so it hot-starts. **On tdeck-pro-1 it didn't:** one 215 ms cut cost 35 min to a fix indoors (#2364). Power save stays selectable, but it's no longer a default.
   - **Before the power is cut, GPIO43 is released.** It's both the module's input and the side-port log line, and the vendor forbids driving the module's pins while it's unpowered.
 - **Done when:**
-  - a release-default build starts in Power save and a diag build starts in On;
+  - every T-Deck Pro build, release and diag, starts in On;
   - all three modes behave;
   - every log gap is logged;
   - Power save's idle current is measured against the 120 mA baseline;
@@ -47,12 +47,12 @@ Tags:
 | 8 | Currents at 3 V, default constellations: **acquisition about 15 mA, tracking about 13 mA, hardware backup 28 µA from V_BCKP, software standby about 46 µA.** A hot start is about 1 s while the ephemeris is under about 4 h old. A cold start is about 28 s. | [ds] tables 16 and 18; [im] §3 | Power save by power cut costs next to nothing between fixes. Software standby would gain nothing. |
 | 9 | `EnvironmentSensorManager` already has passive, non-blocking **auto-baud** (#149/#216/#233). Its candidates are `GPS_BAUD_RATE`, 115200 and 9600. It has the `gpsHasFix()` / `gpsSnapshot()` accessors the duty cycle needs. | `EnvironmentSensorManager.cpp` `autoBaudStep()` [read] | Reused. The env sets `GPS_BAUD_RATE=38400`. |
 | 10 | `initBasicGPS()` calls `Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX)`, that is (rx, tx). Then `Serial1.begin(baud)` with no pins. In this core, `begin()` with no pins fills a missing TX from the default `TX1`, which is **GPIO16 on the ESP32-S3**. **GPIO16 is `LCD_RST`, the e-paper's reset** [sch]. Routing TX to GPIO43 would take over the log line. | `HardwareSerial.cpp:262-319`, `HardwareSerial.h:150-160` (framework 3.20017) [read] | Input-only has to be explicit: `begin()` gets the RX pin and TX = -1. B1 checks GPIO16 and GPIO43 on the bench. |
-| 11 | `MicroNMEALocationProvider` drives `pin_en` inactive in its **constructor**, which runs at static init, before any board code. `stop()` does the same. On this board both would cut the module's power while GPIO43 still drives its input. Its existing `peripher_power` hook is a `RefCountedDigitalPin` with no virtual methods, so it can't carry a board-specific sequence. | `MicroNMEALocationProvider.h:80-130`; `RefCountedDigitalPin.h` [read] | The T-Deck target constructs the provider with `pin_en = -1`, so it never touches `GPS_EN`. The provider gains an optional power callback (default `nullptr`: no other board changes), which `begin()` and `stop()` call. The T-Deck supplies its sequence there (B2). |
+| 11 | `MicroNMEALocationProvider` drives `pin_en` inactive in its **constructor**, which runs at static init, before any board code. `stop()` does the same. On this board both would cut the module's power while GPIO43 still drives its input. Its existing `peripher_power` hook is a `RefCountedDigitalPin` with no virtual methods, so it can't carry a board-specific sequence. | `MicroNMEALocationProvider.h:80-130`; `RefCountedDigitalPin.h` [read] | The T-Deck target constructs the provider with `pin_en = -1`, so it never touches `GPS_EN`. The existing hook is reused rather than a new callback added (#2359): `RefCountedDigitalPin`'s `claim()` and `release()` become virtual, which changes nothing for the boards that use it. `begin()` and `stop()` already call them. The T-Deck passes a subclass that runs its sequence (B2). |
 | 12 | The Off / On / Power save machine (`GpsPowerMode.h`) ships on the badge and the T1000-E. Power save there cuts and restores power through the provider's `stop()` / `begin()`. It backs off indoors. | `GpsPowerMode.h`, `main.cpp` `gpsPowerLoop()` [read] | Reused unchanged. |
 | 13 | Meshtastic's T-Deck Pro variant: 38400, RX 44, TX 43, PPS 1. Between fixes it uses **hard sleep (EN off)** when the interval is long. LilyGo's own firmware sleeps the GPS only through `BOARD_GPS_EN`. Neither has anything else on GPIO43. | Meshtastic `variants/esp32s3/t-deck-pro/variant.h`, `GPS.cpp setPowerState()` @56972cb; LilyGo `ui_deckpro_port.cpp:97` [read] | Same approach. Our extra constraint is the log on GPIO43. |
 | 14 | A fresh install's GPS mode is "unset", which resolves to On. `DEFAULT_GPS_ENABLED` is the only first-boot setting. | `GpsPowerMode.h` `gpsModeFromPrefs`; `MyMesh.h:86` [read] | B3 adds a per-board default mode. |
 | 15 | Setup → Node's GPS row in `ui-gui` is an on/off toggle. `ui-gui` is shared with the HV4 TFT and R8 GUI builds. | `SetupScreens.cpp` `nGps` [read] | B4: a three-mode picker where Power save is compiled in. |
-| 16 | The GUI diag env's boot P6 line probe (#2324) power-cycles the GPS at every boot. | `TDeckProBoard.cpp` [read] | Harmless with V_BCKP held. B1 checks auto-baud locks after it. |
+| 16 | The core's `initBasicGPS()` starts the GPS and stops it again, then the stored setting starts it. On ESP32 that stop detects nothing: auto-baud finds the module later, in `loop()`. With B2 the stop is a real power cut. On tdeck-pro-1 one 215 ms cut lost the module's time for 24 min and its fix for 35 min, against a fix at 13.3 s with no cut (#2364). | `EnvironmentSensorManager.cpp` [read]; P6 capture [measured, one unit] | The T-Deck envs set the core's `PERSISTANT_GPS`, which skips that stop, and config-lint fails an env without it. V_BCKP did not hold on this unit (B7). |
 
 ## 2. Scope
 
@@ -60,7 +60,7 @@ Tags:
 - GPS on the T-Deck Pro envs: reading by auto-baud, input only.
 - The GPS power action with GPIO43 released.
 - Off / On / Power save on the shared machine.
-- Per-build defaults: Power save for release, On for diag.
+- Defaults: On for release and diag (ruled 2026-11-30).
 - The three-mode picker.
 - CI, docs, bench verification and `OUTCOMES.md`.
 
@@ -74,7 +74,7 @@ Tags:
 ## 3. Design
 
 1. **Reading.** `ENV_INCLUDE_GPS`, `OFFBAND_GPS_POWER_SAVE` and `GPS_BAUD_RATE=38400` in the T-Deck Pro envs. UART1 takes RX on GPIO44 only, with TX passed as -1 to `begin()` so no default TX pin is routed (row 10). Auto-baud locks at 38400.
-2. **Power.** One board call for "GPS power on or off" on this board, reached only through the provider's power callback (row 11). The provider itself is built with `pin_en = -1`.
+2. **Power.** One board call for "GPS power on or off" on this board, reached only through the provider's existing power object, `peripher_power` (row 11). The provider itself is built with `pin_en = -1`.
    - **Off:**
      1. Log the reason and the planned wait.
      2. Wait for the log mirror's FIFO to drain.
@@ -94,7 +94,7 @@ Tags:
    - **Power save** duty-cycles the power through the shared machine. Between fixes the module is in hardware backup and the log is dark.
    - **Off** follows choice 1.
 4. **Every gap in the log is logged.** A line just before the detach gives the reason and the planned wait. A line just after the reattach gives how long the log was dark. A capture can then account for every gap, per the no-silent-failures rule.
-5. **Defaults.** `DEFAULT_GPS_ENABLED=1`, plus a new per-board `DEFAULT_GPS_MODE`: Power save in release envs, On in `_diag` envs. Every T-Deck Pro env is `_diag` until beta, so units start in On for now.
+5. **Defaults.** On in every T-Deck Pro env, release and `_diag` (ruled 2026-11-30, after #2364). That's the existing `DEFAULT_GPS_ENABLED=1`, as on the QCC badge: a fresh install with no mode stored resolves to On. No new `DEFAULT_GPS_MODE` is needed, so none is added.
 
 ## 4. Epics
 
@@ -125,10 +125,11 @@ Power save's actual current is measured in B7, on the real code, not on a probe.
 | Task | Points |
 |---|---|
 | **B1 · GPS on, input only:**<br>• The env flags (§3.1).<br>• `initBasicGPS()` takes an input-only path when the board defines no module RX pin: RX pin plus TX = -1 to `begin()`. Shared code, behind a check that leaves every board with a TX pin exactly as it is.<br>• Bench readback: GPIO16 keeps `LCD_RST` (the panel still resets and draws) and GPIO43 keeps U0TXD (the log is unbroken).<br>• Auto-baud locks at 38400 after the boot P6 probe's power cycle (row 16). | 3 |
-| **B2 · The T-Deck's GPS power call** (§3.2, §3.4):<br>• The sequence in §3.2, each step logged, with how long the log was dark.<br>• `MicroNMEALocationProvider` gains the optional power callback. It's shared, so its default stays `nullptr` and every other board's behavior is unchanged; a native test pins that.<br>• The T-Deck target passes `pin_en = -1` and its callback. A config-lint check stops the T-Deck target from ever giving the provider `GPS_EN` directly.<br>• The step order is pure and host-tested: release before power-off, power before release, and pins never driven high while the module is unpowered. | 3 |
-| **B3 · Per-build defaults** (§3.5):<br>• `DEFAULT_GPS_MODE` defaults to `kGpsModeUnset`, so no other board changes. It's set beside `DEFAULT_GPS_ENABLED` where `MyMesh` initializes fresh prefs.<br>• Release T-Deck Pro envs: Power save. `_diag` envs: On.<br>• Existing units per choice 2.<br>• Host tests:<br>&nbsp;&nbsp;– a fresh install resolves to the board's default;<br>&nbsp;&nbsp;– a stored mode or `gps_enabled = 0` wins;<br>&nbsp;&nbsp;– a board with no default resolves as before. | 2 |
+| **B2 · The T-Deck's GPS power call** (§3.2, §3.4):<br>• The sequence in §3.2, each step logged, with how long the log was dark.<br>• The provider's existing `peripher_power` hook carries it: `RefCountedDigitalPin`'s methods become virtual, and a native test pins the base class's behavior for every board that already uses it.<br>• The T-Deck target passes `pin_en = -1` and its power object. A config-lint check stops the T-Deck target from ever giving the provider `GPS_EN` directly.<br>• The step order is pure and host-tested: release before power-off, power before release, and pins never driven high while the module is unpowered.<br>• `PERSISTANT_GPS` on every T-Deck env, so boot doesn't cut the power (row 16), guarded by the same config-lint check. | 3 |
+| **B3 · Per-build defaults** (§3.5):<br>• `-D DEFAULT_GPS_ENABLED=1` on the T-Deck Pro's shared hardware section, the existing flag, so every env starts in On. No new `DEFAULT_GPS_MODE` (ruled 2026-11-30: On replaces Power save as the release default).<br>• Existing units per choice 2.<br>• Host tests:<br>&nbsp;&nbsp;– a fresh install with `gps_enabled = 1` and no mode stored resolves to On;<br>&nbsp;&nbsp;– a stored mode or `gps_enabled = 0` wins;<br>&nbsp;&nbsp;– a board with no default resolves as before. | 2 |
 | **B4 · Three-mode picker in `ui-gui`:** Setup → Node's GPS row cycles Off / On / Power save through `nextGpsMode()`, offering Power save only where it's compiled in. Writes go through `gpsStoredModeForPick()`, so Off and then On returns to Power save. The HV4 TFT and R8 GUI builds keep their behavior. | 3 |
-| **B5 · CI:**<br>• config-lint: the T-Deck Pro envs set GPS, Power save, the baud and the right default per build type.<br>• config-lint: no T-Deck Pro env defines `PIN_GPS_RX`. In MeshCore's naming that's the *module's* RX, i.e. the ESP32's TX pin to it, GPIO43. `PIN_GPS_TX` (the module's TX, the ESP32's RX, GPIO44) is defined.<br>• The native suite: B2's and B3's tests.<br>• Negative cases for each, including a diag env set to Power save by default, and an env that defines `PIN_GPS_RX`. | 2 |
+| **B4a · Only an explicit user selection changes the setting** ([#2430](https://github.com/OffbandMesh/meshcore-firmware/issues/2430)), owner's rule 2026-12-01, after tdeck-pro-1 went from Power save to Off with nobody choosing it:<br>• The GPS row opens a picker instead of stepping on each press, on every GUI build. **This supersedes B4's "the HV4 TFT and R8 GUI builds keep their behavior":** their on/off toggle becomes an Off / On picker, because a toggle lets one stray press change the setting. A touch the e-paper replayed after the refresh that drew the picker is ignored.<br>• `MyMesh::setGpsMode()` and `setGpsEnabled()` are the only writers after boot, and each names its source in the log. A guard in the main loop logs an ERROR and restores the user's selection if anything else changes the stored pair.<br>• The GUI shows the setting: a Power-save sleep reads "Asleep" or "No sky", never "Off".<br>• config-lint: `check_gps_mode_writers.py` fails any unmarked write to `gps_enabled` or `gps_mode`, with its own negative tests. | 3 |
+| **B5 · CI:**<br>• config-lint: the T-Deck Pro envs set GPS, Power save, the baud and the On default.<br>• config-lint: no T-Deck Pro env defines `PIN_GPS_RX`. In MeshCore's naming that's the *module's* RX, i.e. the ESP32's TX pin to it, GPIO43. `PIN_GPS_TX` (the module's TX, the ESP32's RX, GPIO44) is defined.<br>• The native suite: B2's and B3's tests.<br>• Negative cases for each, including an env that drops `DEFAULT_GPS_ENABLED=1`, and an env that defines `PIN_GPS_RX`. | 2 |
 | **B6 · Docs:** the T-Deck Pro guide's GPS section: the three modes, the defaults, and that a diag build's side-port log pauses while the GPS sleeps. Plus the `docs/changes/` record. | 1 |
 | **B7 · Bench flash and Epic verification:** on the owner's go, flash and hold the capture.<br>• **On:** sentences flow, the log is unbroken, the panel resets and draws.<br>• **Power save, selected on the diag build:** the sleep and wake lines with their log-dark times. Every gap in the capture is accounted for. The rig's line-level readings show no garbage at the transitions.<br>• **Hot start:** time to first sentence after a wake. A fix outdoors if the owner takes the unit out.<br>• **Current:** idle current in Power save, on battery with the screen asleep, measured from the gauge as in #2341, against the 120 mA baseline. Also the current while the GPS sleeps, against #2341's power-off phase (104 mA). Clearly more would mean the module is being back-fed (§3.2). | 3 |
 | **B8 · Push, PR, merge.** | 1 |
@@ -206,6 +207,8 @@ P → B → C. Epic A is done (§4).
 
 **Ruled** (2026-11-28 / 2026-11-29): the three modes; Power save as the release default; On as the diag default, with Power save still selectable; BLE and the radio never turned off for power.
 
+**Ruled 2026-11-30, superseding the release default above:** On is the default for every T-Deck Pro build, release and diag. Power save stays selectable. Why: on tdeck-pro-1 the coin cell didn't hold the module's backup data through a power cut, and one 215 ms cut cost 35 min to a fix indoors (#2364), so every Power save wake would be a cold start. Measured on one unit, indoors.
+
 ## 9. Carried-in work
 
 | Item | Goes to |
@@ -219,7 +222,7 @@ P → B → C. Epic A is done (§4).
 Gemini 2.5 Pro reviewed this rewrite on 2026-11-29 ($0.027).
 
 **Fixed in the plan:**
-- **The provider's constructor runs at static init,** so "go through a board call" couldn't reach it. The T-Deck target now builds the provider with `pin_en = -1`, and power goes through a new optional callback, default `nullptr` (row 11, §3.2, B2).
+- **The provider's constructor runs at static init,** so "go through a board call" couldn't reach it. The T-Deck target now builds the provider with `pin_en = -1`, and power goes through the provider's existing power object, made overridable (row 11, §3.2, B2).
 - **Pin states while unpowered.** Both GPIO43 *and* GPIO44 are held low with pulls off. A floating or pulled-up pin could feed the unpowered module, and GPIO44's path through R35 was missed (§3.2).
 - **The settle time** is stated: 200 ms, the delay the #2341 probe used on this board.
 - **B7** adds the current while the GPS sleeps, against #2341's power-off phase, as the check for back-feeding, with a §7 stop. It also checks the rig's line levels at the transitions.

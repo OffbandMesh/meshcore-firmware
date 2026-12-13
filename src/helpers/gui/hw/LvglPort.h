@@ -21,6 +21,12 @@ void lvglAttachTouch(TouchSource& touch, const TouchMapping& mapping);
 // The last mapped touch point, for the test screen's calibration readout.
 bool lvglLastTouch(uint16_t* x, uint16_t* y);
 
+// #2430: whether the current (or last) press was made while an e-paper refresh held the
+// loop, and replayed to LVGL after it. Such a press lands on whatever the refresh drew,
+// not on what the finger was aimed at, so a control that must only act on a deliberate
+// choice ignores it. Always false on a TFT panel.
+bool lvglPressCaughtInRefresh();
+
 // Something else on the board bus to read while an e-paper refresh holds the
 // loop (the T-Deck Pro keyboard, #2149). Called on every pass of the panel's
 // BUSY wait, in the UI loop's task like every other bus read, so it never

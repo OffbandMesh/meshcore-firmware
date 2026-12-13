@@ -2,6 +2,7 @@
 #include <Mesh.h>
 #include <SafeBoot.h>
 #include <helpers/diagnostics/StallWatch.h>
+#include <helpers/diagnostics/ResetTrace.h>   // #2263: what each loop stage was doing at a reset
 #include <helpers/LowBattHandoff.h>
 #include "MyMesh.h"
 
@@ -9,6 +10,7 @@
 // constructor(101) instance; see helpers/BootBeacon.h for why it exists.
 #define OFFBAND_BEACON_DEFINE_CTOR
 #include "helpers/BootBeacon.h"
+#include <helpers/diagnostics/HeapStages.h>   // #2515: internal RAM by boot stage, diag only
 #if ENV_INCLUDE_GPS == 1
 #include <helpers/GpsPowerMode.h>   // #1554/#1556: Off/On/Power-save with backoff
 #endif
@@ -44,12 +46,12 @@
   // #740: mirrored to the raw-UART0 beacon as well -- the CrashLog ring rides
   // USB-CDC, which on a native-USB S3 dies with the chip and therefore can
   // never witness a failed boot.
-  #define CW_PHASE(name) do { OFFBAND_BEACON(name); offband::crashLogf("[setup] phase: %s", name); } while (0)
+  #define CW_PHASE(name) do { OFFBAND_BEACON(name); OFFBAND_HEAP_STAGE(name); offband::crashLogf("[setup] phase: %s", name); } while (0)
 #else
   // #740: non-observer companions have no CrashLog phase tracing. The beacon
   // works everywhere, so the phase markers still reach UART0 when
   // OFFBAND_BOOT_BEACON is set, and compile to nothing when it is not.
-  #define CW_PHASE(name) OFFBAND_BEACON(name)
+  #define CW_PHASE(name) do { OFFBAND_BEACON(name); OFFBAND_HEAP_STAGE(name); } while (0)
 #endif
 
 // #472 (was #377, nRF52-only): uniform boot-survival CrashLog for ALL non-observer
@@ -319,6 +321,7 @@ void setup() {
   // #740: first statement in setup(), ahead of Serial.begin() -- the beacon does
   // not depend on the Arduino core, so this lands even if Serial.begin() stalls.
   OFFBAND_BEACON("setup:ENTRY -- before Serial.begin");
+  OFFBAND_HEAP_STAGE("setup:ENTRY");   // #2515: what the framework and constructors left
 
 #if defined(OFFBAND_POWER_TELEMETRY_SWEEP)
   // #766: BOOT-TIME ADC sweep -- runs HERE, as the second statement in setup(),
@@ -816,6 +819,7 @@ void setup() {
 
   emitBootSummary();   // #1073
   CW_PHASE("setup:DONE");
+  OFFBAND_HEAP_STAGES_REPORT();   // #2515; repeated from loop() once USB is up
 }
 
 // #763: sampling cadence for the battery discharge trace. 30 s -> 120 samples
@@ -954,6 +958,25 @@ void loop() {
   }
 #endif
 
+#if defined(OFFBAND_HEAP_STAGES) && defined(ESP32)
+  {
+    // #2515: the boot's table again at 15 s, and 45 s after that. Lines printed
+    // during boot never reach a native-USB host. Timed from the first report,
+    // so a slow setup() can't run the two back to back.
+    static uint8_t s_reports = 0;
+    static uint32_t s_first_ms = 0;
+    const uint32_t now_ms = millis();
+    if (s_reports == 0 && now_ms >= 15000) {
+      s_reports = 1;
+      s_first_ms = now_ms;
+      OFFBAND_HEAP_STAGES_REPORT();
+    } else if (s_reports == 1 && now_ms - s_first_ms >= 45000) {
+      s_reports = 2;
+      OFFBAND_HEAP_STAGES_REPORT();
+    }
+  }
+#endif
+
 #if defined(OFFBAND_POWER_TELEMETRY)
   // #763: battery discharge telemetry, for the unattended power-characterisation
   // run (Heltec beta Q01 -- runtime on a power bank / LiPo).
@@ -976,9 +999,9 @@ void loop() {
     uint32_t now_ms = millis();
     if (s_pwr_ms == 0 || now_ms - s_pwr_ms >= (uint32_t)OFFBAND_POWER_TELEMETRY_MS) {
       s_pwr_ms = now_ms;
-      mesh_log_line(MLOG_BOOT, "[pwr] mv=%u up=%us\n",
-                    (unsigned)board.getBattMilliVolts(),
-                    (unsigned)(now_ms / 1000UL));
+      const uint16_t pwr_mv = board.getBattMilliVolts();
+      offband::resetTraceSetBattery(pwr_mv);   // #2263
+      mesh_log_line(MLOG_BOOT, "[pwr] mv=%u up=%us\n", (unsigned)pwr_mv, (unsigned)(now_ms / 1000UL));
       emitRadioStatusLine();   // #1071: same tick, same channels
 
 #if defined(OFFBAND_POWER_TELEMETRY_PROBE) && defined(PIN_VBAT_READ) && defined(PIN_ADC_CTRL)
@@ -1235,16 +1258,28 @@ void loop() {
   // PROVE that each sub-loop actually ran in the past 1s window.
   offband::loopIterTick();
   offband::subloopMark(offband::SUBLOOP_WIFI);
-  offband::wifiObserverLoop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopWifi);   // #2263
+    offband::wifiObserverLoop();
+  }
   offband::subloopMark(offband::SUBLOOP_MESH);
 #endif
-  the_mesh.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopMesh);   // #2263
+    the_mesh.loop();
+  }
 
 #ifdef OFFBAND_OBSERVER
   offband::subloopMark(offband::SUBLOOP_SENSORS);
 #endif
-  interface_manager.loop();
-  sensors.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopSerial);   // #2263
+    interface_manager.loop();
+  }
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopSensors);   // #2263
+    sensors.loop();
+  }
 
 #if defined(OFFBAND_GPS_POWER_SAVE) && ENV_INCLUDE_GPS == 1 &&     !defined(OFFBAND_GPS_DUTY_PROBE)
   // #1556: Power save's duty cycle. It lives on MyMesh rather than as a static here, so
@@ -1412,7 +1447,10 @@ void loop() {
 #ifdef OFFBAND_OBSERVER
   offband::subloopMark(offband::SUBLOOP_UI);
 #endif
-  ui_task.loop();
+  {
+    offband::ResetTraceScope rt(offband::Activity::LoopUi);   // #2263
+    ui_task.loop();
+  }
 #endif
 
 #ifdef OFFBAND_OBSERVER

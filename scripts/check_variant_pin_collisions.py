@@ -88,8 +88,11 @@ GROUPS = (
     ("I2C_BOARD", ("PIN_BOARD_SDA", "PIN_BOARD_SCL"),
                   ("PIN_BOARD_SDA", "PIN_BOARD_SCL")),
     # -- shared ---------------------------------------------------------------
+    # PIN_GPS_TX (the module's TX, our RX) is the one required pin. A board may
+    # leave PIN_GPS_RX out and read the GPS input only (#2358): the T-Deck Pro's
+    # module RX is GPIO43, the log line, and must never be driven as a GPS line.
     ("GPS",       ("PIN_GPS_RX", "PIN_GPS_TX"),
-                  ("PIN_GPS_RX", "PIN_GPS_TX")),
+                  ("PIN_GPS_TX",)),
     # The environmental sensor's I2C bus. Usually ALIASED onto an existing bus
     # (wio-tracker-l1-eink points it at PIN_WIRE1_*), which is fine -- cross-group
     # sharing is not checked. Within the group SDA and SCL must still differ.

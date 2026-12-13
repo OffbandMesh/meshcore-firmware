@@ -1,0 +1,16 @@
+schema_version: 1
+issue: 2512
+impact: updated
+guides:
+  - docs/user/guides/support-logs.md
+reason: >-
+  Adds one console command, `i2cscan`, on ESP32 images. Typed at the USB serial
+  console it walks the board's I2C bus (0x08-0x77) and replies with the
+  addresses that answered, so an operator can see whether a sensor, battery
+  gauge or clock is actually present. It is local-console only, like
+  `caplog dump`, and is not reachable remotely. nRF52 and host builds reply
+  that it is not available. Nothing else a user sees or sets changes.
+  The support-logs guide gains a short entry for it. The command was held back
+  from #2240 because on IDF 5.3 the walk hung the Photon-1W C6 until the task
+  watchdog reset it (#2196); on pioarduino 55.x it completes in about 17 ms
+  (Epic F, #2208).

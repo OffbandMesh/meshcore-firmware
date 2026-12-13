@@ -9,6 +9,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <helpers/GpsPowerMode.h>
+
 namespace offband {
 namespace gui {
 
@@ -132,7 +134,9 @@ void positionText(int32_t lat_e6, int32_t lon_e6, char* out, size_t n);
 // What Node, Privacy and Contacts show and set (the companion's prefs).
 struct NodeSettings {
   char name[32];
-  bool gps_on;
+  bool gps_on;                 // gps_mode isn't Off: for the rows that only ask on or off
+  offband::GpsMode gps_mode;   // Off, On or Power save: what the GPS row shows and sets (#2361)
+  bool gps_power_save;         // this build runs Power save, so the row offers it
   uint32_t gps_secs;
   int32_t lat_e6, lon_e6;
   bool share_location;

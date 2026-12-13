@@ -28,6 +28,13 @@ class Mesh : public Dispatcher {
   RTCClock* _rtc;
   RNG* _rng;
   MeshTables* _tables;
+  // #2333: datagrams addressed to us whose sender matched no peer, so they could not be
+  // decrypted and were dropped. Usually a DM from someone who does not hold our key
+  // (Feature #2327); the per-packet line is in onRecvPacket.
+  uint32_t n_recv_unknown_peer = 0;
+  // #2329 A5: ANON_REQs that decrypted fine and were then discarded by the default
+  // onAnonDataRecv, because this role has no handler for them.
+  uint32_t n_anon_discarded = 0;
 
   void removeSelfFromPath(Packet* packet);
   void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
@@ -95,6 +102,17 @@ protected:
   virtual void onPeerDataRecv(Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) { }
 
   /**
+   * \brief  A TXT_MSG addressed to this node that decrypted with no peer searchPeersByHash() found.
+   *         Called for PAYLOAD_TYPE_TXT_MSG only, before it is counted as an unknown peer. A sub-class
+   *         that knows other keys this sender may hold (a verified introduction, #2483) can try them.
+   *         NOTE: still encrypted. The sub-class must check the MAC with each key it tries.
+   * \param  src_hash  the sender's one-byte hash, from the packet
+   * \param  mac_and_data   MAC + encrypted data, as Utils::MACThenDecrypt() takes them
+   * \returns   true, if the packet was decrypted and handled: it is not counted, and not retransmitted
+  */
+  virtual bool onUnknownPeerDataRecv(Packet* packet, uint8_t src_hash, const uint8_t* mac_and_data, int mac_and_data_len) { return false; }
+
+  /**
    * \brief  A TRACE packet has been received. (and has reached the end of its given path)
    *         NOTE: this may have been initiated by another node.
    * \param  tag         a random (unique-ish) tag set by initiator
@@ -127,7 +145,11 @@ protected:
    * \param  secret  ECDH shared secret
    * \param  sender  public key provided by sender
   */
-  virtual void onAnonDataRecv(Packet* packet, const uint8_t* secret, const Identity& sender, uint8_t* data, size_t len) { }
+  // #2329 A5: no longer an empty body. A role that doesn't override this (every companion
+  // today) used to decrypt an ANON_REQ, pass every check, and then drop it with no trace.
+  // The default now counts and logs that drop; see Mesh.cpp. Roles that override it
+  // (repeater, room server, sensor) don't call the base, so they are unaffected.
+  virtual void onAnonDataRecv(Packet* packet, const uint8_t* secret, const Identity& sender, uint8_t* data, size_t len);
 
   /**
    * \brief  A path TO 'sender' has been received. (also with optional 'extra' data encoded)
@@ -180,6 +202,8 @@ public:
   LocalIdentity self_id;
 
   RNG* getRNG() const { return _rng; }
+  uint32_t getNumRecvUnknownPeer() const { return n_recv_unknown_peer; }   // #2333
+  uint32_t getNumAnonDiscarded() const { return n_anon_discarded; }        // #2329 A5
   RTCClock* getRTCClock() const { return _rtc; }
 
   Packet* createAdvert(const LocalIdentity& id, const uint8_t* app_data=NULL, size_t app_data_len=0);

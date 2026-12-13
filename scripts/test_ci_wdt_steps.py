@@ -98,8 +98,66 @@ def test_ci_green_requires_config_lint_and_native_tests():
 
 def test_native_tests_job_discovers_envs_rather_than_listing_them():
     native = jobs(real())["native-tests"]
-    assert "platform', fallback='').strip() == 'native'" in native
+    # #2362: PlatformIO's resolved config, so a platform inherited through `extends`
+    # (the lit-panel rigs) counts as it does for a build.
+    assert "'pio', 'project', 'config', '--json-output'" in native
+    assert "dict(opts).get('platform') == 'native'" in native
     assert "pio test -e \"$e\"" in native
+
+
+# The discovery script itself, as the job runs it, against a fixture ini (#2362).
+FIXTURE_INI = """
+[env:native]
+platform = native
+[env:native_lit]
+extends = env:native
+[base_rig]
+platform = native
+[env:rig_via_plain_section]
+extends = base_rig
+[env:native_device]
+extends = esp32_base
+[esp32_base]
+platform = espressif32
+"""
+
+
+def discover(ini_text=None):
+    """The job's discovery script, run on a fixture ini, or on the project when None."""
+    import subprocess
+    import tempfile
+    native = jobs(real())["native-tests"]
+    m = re.search(r"<<'PY'\n(.*?)\n\s*PY\n", native, re.S)
+    assert m, "no discovery script in the native-tests job"
+    lines = m.group(1).splitlines()
+    pad = min(len(l) - len(l.lstrip()) for l in lines if l.strip())
+    script = "\n".join(l[pad:] for l in lines)
+    if ini_text is None:
+        out = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
+    else:
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "platformio.ini"), "w") as f:
+                f.write(ini_text)
+            out = subprocess.run([sys.executable, "-c", script], cwd=d, capture_output=True, text=True)
+    assert out.returncode == 0, (out.stderr + out.stdout)[-600:]
+    return out.stdout.split()
+
+
+def test_discovery_follows_extends():
+    found = discover(FIXTURE_INI)
+    assert "native" in found and "native_lit" in found, found
+    assert "rig_via_plain_section" in found, found
+
+
+def test_discovery_skips_device_envs():
+    found = discover(FIXTURE_INI)
+    assert "native_device" not in found, found
+
+
+def test_discovery_finds_the_lit_rigs_in_the_real_ini():
+    found = discover()
+    for env in ("native_gui_shell_lit", "native_gui_lock_lit", "native_heltec_v4_r8_gui"):
+        assert env in found, "%s is not discovered: %r" % (env, found)
 
 
 # --------------------------------------------------------- synthetic shapes ---

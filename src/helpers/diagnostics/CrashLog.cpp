@@ -4,6 +4,7 @@
 // See CrashLog.h for the full rationale.
 
 #include "CrashLog.h"
+#include "ResetTrace.h"   // #2263: heartbeatTick keeps the observer's trace ticking
 
 // #953: the UART mirror. A plain TX wire -- it does not enumerate, does not
 // need a host, and keeps transmitting straight through the reset that makes
@@ -26,6 +27,7 @@
   #include <Preferences.h>   // NVS-backed boot counter
   #include <esp_attr.h>      // RTC_NOINIT_ATTR
   #include <esp_system.h>    // esp_reset_reason(), esp_register_shutdown_handler()
+  #include "../../SafeBoot.h"  // #2310: the reset behind a SafeBoot hold
   #include <rom/rtc.h>       // #1075: rtc_get_reset_reason(), the chip's own code
   #include <esp_log.h>       // esp_log_set_vprintf()
   #include <freertos/FreeRTOS.h>
@@ -198,7 +200,9 @@ static void writeToRing(const char* src, size_t n) {
 // here and the string comes from resetReasonString via the hook).
 static int currentResetReasonCode() {
 #if defined(OFFBAND_CRASHLOG_ESP32)
-    return (int)esp_reset_reason();
+    // #2310: after a SafeBoot hold, the reset that started the hold, not its last sleep.
+    const int held = SafeBoot::heldResetReason();
+    return held >= 0 ? held : (int)esp_reset_reason();
 #else
     return 0;
 #endif
@@ -795,13 +799,13 @@ void heartbeatBegin() {
     // the two fields could never differ. Now they diverge across a power loss,
     // which clears RTC memory but not NVS.
     char reason_buf[72];
-    resetReasonInto((int)esp_reset_reason(), reason_buf, sizeof(reason_buf));
+    resetReasonInto(currentResetReasonCode(), reason_buf, sizeof(reason_buf));
     crashLogf("[boot] nvs_count=%u rtc_count=%u prev_boot_lasted=%us%s prev_src=%s reset_reason=%d (%s)",
               (unsigned)s_nvs_boot_count,
               (unsigned)s_boot_state.counter,
               (unsigned)prev.seconds, prev.at_least ? "+" : "",
               prev.from_rtc ? "rtc" : "nvs",
-              (int)esp_reset_reason(),
+              currentResetReasonCode(),
               reason_buf);
 
     s_last_hb_ms = 0;
@@ -907,6 +911,7 @@ void loopIterTick() {
 }
 
 void heartbeatTick(uint32_t now_ms) {
+    resetTraceTick(now_ms);   // #2263: the observer's loop doesn't run crashLogStandardTick
     if (now_ms - s_last_hb_ms < 1000) return;
     s_last_hb_ms = now_ms;
 
@@ -967,7 +972,8 @@ void heartbeatTick(uint32_t now_ms) {
     crashLogUptimeTick(now_ms);
 }
 
-void i2cScan(int sda_pin, int scl_pin, const char* label) {
+uint8_t i2cScan(int sda_pin, int scl_pin, const char* label,
+                uint8_t* found, uint8_t max_found) {
     // Re-init Wire on the specified pins if provided (must be done from
     // a task safe context). Don't disturb existing setup if pins are -1.
     if (sda_pin >= 0 && scl_pin >= 0) {
@@ -984,11 +990,21 @@ void i2cScan(int sda_pin, int scl_pin, const char* label) {
         uint8_t err = Wire.endTransmission();
         if (err == 0) {
             crashLogf("[i2cscan:%s] FOUND device at 0x%02X", label ? label : "?", addr);
+            // #1055: report to the caller too. Keep counting past max_found so
+            // the caller can tell a full list from a truncated one.
+            if (found != nullptr && found_count < max_found) {
+                found[found_count] = addr;
+            }
             found_count++;
         }
     }
     crashLogf("[i2cscan:%s] scan complete; %u device(s) responded",
               label ? label : "?", found_count);
+    return found_count;
+}
+
+void i2cScan(int sda_pin, int scl_pin, const char* label) {
+    (void)i2cScan(sda_pin, scl_pin, label, nullptr, 0);
 }
 
 void crashLogHeapStats(const char* tag) {
@@ -1019,6 +1035,7 @@ void crashLogInstallShutdownHandler() {}
 void crashLogHeapStats(const char*) {}
 void loopPhaseSet(volatile const char**, volatile uint32_t*) {}
 void i2cScan(int, int, const char*) {}
+uint8_t i2cScan(int, int, const char*, uint8_t*, uint8_t) { return 0; }   // #1055
 void heartbeatBegin() {}
 void subloopMark(uint8_t) {}
 void loopIterTick() {}

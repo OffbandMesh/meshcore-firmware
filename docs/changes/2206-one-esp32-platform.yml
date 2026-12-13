@@ -1,0 +1,26 @@
+schema_version: 1
+issue: 2206
+impact: updated
+guides:
+  - docs/user/guides/install-update.md
+reason: >-
+  Epic D moves every ESP32 build to one framework, pioarduino 55.03.311 (Arduino
+  3.3.11, IDF 5.5). Three of its changes are things an owner sees or does, and the
+  install-and-update guide now says so.
+  First, repeaters, room servers and sensors on the C6 can now be updated over
+  Wi-Fi (#2391). Every C6 build had over-the-air updates compiled out until now,
+  and the guide never said how an over-the-air update works on any chip. It gains
+  step 5: `start ota`, the open `MeshCore-OTA` network it opens, the upload page,
+  the app-only image to use, and that companions still need USB (#2395).
+  Second, `ota end` and `ota status` now exist on every build with over-the-air
+  updates, not only Wi-Fi telemetry builds (#2435). Step 5 tells the owner to
+  close the open network with `ota end`. The replies it quotes are the ones the
+  Photon-1W gave on the bench (#2207).
+  Third, the old-flash-layout warning now reaches the USB serial console every
+  minute with log capture off (#2434). Before, it was recorded only while capture
+  was on, so the guide's claim that every board logs it was not true on a stock
+  unit. The sentence now says where the line appears, and that a USB companion
+  can't print it.
+  The framework change itself, its downgrade path and the boards checked by build
+  only, is release-note material for D5 (#2306), written when Epic E's results
+  are in. The wire protocol and the stock client are unchanged.

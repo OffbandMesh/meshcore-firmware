@@ -14,6 +14,7 @@
 #include <helpers/SafeBootDisplay.h>
 #include <helpers/SafeBootGps.h>
 #include <helpers/SafeBootWake.h>
+#include <helpers/SafeBootHold.h>
 
 using namespace offband;
 
@@ -263,6 +264,52 @@ TEST(SafeBootGps, ABoardWithoutAnEnableIsLeftAlone) {
 TEST(SafeBootGps, ARealPinIsUsable) {
   EXPECT_TRUE(gpsEnablePinUsable(5));     // the QCC badge's PIN_GPS_EN
   EXPECT_TRUE(gpsEnablePinUsable(0));
+}
+
+// ---- #2310: the reset that started a hold survives the hold ----------------------
+// Codes are esp_reset_reason_t: 8 = DEEPSLEEP, 9 = BROWNOUT on the IDF we build, 5 = INT_WDT.
+// The rule only stores and returns a byte, so the exact values don't matter to it.
+
+TEST(SafeBootHold, TheFirstSleepRecordsTheResetThatCausedIt) {
+  const uint32_t w = safeBootHoldOnSleep(0, 0, 9);
+  EXPECT_EQ(9, safeBootHeldReason(w, 1));
+}
+
+TEST(SafeBootHold, LaterSleepsKeepTheFirstReason) {
+  // Every later boot of the hold reads DEEPSLEEP from the chip. That is SafeBoot's own
+  // sleep, not news; overwriting with it is exactly the defect.
+  uint32_t w = safeBootHoldOnSleep(0, 0, 9);
+  w = safeBootHoldOnSleep(w, 1, 8);
+  w = safeBootHoldOnSleep(w, 2, 8);
+  EXPECT_EQ(9, safeBootHeldReason(w, 3));
+}
+
+TEST(SafeBootHold, ANewHoldReplacesALeftoverWord) {
+  // attempts == 0 means the last hold ended (or never was): this reset starts a new one.
+  const uint32_t stale = safeBootHoldOnSleep(0, 0, 9);
+  EXPECT_EQ(5, safeBootHeldReason(safeBootHoldOnSleep(stale, 0, 5), 1));
+}
+
+TEST(SafeBootHold, ABootThatWasNotHeldHasNoHeldReason) {
+  const uint32_t w = safeBootHoldOnSleep(0, 0, 9);
+  EXPECT_EQ(-1, safeBootHeldReason(w, 0));   // attempts 0: not woken from SafeBoot
+}
+
+TEST(SafeBootHold, AColdPowerOnHoldsNone) {
+  // A fresh state's word is 0. Even a positive attempt count must not invent a reason.
+  EXPECT_EQ(-1, safeBootHeldReason(0, 0));
+  EXPECT_EQ(-1, safeBootHeldReason(0, 2));
+}
+
+TEST(SafeBootHold, ReasonZeroIsStillAReason) {
+  // ESP_RST_UNKNOWN is 0. The valid bit, not the code, says whether one was stored.
+  EXPECT_EQ(0, safeBootHeldReason(safeBootHoldOnSleep(0, 0, 0), 1));
+}
+
+TEST(SafeBootHold, AWordWithoutTheValidBitIsReplacedMidHold) {
+  // A hold started by an image without #2310 left reserved = 0; the next sleep fills it
+  // with what it sees rather than carrying "nothing" forward forever.
+  EXPECT_EQ(8, safeBootHeldReason(safeBootHoldOnSleep(0, 2, 8), 3));
 }
 
 int main(int argc, char** argv) {

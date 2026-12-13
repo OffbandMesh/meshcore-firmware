@@ -1,0 +1,362 @@
+// Native tests for the held-introduction queue (#2327 B2, Epic #2330).
+//
+// The rule under test that matters most: every way an entry leaves the queue other than
+// delivery hands its ack back to be revoked, so a sender's "awaiting acceptance" never
+// stands with nobody to end it (option (b), plan section 3a).
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <helpers/IntroHold.h>
+
+using namespace offband::intro_dm;
+
+namespace {
+
+struct Key { uint8_t b[PUB_KEY_SIZE]; };
+Key keyOf(uint8_t seed) { Key k; for (int i = 0; i < PUB_KEY_SIZE; i++) k.b[i] = (uint8_t)(seed + i); return k; }
+
+Decoded dec(uint32_t ts, const char* text) {
+  return Decoded{ts, 0, text, strlen(text)};
+}
+
+const uint8_t kPath[2] = {0xAB, 0xCD};
+
+}  // namespace
+
+TEST(IntroHold, HoldsAndReleasesOnAccept) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  ASSERT_EQ(q.hold(a.b, dec(100, "hi"), 0x11111111u, kPath, 2, 2, 1000), HoldResult::Held);
+  EXPECT_EQ(q.count(), 1u);
+  std::vector<std::string> got;
+  std::vector<uint32_t> acks;
+  EXPECT_EQ(q.release(a.b, [&](const HeldIntro& h) {
+    got.emplace_back(h.text, h.text_len); acks.push_back(h.ack);
+    EXPECT_EQ(h.path_len, 2); EXPECT_EQ(h.path[0], 0xAB);
+  }), 1u);
+  ASSERT_EQ(got.size(), 1u);
+  EXPECT_EQ(got[0], "hi");
+  EXPECT_EQ(acks[0], 0x11111111u);
+  EXPECT_EQ(q.count(), 0u);
+}
+
+TEST(IntroHold, ReleaseDeliversOldestFirstAndOnlyThatSender) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1), b = keyOf(50);
+  // Held in arrival order: an older timestamp after a newer one would be a replay.
+  ASSERT_EQ(q.hold(a.b, dec(100, "first"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(b.b, dec(150, "other"), 3, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(a.b, dec(200, "second"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  std::vector<std::string> got;
+  q.release(a.b, [&](const HeldIntro& h) { got.emplace_back(h.text, h.text_len); });
+  ASSERT_EQ(got.size(), 2u);
+  EXPECT_EQ(got[0], "first");
+  EXPECT_EQ(got[1], "second");
+  EXPECT_EQ(q.count(), 1u) << "the other sender's message stays held";
+}
+
+TEST(IntroHold, ResendOfAHeldMessageIsADuplicateNotANewEntry) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  q.hold(a.b, dec(100, "hi"), 7, nullptr, 0, 0, 1);
+  q.hold(a.b, dec(101, "two"), 8, nullptr, 0, 0, 1);   // now at the per-sender cap
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 7, nullptr, 0, 0, 2), HoldResult::Duplicate)
+      << "a resend at the cap must re-send the held receipt, not be refused as full";
+  EXPECT_EQ(q.count(), 2u);
+}
+
+TEST(IntroHold, PerSenderCapRefusesTheThird) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  EXPECT_EQ(q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  EXPECT_EQ(q.hold(a.b, dec(2, "b"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  EXPECT_EQ(q.hold(a.b, dec(3, "c"), 3, nullptr, 0, 0, 1), HoldResult::RefusedFull);
+  EXPECT_EQ(q.countFrom(a.b), 2u);
+}
+
+TEST(IntroHold, FullQueueWithNobodyToTellRefusesTheNewest) {
+  HeldIntros<2, 1> q;
+  Key a = keyOf(1), b = keyOf(40), c = keyOf(80);
+  q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(b.b, dec(1, "b"), 2, nullptr, 0, 0, 1);
+  EXPECT_EQ(q.hold(c.b, dec(1, "c"), 3, nullptr, 0, 0, 1), HoldResult::RefusedFull)
+      << "without an out-parameter a replaced sender could never be told, so nothing is replaced";
+  EXPECT_EQ(q.countFrom(a.b), 1u);
+  EXPECT_EQ(q.countFrom(b.b), 1u);
+}
+
+TEST(IntroHold, FullQueueReplacesTheOldestArrivalAndHandsItBack) {
+  HeldIntros<3, 2> q;
+  Key a = keyOf(1), b = keyOf(40), c = keyOf(80), d = keyOf(120);
+  q.hold(b.b, dec(9, "b"), 2, nullptr, 0, 0, 20);
+  q.hold(a.b, dec(1, "a"), 1, kPath, 2, 2, 10);   // arrived first, so the oldest
+  q.hold(c.b, dec(5, "c"), 3, nullptr, 0, 0, 30);
+  HeldIntro out;
+  EXPECT_EQ(q.hold(d.b, dec(1, "d"), 4, nullptr, 0, 0, 40, &out), HoldResult::HeldReplaced);
+  EXPECT_EQ(out.ack, 1u) << "the oldest by arrival, not by sender timestamp";
+  EXPECT_EQ(out.path_len, 2) << "the replaced entry keeps its path so its revoke can be sent";
+  EXPECT_EQ(q.countFrom(a.b), 0u);
+  EXPECT_EQ(q.countFrom(d.b), 1u);
+  EXPECT_EQ(q.count(), 3u);
+}
+
+TEST(IntroHold, ReplacingNeverHappensWhileThereIsRoom) {
+  HeldIntros<3, 2> q;
+  HeldIntro out;
+  out.ack = 0xDEADBEEFu;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1, &out);
+  EXPECT_EQ(q.hold(keyOf(40).b, dec(1, "b"), 2, nullptr, 0, 0, 2, &out), HoldResult::Held);
+  EXPECT_EQ(out.ack, 0xDEADBEEFu) << "the out-parameter is untouched when nothing is replaced";
+}
+
+TEST(IntroHold, PerSenderCapStillRefusesInAFullQueue) {
+  HeldIntros<2, 1> q;
+  Key a = keyOf(1), b = keyOf(40);
+  q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(b.b, dec(1, "b"), 2, nullptr, 0, 0, 2);
+  HeldIntro out;
+  EXPECT_EQ(q.hold(b.b, dec(2, "b2"), 3, nullptr, 0, 0, 3, &out), HoldResult::RefusedFull)
+      << "a sender at the cap can't push someone else out";
+  EXPECT_EQ(q.countFrom(a.b), 1u);
+}
+
+TEST(IntroHold, AConferenceOfStrangersIsNeverTurnedAway) {
+  HeldIntros<32, 2> q;
+  int replaced = 0;
+  for (int i = 0; i < 200; i++) {
+    HeldIntro out;
+    const HoldResult r = q.hold(keyOf((uint8_t)i).b, dec(1, "hi"), (uint32_t)(i + 1), nullptr, 0, 0,
+                                (uint32_t)i, &out);
+    ASSERT_TRUE(r == HoldResult::Held || r == HoldResult::HeldReplaced) << "stranger " << i;
+    if (r == HoldResult::HeldReplaced) { EXPECT_EQ(out.ack, (uint32_t)(replaced + 1)); replaced++; }
+  }
+  EXPECT_EQ(q.count(), 32u);
+  EXPECT_EQ(replaced, 200 - 32);
+}
+
+TEST(IntroHold, OlderTimestampFromTheSameSenderIsAReplay) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  q.hold(a.b, dec(500, "new"), 1, nullptr, 0, 0, 1);
+  EXPECT_EQ(q.hold(a.b, dec(400, "old"), 2, nullptr, 0, 0, 1), HoldResult::Replay);
+  EXPECT_EQ(q.hold(a.b, dec(500, "same second, other text"), 3, nullptr, 0, 0, 1), HoldResult::Held)
+      << "two messages in one second are not a replay";
+}
+
+TEST(IntroHold, DeclineDropsAndRevokesEveryHeldMessageFromThatSender) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1), b = keyOf(60);
+  q.hold(a.b, dec(1, "a1"), 10, nullptr, 0, 0, 1);
+  q.hold(a.b, dec(2, "a2"), 11, nullptr, 0, 0, 1);
+  q.hold(b.b, dec(1, "b1"), 12, nullptr, 0, 0, 1);
+  std::vector<uint32_t> revoked;
+  EXPECT_EQ(q.drop(a.b, [&](const HeldIntro& h) { revoked.push_back(h.ack); }), 2u);
+  EXPECT_EQ(revoked.size(), 2u);
+  EXPECT_EQ(q.count(), 1u);
+}
+
+TEST(IntroHold, DropAllRevokesEverything) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(keyOf(70).b, dec(1, "b"), 2, nullptr, 0, 0, 1);
+  int n = 0;
+  EXPECT_EQ(q.dropAll([&](const HeldIntro&) { n++; }), 2u);
+  EXPECT_EQ(n, 2);
+  EXPECT_EQ(q.count(), 0u);
+}
+
+TEST(IntroHold, ExpiresAtTheHoldTimeAndRevokes) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1000);
+  int n = 0;
+  EXPECT_EQ(q.expire(1000 + kDefaultHoldSecs - 1, kDefaultHoldSecs, [&](const HeldIntro&) { n++; }), 0u);
+  EXPECT_EQ(q.expire(1000 + kDefaultHoldSecs, kDefaultHoldSecs, [&](const HeldIntro&) { n++; }), 1u);
+  EXPECT_EQ(n, 1);
+}
+
+TEST(IntroHold, AClockThatWentBackwardsNeverExpiresTheQueue) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1795000000u);
+  EXPECT_EQ(q.expire(1000u, kDefaultHoldSecs, [](const HeldIntro&) {}), 0u)
+      << "an RTC correction after boot must not mass-revoke";
+  EXPECT_EQ(q.count(), 1u);
+}
+
+TEST(IntroHold, RejectsBadArguments) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  EXPECT_EQ(q.hold(nullptr, dec(1, "a"), 1, nullptr, 0, 0, 1), HoldResult::Invalid);
+  EXPECT_EQ(q.hold(a.b, dec(1, "a"), 1, nullptr, 0, 2, 1), HoldResult::Invalid) << "path bytes with no path";
+  EXPECT_EQ(q.hold(a.b, dec(1, "a"), 1, kPath, 0, MAX_PATH_SIZE + 1, 1), HoldResult::Invalid);
+  const std::string over(kMaxHeldText + 1, 'x');
+  Decoded big{1, 0, over.data(), over.size()};
+  EXPECT_EQ(q.hold(a.b, big, 1, nullptr, 0, 0, 1), HoldResult::Invalid);
+  EXPECT_EQ(q.count(), 0u);
+}
+
+// E1: a held message is now an ordinary TXT_MSG, so it holds the full MAX_TEXT_LEN.
+TEST(IntroHold, HoldsAFullLengthMessage) {
+  HeldIntros<4, 2> q;
+  const std::string full(kMaxHeldText, 'y');
+  Decoded d{7, 0, full.data(), full.size()};
+  ASSERT_EQ(q.hold(keyOf(1).b, d, 1, nullptr, 0, 0, 1), HoldResult::Held);
+  q.release(keyOf(1).b, [&](const HeldIntro& h) {
+    EXPECT_EQ(std::string(h.text, h.text_len), full);
+  });
+}
+
+TEST(IntroHold, ReleaseOfAnUnknownSenderDeliversNothing) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  EXPECT_EQ(q.release(keyOf(99).b, [](const HeldIntro&) { FAIL(); }), 0u);
+  EXPECT_EQ(q.count(), 1u);
+}
+
+// A client that connects after a hold is offered each held sender once, not once per message.
+TEST(IntroHold, ForEachSenderVisitsEachDistinctSenderOnce) {
+  HeldIntros<4, 2> q;
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.hold(keyOf(1).b, dec(2, "b"), 2, nullptr, 0, 0, 1);
+  q.hold(keyOf(2).b, dec(1, "c"), 3, nullptr, 0, 0, 1);
+  std::vector<uint8_t> seen;
+  EXPECT_EQ(q.forEachSender([&](const uint8_t* k) { seen.push_back(k[0]); }), 2u);
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_EQ(seen[0], keyOf(1).b[0]);
+  EXPECT_EQ(seen[1], keyOf(2).b[0]);
+}
+
+TEST(IntroHold, ForEachSenderOnAnEmptyQueueVisitsNothing) {
+  HeldIntros<4, 2> q;
+  EXPECT_EQ(q.forEachSender([](const uint8_t*) { FAIL(); }), 0u);
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, 1);
+  q.release(keyOf(1).b, [](const HeldIntro&) {});
+  EXPECT_EQ(q.forEachSender([](const uint8_t*) { FAIL(); }), 0u) << "a released sender is not offered";
+}
+
+// The hold clock must not fall back to zero when the 32-bit millisecond counter wraps.
+TEST(UptimeSecs, CountsOnAcrossTheMillisWrap) {
+  UptimeSecs c;
+  const uint32_t before = 0xFFFFFFFFu - 1500u;   // 1.5 s before the wrap
+  const uint32_t start = c.update(before);
+  const uint32_t after = c.update(2500u);         // 4.0 s later, after the wrap
+  EXPECT_EQ(after - start, 4u);
+  EXPECT_GT(after, start) << "a wrapped clock must not read as time going backwards";
+}
+
+TEST(UptimeSecs, KeepsTheSubSecondRemainder) {
+  UptimeSecs c;
+  EXPECT_EQ(c.update(0), 0u);
+  EXPECT_EQ(c.update(600), 0u);
+  EXPECT_EQ(c.update(1200), 1u) << "600 + 600 ms is a whole second";
+  EXPECT_EQ(c.update(1200), 1u) << "no time, no change";
+}
+
+TEST(UptimeSecs, ExpiryAcrossTheWrapFiresOnTime) {
+  HeldIntros<4, 2> q;
+  UptimeSecs c;
+  const uint32_t t0 = 0xFFFFFFFFu - 10000u;       // held 10 s before the wrap
+  q.hold(keyOf(1).b, dec(1, "a"), 1, nullptr, 0, 0, c.update(t0));
+  size_t revoked = 0;
+  EXPECT_EQ(q.expire(c.update(t0 + 15000u), 20, [&](const HeldIntro&) { revoked++; }), 0u);
+  EXPECT_EQ(q.expire(c.update(t0 + 25000u), 20, [&](const HeldIntro&) { revoked++; }), 1u);
+  EXPECT_EQ(revoked, 1u);
+}
+
+// ---- E2 (#2483): a retry of a held message, and the verified pending senders --------
+
+TEST(IntroHold, ALaterAttemptOfTheSameMessageIsHeldOnceWithItsNewAck) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  ASSERT_EQ(q.hold(a.b, dec(100, "hi"), 0xAAAA0000u, nullptr, 0, 0, 1), HoldResult::Held);
+  // Same timestamp and text, different ACK (the attempt bits are in the flags it covers).
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0xBBBB0000u, nullptr, 0, 0, 2), HoldResult::Duplicate);
+  EXPECT_EQ(q.count(), 1u);
+  q.release(a.b, [](const HeldIntro& h) { EXPECT_EQ(h.ack, 0xBBBB0000u) << "the newest attempt's ACK"; });
+}
+
+TEST(IntroHold, SameTimestampDifferentTextIsNotADuplicate) {
+  HeldIntros<4, 2> q;
+  Key a = keyOf(1);
+  q.hold(a.b, dec(100, "hi"), 1, nullptr, 0, 0, 1);
+  EXPECT_EQ(q.hold(a.b, dec(100, "ho"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  EXPECT_EQ(q.count(), 2u);
+}
+
+TEST(PendingSenders, NoteNewerStaleAndName) {
+  PendingSenders<4> p;
+  Key a = keyOf(1);
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 100), NoteResult::New);
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 100), NoteResult::Stale) << "same tag: a replay";
+  EXPECT_EQ(p.note(a.b, "Alice", 5, 99), NoteResult::Stale) << "older tag";
+  EXPECT_EQ(p.note(a.b, "Alicia", 6, 101), NoteResult::Newer);
+  ASSERT_NE(p.get(a.b), nullptr);
+  EXPECT_STREQ(p.get(a.b)->name, "Alicia");
+  EXPECT_EQ(p.count(), 1u);
+}
+
+TEST(PendingSenders, NameIsCutTo31AndTerminated) {
+  PendingSenders<4> p;
+  const std::string long_name(40, 'n');
+  p.note(keyOf(1).b, long_name.data(), long_name.size(), 1);
+  EXPECT_EQ(strlen(p.get(keyOf(1).b)->name), kMaxNameLen);
+}
+
+TEST(PendingSenders, AFullListForgetsOneAndKeepsTakingNewOnes) {
+  PendingSenders<3> p;
+  for (uint8_t i = 1; i <= 3; i++) EXPECT_EQ(p.note(keyOf(i).b, "x", 1, 1), NoteResult::New);
+  EXPECT_EQ(p.note(keyOf(9).b, "x", 1, 1), NoteResult::New);
+  EXPECT_EQ(p.count(), 3u);
+  EXPECT_EQ(p.get(keyOf(1).b), nullptr) << "the first filled went first";
+  EXPECT_NE(p.get(keyOf(9).b), nullptr);
+}
+
+TEST(PendingSenders, ReplyAtMostOncePerKeyPerMinute) {
+  PendingSenders<4> p;
+  Key a = keyOf(1), b = keyOf(2);
+  p.note(a.b, "a", 1, 1);
+  p.note(b.b, "b", 1, 1);
+  EXPECT_TRUE(p.replyDue(a.b, 1000));
+  EXPECT_FALSE(p.replyDue(a.b, 1000 + kReplyGapMs - 1));
+  EXPECT_TRUE(p.replyDue(b.b, 1000)) << "per key";
+  EXPECT_TRUE(p.replyDue(a.b, 1000 + kReplyGapMs));
+  EXPECT_FALSE(p.replyDue(keyOf(7).b, 0)) << "never to a key that isn't pending";
+}
+
+TEST(PendingSenders, ReplyPacingSurvivesTheMillisWrap) {
+  PendingSenders<4> p;
+  Key a = keyOf(1);
+  p.note(a.b, "a", 1, 1);
+  EXPECT_TRUE(p.replyDue(a.b, 0xFFFFFF00u));
+  EXPECT_FALSE(p.replyDue(a.b, 0x00000010u)) << "0x110 ms later, across the wrap";
+}
+
+TEST(PendingSenders, ForgetAndMatchByHash) {
+  PendingSenders<4> p;
+  Key a = keyOf(5), b = keyOf(6);
+  p.note(a.b, "a", 1, 1);
+  p.note(b.b, "b", 1, 1);
+  int seen = 0;
+  EXPECT_FALSE(p.forEachMatching(5, [&](const PendingSender& s) { seen++; EXPECT_EQ(s.pub_key[0], 5); return false; }));
+  EXPECT_EQ(seen, 1);
+  EXPECT_TRUE(p.forEachMatching(6, [](const PendingSender&) { return true; }));
+  EXPECT_TRUE(p.forget(a.b));
+  EXPECT_FALSE(p.forget(a.b));
+  EXPECT_FALSE(p.forEachMatching(5, [](const PendingSender&) { return true; }));
+}
+
+TEST(PendingSenders, RejectsBadArguments) {
+  PendingSenders<4> p;
+  EXPECT_EQ(p.note(nullptr, "a", 1, 1), NoteResult::Invalid);
+  EXPECT_EQ(p.note(keyOf(1).b, nullptr, 3, 1), NoteResult::Invalid);
+  EXPECT_EQ(p.count(), 0u);
+}
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
