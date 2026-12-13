@@ -959,12 +959,18 @@ void loop() {
 
 #if defined(OFFBAND_HEAP_STAGES) && defined(ESP32)
   {
-    // #2515: the boot's table again at 15 s and 60 s. Lines printed during
-    // boot never reach a native-USB host.
+    // #2515: the boot's table again at 15 s, and 45 s after that. Lines printed
+    // during boot never reach a native-USB host. Timed from the first report,
+    // so a slow setup() can't run the two back to back.
     static uint8_t s_reports = 0;
-    const uint32_t at = s_reports == 0 ? 15000 : 60000;
-    if (s_reports < 2 && millis() >= at) {
-      s_reports++;
+    static uint32_t s_first_ms = 0;
+    const uint32_t now_ms = millis();
+    if (s_reports == 0 && now_ms >= 15000) {
+      s_reports = 1;
+      s_first_ms = now_ms;
+      OFFBAND_HEAP_STAGES_REPORT();
+    } else if (s_reports == 1 && now_ms - s_first_ms >= 45000) {
+      s_reports = 2;
       OFFBAND_HEAP_STAGES_REPORT();
     }
   }

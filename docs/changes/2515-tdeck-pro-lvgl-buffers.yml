@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2515
+impact: none
+reason: >-
+  This restores what the T-Deck Pro draft guide already describes: the Offband
+  GUI drawing on the e-paper panel. Since the move to pioarduino 55.03.311 the
+  GUI image failed to start on that board, because LVGL's draw buffers no
+  longer fit in internal RAM once BLE had started. Now they come from PSRAM.
+  Nothing a user sees, sets or sends changes beyond the screen working again,
+  and no published page says otherwise, so there is nothing to rewrite.
+  The rest is for whoever reads a capture: one boot line saying where each
+  draw buffer landed, on every GUI board, and a boot-stage table of internal
+  RAM in the T-Deck Pro diag image only. The colour panels keep internal DMA
+  buffers and behave exactly as before.
