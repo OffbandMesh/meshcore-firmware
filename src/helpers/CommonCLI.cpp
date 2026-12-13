@@ -1174,7 +1174,13 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       // local-console only: an operator there sees a hang, a remote caller would not.
       // Every ACK also goes through crashLogf, so the full list is in the caplog
       // ring even when the 160-byte reply has to truncate it.
-#if defined(OFFBAND_CRASHLOG_ESP32)
+#if defined(OFFBAND_CRASHLOG_ESP32) && defined(PIN_BOARD_SDA) && defined(PIN_BOARD_SCL) && (PIN_BOARD_SDA < 0 || PIN_BOARD_SCL < 0)
+      // ESP32Board::begin() never starts Wire when a board declares its I2C pins
+      // as -1 (Heltec CT62 and RCC6, generic ESP-NOW). Walking an unstarted bus
+      // returns an error at every address, which would read as "no device
+      // responded" -- a claim about a bus that does not exist.
+      strcpy(reply, "i2cscan: this board has no I2C bus");
+#elif defined(OFFBAND_CRASHLOG_ESP32)
       uint8_t found[16];
       const uint8_t n = offband::i2cScan(-1, -1, "cli", found, (uint8_t)sizeof(found));
       const uint8_t stored = (n < sizeof(found)) ? n : (uint8_t)sizeof(found);
