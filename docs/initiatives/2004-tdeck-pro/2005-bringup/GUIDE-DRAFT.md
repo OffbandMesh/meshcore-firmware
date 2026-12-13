@@ -37,7 +37,7 @@ What has been checked, and how:
 | GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
 | GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
-| Battery level and size | Not yet checked on a radio. The fuel gauge's reading, the battery-size write and the percentage are tested in CI against a simulated gauge; a reading on a T-Deck Pro V1.1 is the next check. |
+| Battery level and size | On a T-Deck Pro V1.1 with the stock battery: the gauge took 1,400 mAh at the first start and kept it across a restart; the screen showed the gauge's 96% and 1,400 mAh; with the cable pulled it ran on, reported battery power and drew about 0.1 A, and plugged back in it reported charging. |
 
 ## Before you start
 
@@ -180,6 +180,9 @@ side-port log stays dark until the GPS is turned on again.
   10,000 mAh in steps of 100. The gauge takes the new size straight away, and the radio
   keeps it across restarts.
 - **Use the stock cell** appears once you have set a size, and goes back to 1,400 mAh.
+- **On USB the percentage can stay a little under 100%.** Once the battery is full, the
+  charger waits for it to drop about 0.1 V before charging again, and the radio runs from
+  USB meanwhile.
 - The Offband client shows the battery from the voltage the radio sends, as it does for
   every radio, so its percentage can differ from the one on the radio's screen.
 
