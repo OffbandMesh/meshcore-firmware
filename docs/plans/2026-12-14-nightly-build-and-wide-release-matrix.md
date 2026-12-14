@@ -81,8 +81,21 @@ material so Epic B never graduates one.
 
 ### 3.2 Schedule and wall clock
 
-`on: schedule:` at **07:00 UTC** (02:00 US Eastern), so a result is waiting before the owner's
+`on: schedule:` at **07:23 UTC** (02:23 US Eastern), so a result is waiting before the owner's
 morning rather than mid-day.
+
+**Deliberately not on the hour** (corrected 2026-12-14, #2543 — this section originally said
+07:00). GitHub's events reference for the `schedule` event: *"High load times include the start of
+every hour. If the load is sufficiently high enough, some queued jobs may be dropped,"* and *"To
+decrease the chance of delay, schedule your workflow to run at a different time of the hour."* A
+**dropped** run matters more here than a delayed one: the collector reconciles missing envs into
+explicit `skipped` rows, but nothing reconciles a missing *run*. Detecting "no run landed
+yesterday" needs the result history in §3.5 and is tracked separately.
+
+Also recorded, because a future session will otherwise hunt for a bug that is not there: *"In a
+public repository, scheduled workflows are automatically disabled when no repository activity has
+occurred in 60 days."* This repository is public. Activity is currently constant, so it is not an
+active risk — but no runs and no failures is what being auto-disabled looks like.
 
 Wall-clock estimate: GitHub documents **20 concurrent jobs** on the Free plan (this needs
 confirming at implementation — the billing API returned 404 for this session's token, so it is
@@ -107,7 +120,7 @@ A green checkmark is not a deliverable; Epic B reads data. Each run emits one JS
 ```json
 {
   "schema": 1,
-  "run_id": "...", "commit": "...", "timestamp": "2026-12-14T07:00:00Z",
+  "run_id": "...", "commit": "...", "timestamp": "2026-12-14T07:23:00Z",
   "results": [
     { "env": "GAT562_Mesh_Tracker_Pro_repeater",
       "status": "pass",            // pass | fail | skipped
