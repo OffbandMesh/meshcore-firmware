@@ -76,6 +76,15 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio==6.1.19
 
+      - name: Generate dummy secrets stub (config interpolation only)
+        # platformio.ini interpolates ${node_secrets.*}, ${wifi_secrets.*} etc,
+        # so even `pio project config` -- which compiles nothing -- fails with
+        # "No section: 'node_secrets'" without this. Every job here that reads
+        # the config needs it, not just the one that builds.
+        run: |
+          printf '[node_secrets]\nadmin_password = ci-dummy\n[wifi_secrets]\nssid = ci-dummy\npassword = ci-dummy\n[mqtt_secrets]\nhost = mqtt.example.com\nport = 1883\nuser = ci-dummy\npassword = ci-dummy\n[ota_secrets]\ntrigger_secret = ci-dummy\n[cmdrelay]\nurl = http://cmdrelay.example.com/cmd\n' > "$RUNNER_TEMP/ci-secrets.ini"
+          echo "PIO_SECRETS_FILE=$RUNNER_TEMP/ci-secrets.ini" >> "$GITHUB_ENV"
+
       - name: Validator positive and negative tests
         # The partition logic sizes a 682-leg matrix. If it is wrong, the run
         # either drops envs silently or exceeds GitHub's 256-job cap and fails
@@ -214,6 +223,15 @@ jobs:
           pattern: nightly-results-chunk-*
           path: chunk-results
           merge-multiple: true
+
+      - name: Generate dummy secrets stub (config interpolation only)
+        # platformio.ini interpolates ${node_secrets.*}, ${wifi_secrets.*} etc,
+        # so even `pio project config` -- which compiles nothing -- fails with
+        # "No section: 'node_secrets'" without this. Every job here that reads
+        # the config needs it, not just the one that builds.
+        run: |
+          printf '[node_secrets]\nadmin_password = ci-dummy\n[wifi_secrets]\nssid = ci-dummy\npassword = ci-dummy\n[mqtt_secrets]\nhost = mqtt.example.com\nport = 1883\nuser = ci-dummy\npassword = ci-dummy\n[ota_secrets]\ntrigger_secret = ci-dummy\n[cmdrelay]\nurl = http://cmdrelay.example.com/cmd\n' > "$RUNNER_TEMP/ci-secrets.ini"
+          echo "PIO_SECRETS_FILE=$RUNNER_TEMP/ci-secrets.ini" >> "$GITHUB_ENV"
 
       - name: Aggregate into one schema-versioned document
         id: agg
