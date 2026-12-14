@@ -14,6 +14,14 @@ on:
   push:
     branches: [firmware-base]
   pull_request:
+  # #2547: REQUIRED before a merge queue can be enabled on firmware-base, and
+  # inert until one is. GitHub: "You must use the `merge_group` event to trigger
+  # your GitHub Actions workflow when a pull request is added to a merge queue
+  # ... The merge will fail as the required status check will not be reported."
+  # `ci-green` is the ONLY required context here, so without this line enabling
+  # the queue would leave every entry waiting on a check that never arrives.
+  # See docs/plans/2026-12-14-merge-queue-on-firmware-base.md.
+  merge_group:
   workflow_dispatch:
 
 # #1824: a push to a PR branch used to leave the previous run's 84 legs computing
@@ -729,6 +737,16 @@ jobs:
       # is itself always checked.
       - name: Docs-only classifier and its allowlist safety property
         run: python scripts/test_classify_changes.py
+
+      # #2547: the OTHER half of the same gate -- which paths the classifier is
+      # handed. That shell had no test on any event path, and the merge_group
+      # branch added for the merge queue is where a wrong answer is worst: a
+      # falsely-docs-only merge group lands unbuilt code on firmware-base with
+      # no PR left open to catch it. Lives in config-lint for the same reason
+      # as the test above -- config-lint never skips, so the rule that decides
+      # what may skip is itself always checked.
+      - name: Diff resolution for every event the classifier runs on
+        run: python scripts/test_classify_diff_resolution.py
 
       # #1933: a wrong close here marks real work finished, and the workflow only
       # runs from the default branch, so this is the one check a PR can get.

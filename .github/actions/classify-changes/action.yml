@@ -42,14 +42,28 @@ runs:
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PUSH_BEFORE: ${{ github.event.before }}
         PUSH_AFTER: ${{ github.sha }}
+        # #2547: a merge-queue run. The queue builds a temporary branch holding
+        # the base plus the queued PRs, so these bracket exactly what will land.
+        MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        MG_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
       run: |
         # An empty list classifies as NOT docs-only (classify_changes.py), so
         # every case that cannot produce a diff -- workflow_dispatch, a new
-        # branch whose `before` is all zeros, a rev-parse failure -- builds.
+        # branch whose `before` is all zeros, a merge_group event missing either
+        # sha, a rev-parse failure -- builds.
         if [ "$EVENT_NAME" = "pull_request" ]; then
           # three dots: what this PR changed since the merge base, not whatever
           # else landed on the base branch meanwhile
           git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA" > changed.txt
+        elif [ "$EVENT_NAME" = "merge_group" ] \
+          && [ -n "$MG_BASE_SHA" ] && [ -n "$MG_HEAD_SHA" ]; then
+          # Same three-dot form and same reasoning as the pull_request path:
+          # what this merge GROUP changes relative to the base it was built on.
+          # Without this branch the event fell through to the `else` and wrote
+          # an empty list, which classifies as NOT docs-only -- safe, but it
+          # paid all 94 legs for a docs-only batch. If either sha is absent the
+          # condition fails and the `else` still builds everything.
+          git diff --name-only "$MG_BASE_SHA...$MG_HEAD_SHA" > changed.txt
         elif [ "$EVENT_NAME" = "push" ] \
           && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
           git diff --name-only "$PUSH_BEFORE" "$PUSH_AFTER" > changed.txt
