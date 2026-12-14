@@ -162,6 +162,24 @@ with tempfile.TemporaryDirectory() as td:
     check("the written document is valid JSON carrying every expected env",
           len(json.loads(out.read_text(encoding="utf-8"))["results"]) == len(ENVS))
 
+    # --tolerate-env-failures: the PR smoke run's narrow exemption (#2543).
+    # Both directions are pinned, because the whole value of the flag is that it
+    # relaxes EXACTLY ONE of the two failure classes.
+    check("tolerate-env-failures lets a build failure pass",
+          nc.main(["--results-dir", str(failing), "--config", str(cfg), "--chunks", "1",
+                   "--out", str(out), "--timestamp", "t",
+                   "--tolerate-env-failures"]) == 0)
+    check("tolerate-env-failures does NOT excuse a skipped env",
+          nc.main(["--results-dir", str(partial), "--config", str(cfg), "--chunks", "1",
+                   "--out", str(out), "--timestamp", "t",
+                   "--tolerate-env-failures"]) == 1)
+    check("tolerate-env-failures still reports the failure in the document",
+          sum(1 for r in json.loads(out.read_text(encoding="utf-8"))["results"]
+              if r["status"] in ("fail", "skipped")) > 0)
+    check("without the flag the same failing results still exit non-zero",
+          nc.main(["--results-dir", str(failing), "--config", str(cfg), "--chunks", "1",
+                   "--out", str(out), "--timestamp", "t"]) == 1)
+
     empty_cfg = Path(td) / "empty.json"
     empty_cfg.write_text(json.dumps([["platformio", []]]), encoding="utf-8")
     check("an empty env list refuses to produce a report",
