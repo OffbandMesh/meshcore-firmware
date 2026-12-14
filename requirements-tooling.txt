@@ -12,7 +12,7 @@
 # in README.md, and scripts/check_pio_pinned.py asserts those agree. Listing it
 # here would put that pin in two places.
 Pillow==13.0.0
-paho-mqtt==1.6.1
+paho-mqtt==2.2.0
 pyserial==3.5
 PyYAML==6.0.4
 requests==2.34.2
