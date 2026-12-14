@@ -1,0 +1,274 @@
+name: Nightly wide build
+
+# Epic A of Feature #2524 (#2538). Builds EVERY PlatformIO env in the tree, not
+# the 94 curated envs ci.yml's PR gate builds and not the 122 a release ships.
+#
+# WHY THIS WORKFLOW EXISTS
+#
+# 682 envs resolve in this tree. 122 ship. ~536 non-diag build targets ship
+# nowhere and, until this workflow, NOTHING compiled them. #1928 is the
+# precedent: the ESP-NOW board class stopped compiling on 2026-02-13 and nothing
+# noticed for eight months -- with only ONE env missing from CI. These have none.
+#
+# It also catches what a PR run structurally cannot: external drift. Actions are
+# pinned (#2454), but PlatformIO platform packages and git/file:// libdeps are
+# not. When one of those republishes, the break lands on whoever opens the next
+# PR and LOOKS LIKE THEIR FAULT. A nightly over an unchanged tree attributes it
+# correctly, and gives the flake baseline #2535 is gated on.
+#
+# WHAT IT DELIBERATELY DOES NOT DO
+#
+# It does not touch ci.yml, the PR matrix, or branch protection. The owner's
+# constraint is that PR CI must not get slower; this runs overnight, so nobody
+# waits on it. Locked decision 4 of
+# docs/plans/2026-12-14-nightly-build-and-wide-release-matrix.md.
+
+on:
+  schedule:
+    # 07:00 UTC = 02:00 US Eastern. A result is waiting before the owner's
+    # morning rather than landing mid-day.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      chunks:
+        description: "Number of matrix chunks (cap 256; see scripts/nightly_envs.py)"
+        default: "30"
+      only_chunk:
+        description: "Build a single chunk index only (smoke test). Blank = all."
+        default: ""
+  # A workflow cannot be workflow_dispatch'd until it is on the default branch,
+  # so without this there is NO way to prove the path before arming the
+  # schedule. Path-scoped, and in PR mode it partitions into 240 chunks and
+  # builds ONE of them -- about three envs -- so it costs a few minutes and
+  # exercises enumerate -> build -> collect end to end. It is not a required
+  # context and does not gate ci-green.
+  pull_request:
+    paths:
+      - '.github/workflows/nightly-build.yml'
+      - 'scripts/nightly_envs.py'
+      - 'scripts/test_nightly_envs.py'
+
+permissions:
+  contents: read
+  issues: write   # `collect` maintains the triage issue
+
+concurrency:
+  # Never two nightlies at once; a queued one waits rather than doubling the
+  # load. Not cancel-in-progress: a part-finished survey is still data.
+  group: nightly-wide-build
+  cancel-in-progress: false
+
+jobs:
+  enumerate:
+    # Never runs on a fork: a fork inherits the cron and would build 682 envs on
+    # someone else's account.
+    if: github.repository == 'OffbandMesh/meshcore-firmware'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      chunks: ${{ steps.plan.outputs.chunks }}
+      env_count: ${{ steps.plan.outputs.env_count }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.19
+
+      - name: Validator positive and negative tests
+        # The partition logic sizes a 682-leg matrix. If it is wrong, the run
+        # either drops envs silently or exceeds GitHub's 256-job cap and fails
+        # wholesale -- so it is tested BEFORE it is used, in the same run.
+        run: python scripts/test_nightly_envs.py
+
+      - name: Plan the chunked matrix
+        id: plan
+        env:
+          # PR mode is a smoke test: many chunks, one built. Dispatch and
+          # schedule use the real partition.
+          CHUNKS: ${{ github.event_name == 'pull_request' && '240' || (inputs.chunks || '30') }}
+          ONLY: ${{ github.event_name == 'pull_request' && '0' || inputs.only_chunk }}
+        run: |
+          set -euo pipefail
+          pio project config --json-output > "$RUNNER_TEMP/pio-cfg.json"
+          envs=$(python scripts/nightly_envs.py envs --config "$RUNNER_TEMP/pio-cfg.json" | python -c 'import json,sys;print(len(json.load(sys.stdin)))')
+          if [ -n "$ONLY" ]; then
+            matrix="[$ONLY]"
+          else
+            matrix=$(python scripts/nightly_envs.py matrix --config "$RUNNER_TEMP/pio-cfg.json" --chunks "$CHUNKS")
+          fi
+          echo "matrix=$matrix"       >> "$GITHUB_OUTPUT"
+          echo "chunks=$CHUNKS"       >> "$GITHUB_OUTPUT"
+          echo "env_count=$envs"      >> "$GITHUB_OUTPUT"
+          python scripts/nightly_envs.py summary --config "$RUNNER_TEMP/pio-cfg.json" --chunks "$CHUNKS"
+
+  build:
+    needs: enumerate
+    runs-on: ubuntu-latest
+    # ~23 envs per chunk on the real partition. Generous, because a chunk that
+    # is killed mid-way loses its unbuilt envs' results.
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.enumerate.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Cache PlatformIO toolchains/packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: ${{ runner.os }}-pio-nightly-${{ hashFiles('platformio.ini') }}
+          restore-keys: ${{ runner.os }}-pio-nightly-
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.19
+
+      - name: Generate dummy secrets stub (build-only; never flashed)
+        run: |
+          printf '[node_secrets]\nadmin_password = ci-dummy\n[wifi_secrets]\nssid = ci-dummy\npassword = ci-dummy\n[mqtt_secrets]\nhost = mqtt.example.com\nport = 1883\nuser = ci-dummy\npassword = ci-dummy\n[ota_secrets]\ntrigger_secret = ci-dummy\n[cmdrelay]\nurl = http://cmdrelay.example.com/cmd\n' > "$RUNNER_TEMP/ci-secrets.ini"
+          echo "PIO_SECRETS_FILE=$RUNNER_TEMP/ci-secrets.ini" >> "$GITHUB_ENV"
+
+      - name: Build chunk ${{ matrix.chunk }}
+        # NOT `continue-on-error`. A failing env must make the run red: a nightly
+        # that reports green while boards are broken is #1928 wearing a different
+        # hat. The per-env results are captured regardless by the `if: always()`
+        # step below, so honesty costs nothing here.
+        #
+        # Each result is appended AS THE ENV FINISHES. A chunk killed by OOM or
+        # timeout then still carries everything it reached.
+        run: |
+          set -uo pipefail
+          pio project config --json-output > "$RUNNER_TEMP/pio-cfg.json"
+          : > "$RUNNER_TEMP/results.jsonl"
+          failed=0
+          while IFS= read -r env; do
+            [ -n "$env" ] || continue
+            start=$(date +%s)
+            if pio run -e "$env" > "$RUNNER_TEMP/build.log" 2>&1; then
+              status=pass
+            else
+              status=fail
+              failed=$((failed + 1))
+              echo "::warning title=nightly build failed::$env"
+              tail -30 "$RUNNER_TEMP/build.log"
+            fi
+            # `|| true`: GitHub runs this step as `bash -e`, so a failure here
+            # would abort the loop and cost the chunk its remaining envs. If the
+            # record cannot be written the env simply has no row, and `collect`
+            # reconciles that into an explicit `skipped` -- which is the honest
+            # outcome, and strictly better than losing twenty more envs.
+            python scripts/nightly_envs.py record \
+              --env "$env" --status "$status" \
+              --duration "$(( $(date +%s) - start ))" \
+              --log "$RUNNER_TEMP/build.log" >> "$RUNNER_TEMP/results.jsonl" || true
+            # Keep the runner's disk from filling across ~23 builds.
+            rm -rf ".pio/build/$env"
+          done < <(python scripts/nightly_envs.py chunk \
+                     --config "$RUNNER_TEMP/pio-cfg.json" \
+                     --chunks "${{ needs.enumerate.outputs.chunks }}" \
+                     --index "${{ matrix.chunk }}")
+          cp "$RUNNER_TEMP/results.jsonl" "chunk-${{ matrix.chunk }}.jsonl"
+          echo "chunk ${{ matrix.chunk }}: $failed failure(s)"
+          exit $(( failed > 0 ? 1 : 0 ))
+
+      - name: Record what this chunk reached
+        if: always()
+        # `always()`, so a chunk that failed -- or was killed -- still reports the
+        # envs it did build. An env missing from the report would read as "fine";
+        # `collect` turns absence into an explicit "skipped" instead.
+        run: |
+          if [ ! -f "chunk-${{ matrix.chunk }}.jsonl" ]; then
+            cp "$RUNNER_TEMP/results.jsonl" "chunk-${{ matrix.chunk }}.jsonl" 2>/dev/null || : > "chunk-${{ matrix.chunk }}.jsonl"
+          fi
+          wc -l < "chunk-${{ matrix.chunk }}.jsonl"
+
+      - name: Upload chunk results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-results-chunk-${{ matrix.chunk }}
+          path: chunk-${{ matrix.chunk }}.jsonl
+          retention-days: 30
+          if-no-files-found: warn
+
+  collect:
+    needs: [enumerate, build]
+    if: always() && needs.enumerate.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.19
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-results-chunk-*
+          path: chunk-results
+          merge-multiple: true
+
+      - name: Aggregate into one schema-versioned document
+        id: agg
+        env:
+          CHUNKS: ${{ needs.enumerate.outputs.chunks }}
+          ONLY: ${{ github.event_name == 'pull_request' && '0' || inputs.only_chunk }}
+        run: |
+          set -euo pipefail
+          pio project config --json-output > "$RUNNER_TEMP/pio-cfg.json"
+          python scripts/nightly_collect.py \
+            --results-dir chunk-results \
+            --config "$RUNNER_TEMP/pio-cfg.json" \
+            --chunks "$CHUNKS" \
+            ${ONLY:+--only-chunk "$ONLY"} \
+            --run-id "${{ github.run_id }}" \
+            --commit "${{ github.sha }}" \
+            --out nightly-results.json \
+            --summary-out "$GITHUB_STEP_SUMMARY" \
+            --issue-body-out issue-body.md
+
+      - name: Upload the aggregated result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-results
+          path: nightly-results.json
+          retention-days: 90
+
+      - name: Maintain the triage issue
+        # Scheduled and dispatched runs only. A PR smoke test must not rewrite the
+        # fleet-wide report with a three-env sample.
+        if: github.event_name != 'pull_request'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('issue-body.md', 'utf8');
+            const label = 'nightly-report';
+            // Find-or-create by label rather than a hardcoded issue number, so the
+            // report survives someone closing it.
+            const found = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              labels: label, state: 'open', per_page: 1,
+            });
+            const title = 'Nightly wide build — current failing envs';
+            if (found.data.length) {
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: found.data[0].number, body, title,
+              });
+              core.info(`updated #${found.data[0].number}`);
+            } else {
+              const made = await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo,
+                title, body, labels: [label],
+              });
+              core.info(`created #${made.data.number}`);
+            }
