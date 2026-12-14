@@ -199,6 +199,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--summary-out")
     ap.add_argument("--issue-body-out")
     ap.add_argument("--timestamp")
+    ap.add_argument(
+        "--tolerate-env-failures",
+        action="store_true",
+        help=(
+            "Exit 0 even when envs FAILED to build, as long as every expected env "
+            "was actually measured. For the pull_request smoke run only: there the "
+            "sampled chunk is arbitrary, so a genuinely broken env in it says "
+            "nothing about the change under review. A SKIPPED env still fails -- "
+            "that is the pipeline not working, which is exactly what the smoke "
+            "run is for. Never pass this on a scheduled run."
+        ),
+    )
     args = ap.parse_args(argv)
 
     with open(args.config, encoding="utf-8") as fh:
@@ -227,6 +239,20 @@ def main(argv: list[str] | None = None) -> int:
 
     # A skipped env is an unanswered question, so it fails the job too -- the run
     # must not read as a clean survey when part of the fleet went unmeasured.
+    #
+    # --tolerate-env-failures drops only the `fail` half of that, and only for the
+    # PR smoke run. Rationale: the smoke run exists to prove the pipeline works,
+    # and it samples ONE arbitrary chunk. On 2026-12-14 that chunk happened to
+    # hold Ebyte_EoRa-S3_Repeater, which is 4,608 bytes over its app slot -- a
+    # real defect the nightly found, but one that has nothing to do with any PR
+    # touching this workflow. Left as-is the check is red on every such PR
+    # forever, and a permanently red check is one people stop reading.
+    #
+    # `skipped` is deliberately NOT tolerated: a chunk that died, a loop that
+    # aborted or an enumerator that under-reported all surface as skipped rows,
+    # and those are pipeline faults the smoke run must still catch.
+    if args.tolerate_env_failures:
+        return 1 if s["skipped"] else 0
     return 1 if (s["fail"] or s["skipped"]) else 0
 
 

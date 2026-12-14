@@ -207,6 +207,18 @@ jobs:
                      --index "${{ matrix.chunk }}")
           cp "$RUNNER_TEMP/results.jsonl" "chunk-${{ matrix.chunk }}.jsonl"
           echo "chunk ${{ matrix.chunk }}: $failed failure(s)"
+          # On the PR smoke run a failing ENV is not a failing change: the chunk
+          # sampled is arbitrary and its contents have nothing to do with the
+          # diff under review. Chunk 0 of a 240-way split currently holds
+          # Ebyte_EoRa-S3_Repeater, which is genuinely over its app slot, so
+          # failing here would make this check red on every PR to this workflow
+          # forever -- and a permanently red check is one nobody reads. The
+          # pipeline is still proven: a dead loop or an unreached env produces
+          # no record, `collect` reconciles that to `skipped`, and `skipped` is
+          # NOT tolerated. Scheduled and dispatched runs are unaffected. (#2543)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            exit 0
+          fi
           exit $(( failed > 0 ? 1 : 0 ))
 
       - name: Record what this chunk reached
@@ -260,6 +272,9 @@ jobs:
         env:
           CHUNKS: ${{ needs.enumerate.outputs.chunks }}
           ONLY: ${{ github.event_name == 'pull_request' && '0' || inputs.only_chunk }}
+          # Set only on the PR smoke run; see --tolerate-env-failures in
+          # scripts/nightly_collect.py. A `skipped` env still fails the job.
+          TOLERATE: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           set -euo pipefail
           pio project config --json-output > "$RUNNER_TEMP/pio-cfg.json"
@@ -272,7 +287,8 @@ jobs:
             --commit "${{ github.sha }}" \
             --out nightly-results.json \
             --summary-out "$GITHUB_STEP_SUMMARY" \
-            --issue-body-out issue-body.md
+            --issue-body-out issue-body.md \
+            ${TOLERATE:+--tolerate-env-failures}
 
       - name: Upload the aggregated result
         if: always()
