@@ -22,12 +22,34 @@ name: Nightly wide build
 # constraint is that PR CI must not get slower; this runs overnight, so nobody
 # waits on it. Locked decision 4 of
 # docs/plans/2026-12-14-nightly-build-and-wide-release-matrix.md.
+#
+# IF THE NIGHTLY SILENTLY STOPS, READ THIS BEFORE DEBUGGING THE WORKFLOW.
+# GitHub: "In a public repository, scheduled workflows are automatically
+# disabled when no repository activity has occurred in 60 days."
+# OffbandMesh/meshcore-firmware IS public. Activity here is constant, so this
+# is not an active risk -- but a session finding no runs and no failures should
+# check whether the workflow was auto-disabled before looking for a bug that
+# is not there. Re-enable it from the Actions tab or `gh workflow enable`.
 
 on:
   schedule:
-    # 07:00 UTC = 02:00 US Eastern. A result is waiting before the owner's
+    # 07:23 UTC = 02:23 US Eastern. A result is waiting before the owner's
     # morning rather than landing mid-day.
-    - cron: '0 7 * * *'
+    #
+    # NOT on the hour, and not on a quarter either. GitHub's events reference
+    # for the `schedule` event: "The schedule event can be delayed during
+    # periods of high loads of GitHub Actions workflow runs. High load times
+    # include the start of every hour. If the load is sufficiently high enough,
+    # some queued jobs may be DROPPED." and "To decrease the chance of delay,
+    # schedule your workflow to run at a different time of the hour."
+    #
+    # A dropped run is worse here than a delayed one: it is a survey that
+    # silently did not happen. The collector reconciles missing ENVS into
+    # explicit `skipped` rows, but nothing reconciles a missing RUN -- that
+    # needs the result history (#2524 3.5) and is tracked separately. Until
+    # then, not competing for the :00 slot is the whole mitigation. Do not
+    # "tidy" this back to a round minute. (#2543)
+    - cron: '23 7 * * *'
   workflow_dispatch:
     inputs:
       chunks:
