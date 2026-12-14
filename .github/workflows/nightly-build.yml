@@ -301,7 +301,15 @@ jobs:
       - name: Maintain the triage issue
         # Scheduled and dispatched runs only. A PR smoke test must not rewrite the
         # fleet-wide report with a three-env sample.
-        if: github.event_name != 'pull_request'
+        # always(): REQUIRED, not defensive. nightly_collect.py exits 1 whenever
+        # any env failed -- deliberately, so a failing survey cannot read as
+        # clean -- which marks the aggregate step failed and skips every later
+        # step without always(). Finding failures is this workflow's ENTIRE
+        # PURPOSE, so that is the normal case, not an edge case: without this
+        # the triage step is unreachable by construction. It was. The first
+        # full survey measured 669 envs, found 99 that do not build, and
+        # reported them nowhere. (#2550)
+        if: always() && github.event_name != 'pull_request'
         uses: actions/github-script@v9
         with:
           script: |
