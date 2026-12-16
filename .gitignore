@@ -42,6 +42,13 @@ platformio.secrets.ini
 .claude/settings.local.json
 .claude/agent-session.json
 
+# Canonical tooling installed and maintained by preflight (standards#249).
+# These are NOT this repo's files to version -- standards is the only tracked
+# source. Tracking a copy here means preflight cannot update it, which is how
+# scripts/llm-consult.py came to sit 400+ lines behind canonical on this
+# branch while still being the tool the review gate runs (standards#2552).
+scripts/llm-consult.py
+
 # IDE
 .idea/
 .vscode/
