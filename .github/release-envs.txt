@@ -444,3 +444,30 @@ QCC_Badge_companion_radio_ble
 # attached, not a receiver. That is the owner's assessment and it is why this is a
 # tidying of a diagnostic line rather than a hole being closed.
 QCC_Badge_companion_radio_ble_diag
+
+# OKI Mesh Alliance Solar Node (ProMicro/NICE!NANO nRF52840 + Ra-01SH) -- #1626/#2555
+# The badge's carrier-board lineage minus the badge-only parts, plus CN3163 solar
+# charging. Derived from variants/qcc_badge, which had already solved the Serial1 move
+# off P0.06/P0.08, the GPS power pin and the 680k/1M divider.
+#
+# WHY IT IS HERE. These envs have been in the ci.yml matrix since 2026-11-02 and built
+# green the whole time, but were never in this file -- and this file is release.yml's
+# only env source, so no release asset has ever existed for the board. #1626 was opened
+# because Offband-builder asked for the firmware so they could point their solar-repeater
+# kit owners at Offband; without a published asset those owners had to build it
+# themselves, which is the barrier this set exists to remove. Owner-directed 2026-12-18.
+#
+# Companion and repeater only. Room server and sensor are deliberately deferred to the
+# fleet-wide pass (#1626, the owner) -- their absence is the plan, not a gap to complete.
+#
+# NO DIAG ENV. OKIMesh_Solar_companion_radio_ble_diag and OKIMesh_Solar_repeater_diag
+# both build, and both stay out. Diag builds are not release material; the four
+# exceptions (RC32, RCC6, RC52, the badge above) were each the owner's to make, and this
+# is not a fifth. Do not "complete the set."
+#
+# No board is on the bench, so compiling cannot catch wrong pins, a moved low-voltage
+# line or a bad wake source -- scripts/test_okimesh_solar_env.py guards those invariants
+# instead. Being solar, the battery divider and low-voltage threshold are the most
+# load-bearing numbers on the board.
+OKIMesh_Solar_repeater
+OKIMesh_Solar_companion_radio_ble
