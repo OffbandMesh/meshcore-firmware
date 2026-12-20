@@ -28,6 +28,9 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
         capacity setting, and the native suite runs the gauge and charger tests
     the screen-change set (#2168): the GUI env carries [gui_eink_speed], which sets every
         measured GUI_OPT_* flag, and so do the host envs that test the GUI as it ships
+    the charge profile (#2145, B1 #2561, B2 #2562): boot writes it, the 5 s charger read
+        restores it, the write encodes the board's own profile, that profile holds the
+        ruled values with the watchdog off, and the native suite runs its tests
 
 Source assertions: the bench unit (C5, #2037) is what shows the panel and radio work.
 
@@ -47,10 +50,14 @@ TARGET = VARIANT / "target.cpp"
 BOARD = VARIANT / "TDeckProBoard.cpp"
 BOARD_H = VARIANT / "TDeckProBoard.h"
 GAUGE_WIRE = ROOT / "src" / "helpers" / "power" / "Bq27220Wire.h"
+CHARGER_PROFILE = ROOT / "src" / "helpers" / "power" / "Bq25896Profile.h"
+# Plan §9 choice 3 (b), LilyGo's profile for this cell, in the constant's field order:
+# input limit, minimum system, fast charge, pre-charge, termination (mA / mV), target.
+CHARGER_PROFILE_VALUES = (1000, 3300, 512, 128, 128, 4208)
 MAIN = ROOT / "examples" / "companion_radio" / "main.cpp"
 # The battery's host tests (#2312, #2313): the gauge driver, the charger byte and
 # read interval, and the percentage a screen shows.
-BATTERY_TESTS = ("test_bq27220", "test_battery_chips", "test_battery_gauge")
+BATTERY_TESTS = ("test_bq27220", "test_battery_chips", "test_battery_gauge", "test_charger_profile")
 DISPLAY = ROOT / "src" / "helpers" / "ui" / "GxEPDDisplay.cpp"
 EINK_PANEL = ROOT / "src" / "helpers" / "gui" / "hw" / "EinkPanel.cpp"
 UITASK = ROOT / "examples" / "companion_radio" / "ui-gui" / "UITask.cpp"
@@ -378,6 +385,60 @@ def _body(code, qualified):
     return m.group(1) if m else None
 
 
+def _body_args(code, qualified):
+    """Like _body(), for a definition that takes arguments."""
+    m = re.search(r"%s\s*\([^)]*\)\s*\{(.*?)^\}" % re.escape(qualified), code, re.S | re.M)
+    return m.group(1) if m else None
+
+
+def charger_profile_failures(board, profile):
+    """The charge profile (#2145): written at boot, restored when the charger drops it.
+
+    A1 (#2311) found the BQ25896 running a 2048 mA fast charge on the 1400 mAh cell with
+    its 40 s watchdog on, and the gauge measured 45.5 C. Lose the boot write and the board
+    goes back to that; lose the restore and the first charger reset does the same.
+    """
+    out = []
+    cpp = _cpp_code(board)
+    begin = _body(cpp, "TDeckProBoard::begin")
+    if begin is None or not re.search(r"\bapplyChargerProfile\s*\(", begin):
+        out.append("TDeckProBoard::begin() must write the charge profile (applyChargerProfile): "
+                   "without it the charger runs its own 2048 mA defaults")
+    ext = _body(cpp, "TDeckProBoard::isExternalPowered")
+    if ext is None or not (re.search(r"\bchargerProfileMismatch\s*\(", ext)
+                           and re.search(r"\bapplyChargerProfile\s*\(", ext)):
+        out.append("TDeckProBoard::isExternalPowered() must restore the charge profile "
+                   "(chargerProfileMismatch, applyChargerProfile): a charger reset would put its "
+                   "defaults back for good")
+    apply = _body_args(cpp, "TDeckProBoard::applyChargerProfile")
+    if apply is None or not re.search(r"\bencodeChargerProfile\s*\(\s*kTDeckProChargerProfile\b", apply):
+        out.append("TDeckProBoard::applyChargerProfile() must encode kTDeckProChargerProfile: "
+                   "any other profile is one the owner didn't rule")
+    prof = _cpp_code(profile)
+    # One definition, here, of plain decimal literals in field order: an expression, a
+    # cast or a designated initializer can hide a value this can't read, so it fails.
+    defs = re.findall(r"\bkTDeckProChargerProfile\s*=\s*\{([^}]*)\}", prof)
+    items = [v.strip() for v in defs[0].split(",") if v.strip()] if len(defs) == 1 else None
+    got = tuple(int(v) for v in items) if items and all(re.fullmatch(r"\d+", v) for v in items) else items
+    if got != CHARGER_PROFILE_VALUES:
+        out.append("kTDeckProChargerProfile must be defined once, as %s in plain literals (plan §9 "
+                   "choice 3); got %s" % (CHARGER_PROFILE_VALUES, got if defs else "no definition"))
+    if re.search(r"\bkTDeckProChargerProfile\s*=", cpp):
+        out.append("TDeckProBoard.cpp defines its own kTDeckProChargerProfile: it would shadow the "
+                   "ruled one in Bq25896Profile.h")
+    m = re.search(r"\bkReg07Fixed\s*=\s*([^;]*);", prof)
+    lit = m.group(1).strip() if m else None
+    if lit is None or not re.fullmatch(r"0[xX][0-9A-Fa-f]+|0[bB][01]+|\d+", lit):
+        out.append("Bq25896Profile.h must define kReg07Fixed as one literal: REG07 carries the "
+                   "watchdog, and an expression can't be read here; got %r" % lit)
+    else:
+        v = int(lit, 0)
+        if v & 0x30:
+            out.append("kReg07Fixed turns the charger's watchdog on (REG07 b5:4 = %d): the charger "
+                       "would drop the profile 40 s after each write" % ((v >> 4) & 3))
+    return out
+
+
 def battery_failures(board_h, board, gauge_wire, main, root_ini):
     """The battery reading (#2144): the board's own calls, on the board's one I2C bus.
 
@@ -428,7 +489,7 @@ def battery_failures(board_h, board, gauge_wire, main, root_ini):
 
 
 def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitask=None, driver=None,
-             kb_driver=None, root_ini=None, board_h=None, gauge_wire=None, main=None):
+             kb_driver=None, root_ini=None, board_h=None, gauge_wire=None, main=None, profile=None):
     out = target_failures(target) + board_failures(board)
     uitask = uitask if uitask is not None else UITASK.read_text()
     driver = driver if driver is not None else TOUCH_DRIVER.read_text()
@@ -437,6 +498,7 @@ def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitas
     out += battery_failures(board_h if board_h is not None else BOARD_H.read_text(), board,
                             gauge_wire if gauge_wire is not None else GAUGE_WIRE.read_text(),
                             main if main is not None else MAIN.read_text(), root_ini)
+    out += charger_profile_failures(board, profile if profile is not None else CHARGER_PROFILE.read_text())
     out += init_replay_failures(uitask)
     display = display if display is not None else DISPLAY.read_text()
     panel = panel if panel is not None else EINK_PANEL.read_text()
@@ -790,10 +852,10 @@ def test_negative_the_key_map_tests_ignored_on_a_continuation_line_is_caught():
                    root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_ignore =\n  test_tdeck_pro_keys\n  test_kiss_modem,"))
 
 
-def _batt_fails_with(fragment, board=None, board_h=None, gauge_wire=None, main=None, root_ini=None):
+def _batt_fails_with(fragment, board=None, board_h=None, gauge_wire=None, main=None, root_ini=None, profile=None):
     r = _real()
     got = failures(r[0], r[1], board if board is not None else r[2], r[3], root_ini=root_ini,
-                   board_h=board_h, gauge_wire=gauge_wire, main=main)
+                   board_h=board_h, gauge_wire=gauge_wire, main=main, profile=profile)
     assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
 
 
@@ -910,6 +972,65 @@ def test_prose_and_brace_init_are_not_flagged():
              "  offband::power::Bq27220 _gauge;\n  /* never Wire1, never Wire.begin(13, 14) */\n  // nor TwoWire(1)\n")
     got = battery_failures(h, BOARD.read_text(), GAUGE_WIRE.read_text(), MAIN.read_text(), ROOT_INI.read_text())
     assert not got, got
+
+
+def test_negative_the_boot_profile_write_dropped_is_caught():
+    _batt_fails_with("must write the charge profile", board=_sub(
+        BOARD.read_text(), '_chg_failed = applyChargerProfile(r, "boot") != 0;', "_chg_failed = false;"))
+
+
+def test_negative_the_profile_restore_dropped_is_caught():
+    _batt_fails_with("must restore the charge profile", board=_sub(
+        BOARD.read_text(), '_chg_failed = applyChargerProfile(r, "restored") != 0;', "_chg_failed = false;"))
+
+
+def test_negative_a_restore_that_never_checks_is_caught():
+    _batt_fails_with("must restore the charge profile", board=_sub(
+        BOARD.read_text(), "if (chargerProfileMismatch(kTDeckProChargerProfile, r, kProfileSpan) &&",
+        "if (true &&"))
+
+
+def test_negative_another_profile_written_is_caught():
+    _batt_fails_with("must encode kTDeckProChargerProfile", board=_sub(
+        BOARD.read_text(), "encodeChargerProfile(kTDeckProChargerProfile, vals)",
+        "encodeChargerProfile(ChargerProfile{1000, 3300, 2048, 128, 128, 4208}, vals)"))
+
+
+def test_negative_a_drifted_profile_value_is_caught():
+    _batt_fails_with("kTDeckProChargerProfile must be", profile=_sub(
+        CHARGER_PROFILE.read_text(), "    512,   // fast charge, mA", "    2048,  // fast charge, mA"))
+
+
+def test_negative_the_watchdog_left_on_is_caught():
+    _batt_fails_with("turns the charger's watchdog on", profile=_sub(
+        CHARGER_PROFILE.read_text(), "kReg07Fixed = 0x8D;", "kReg07Fixed = 0x9D;"))
+
+
+def test_negative_a_profile_value_as_an_expression_is_caught():
+    _batt_fails_with("in plain literals", profile=_sub(
+        CHARGER_PROFILE.read_text(), "    512,   // fast charge, mA", "    256 * 2,   // fast charge, mA"))
+
+
+def test_negative_a_shadowing_profile_in_the_board_is_caught():
+    _batt_fails_with("defines its own kTDeckProChargerProfile", board=_sub(
+        BOARD.read_text(), "namespace {\n", "namespace {\nconstexpr offband::power::ChargerProfile "
+        "kTDeckProChargerProfile = {1000, 3300, 2048, 128, 128, 4208};\n"))
+
+
+def test_negative_the_watchdog_hidden_in_an_expression_is_caught():
+    _batt_fails_with("as one literal", profile=_sub(
+        CHARGER_PROFILE.read_text(), "kReg07Fixed = 0x8D;", "kReg07Fixed = 0x8D | (1 << 4);"))
+
+
+def test_a_binary_reg07_literal_is_read():
+    prof = _sub(CHARGER_PROFILE.read_text(), "kReg07Fixed = 0x8D;", "kReg07Fixed = 0b10001101;")
+    assert not charger_profile_failures(BOARD.read_text(), prof)
+
+
+def test_negative_the_profile_tests_ignored_is_caught():
+    root = ROOT_INI.read_text()
+    _batt_fails_with("ignores test_charger_profile",
+                     root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_ignore = test_charger_profile, test_kiss_modem,"))
 
 
 def test_negative_a_renamed_section_is_not_a_silent_pass():
