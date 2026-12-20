@@ -28,6 +28,10 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
         capacity setting, and the native suite runs the gauge and charger tests
     the screen-change set (#2168): the GUI env carries [gui_eink_speed], which sets every
         measured GUI_OPT_* flag, and so do the host envs that test the GUI as it ships
+    low-voltage protection (#2146, C4 #2566), one policy: every env runs the cutoff and
+        SafeBoot's gate at the ruled values, the cutoff at the sleep line and both below
+        the wake line, SafeBoot reads the gauge (no Vbat pin, not disabled), and the
+        native suite runs the cutoff and gate tests
     the charge profile (#2145, B1 #2561, B2 #2562): boot writes it, the 5 s charger read
         restores it, the write encodes the board's own profile, that profile holds the
         ruled values with the watchdog off, and the native suite runs its tests
@@ -41,7 +45,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_r8_tft_gui_env import flag, ini_sections, strip_comments  # noqa: E402
+from test_r8_tft_gui_env import flag, ini_sections, strip_comments, undefines  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 VARIANT = ROOT / "variants" / "lilygo_tdeck_pro"
@@ -54,6 +58,14 @@ CHARGER_PROFILE = ROOT / "src" / "helpers" / "power" / "Bq25896Profile.h"
 # Plan §9 choice 3 (b), LilyGo's profile for this cell, in the constant's field order:
 # input limit, minimum system, fast charge, pre-charge, termination (mA / mV), target.
 CHARGER_PROFILE_VALUES = (1000, 3300, 512, 128, 128, 4208)
+# Plan §9 choice 5, recommended: the running cutoff at SafeBoot's sleep line, both below
+# its wake line. Provisional until the owner rules.
+LVP_VALUES = {"AUTO_SHUTDOWN_MILLIVOLTS": "3400", "DEFAULT_SAFE_BOOT_SLEEP_MV": "3400",
+              "DEFAULT_SAFE_BOOT_WAKE_MV": "3700"}
+# The cutoff and gate tests (#2563, #2564) and SafeBoot's own rules.
+LVP_TESTS = ("test_tdeck_pro_lvp", "test_safeboot_wake", "test_low_batt_cutoff")
+LVP_GATE_FLAGS = tuple(LVP_VALUES) + ("SAFEBOOT_GAUGE_BQ27220",)
+VARIANT_HEADERS = sorted(VARIANT.glob("*.h"))
 MAIN = ROOT / "examples" / "companion_radio" / "main.cpp"
 # The battery's host tests (#2312, #2313): the gauge driver, the charger byte and
 # read interval, and the percentage a screen shows.
@@ -385,6 +397,66 @@ def _body(code, qualified):
     return m.group(1) if m else None
 
 
+def lvp_failures(hw, envs, root_ini, headers=None):
+    """Low-voltage protection (#2146): the running cutoff and SafeBoot's gate are one policy.
+
+    The cutoff decides when the board stops, SafeBoot when it starts again. If the cutoff
+    sat above the sleep line, a board powered off by it would boot straight back up and
+    trip it again; below it, SafeBoot's floor would never be reached at runtime. And the
+    T-Deck Pro has no Vbat pin, so without the gauge flag SafeBoot compiles to nothing.
+    """
+    out = []
+    for env, body in sorted(envs.items()):
+        name = env.split(":", 1)[1]
+        got = {}
+        for flag_name, want in LVP_VALUES.items():
+            v = flag(body, flag_name) or flag(hw, flag_name)
+            got[flag_name] = v
+            if undefines(body, flag_name) or undefines(hw, flag_name):
+                out.append("%s undefines %s: low-voltage protection is one policy (#2146)" % (name, flag_name))
+            elif v != want:
+                out.append("%s must set %s=%s (plan §9 choice 5); got %r" % (name, flag_name, want, v))
+        try:
+            cut, slp, wake = (int(got[k]) for k in ("AUTO_SHUTDOWN_MILLIVOLTS", "DEFAULT_SAFE_BOOT_SLEEP_MV",
+                                                    "DEFAULT_SAFE_BOOT_WAKE_MV"))
+        except (TypeError, ValueError):
+            cut = slp = wake = None
+        if cut is not None and not (cut == slp < wake):
+            out.append("%s: the cutoff (%d), SafeBoot's sleep line (%d) and wake line (%d) have drifted: the "
+                       "cutoff must equal the sleep line and both sit below the wake line" % (name, cut, slp, wake))
+        if not (has_flag(body, "SAFEBOOT_GAUGE_BQ27220") or has_flag(hw, "SAFEBOOT_GAUGE_BQ27220")) \
+                or undefines(body, "SAFEBOOT_GAUGE_BQ27220") or undefines(hw, "SAFEBOOT_GAUGE_BQ27220"):
+            out.append("%s must set SAFEBOOT_GAUGE_BQ27220: the board has no Vbat pin, so SafeBoot reads "
+                       "the gauge or nothing" % name)
+        for off in ("SAFE_BOOT_DISABLED", "PIN_VBAT_READ", "SAFEBOOT_PIN_VBAT_READ"):
+            # Any spelling, -D NAME or -DNAME: either one turns it on.
+            if any(re.search(r"-D\s*%s(?:=\S*)?(?:\s|$)" % off, strip_comments(b, ";")) for b in (body, hw)):
+                out.append("%s sets %s: SafeBoot's source on this board is the gauge" % (name, off))
+        for sec_name, sec in ((name, body), (HW, hw)):
+            m = re.search(r"^\s*build_unflags\s*=(.*?)(?=^\S|\Z)", strip_comments(sec, ";"), re.S | re.M)
+            for f in LVP_GATE_FLAGS:
+                if m and re.search(r"\b%s\b" % f, m.group(1)):
+                    out.append("[%s] build_unflags removes %s: low-voltage protection is one policy (#2146)"
+                               % (sec_name, f))
+    # The flags must come from the ini, where this check reads them: a header that
+    # redefines or undefines one would change the image behind the check's back.
+    for hdr in headers if headers is not None else [(h.name, h.read_text()) for h in VARIANT_HEADERS]:
+        code = _cpp_code(hdr[1])
+        for f in LVP_GATE_FLAGS + ("SAFE_BOOT_DISABLED", "PIN_VBAT_READ", "SAFEBOOT_PIN_VBAT_READ"):
+            if re.search(r"#\s*(?:define|undef)\s+%s\b" % f, code):
+                out.append("%s defines or undefines %s: the low-voltage settings live in platformio.ini" % (hdr[0], f))
+    ignored = native_ignored(root_ini)
+    filt = native_filter(root_ini)
+    for t in LVP_TESTS:
+        if ignored is not None and t in ignored:
+            out.append("[env:native] ignores %s: CI would never run the low-voltage tests" % t)
+        if filt and t not in filt:
+            out.append("[env:native]'s test_filter leaves out %s: CI would never run the low-voltage tests" % t)
+        if not (ROOT / "test" / t).is_dir():
+            out.append("test/%s is missing" % t)
+    return out
+
+
 def _body_args(code, qualified):
     """Like _body(), for a definition that takes arguments."""
     m = re.search(r"%s\s*\([^)]*\)\s*\{(.*?)^\}" % re.escape(qualified), code, re.S | re.M)
@@ -552,6 +624,7 @@ def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitas
             out.append("%s must carry ${%s.build_flags}: the fleet diag surface" % (name, DIAG))
         if name not in in_ci:
             out.append("%s is not in ci.yml's build matrix" % name)
+    out += lvp_failures(hw, envs, root_ini)
     return out
 
 
@@ -1032,6 +1105,98 @@ def test_negative_the_profile_tests_ignored_is_caught():
     root = ROOT_INI.read_text()
     _batt_fails_with("ignores test_charger_profile",
                      root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_ignore = test_charger_profile, test_kiss_modem,"))
+
+
+def _lvp_fails_with(fragment, ini):
+    got = failures(ini, *_real()[1:])
+    assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
+
+
+def test_negative_the_cutoff_drifting_from_the_sleep_line_is_caught():
+    ini = _sub(_real()[0], "  -D AUTO_SHUTDOWN_MILLIVOLTS=3400\n", "  -D AUTO_SHUTDOWN_MILLIVOLTS=3300\n")
+    _lvp_fails_with("have drifted", ini)
+    _lvp_fails_with("must set AUTO_SHUTDOWN_MILLIVOLTS=3400", ini)
+
+
+def test_negative_one_env_overriding_the_sleep_line_is_caught():
+    ini = _sub(_real()[0], "  -D OFFLINE_QUEUE_SIZE=256\nbuild_src_filter = ${LilyGo_TDeck_Pro_hw.build_src_filter}\n"
+               "  +<helpers/ui/GxEPDDisplay.cpp>",
+               "  -D OFFLINE_QUEUE_SIZE=256\n  -D DEFAULT_SAFE_BOOT_SLEEP_MV=3200\n"
+               "build_src_filter = ${LilyGo_TDeck_Pro_hw.build_src_filter}\n  +<helpers/ui/GxEPDDisplay.cpp>")
+    _lvp_fails_with("LilyGo_TDeck_Pro_companion_radio_ble_diag: the cutoff (3400), SafeBoot's sleep line (3200)", ini)
+
+
+def test_negative_the_wake_line_at_the_sleep_line_is_caught():
+    _lvp_fails_with("have drifted", _sub(_real()[0], "  -D DEFAULT_SAFE_BOOT_WAKE_MV=3700\n",
+                                         "  -D DEFAULT_SAFE_BOOT_WAKE_MV=3400\n"))
+
+
+def test_negative_the_cutoff_missing_is_caught():
+    _lvp_fails_with("must set AUTO_SHUTDOWN_MILLIVOLTS=3400",
+                    _sub(_real()[0], "  -D AUTO_SHUTDOWN_MILLIVOLTS=3400\n", ""))
+
+
+def test_negative_the_cutoff_undefined_in_an_env_is_caught():
+    ini = _sub(_real()[0], "  -D OFFBAND_GUI=1\n", "  -D OFFBAND_GUI=1\n  -U AUTO_SHUTDOWN_MILLIVOLTS\n")
+    _lvp_fails_with("undefines AUTO_SHUTDOWN_MILLIVOLTS", ini)
+
+
+def test_negative_safeboot_without_the_gauge_is_caught():
+    _lvp_fails_with("must set SAFEBOOT_GAUGE_BQ27220", _sub(
+        _real()[0], "  -D SAFEBOOT_GAUGE_BQ27220=1   ; no Vbat divider: SafeBoot reads the BQ27220 (#2564)\n", ""))
+
+
+def test_negative_safeboot_disabled_is_caught():
+    _lvp_fails_with("sets SAFE_BOOT_DISABLED", _sub(
+        _real()[0], "  -D OFFBAND_GUI=1\n", "  -D OFFBAND_GUI=1\n  -D SAFE_BOOT_DISABLED\n"))
+
+
+def test_negative_the_lvp_tests_ignored_is_caught():
+    root = ROOT_INI.read_text()
+    for t in LVP_TESTS:
+        got = failures(*_real(), root_ini=_sub(root, "test_ignore = test_kiss_modem,",
+                                               "test_ignore = %s, test_kiss_modem," % t))
+        assert any("ignores %s" % t in f for f in got), (t, got)
+
+
+def test_negative_a_test_filter_leaving_out_the_lvp_tests_is_caught():
+    root = ROOT_INI.read_text()
+    got = failures(*_real(), root_ini=_sub(root, "test_ignore = test_kiss_modem,",
+                                           "test_filter = test_tdeck_pro_keys\ntest_ignore = test_kiss_modem,"))
+    for t in LVP_TESTS:
+        assert any("test_filter leaves out %s" % t in f for f in got), (t, got)
+
+
+def test_negative_the_gauge_flag_undefined_in_an_env_is_caught():
+    _lvp_fails_with("must set SAFEBOOT_GAUGE_BQ27220", _sub(
+        _real()[0], "  -D OFFBAND_GUI=1\n", "  -D OFFBAND_GUI=1\n  -U SAFEBOOT_GAUGE_BQ27220\n"))
+
+
+def test_negative_safeboot_disabled_without_a_space_is_caught():
+    _lvp_fails_with("sets SAFE_BOOT_DISABLED", _sub(
+        _real()[0], "  -D OFFBAND_GUI=1\n", "  -D OFFBAND_GUI=1\n  -DSAFE_BOOT_DISABLED\n"))
+
+
+def test_negative_build_unflags_removing_the_cutoff_is_caught():
+    _lvp_fails_with("build_unflags removes AUTO_SHUTDOWN_MILLIVOLTS", _sub(
+        _real()[0], "build_src_filter = ${LilyGo_TDeck_Pro_hw.build_src_filter}\n  +<helpers/gui/*.cpp>",
+        "build_unflags = -D AUTO_SHUTDOWN_MILLIVOLTS=3400\n"
+        "build_src_filter = ${LilyGo_TDeck_Pro_hw.build_src_filter}\n  +<helpers/gui/*.cpp>"))
+
+
+def test_negative_a_header_redefining_the_cutoff_is_caught():
+    secs = ini_sections(_real()[0])
+    envs = {s: b for s, b in secs.items() if s.startswith("env:")}
+    got = lvp_failures(secs[HW], envs, ROOT_INI.read_text(),
+                       headers=[("variant.h", "#undef AUTO_SHUTDOWN_MILLIVOLTS\n#define AUTO_SHUTDOWN_MILLIVOLTS 3000\n")])
+    assert any("variant.h defines or undefines AUTO_SHUTDOWN_MILLIVOLTS" in f for f in got), got
+
+
+def test_the_real_variant_headers_pass_the_lvp_check():
+    secs = ini_sections(_real()[0])
+    envs = {s: b for s, b in secs.items() if s.startswith("env:")}
+    assert VARIANT_HEADERS, "the variant has no headers: this check cannot see what it is protecting"
+    assert not lvp_failures(secs[HW], envs, ROOT_INI.read_text())
 
 
 def test_negative_a_renamed_section_is_not_a_silent_pass():
