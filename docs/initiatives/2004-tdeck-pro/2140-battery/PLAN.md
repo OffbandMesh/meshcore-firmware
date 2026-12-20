@@ -21,6 +21,8 @@
 
 ## 1. Diagnosis
 
+> **THERE IS NO POWER SWITCH ON THE T-DECK PRO, SO DON'T FABRICATE SOMETHING THAT DOES NOT EXIST.** (Owner, 2026-12-20.) The V1.1 board has two buttons, RST and BOOT, and nothing else. No step in this plan, its issues or its bench runs uses a power switch. Row 10 said otherwise until 2026-12-20.
+
 What's true today. Each Epic traces back to a row here. Tags: [verified] means observed on the unit or confirmed by a search; [read] means read in source but not run.
 
 | # | Finding | Evidence | Effect |
