@@ -25,6 +25,11 @@
   #include <Wire.h>
   #include "helpers/SafeBootDisplay.h"   // #1889: the panel sleeps before SafeBoot decides
 #endif
+#if defined(SAFEBOOT_GAUGE_BQ27220)
+  #include <Wire.h>
+  #include "helpers/power/Bq27220.h"       // #2564: the cell voltage from the fuel gauge
+  #include "helpers/power/Bq27220Wire.h"
+#endif
 // #1691: SOS before a refusing board goes dark.
 //
 // UNCONDITIONAL, and it must stay that way (#2060). This include used to sit behind
@@ -81,7 +86,14 @@
 # endif
 #endif
 
-#if !defined(SAFE_BOOT_DISABLED) && (defined(ESP32) || defined(NRF52_PLATFORM)) && defined(SAFEBOOT_PIN_VBAT_READ)
+// #2564: or the cell voltage from a BQ27220 fuel gauge on the board's I2C bus, for a board
+// with no battery divider on an ADC pin (the T-Deck Pro). One source per board.
+#if defined(SAFEBOOT_GAUGE_BQ27220) && defined(SAFEBOOT_PIN_VBAT_READ)
+#  error "SAFEBOOT_GAUGE_BQ27220 and a Vbat pin are both set: a board has one battery source"
+#endif
+
+#if !defined(SAFE_BOOT_DISABLED) && (defined(ESP32) || defined(NRF52_PLATFORM)) && \
+    (defined(SAFEBOOT_PIN_VBAT_READ) || defined(SAFEBOOT_GAUGE_BQ27220))
 #define SAFE_BOOT_ENABLED 1
 #else
 #define SAFE_BOOT_ENABLED 0
@@ -372,9 +384,41 @@ constexpr int kBatteryResolutionBits = 12;
 #endif
 #endif
 
+#if defined(SAFEBOOT_GAUGE_BQ27220)
+#if !defined(ESP32)
+#  error "SAFEBOOT_GAUGE_BQ27220 is written for the ESP32 core's Wire"
+#endif
+#ifndef SAFEBOOT_GAUGE_SDA
+#  define SAFEBOOT_GAUGE_SDA PIN_BOARD_SDA
+#endif
+#ifndef SAFEBOOT_GAUGE_SCL
+#  define SAFEBOOT_GAUGE_SCL PIN_BOARD_SCL
+#endif
+// #2564: the gauge's voltage, read before board.begin(), or 0 ("no reading") when it
+// doesn't answer or isn't ready.
+//
+// The bus is started for the read and ENDED after it. The ESP32 core keeps the first
+// Wire.begin()'s pins and clock and ignores the arguments of any later one, so a bus left
+// running here would fix the bus settings for the whole run from SafeBoot's choice.
+// Ending it means the board's own begin() starts the bus exactly as it does without
+// SafeBoot, whatever pins or clock the board, touch or keyboard code chooses later.
+uint16_t readGaugeMillivoltsEarly()
+{
+    if (!Wire.begin(SAFEBOOT_GAUGE_SDA, SAFEBOOT_GAUGE_SCL))
+        return 0;
+    offband::power::Bq27220WireBus bus(Wire);
+    offband::power::Bq27220 gauge(bus);
+    const uint16_t mv = offband::power::gaugeBootMillivolts(gauge, bus, offband::power::kGaugeBootInitWaitMs);
+    Wire.end();
+    return mv;
+}
+#endif
+
 uint16_t readVbatMillivoltsLight()
 {
-#ifdef SAFEBOOT_PIN_VBAT_READ
+#if defined(SAFEBOOT_GAUGE_BQ27220)
+    return readGaugeMillivoltsEarly();
+#elif defined(SAFEBOOT_PIN_VBAT_READ)
 #if defined(PIN_ADC_CTRL) && !defined(NRF52_PLATFORM)
 #ifdef SAFEBOOT_AUTODETECT_PIN_ADC_CTRL
     // Read idle state (variant has an external pull), invert for active.
@@ -946,16 +990,10 @@ void SafeBoot::checkAndMaybeSleep()
     //   - Vbat below sleep threshold       -> sleep with current backoff
     //   - Vbat above wake threshold (stable) and no forced cooldown -> proceed
     //   - Otherwise (between sleep & wake, or forced cooldown)      -> sleep
-    bool proceed = false;
-    if (mv >= DEFAULT_SAFE_BOOT_WAKE_MV && stable >= DEFAULT_SAFE_BOOT_STABLE_SAMPLES && !forceCooldown) {
-        proceed = true;
-    } else if (mv < DEFAULT_SAFE_BOOT_SLEEP_MV) {
-        proceed = false;
-    } else {
-        // In hysteresis band: if we're a fresh boot (not from SafeBoot)
-        // and the reset is clean, give it a chance -- otherwise wait.
-        proceed = (!g_wokeFromSafeBoot && !g_lastResetUnclean);
-    }
+    //   (#2564: the matrix is offband::safeBootShouldProceed(), host-tested.)
+    const bool proceed = offband::safeBootShouldProceed(
+        mv, stable, DEFAULT_SAFE_BOOT_STABLE_SAMPLES, DEFAULT_SAFE_BOOT_WAKE_MV,
+        DEFAULT_SAFE_BOOT_SLEEP_MV, forceCooldown, g_wokeFromSafeBoot, g_lastResetUnclean);
 
     if (proceed) {
         // #2310: read the reason the hold started with before the state is cleared.

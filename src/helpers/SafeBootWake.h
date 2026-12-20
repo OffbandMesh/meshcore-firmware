@@ -128,4 +128,16 @@ inline bool safeBootReadingIsPlausible(uint16_t mv) {
   return mv >= kSafeBootMinPlausibleMv;
 }
 
+// #2564: SafeBoot's decision, given a plausible reading. Boot when `stable` consecutive
+// samples (of `needed`) cleared the wake line and no cooldown is forced. Sleep below the
+// sleep line. Between the lines, a fresh boot after a clean reset gets its chance; a board
+// already held by SafeBoot, or one that just reset uncleanly, waits for the wake line.
+inline bool safeBootShouldProceed(uint16_t mv, int stable, int needed, uint16_t wake_mv,
+                                  uint16_t sleep_mv, bool force_cooldown,
+                                  bool woke_from_safeboot, bool last_reset_unclean) {
+  if (mv >= wake_mv && stable >= needed && !force_cooldown) return true;
+  if (mv < sleep_mv) return false;
+  return !woke_from_safeboot && !last_reset_unclean;
+}
+
 }  // namespace offband
