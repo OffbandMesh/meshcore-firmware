@@ -34,6 +34,8 @@ public:
   std::map<uint8_t, uint16_t> regs;
   bool answers = true;
   bool initcomp = true;
+  int initcomp_after_ms = -1;   // INITCOMP sets once this much delay has passed; -1 never
+  uint32_t delayed_ms = 0;
 
   explicit Gauge(uint16_t mv) {
     regs[kGaugeVoltage] = mv;
@@ -49,7 +51,8 @@ public:
   bool read(uint8_t cmd, uint8_t* out, size_t n) override {
     if (!answers || n != 2) return false;
     uint16_t v = 0;
-    if (cmd == kGaugeOperationStatus) v = initcomp ? 0x0020 : 0x0000;
+    if (cmd == kGaugeOperationStatus)
+      v = (initcomp || (initcomp_after_ms >= 0 && delayed_ms >= uint32_t(initcomp_after_ms))) ? 0x0020 : 0x0000;
     else if (regs.count(cmd)) v = regs[cmd];
     else return false;
     out[0] = uint8_t(v & 0xFF);
@@ -57,7 +60,7 @@ public:
     return true;
   }
   bool write(uint8_t, const uint8_t*, size_t) override { return answers; }
-  void delayMs(uint32_t) override {}
+  void delayMs(uint32_t ms) override { delayed_ms += ms; }
 };
 
 // What the board's getBattMilliVolts() returns for this gauge: its voltage, or 0.
@@ -188,6 +191,132 @@ TEST(TDeckProExternal, AStaleExternalLetsALowCellPowerOff) {
     if (lowBattShouldShutdown(st, t, 3350, 3350, kCutoffMv, kSustainMs, ext)) fired = t;
   }
   EXPECT_NE(fired, 0u);
+}
+
+// ---- C2a: SafeBoot's boot gate on the gauge's reading --------------------------------
+
+namespace {
+
+constexpr int kSamples = 8;  // DEFAULT_SAFE_BOOT_STABLE_SAMPLES
+
+enum class Gate { ContinueNoReading, Boot, Sleep };
+
+// SafeBoot's checkAndMaybeSleep() with the gauge as its source: eight samples, any
+// implausible one continues the boot as "no reading", then the decision.
+Gate gate(Gauge& g, bool woke = false, bool unclean = false, bool cooldown = false) {
+  uint16_t mv = 0;
+  int stable = 0;
+  for (int i = 0; i < kSamples; i++) {
+    Bq27220 drv(g);
+    const uint16_t s = gaugeBootMillivolts(drv, g, kGaugeBootInitWaitMs);
+    if (!safeBootReadingIsPlausible(s)) return Gate::ContinueNoReading;
+    stable = s >= kWakeMv ? stable + 1 : 0;
+    mv = s;
+  }
+  return safeBootShouldProceed(mv, stable, kSamples, kWakeMv, kSleepMv, cooldown, woke, unclean)
+             ? Gate::Boot
+             : Gate::Sleep;
+}
+
+}  // namespace
+
+TEST(TDeckProGate, AGaugeThatDoesNotAnswerContinuesTheBoot) {
+  Gauge g(3300);
+  g.answers = false;
+  EXPECT_EQ(gate(g), Gate::ContinueNoReading);
+}
+
+TEST(TDeckProGate, AColdBootWaitsForTheGaugeThenGates) {
+  // Cold power-up on a flat cell: the gauge answers, but INITCOMP sets after ~1 s. The
+  // gate waits for it and sleeps, rather than booting past it as "no reading".
+  Gauge g(3300);
+  g.initcomp = false;
+  g.initcomp_after_ms = 1000;
+  EXPECT_EQ(gate(g), Gate::Sleep);
+  EXPECT_GE(g.delayed_ms, 1000u);
+  EXPECT_LE(g.delayed_ms, 1000u + kGaugeBootPollMs);
+}
+
+TEST(TDeckProGate, AGaugeThatNeverInitializesContinuesTheBootAfterTheWait) {
+  Gauge g(3300);
+  g.initcomp = false;
+  EXPECT_EQ(gate(g), Gate::ContinueNoReading);
+  EXPECT_GE(g.delayed_ms, kGaugeBootInitWaitMs);
+  EXPECT_LE(g.delayed_ms, kGaugeBootInitWaitMs + kGaugeBootPollMs);
+}
+
+TEST(TDeckProGate, AGaugeThatDoesNotAnswerIsNotWaitedFor) {
+  Gauge g(3300);
+  g.answers = false;
+  Bq27220 drv(g);
+  EXPECT_EQ(gaugeBootMillivolts(drv, g, kGaugeBootInitWaitMs), 0);
+  EXPECT_EQ(g.delayed_ms, 0u);
+}
+
+TEST(TDeckProGate, AnImplausibleButReadyGaugeIsNotWaitedFor) {
+  Gauge g(500);
+  Bq27220 drv(g);
+  EXPECT_EQ(gaugeBootMillivolts(drv, g, kGaugeBootInitWaitMs), 0);
+  EXPECT_EQ(g.delayed_ms, 0u);
+}
+
+TEST(TDeckProGate, ALowCellSleeps) {
+  Gauge g(3399);
+  EXPECT_EQ(gate(g), Gate::Sleep);
+  EXPECT_EQ(gate(g, true), Gate::Sleep);
+}
+
+TEST(TDeckProGate, AHealthyCellBoots) {
+  Gauge g(3700);
+  EXPECT_EQ(gate(g), Gate::Boot);
+  EXPECT_EQ(gate(g, true), Gate::Boot);
+}
+
+TEST(TDeckProGate, BetweenTheLinesAFreshCleanBootGetsItsChance) {
+  Gauge g(3550);
+  EXPECT_EQ(gate(g), Gate::Boot);
+}
+
+TEST(TDeckProGate, BetweenTheLinesAHeldBoardWaitsForTheWakeLine) {
+  Gauge g(3550);
+  EXPECT_EQ(gate(g, true), Gate::Sleep);
+  EXPECT_EQ(gate(g, false, true), Gate::Sleep);
+}
+
+TEST(TDeckProGate, AForcedCooldownSleepsEvenAboveTheWakeLine) {
+  Gauge g(4000);
+  EXPECT_EQ(gate(g, true, true, true), Gate::Sleep);
+}
+
+TEST(TDeckProGate, TheDecisionMatrix) {
+  // Every branch of safeBootShouldProceed(), on its own.
+  EXPECT_TRUE(safeBootShouldProceed(3700, 8, 8, 3700, 3400, false, true, true));
+  EXPECT_FALSE(safeBootShouldProceed(3700, 7, 8, 3700, 3400, false, true, false));  // not stable
+  EXPECT_TRUE(safeBootShouldProceed(3700, 7, 8, 3700, 3400, false, false, false));  // band: fresh
+  EXPECT_FALSE(safeBootShouldProceed(3399, 0, 8, 3700, 3400, false, false, false));
+  EXPECT_TRUE(safeBootShouldProceed(3400, 0, 8, 3700, 3400, false, false, false));  // at the line
+  EXPECT_FALSE(safeBootShouldProceed(4200, 8, 8, 3700, 3400, true, true, true));    // cooldown
+}
+
+// ---- One policy: the gate and the cutoff agree ---------------------------------------
+
+TEST(TDeckProPolicy, NeitherActsOnAReadingTheOtherIgnores) {
+  // For every gauge voltage, a reading the gate takes as "no reading" is one the cutoff
+  // never fires on, so a gauge fault can't power the board off or hold it asleep.
+  for (uint32_t mv = 0; mv <= 6000; mv += 25) {
+    Gauge g{uint16_t(mv)};
+    if (gate(g) == Gate::ContinueNoReading) EXPECT_EQ(cutoffFiresAt(boardMv(g)), 0u) << mv;
+  }
+}
+
+TEST(TDeckProPolicy, TheCutoffStopsTheBoardWhereTheGateHoldsIt) {
+  // A cell the cutoff powers off at is one SafeBoot won't boot again until the wake line,
+  // so the board can't loop between the two.
+  EXPECT_EQ(kCutoffMv, kSleepMv);
+  EXPECT_LT(kSleepMv, kWakeMv);
+  Gauge g(kCutoffMv - 1);
+  ASSERT_NE(cutoffFiresAt(boardMv(g)), 0u);
+  EXPECT_EQ(gate(g, true), Gate::Sleep);
 }
 
 int main(int argc, char** argv) {

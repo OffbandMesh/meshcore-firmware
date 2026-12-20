@@ -262,5 +262,28 @@ private:
   }
 };
 
+// #2564: SafeBoot's battery source on a board whose cell voltage comes from this gauge.
+// The voltage of a full, usable reading, or 0 ("no reading"): the same rule the running
+// cutoff reads through getBattMilliVolts(), so the two never disagree.
+//
+// A gauge that answers but is still initializing (INITCOMP clear, for about a second after
+// the cell is connected) is waited for, up to `init_wait_ms`. Without the wait, a cold
+// power-up on a flat cell would read as "no reading" and boot straight past the gate. A
+// gauge that doesn't answer at all, or is in CONFIG UPDATE, is "no reading" at once.
+constexpr uint32_t kGaugeBootInitWaitMs = 2000;   // TI gives about 1 s; LilyGo's library 2 s
+constexpr uint32_t kGaugeBootPollMs = 50;
+
+inline uint16_t gaugeBootMillivolts(Bq27220& g, GaugeBus& bus, uint32_t init_wait_ms) {
+  for (uint32_t waited = 0;; waited += kGaugeBootPollMs) {
+    GaugeReading r;
+    if (g.read(&r)) return r.mv;
+    uint16_t op = 0;
+    if (!g.word(kGaugeOperationStatus, &op)) return 0;   // not answering
+    const GaugeOpStatus o = decodeGaugeOpStatus(op);
+    if (o.initcomp || o.cfgupdate || waited >= init_wait_ms) return 0;
+    bus.delayMs(kGaugeBootPollMs);
+  }
+}
+
 }  // namespace power
 }  // namespace offband
