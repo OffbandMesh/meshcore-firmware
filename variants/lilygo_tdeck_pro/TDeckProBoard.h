@@ -5,6 +5,7 @@
 #include "helpers/ESP32Board.h"
 #include <helpers/RefCountedDigitalPin.h>
 #include "helpers/power/Bq27220Wire.h"
+#include "helpers/power/Bq25896Profile.h"
 
 // #2359: the MIA-M10Q's power, as the GPS provider's power object.
 //
@@ -78,6 +79,13 @@ private:
   bool _ext = false;
   bool _ext_have = false;
   uint32_t _ext_at = 0;
+  // #2561: the charge profile. A write that didn't take is retried at most
+  // every kChargerRetryMs; _chg_writes counts writes since boot, for the log.
+  static constexpr uint32_t kChargerRetryMs = 60000;
+  bool _chg_failed = false;
+  uint32_t _chg_failed_at = 0;
+  uint32_t _chg_writes = 0;
 
   void refreshGauge();
+  uint8_t applyChargerProfile(uint8_t* regs, const char* why);
 };

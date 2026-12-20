@@ -861,7 +861,7 @@ def test_negative_a_constant_battery_reading_is_caught():
 def test_negative_external_power_not_from_the_charger_is_caught():
     cpp = BOARD.read_text()
     _batt_fails_with("isExternalPowered() must read the charger",
-                     board=_sub(cpp, "if (ok) _ext = chargerPowerGood(st);", "if (ok) _ext = true;"))
+                     board=_sub(cpp, "_ext = chargerPowerGood(r[kChargerRegStatus]);", "_ext = true;"))
 
 
 def test_negative_a_brace_initialized_second_bus_started_is_caught():

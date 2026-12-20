@@ -43,18 +43,75 @@ int TDeckProBoard::getBattPercent() {
   return _batt.valid ? int(_batt.soc) : -1;
 }
 
+// --- #2561 (B1): the charger, read and written on the board Wire ------------
+
+namespace {
+// `n` charger registers from `first`, in one transfer.
+bool chargerRead(uint8_t first, uint8_t* out, size_t n) {
+  using offband::power::kChargerAddr;
+  Wire.beginTransmission(kChargerAddr);
+  Wire.write(first);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(int(kChargerAddr), int(n)) != int(n)) return false;
+  for (size_t i = 0; i < n; i++) out[i] = uint8_t(Wire.read());
+  return true;
+}
+
+bool chargerWrite(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(offband::power::kChargerAddr);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+}  // namespace
+
+// Writes the profile, reads REG00..REG07 back into `regs` (kProfileSpan
+// bytes), and logs the result by field. Returns what didn't take (0: all did);
+// everything when the write or the read-back failed.
+uint8_t TDeckProBoard::applyChargerProfile(uint8_t* regs, const char* why) {
+  using namespace offband::power;
+  uint8_t vals[kProfileRegCount];
+  bool ok = encodeChargerProfile(kTDeckProChargerProfile, vals);
+  for (size_t i = 0; ok && i < kProfileRegCount; i++) ok = chargerWrite(kProfileRegs[i], vals[i]);
+  const bool read_back = ok && chargerRead(0x00, regs, kProfileSpan);
+  const uint8_t miss = read_back ? chargerProfileMismatch(kTDeckProChargerProfile, regs, kProfileSpan) : kProfAll;
+  _chg_writes++;
+  if (!read_back) {
+    mesh_log_line(MLOG_BOOT, "[batt] charger profile %s: %s (#%lu)\n", why,
+                  !ok ? "write failed" : "read-back failed", (unsigned long)_chg_writes);
+    return miss;
+  }
+  // What the charger holds now, decoded from the read-back, not the profile.
+  mesh_log_line(MLOG_BOOT, "[batt] charger profile %s: %s, mismatch=0x%02x ichg=%u ilim=%u vreg=%u sysmin=%u wd=%u (#%lu)\n",
+                why, miss ? "NOT HELD" : "held", unsigned(miss), unsigned((regs[0x04] & 0x7F) * 64),
+                unsigned(100 + (regs[0x00] & 0x3F) * 50), unsigned(3840 + ((regs[0x06] >> 2) & 0x3F) * 16),
+                unsigned(3000 + ((regs[0x03] >> 1) & 0x07) * 100), unsigned((regs[0x07] >> 4) & 0x03),
+                (unsigned long)_chg_writes);
+  return miss;
+}
+
+// The charger is read every kBattReadMs: REG00..REG0B in one transfer. REG0B's
+// power-good bit is the external-power answer (#2313). REG00..REG07 are held to
+// the profile: if the charger has dropped any of it (a reset of the chip puts
+// its defaults back), it is written again here. Enforcing what the registers
+// hold, rather than guessing when they were lost, covers every cause.
 bool TDeckProBoard::isExternalPowered() {
   using namespace offband::power;
   const uint32_t now = millis();
   if (readDue(_ext_have, _ext_at, now, kBattReadMs)) {
-    uint8_t st = 0;
-    Wire.beginTransmission(kChargerAddr);
-    Wire.write(kChargerRegStatus);
-    bool ok = Wire.endTransmission(false) == 0 && Wire.requestFrom(int(kChargerAddr), 1) == 1;
-    if (ok) st = uint8_t(Wire.read());
+    uint8_t r[kChargerRegStatus + 1];
+    const bool ok = chargerRead(0x00, r, sizeof r);
     // A failed read keeps the last answer: a transient NACK while on USB must
     // not read as "on battery" to the low-voltage cutoff (Epic C) for 5 s.
-    if (ok) _ext = chargerPowerGood(st);
+    if (ok) {
+      _ext = chargerPowerGood(r[kChargerRegStatus]);
+      // A profile that didn't take is tried again at most once a minute, so a
+      // charger that refuses it can't turn every read into a write and a log line.
+      if (chargerProfileMismatch(kTDeckProChargerProfile, r, kProfileSpan) &&
+          readDue(_chg_failed, _chg_failed_at, now, kChargerRetryMs)) {
+        _chg_failed = applyChargerProfile(r, "restored") != 0;
+        _chg_failed_at = now;
+      }
+    }
     _ext_have = true;
     _ext_at = now;
   }
@@ -89,6 +146,18 @@ void TDeckProBoard::begin() {
     pinMode(off, OUTPUT);
     digitalWrite(off, LOW);
   }
+
+  // #2561 (B1): the charge profile, written once the board Wire is up
+  // (ESP32Board::begin() starts it on SDA 13 / SCL 14).
+  // What the charger held before, logged so a capture shows what was replaced.
+  uint8_t r[offband::power::kProfileSpan] = {};
+  if (chargerRead(0x00, r, sizeof r)) {
+    mesh_log_line(MLOG_BOOT, "[batt] charger before profile: mismatch=0x%02x ichg=%u wd=%u\n",
+                  unsigned(offband::power::chargerProfileMismatch(offband::power::kTDeckProChargerProfile, r, sizeof r)),
+                  unsigned((r[0x04] & 0x7F) * 64), unsigned((r[0x07] >> 4) & 0x03));
+  }
+  _chg_failed = applyChargerProfile(r, "boot") != 0;
+  _chg_failed_at = millis();
 }
 
 // --- #2359: the GPS's power, sequenced (plan §3.2) ---------------------------
