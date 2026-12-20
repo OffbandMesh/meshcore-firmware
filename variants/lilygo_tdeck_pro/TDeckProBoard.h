@@ -79,6 +79,7 @@ private:
   bool _ext = false;
   bool _ext_have = false;
   uint32_t _ext_at = 0;
+  uint8_t _ext_fails = 0;   // charger reads failed in a row (#2563)
   // #2561: the charge profile. A write that didn't take is retried at most
   // every kChargerRetryMs; _chg_writes counts writes since boot, for the log.
   static constexpr uint32_t kChargerRetryMs = 60000;

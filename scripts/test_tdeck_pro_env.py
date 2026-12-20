@@ -454,7 +454,7 @@ def battery_failures(board_h, board, gauge_wire, main, root_ini):
     for sig, name, source, what in (
             (r"uint16_t\s+getBattMilliVolts\s*\(\s*\)", "getBattMilliVolts", "refreshGauge", "the gauge"),
             (r"int\s+getBattPercent\s*\(\s*\)", "getBattPercent", "refreshGauge", "the gauge"),
-            (r"bool\s+isExternalPowered\s*\(\s*\)", "isExternalPowered", "chargerPowerGood", "the charger")):
+            (r"bool\s+isExternalPowered\s*\(\s*\)", "isExternalPowered", "externalAfterRead", "the charger")):
         if not re.search(sig + r"\s*(?:override|final)(?:\s+(?:override|final))?\s*;", h):
             out.append("TDeckProBoard.h must override %s(): without it the battery reads from a pin "
                        "this board doesn't wire" % name)
@@ -923,7 +923,8 @@ def test_negative_a_constant_battery_reading_is_caught():
 def test_negative_external_power_not_from_the_charger_is_caught():
     cpp = BOARD.read_text()
     _batt_fails_with("isExternalPowered() must read the charger",
-                     board=_sub(cpp, "_ext = chargerPowerGood(r[kChargerRegStatus]);", "_ext = true;"))
+                     board=_sub(cpp, "_ext = externalAfterRead(ok, ok ? r[kChargerRegStatus] : 0, _ext, _ext_fails);",
+                                "_ext = true;"))
 
 
 def test_negative_a_brace_initialized_second_bus_started_is_caught():
