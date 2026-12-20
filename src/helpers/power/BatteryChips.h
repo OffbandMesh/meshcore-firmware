@@ -186,6 +186,23 @@ inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
 constexpr uint8_t kChargerRegStatus = 0x0B;
 inline bool chargerPowerGood(uint8_t reg0b) { return reg0b & 0x04; }
 
+// #2563: the external-power answer after one charger read. A failed read keeps the
+// last answer, so one NACK while on USB doesn't read as "on battery". But only for
+// kChargerStaleReads failures in a row: after that the answer is "on battery", since
+// "external" stops the low-battery cutoff, and a charger that never answers again
+// must not leave the cell with no cutoff at all. On USB the cell reads high, so the
+// cutoff has nothing to act on.
+constexpr uint8_t kChargerStaleReads = 3;
+
+inline bool externalAfterRead(bool ok, uint8_t reg0b, bool last, uint8_t& fails) {
+  if (ok) {
+    fails = 0;
+    return chargerPowerGood(reg0b);
+  }
+  if (fails < kChargerStaleReads) fails++;
+  return fails >= kChargerStaleReads ? false : last;
+}
+
 // Whether a cached reading is old enough to read again: always when there
 // is none yet. Unsigned subtraction, so millis() wrapping doesn't stall it.
 inline bool readDue(bool have, uint32_t last_ms, uint32_t now_ms, uint32_t period_ms) {

@@ -100,10 +100,10 @@ bool TDeckProBoard::isExternalPowered() {
   if (readDue(_ext_have, _ext_at, now, kBattReadMs)) {
     uint8_t r[kChargerRegStatus + 1];
     const bool ok = chargerRead(0x00, r, sizeof r);
-    // A failed read keeps the last answer: a transient NACK while on USB must
-    // not read as "on battery" to the low-voltage cutoff (Epic C) for 5 s.
+    // A failed read keeps the last answer for a few reads, then reads as "on
+    // battery", so a charger that stops answering can't switch the cutoff off.
+    _ext = externalAfterRead(ok, ok ? r[kChargerRegStatus] : 0, _ext, _ext_fails);
     if (ok) {
-      _ext = chargerPowerGood(r[kChargerRegStatus]);
       // A profile that didn't take is tried again at most once a minute, so a
       // charger that refuses it can't turn every read into a write and a log line.
       if (chargerProfileMismatch(kTDeckProChargerProfile, r, kProfileSpan) &&
