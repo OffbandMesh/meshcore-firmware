@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2145
+impact: none
+reason: >-
+  Epic B of the T-Deck Pro battery Feature (#2140): at every start the board writes a
+  charge profile to its BQ25896 charger (512 mA charge, 4.208 V target, 1 A input limit,
+  the charger's watchdog off) and reads it back, and the 5 s external-power read puts it back
+  if the charger has dropped any of it. The charger's own power-on state, read on the
+  bench unit, was a 2,048 mA charge on the 1,400 mAh cell with its 40 s watchdog running. Only the T-Deck Pro board
+  class changes; no other board, setting or protocol message does. The T-Deck Pro images
+  are bring-up diagnostic images in no release, so no published guide changes; the
+  unpublished draft, docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, now
+  says how the radio charges the battery.

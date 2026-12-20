@@ -198,6 +198,26 @@ side-port log stays dark until the GPS is turned on again.
   USB meanwhile.
 - The Offband client shows the battery from the voltage the radio sends, as it does for
   every radio, so its percentage can differ from the one on the radio's screen.
+- **The radio sets how the battery charges.** At every start it tells the charger to
+  charge the stock 1,400 mAh battery at 512 mA, up to 4.208 V, and to draw at most 1 A
+  from USB. Left to itself the charger starts at about 2 A, more than that battery should
+  take. If the charger ever loses those settings, the radio puts them back within
+  5 seconds.
+  <!-- DRAFT: values are the plan's recommendation for §9 choice 3, pending the owner's ruling. -->
+
+### 8. Know what happens when the battery runs low
+
+- **Below 3.4 V for five minutes on battery, the radio shuts down.** It shows
+  **Low Battery. Shutting Down!**, saves its contacts and messages, and turns off. On
+  USB it never shuts down for a low battery.
+- **To turn it back on, charge it, then press RST.** The T-Deck Pro has no power switch,
+  and plugging it in doesn't wake it on its own.
+- **If the battery is still too low when it starts, it waits.** Below 3.4 V it goes
+  straight back to sleep without turning anything on, and checks the battery again after
+  2 minutes, then less often, up to every 10 minutes. Once it has gone back to sleep, it
+  starts only when the battery reaches 3.7 V, so leave it charging.
+  <!-- DRAFT: 3.4 V / 3.7 V are the plan's recommendation for §9 choice 5, and "press RST" is
+       choice 4 (a), all pending the owner's ruling. Check on the bench in D1 #2568. -->
 
 ## Not yet supported
 
@@ -221,6 +241,9 @@ CST328, which this image does not drive.
   took 35 minutes to find a position. Set it to On, give it a view of the sky, and wait.
 - **The side-port log stops.** Check the GPS setting: the side-port log is dark whenever
   the GPS is off, and between Power save tries (step 6). The USB log carries on.
+- **It won't start and the screen doesn't change.** The battery may be too low to start
+  (step 8). Leave it on USB for an hour and press RST. The diagnostic log says
+  `[SafeBoot]` with the voltage it read.
 - **The battery shows — · 0%.** The fuel gauge didn't answer. The diagnostic log has a
   `[batt] gauge capacity` line at start-up, which then ends in `bus-error`; report it with
   that log.
