@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2146
+impact: none
+reason: >-
+  Epic C of the T-Deck Pro battery Feature (#2140): the board gets the existing running
+  low-battery cutoff at 3,400 mV, and SafeBoot's boot gate, which until now needed an ADC
+  pin this board doesn't have, reads the BQ27220 fuel gauge before the board starts
+  (sleep below 3,400 mV, wake at 3,700 mV). SafeBoot's decision rule moved unchanged into
+  a shared host-tested function that every SafeBoot board uses; other boards' thresholds
+  and behavior are unchanged. The T-Deck Pro images are bring-up diagnostic images in no
+  release, so no published guide changes; the unpublished draft,
+  docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, now says when the radio
+  shuts down, how to turn it back on, and why it may wait to start.
