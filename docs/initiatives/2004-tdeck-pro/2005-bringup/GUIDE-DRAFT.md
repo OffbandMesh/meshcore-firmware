@@ -210,8 +210,8 @@ side-port log stays dark until the GPS is turned on again.
 - **Below 3.4 V for five minutes on battery, the radio shuts down.** It shows
   **Low Battery. Shutting Down!**, saves its contacts and messages, and turns off. On
   USB it never shuts down for a low battery.
-- **To turn it back on, charge it, then press RST.** The T-Deck Pro has no power switch,
-  and plugging it in doesn't wake it on its own.
+- **To turn it back on, charge it, then press RST.** Plugging it in doesn't wake it on its
+  own.
 - **If the battery is still too low when it starts, it waits.** Below 3.4 V it goes
   straight back to sleep without turning anything on, and checks the battery again after
   2 minutes, then less often, up to every 10 minutes. Once it has gone back to sleep, it
