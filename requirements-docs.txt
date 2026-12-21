@@ -1,5 +1,5 @@
 # Direct dependencies pinned for the independent user-manual build (Python 3.12 CI).
 mkdocs==1.6.1
-mkdocs-material==9.8.2
-PyYAML==6.0.4
+mkdocs-material==9.8.3
+PyYAML==6.0.5
 pymdown-extensions==13.1.2
