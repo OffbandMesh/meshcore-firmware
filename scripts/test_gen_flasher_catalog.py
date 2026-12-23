@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Tests for gen_flasher_catalog.py (#331, Epic B #2574, tasks B2 and B3).
+
+Run:  python scripts/test_gen_flasher_catalog.py
+Exit: 0 on pass, nonzero with a clear failure message otherwise.
+
+The pure functions (validate, file_patterns, build_catalog, map_assets) are fed small
+maps directly. The CLI cases run --check against a scratch copy of the repo's inputs,
+so the three B3 failure conditions are each proven to fail the check.
+"""
+
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_flasher_catalog as gen  # noqa: E402
+
+ROOT = Path(gen.ROOT)
+FAILURES = []
+
+
+def expect(condition, label):
+    print(("  pass  " if condition else "  FAIL  ") + label)
+    if not condition:
+        FAILURES.append(label)
+
+
+def has(errors, fragment):
+    return any(fragment in e for e in errors)
+
+
+def small_map(**over):
+    m = {
+        "roles": {"companionBle": {"title": "Companion", "icon": "smartphone"},
+                  "repeater": {"title": "Repeater", "icon": "cell_tower"}},
+        "makers": {"heltec": "Heltec", "seeed": "Seeed Studio"},
+        "devices": [
+            {"id": "v4", "name": "Heltec V4", "maker": "heltec", "type": "esp32",
+             "envs": {"heltec_v4_r8_repeater": "repeater", "heltec_v4_r8_companion_radio_ble": "companionBle"}},
+            {"id": "t1000e", "name": "SenseCAP T1000-E", "maker": "seeed", "type": "nrf52",
+             "envs": {"t1000e_repeater": "repeater"}},
+        ],
+    }
+    m.update(over)
+    return m
+
+
+RELEASED = ["heltec_v4_r8_repeater", "heltec_v4_r8_companion_radio_ble", "t1000e_repeater"]
+PLATFORMS = {"heltec_v4_r8_repeater": "esp32", "heltec_v4_r8_companion_radio_ble": "esp32",
+             "t1000e_repeater": "nrf52"}
+
+
+def run_cli(args):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = gen.main(args)
+    return code, out.getvalue() + err.getvalue()
+
+
+def scratch_repo():
+    """A temp root holding copies of the real inputs, the catalog and the PlatformIO configs."""
+    d = Path(tempfile.mkdtemp(prefix="flasher-cat-"))
+    (d / ".github").mkdir()
+    for f in ("flasher-devices.yml", "release-envs.txt", "flasher-config.json"):
+        shutil.copy(ROOT / ".github" / f, d / ".github" / f)
+    shutil.copy(ROOT / "platformio.ini", d / "platformio.ini")
+    for ini in ROOT.glob("variants/*/platformio.ini"):
+        (d / "variants" / ini.parent.name).mkdir(parents=True, exist_ok=True)
+        shutil.copy(ini, d / "variants" / ini.parent.name / "platformio.ini")
+    return d
+
+
+def main():
+    print("validate: a good map passes")
+    expect(gen.validate(small_map(), RELEASED, PLATFORMS) == [], "small map validates with platforms")
+
+    print("validate: the three B3 conditions, one at a time")
+    e = gen.validate(small_map(), RELEASED + ["Heltec_v3_repeater"], PLATFORMS)
+    expect(has(e, "released env 'Heltec_v3_repeater' has no device entry"), "released env with no device fails")
+    e = gen.validate(small_map(), [x for x in RELEASED if x != "t1000e_repeater"], PLATFORMS)
+    expect(has(e, "'t1000e_repeater' in device 't1000e' is not in .github/release-envs.txt"),
+           "device naming an unreleased env fails")
+
+    print("validate: map-shape errors")
+    m = small_map()
+    m["devices"][1]["envs"]["heltec_v4_r8_repeater"] = "repeater"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "listed under both 'v4' and 't1000e'"), "env under two devices fails")
+    m = small_map()
+    m["devices"][0]["envs"]["heltec_v4_r8_repeater"] = "nope"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "role 'nope', which is not under `roles`"), "unknown role fails")
+    m = small_map()
+    m["devices"][0]["maker"] = "acme"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "maker 'acme'"), "unknown maker fails")
+    m = small_map()
+    m["devices"][0]["type"] = "rp2040"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "has type 'rp2040'"), "unsupported MCU type fails")
+    m = small_map()
+    m["devices"][0]["envs"]["heltec_v4_r8_companion_radio_ble"] = "repeater"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "maps both"), "two envs on one role in a device fails")
+    m = small_map()
+    m["devices"].append(dict(m["devices"][1], envs={}))
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "defined twice"), "duplicate device id fails")
+    expect(has(gen.validate(small_map(), RELEASED + ["t1000e_repeater"], PLATFORMS), "more than once"),
+           "a duplicated release-envs line fails")
+    m = small_map()
+    m["devices"][1]["type"] = "esp32"
+    expect(has(gen.validate(m, RELEASED, PLATFORMS), "builds for 'nrf52'"), "device type differing from PlatformIO fails")
+    expect(has(gen.validate(small_map(), RELEASED, {}), "has no PlatformIO section"), "env with no PlatformIO section fails")
+    expect(gen.validate([], RELEASED) != [], "a non-mapping map fails")
+
+    print("file_patterns: exact env, version forms, file types")
+    p = gen.file_patterns("heltec_v4_r8_repeater", "esp32")
+    wipe, upd = re.compile(p["flash-wipe"]), re.compile(p["flash-update"])
+    expect(set(p) == {"flash-wipe", "flash-update"}, "esp32 offers flash-wipe and flash-update")
+    expect(bool(wipe.search("heltec_v4_r8_repeater-v1.7.1-ca8bbf4-merged.bin")), "merged bin is flash-wipe")
+    expect(not upd.search("heltec_v4_r8_repeater-v1.7.1-ca8bbf4-merged.bin"), "merged bin is not flash-update")
+    expect(bool(upd.search("heltec_v4_r8_repeater-v1.7.1-ca8bbf4.bin")), "app bin is flash-update")
+    expect(not wipe.search("heltec_v4_r8_repeater-v1.7.1-ca8bbf4.bin"), "app bin is not flash-wipe")
+    expect(bool(upd.search("heltec_v4_r8_repeater-v1.5.0-beta6-0123abc.bin")), "beta pre-release matches")
+    expect(bool(upd.search("heltec_v4_r8_repeater-v0.17.0-rc1-0ec4fd1.bin")), "rc pre-release matches")
+    expect(bool(upd.search("heltec_v4_r8_repeater-v1.7.1-" + "a" * 40 + ".bin")), "full-length sha matches")
+    expect(not upd.search("heltec_v4_r8_repeater_diag-v1.7.1-ca8bbf4.bin"), "env prefix does not match its _diag sibling")
+    expect(not upd.search("xheltec_v4_r8_repeater-v1.7.1-ca8bbf4.bin"), "pattern is anchored at the start")
+    expect(not upd.search("heltec_v4_r8_repeater-v1.7.1-ca8bbf4.bin.sig"), "pattern is anchored at the end")
+    expect(not upd.search("heltec_v4_r8_repeater-v1.7-ca8bbf4.bin"), "a two-part version does not match")
+    q = gen.file_patterns("t1000e_repeater", "nrf52")
+    expect(set(q) == {"flash", "download"}, "nrf52 offers flash and download")
+    expect(bool(re.search(q["flash"], "t1000e_repeater-v1.7.1-ca8bbf4.zip")), "nrf52 zip is flash")
+    expect(bool(re.search(q["download"], "t1000e_repeater-v1.7.1-ca8bbf4.uf2")), "nrf52 uf2 is download")
+    expect(not re.search(q["flash"], "t1000e_repeater-v1.7.1-ca8bbf4.hex"), "an unpublished file type matches nothing")
+    t = gen.file_patterns("LilyGo_T-Echo_repeater", "nrf52")
+    expect(bool(re.search(t["flash"], "LilyGo_T-Echo_repeater-v1.7.1-ca8bbf4.zip")), "env with a hyphen matches")
+    expect(not re.search(t["flash"], "LilyGo_T-Echo_repeater_diag-v1.7.1-ca8bbf4.zip"), "hyphenated env stays exact")
+
+    print("build_catalog: shape the frontend reads, deterministic")
+    cat = gen.build_catalog(small_map())
+    expect(set(cat) >= {"staticPath", "role", "notice", "maker", "device"}, "top-level keys present")
+    fw = cat["device"][0]["firmware"]
+    expect([f["role"] for f in fw] == ["companionBle", "repeater"], "firmware follows the roles table order")
+    expect(all(f["github"]["type"] == gen.SOURCE_TYPE for f in fw), "every source is type offband")
+    expect(cat["maker"]["heltec"] == {"name": "Heltec"}, "makers carry a name")
+    expect(gen.render(gen.build_catalog(small_map())) == gen.render(cat), "two renders are byte-identical")
+
+    print("map_assets: one match each, nothing for strangers")
+    hits = dict(gen.map_assets(cat, ["heltec_v4_r8_repeater-v1.7.1-ca8bbf4-merged.bin",
+                                     "heltec_v4_r8_tft_companion_radio_ble_gui-v1.7.1-ca8bbf4.bin"]))
+    expect(hits["heltec_v4_r8_repeater-v1.7.1-ca8bbf4-merged.bin"] == [("v4", "repeater", "flash-wipe")],
+           "an asset maps to exactly one device, role and file type")
+    expect(hits["heltec_v4_r8_tft_companion_radio_ble_gui-v1.7.1-ca8bbf4.bin"] == [],
+           "an asset of an env not in the map maps to nothing")
+    expect(gen.asset_env("Xiao_C6_repeater_-v1.7.1-ca8bbf4.bin") == "Xiao_C6_repeater_", "asset_env reads the env")
+    expect(gen.asset_env("README.md") is None, "asset_env rejects a non-asset name")
+
+    print("the committed device map, against the real release set and PlatformIO")
+    real = gen.load_yaml(ROOT / ".github" / "flasher-devices.yml")
+    envs = gen.parse_release_envs((ROOT / ".github" / "release-envs.txt").read_text(encoding="utf-8"))
+    errs = gen.validate(real, envs, gen.env_platforms(ROOT))
+    expect(errs == [], "committed map validates" + ("" if not errs else ": " + "; ".join(errs[:3])))
+    committed = (ROOT / ".github" / "flasher-config.json").read_text(encoding="utf-8")
+    expect(gen.render(gen.build_catalog(real)) == committed, "committed catalog equals a fresh generation")
+
+    print("--check: passes on the committed tree, fails on each B3 condition")
+    d = scratch_repo()
+    try:
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 0, "check passes on a copy of the committed tree")
+
+        rel = d / ".github" / "release-envs.txt"
+        rel.write_text(rel.read_text(encoding="utf-8") + "\nHeltec_v3_repeater_extra\n", encoding="utf-8")
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 1 and "has no device entry" in out, "check fails on a released env with no device")
+        shutil.copy(ROOT / ".github" / "release-envs.txt", rel)
+
+        lines = [l for l in rel.read_text(encoding="utf-8").splitlines() if l.strip() != "t1000e_repeater"]
+        rel.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 1 and "is not in .github/release-envs.txt" in out, "check fails on a device naming an unreleased env")
+        shutil.copy(ROOT / ".github" / "release-envs.txt", rel)
+
+        catf = d / ".github" / "flasher-config.json"
+        catf.write_text(catf.read_text(encoding="utf-8").replace("Heltec", "Heltek", 1), encoding="utf-8")
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 1 and "stale or missing" in out, "check fails on a stale committed catalog")
+        catf.unlink()
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 1 and "stale or missing" in out, "check fails when the catalog is missing")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    print()
+    if FAILURES:
+        print(f"{len(FAILURES)} FAILED")
+        for f in FAILURES:
+            print("  - " + f)
+        return 1
+    print("all passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
