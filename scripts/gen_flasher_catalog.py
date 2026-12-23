@@ -167,8 +167,12 @@ def validate(devmap, release_envs: list[str], platforms: dict | None = None) -> 
 # ─── Generation ────────────────────────────────────────────────────────────────
 
 def file_patterns(env: str, mcu: str) -> dict[str, str]:
-    """File type -> anchored filename regex for one env's release assets."""
-    stem = "^" + re.escape(env) + VERSION_SHA
+    """File type -> anchored filename regex for one env's release assets.
+
+    re.escape writes `-` as `\\-`. JavaScript reads that as a hyphen only without the
+    `u` flag; with it, `\\-` outside a class is a SyntaxError. Outside a class a hyphen
+    needs no escape, so it is left bare and the pattern means one thing in both."""
+    stem = "^" + re.escape(env).replace("\\-", "-") + VERSION_SHA
     return {ftype: stem + suffix + "$" for ftype, suffix in FILE_SUFFIXES[mcu]}
 
 
@@ -290,8 +294,16 @@ def main(argv=None) -> int:
     catalog_path = root / ".github" / "flasher-config.json"
 
     if args.map:
-        src = sys.stdin if args.map == "-" else open(args.map, encoding="utf-8")
-        names = [l.strip() for l in src if l.strip()]
+        try:
+            if args.map == "-":
+                lines = sys.stdin.read().splitlines()
+            else:
+                with open(args.map, encoding="utf-8") as src:
+                    lines = src.read().splitlines()
+        except OSError as e:
+            print(f"gen_flasher_catalog: can't read the asset list: {e}", file=sys.stderr)
+            return 2
+        names = [l.strip() for l in lines if l.strip()]
         released = set(release_envs)
         bad = 0
         for name, hits in map_assets(json.loads(text), names):
@@ -311,7 +323,11 @@ def main(argv=None) -> int:
         return 1 if bad else 0
 
     if args.check:
-        current = catalog_path.read_text(encoding="utf-8") if catalog_path.exists() else ""
+        try:
+            current = catalog_path.read_text(encoding="utf-8") if catalog_path.exists() else ""
+        except OSError as e:
+            print(f"gen_flasher_catalog: can't read the committed catalog: {e}", file=sys.stderr)
+            return 2
         if current != text:
             print("gen_flasher_catalog: .github/flasher-config.json is stale or missing. "
                   "Run `python scripts/gen_flasher_catalog.py` and commit the result.", file=sys.stderr)

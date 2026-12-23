@@ -1090,8 +1090,8 @@
      "github": {
       "type": "offband",
       "files": {
-       "flash": "^LilyGo_T\\-Echo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
-       "download": "^LilyGo_T\\-Echo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+       "flash": "^LilyGo_T-Echo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
       }
      }
     },
@@ -1102,8 +1102,8 @@
      "github": {
       "type": "offband",
       "files": {
-       "flash": "^LilyGo_T\\-Echo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
-       "download": "^LilyGo_T\\-Echo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+       "flash": "^LilyGo_T-Echo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
       }
      }
     },
@@ -1114,8 +1114,8 @@
      "github": {
       "type": "offband",
       "files": {
-       "flash": "^LilyGo_T\\-Echo_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
-       "download": "^LilyGo_T\\-Echo_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+       "flash": "^LilyGo_T-Echo_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
       }
      }
     },
@@ -1126,8 +1126,8 @@
      "github": {
       "type": "offband",
       "files": {
-       "flash": "^LilyGo_T\\-Echo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
-       "download": "^LilyGo_T\\-Echo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+       "flash": "^LilyGo_T-Echo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
       }
      }
     }
