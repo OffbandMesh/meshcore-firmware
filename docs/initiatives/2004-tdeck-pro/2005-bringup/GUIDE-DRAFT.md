@@ -60,6 +60,17 @@ The GUI image shows the Offband home screen in black and white, with no grey, so
 lines stay sharp. It always uses the high-contrast theme, so **Settings › Display** has no
 Theme row on this radio and opens on **Look**.
 
+Because nothing is grey, a few things look different from a color screen:
+
+- A setting that can't be changed right now, such as the rows under **Enable
+  notifications** while it is off, says **Disabled** where its value would be.
+- A menu or picker opened over a screen hides that screen, rather than darkening it.
+- In a direct message, your message is a filled bubble once it has gone out, a thin outline
+  while it is still sending, and a heavy outline if it was not delivered. The line above
+  each message also says which.
+- While the GPS looks for a fix, its icon at the top shows a plain circle, without the four
+  marks around it, and holds still instead of pulsing.
+
 Each e-paper update takes
 most of a second, and the screen waits at least a second after one before the next, so
 changes show up a moment late. The whole screen flashes once when the radio starts and

@@ -6,6 +6,8 @@
 #include <helpers/gui/SignalLevel.h>
 #include <helpers/gui/hw/GuiFonts.h>
 
+#include "ShellWidgets.h"   // kEinkPanel, scrimOpa()
+
 using namespace offband::gui;
 
 namespace {
@@ -253,7 +255,18 @@ void StatusBar::update(const StatusReadings& r, uint32_t now_ms) {
     // second (owner, bench 2026-10-16: hiding it outright read as flicker).
     lv_anim_del(_gps, nullptr);
     lv_obj_set_style_opa(_gps, LV_OPA_COVER, 0);
-    if (r.gps == GpsIcon::Seeking) {
+    // E-paper (#2259) prints 35% ink as full ink, so the pulse never shows,
+    // and every step of it redraws the icon, which keeps a partial refresh
+    // going out about once a second while the GPS seeks. There, seeking is a
+    // still shape instead: the ring without its four ticks.
+    const bool seek_shape = shell::kEinkPanel && r.gps == GpsIcon::Seeking;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(_gps); i++) {
+      lv_obj_t* ch = lv_obj_get_child(_gps, i);
+      if (!lv_obj_check_type(ch, &lv_line_class)) continue;
+      if (seek_shape) lv_obj_add_flag(ch, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_clear_flag(ch, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (r.gps == GpsIcon::Seeking && !shell::kEinkPanel) {
       lv_anim_t a;
       lv_anim_init(&a);
       lv_anim_set_var(&a, _gps);
@@ -283,16 +296,20 @@ void StatusBar::update(const StatusReadings& r, uint32_t now_ms) {
 void StatusBar::openPopover(const LoraReadings& r, uint32_t now_ms) {
   closePopover();
   // A scrim under the strip dims the screen; tapping it closes the popover.
-  _pop = box(lv_layer_top(), LV_PCT(100), LV_PCT(100));
+  // On e-paper it covers (#2259), so there it starts below the strip, which
+  // stays readable, as under every other sheet's scrim.
+  const int16_t top = shell::kEinkPanel ? kHeight : 0;
+  _pop = box(lv_layer_top(), LV_PCT(100), top ? lv_coord_t(lv_disp_get_ver_res(nullptr) - top) : LV_PCT(100));
+  if (top) lv_obj_set_pos(_pop, 0, top);
   lv_obj_add_flag(_pop, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_bg_color(_pop, lv_color_black(), 0);
-  lv_obj_set_style_bg_opa(_pop, LV_OPA_50, 0);
+  lv_obj_set_style_bg_opa(_pop, shell::scrimOpa(LV_OPA_50), 0);
   lv_obj_add_event_cb(
       _pop, [](lv_event_t* e) { static_cast<StatusBar*>(lv_event_get_user_data(e))->closePopover(); },
       LV_EVENT_CLICKED, this);
 
   lv_obj_t* card = box(_pop, 150, LV_SIZE_CONTENT);
-  lv_obj_align(card, LV_ALIGN_TOP_RIGHT, -6, kHeight + 4);
+  lv_obj_align(card, LV_ALIGN_TOP_RIGHT, -6, kHeight + 4 - top);   // same place on the screen either way
   lv_obj_set_style_bg_color(card, c(_t.bg3), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(card, c(_t.line), 0);

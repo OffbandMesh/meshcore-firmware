@@ -28,6 +28,8 @@ enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dD
 // after it, so Enter has a row to act on (#2258).
 constexpr bool kThemeRow = !kEinkPanel;
 constexpr uint8_t kDisplayFirstRow = kThemeRow ? dTheme : dLook;
+// What an e-paper row that's off shows in place of its control (#2259).
+const char* const kDisabledWord = "Disabled";
 enum NodeRowId : uint8_t { nName, nKey, nGps, nPos, nGpsSecs };
 enum PrivacyRow : uint8_t { pLoc, pAcks, pBase, pLocTel, pEnv };
 enum ContactsRow : uint8_t { cAuto, cChat, cRpt, cRoom, cSens, cHops, cCount };
@@ -231,7 +233,10 @@ lv_obj_t* GuiShell::setRow(lv_obj_t* parent, uint8_t id, const char* k, const ch
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(row, 6, 0);
-  if (off) lv_obj_set_style_opa(row, LV_OPA_50, 0);
+  // Off: greyed. E-paper prints half-opacity ink as full ink (#2259), so
+  // there the row says so in words, in place of a control it can't take.
+  const bool off_word = off && kEinkPanel;
+  if (off && !off_word) lv_obj_set_style_opa(row, LV_OPA_50, 0);
 
   lv_obj_t* kk = box(row, 0, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(kk, 1);
@@ -243,6 +248,10 @@ lv_obj_t* GuiShell::setRow(lv_obj_t* parent, uint8_t id, const char* k, const ch
     lv_obj_t* hl = label(kk, FontRole::Label, _t.dim, hint);
     lv_obj_set_width(hl, LV_PCT(100));
     oneLine(hl, FontRole::Label);
+  }
+  if (off_word) {
+    label(row, FontRole::Meta, _t.dim, kDisabledWord);
+    return row;   // the word stands in for the value and the control; an off row takes no focus
   }
   if (v && v[0]) {
     const uint32_t ink = changed ? _t.warn : _t.ink2;
