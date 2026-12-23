@@ -26,6 +26,8 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
         calls are its own, the BQ27220 is built on the board's Wire, nothing in the
         variant or the gauge's bus starts or opens a second I2C bus, boot applies the
         capacity setting, and the native suite runs the gauge and charger tests
+    the screen-change set (#2168): the GUI env carries [gui_eink_speed], which sets every
+        measured GUI_OPT_* flag, and so do the host envs that test the GUI as it ships
 
 Source assertions: the bench unit (C5, #2037) is what shows the panel and radio work.
 
@@ -334,6 +336,37 @@ def keyboard_failures(gui_env, uitask, kb_driver, root_ini):
     return out
 
 
+# #2168: the e-paper screen-change set, measured on tdeck-pro-1. Each one leaves
+# every frame as it was; together they took opening a 40-message conversation
+# from 556 ms to about 150 ms of rebuild.
+SPEED = "gui_eink_speed"
+SPEED_FLAGS = ("GUI_OPT_LABEL_ORDER", "GUI_OPT_FIXED_LABEL", "GUI_OPT_LAZY", "GUI_OPT_INPLACE",
+               "GUI_OPT_NO_CLICK_FOCUS", "GUI_OPT_ONE_REBUILD", "GUI_OPT_TAB_ON_PRESS", "GUI_OPT_TAP_GAP")
+# The host envs that build the GUI as the T-Deck Pro ships it.
+SPEED_HOST_ENVS = ("env:native_gui_bench_opt", "env:native_gui_shell", "env:native_gui_lock")
+
+
+def speed_failures(gui_env, root_ini):
+    """The GUI env carries the screen-change set (#2168), and so do the host tests of that build."""
+    out = []
+    ref = "${%s.build_flags}" % SPEED
+    if ref not in strip_comments(gui_env, ";"):
+        out.append("[%s] must carry %s: without it a screen change is back to a full rebuild (#2168)"
+                   % (GUI_ENV, ref))
+    secs = ini_sections(root_ini)
+    if SPEED not in secs:
+        return out + ["platformio.ini has no [%s]: the T-Deck Pro's screen-change set is gone" % SPEED]
+    for name in SPEED_FLAGS:
+        if not has_flag(secs[SPEED], name):
+            out.append("[%s] must set %s (#2168)" % (SPEED, name))
+    for env in SPEED_HOST_ENVS:
+        if env not in secs:
+            out.append("platformio.ini has no [%s]: CI can't test the T-Deck Pro's GUI as it ships" % env)
+        elif ref not in strip_comments(secs[env], ";"):
+            out.append("[%s] must carry %s: CI would test a GUI the T-Deck Pro doesn't run" % (env, ref))
+    return out
+
+
 def _cpp_code(text):
     """C++ with both comment forms removed, so prose naming a pattern doesn't read as code."""
     return strip_comments(re.sub(r"/\*.*?\*/", " ", text, flags=re.S), "//")
@@ -417,6 +450,7 @@ def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitas
     out += eink_font_failures(secs[GUI_ENV], *(fonts if fonts is not None else _real_fonts()))
     out += touch_failures(secs[GUI_ENV], hw, uitask, driver)
     out += keyboard_failures(secs[GUI_ENV], uitask, kb_driver, root_ini)
+    out += speed_failures(secs[GUI_ENV], root_ini)
     # Octal PSRAM needs GPIO33-37, which carry this board's SPI bus and panel.
     m = re.search(r"^\s*board_build\.arduino\.memory_type\s*=\s*(\S+)", strip_comments(hw, ";"), re.M)
     if not m or m.group(1) != "qio_qspi":
@@ -841,6 +875,33 @@ def test_negative_a_test_filter_leaving_out_the_battery_tests_is_caught():
     root = ROOT_INI.read_text()
     _batt_fails_with("test_filter leaves out test_bq27220",
                      root_ini=_sub(root, "test_ignore = test_kiss_modem,", "test_filter = test_tdeck_pro_keys\ntest_ignore = test_kiss_modem,"))
+
+
+def test_negative_the_gui_env_without_the_speed_set_is_caught():
+    _kb_fails_with("must carry ${gui_eink_speed.build_flags}",
+                   ini=_sub(_real()[0], "  ${gui_eink_speed.build_flags}\n", ""))
+
+
+def test_negative_the_speed_set_only_in_a_comment_is_caught():
+    _kb_fails_with("must carry ${gui_eink_speed.build_flags}",
+                   ini=_sub(_real()[0], "  ${gui_eink_speed.build_flags}\n", "  ; ${gui_eink_speed.build_flags}\n"))
+
+
+def test_negative_a_flag_dropped_from_the_speed_set_is_caught():
+    root = ROOT_INI.read_text()
+    _kb_fails_with("[gui_eink_speed] must set GUI_OPT_LAZY", root_ini=_sub(root, "  -D GUI_OPT_LAZY\n", ""))
+
+
+def test_negative_the_speed_section_renamed_is_caught():
+    root = ROOT_INI.read_text()
+    _kb_fails_with("has no [gui_eink_speed]", root_ini=_sub(root, "[gui_eink_speed]", "[gui_eink_fast]"))
+
+
+def test_negative_a_host_test_without_the_speed_set_is_caught():
+    root = ROOT_INI.read_text()
+    shipped = "  -I examples/companion_radio/ui-gui\n  ${gui_eink_speed.build_flags}   ; as the T-Deck Pro ships it (#2168)\ntest_build_src = yes\ntest_filter = test_gui_lock"
+    _kb_fails_with("[env:native_gui_lock] must carry",
+                   root_ini=_sub(root, shipped, shipped.replace("  ${gui_eink_speed.build_flags}   ; as the T-Deck Pro ships it (#2168)\n", "")))
 
 
 def test_prose_and_brace_init_are_not_flagged():

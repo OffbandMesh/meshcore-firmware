@@ -597,11 +597,13 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
 #ifdef GUI_OPT_TAB_ON_PRESS
           // The rebuild puts a new tab under the finger, and LVGL hands it a
           // press of its own: on the bench, Setup rebuilt four times in one
-          // hold. The pointer is ignored until the finger lifts, and a tab
-          // that's already shown (and not leaving a conversation) does nothing.
-          if (lv_indev_t* in = lv_indev_get_act()) lv_indev_wait_release(in);
+          // hold. A tab that's already shown (and not leaving a conversation)
+          // does nothing; any other press rebuilds, so the pointer is ignored
+          // until the finger lifts. Waiting first would also have frozen a
+          // drag that started on the shown tab.
           if (self->_pending_tab == self->_tab && !(self->_tab == Tab::Chat && self->_thread >= 0) && !self->_locked)
             return;
+          if (lv_indev_t* in = lv_indev_get_act()) lv_indev_wait_release(in);
 #endif
           self->later([](GuiShell* s) {
             if (s->_pending_tab == Tab::Chat) s->_thread = -1;   // the tab opens on the list
@@ -1198,6 +1200,7 @@ void GuiShell::buildConversation(lv_obj_t* content) {
   _rows = 0;
   _route_shown[0] = 0;
   _model->routeMeta(_thread, _route_shown, sizeof _route_shown);
+  textf(_name_shown, sizeof _name_shown, "%s", th->name);
 #endif
   size_t from = 0;
 #ifdef GUI_OPT_LAZY
@@ -2004,6 +2007,9 @@ bool GuiShell::conversationInPlace() {
   route[0] = 0;
   _model->routeMeta(_thread, route, sizeof route);
   if (strcmp(route, _route_shown) != 0) return false;
+  // The header shows the thread's name, and a DM's incoming rows do too: a
+  // renamed contact needs them all redrawn.
+  if (strcmp(th->name, _name_shown) != 0) return false;
   uint32_t all[kRowsMax];
   const size_t n_all = s.threadMessages(_thread, all, kRowsMax);
   if (n_all == 0) return false;
@@ -2110,6 +2116,11 @@ void GuiShell::loadOlder() {
       _row_sig[i] = rowSig(seqs[f - add + i]);
     }
     _rows = uint8_t(_rows + add);
+  } else {
+    // Can't happen while _rows counts the rows shown (at most the 40 read
+    // above). If it ever did, the record no longer matches the list: forget
+    // it, so the next update rebuilds instead of editing the wrong rows.
+    _rows = 0;
   }
 #endif
   _lazy_rows = uint8_t(_lazy_rows + add);

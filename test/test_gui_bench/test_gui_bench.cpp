@@ -388,7 +388,7 @@ public:
   size_t sensorReadings(SensorReading*, size_t) override { return 0; }
   int sensorCount() override { return 0; }
   const char* sensorName(uint8_t) override { return ""; }
-  bool gpsLines(char*, size_t, char*, size_t) override { return false; }
+  bool gpsLines(char*, size_t, char*, size_t, char*, size_t) override { return false; }
   const uint8_t* selfKey() override {
     static uint8_t k[32] = {1, 2, 3};
     return k;
@@ -655,6 +655,12 @@ void evIncomingLong(FakeModel& m) {
   m.msgs.addIncoming(0, m.clock + 5, "Hilltop", t.c_str(), t.size(), 3, 8);
 }
 void evFailed(FakeModel& m) { m.msgs.setDelivery(g_own_seq, Delivery::Failed); }
+// The open thread renamed (a contact renamed on the phone): the header shows
+// the name, so an update that keeps the rows must not keep the old one.
+void evRenamed(FakeModel& m) {
+  const uint8_t key[16] = {1};
+  m.msgs.thread(ThreadKind::Channel, key, sizeof key, "#renamed");
+}
 
 // Home: where each cell sits, so a refresh window in a device capture can be
 // matched to the cell that changed.
@@ -749,7 +755,8 @@ TEST_F(Bench, UpdateMatchesRebuild) {
   } steps[] = {{"incoming, this thread", evIncomingHere}, {"incoming, another thread", evIncomingOther},
                {"own send (Sending)", evOwnSend},         {"delivered", evDelivered},
                {"echo heard", evEcho},                   {"incoming, long", evIncomingLong},
-               {"own send 2", evOwnSend},                {"failed", evFailed}};
+               {"own send 2", evOwnSend},                {"failed", evFailed},
+               {"thread renamed", evRenamed}};
   for (const Step& st : steps) {
     const EventResult r = runEvent(st.ev);
     pump(2);
