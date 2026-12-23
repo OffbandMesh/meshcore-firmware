@@ -125,6 +125,17 @@ jobs:
       - name: Shipped 4 MB ESP32 envs use offband_4MB.csv
         run: python scripts/check_4mb_partitions.py
 
+      # #2574 (web flasher, Epic B). The flasher at offband.org/flash/ lists only
+      # what .github/flasher-devices.yml names. A board released without a device
+      # entry would ship invisible to flasher users, so this BLOCKS when a released
+      # env has no device, when a device names an env that isn't released, or when
+      # the committed .github/flasher-config.json is stale.
+      - name: Flasher catalog generator self-test
+        run: python scripts/test_gen_flasher_catalog.py
+
+      - name: Flasher device map matches the release set
+        run: python scripts/gen_flasher_catalog.py --check
+
       # #649. Distinct question from the check above: that one asks whether an
       # env is internally coherent (can it LINK); this one asks whether the
       # config matches what the env NAME says it is. An env can pass the first
