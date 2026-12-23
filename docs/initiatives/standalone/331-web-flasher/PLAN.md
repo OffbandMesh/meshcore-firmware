@@ -74,7 +74,7 @@ Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR
 | Task | Pts |
 |---|---|
 | **B1 · Device map** (`.github/flasher-devices.yml`): one entry per board in `.github/release-envs.txt`, giving display name, maker, MCU type, roles and image. | 3 |
-| **B2 · Catalog generator** (`scripts/gen_flasher_catalog.py`): it writes upstream's `config.json` shape, with per-role filename regexes built from the env names. It is deterministic, and host tests cover it both ways. | 3 |
+| **B2 · Catalog generator** (`scripts/gen_flasher_catalog.py`): it writes `.github/flasher-config.json` in upstream's `config.json` shape, with every source typed `offband` (one tag ships every role, so Epic C1 labels each release that way), with per-role filename regexes built from the env names. It is deterministic, and host tests cover it both ways. | 3 |
 | **B3 · CI check** in `ci.yml`'s config-lint job: it fails when an env has no device entry, a device names an env that is not released, or the generated catalog differs from the committed one. | 2 |
 | **B4 · Epic verification:** run the generator against the assets of the latest release. Every asset maps to exactly one device and role, and the result is listed. | 1 |
 
@@ -119,7 +119,7 @@ The MVP adapts the fork just enough to work for Offband. Improving it is later, 
 
 ## 4. Order and dependencies
 
-- **A comes first and can stop the Feature.** If GitHub collapses repeat fetches from Cloudflare's egress, the flasher still works but cannot count per flash, and that changes the case for building it. That outcome goes to the owner (§6) before B starts.
+- **A's count result is a measurement, not a stop** (owner ruling, 2026-12-23, [#331](https://github.com/OffbandMesh/meshcore-firmware/issues/331)). What we control is that every flash reaches GitHub uncached, and A1's tests prove that. Whether GitHub counts repeat downloads from one address only once is GitHub's behavior: no download method changes it, and it doesn't change what we build. So B does not wait for A. A's numbers are still reported on [#2367](https://github.com/OffbandMesh/meshcore-firmware/issues/2367), and they define what `download_count` means in `OUTCOMES.md`.
 - B (firmware repo) and C (offband-site) touch different repos. C reads B's output, so B merges first.
 - D needs A and C live on a preview.
 - E waits until D is in production, so the docs never point at a page that does not exist.
@@ -136,8 +136,8 @@ The MVP adapts the fork just enough to work for Offband. Improving it is later, 
 | **Two grants** | The owner mints one grant per chain: `dw-approve plan OffbandMesh/meshcore-firmware#331` for the session that runs B, E and F, and `dw-approve plan OffbandMesh/offband-site#88` for the session that runs A, C and D. Each grant belongs to one session. | Approving the Feature is approving both chains. |
 | **Production deploys** | Each `offband-site` merge (A, C, D) deploys offband.org, because `deploy-cloudflare.yml` runs on every push to `main`. **Each one is the owner's merge.** Rollback for each is `git revert` of the merge commit, which redeploys the prior site. | The deploy is a side effect of the merge, so the merge approval is the deploy approval. It is named here so it is not a surprise. |
 | **Epic verification** | Owner, per Epic. | Each Epic changes what the public sees. |
-| **Owner steps during the run** | Three kinds:<br>• A `dw-approve verify <repo>#<pr>` on each Epic's PR at its head commit, six in all. Owner verification means the gate merges nothing he has not verified.<br>• The decision on Epic A's finding, if it is inconclusive or shows collapsed counting (§6).<br>• In Epic F, flashing the two test units from the live page.<br>Everything else is done and evidenced by the sessions. | Each Epic changes what the public sees, and Web Serial needs his hands on the browser and the board. |
-| **Stops** | Epic A's finding is inconclusive or shows collapsed counting (§6). Any GitHub or Cloudflare limit hit while measuring. | The Feature's premise rests on A. |
+| **Owner steps during the run** | Three kinds:<br>• A `dw-approve verify <repo>#<pr>` on each Epic's PR at its head commit, six in all. Owner verification means the gate merges nothing he has not verified.<br>• Reading Epic A's count finding. It is reported to him, and it stops nothing (§4).<br>• In Epic F, flashing the two test units from the live page.<br>Everything else is done and evidenced by the sessions. | Each Epic changes what the public sees, and Web Serial needs his hands on the browser and the board. |
+| **Stops** | Any GitHub or Cloudflare limit hit while measuring. Epic A's finding is reported to the owner, but it stops nothing (§4). | The count is how we are measured, not something our design can change. |
 | **Flash** | `null`. The F flashes happen in the owner's browser from the public page, not through `pio-flash`. | No session-run flash. |
 
 ```grant-terms
@@ -165,7 +165,7 @@ The MVP adapts the fork just enough to work for Offband. Improving it is later, 
 | Releases Function | GitHub API error or rate limit | **stop**: show "can't load releases right now" with the status. It never serves a stale list past its 10-minute cache |
 | Catalog CI check | An env has no device entry, or a device names an unreleased env | **stop**: CI fails |
 | Releases Function | A release asset matches no device or role pattern | **stop**: B3 fails the catalog check before release, and the Function leaves the asset out |
-| Epic A finding | Counts are inconclusive, or repeat fetches from one address collapse | **ask**: report the numbers to the owner and wait before Epic B |
+| Epic A finding | Counts are inconclusive, or repeat fetches from one address collapse | **report**: post the numbers on #2367 and to the owner. Neither chain waits (§4, owner ruling 2026-12-23) |
 
 There are no fail-open branches.
 
