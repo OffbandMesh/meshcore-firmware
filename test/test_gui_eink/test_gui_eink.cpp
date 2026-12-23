@@ -72,8 +72,9 @@ TEST(EinkInk, OpacityCuesAreLostOnThePanel) {
   // A known cost of one cutoff (owner's call, 2026-11-09: crisp over grey). In
   // the high-contrast theme, ink at 50% (a disabled row) or 60% (a message
   // still sending) over the background prints as full ink, the same as an
-  // enabled row. If this starts failing, the e-paper cue for those states has
-  // changed: check the screens that rely on it.
+  // enabled row. That's why the GUI draws those states without opacity on
+  // e-paper (#2259; test_gui_shell_flows checks each one). If this starts
+  // failing, the cutoff moved: check those cues still read right.
   const ThemeTokens t = themeTokens(kEinkTheme, 0xF2C14E);
   EXPECT_TRUE(ink(mix(t.ink, t.bg, 128)));   // LV_OPA_50
   EXPECT_TRUE(ink(mix(t.ink, t.bg, 153)));   // LV_OPA_60

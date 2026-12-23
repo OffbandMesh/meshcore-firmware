@@ -36,7 +36,8 @@ constexpr ThemeId kEinkTheme = ThemeId::MonoHC;
 // edges of rounded corners, arcs and images, and anything drawn below full
 // opacity. A blend reads as ink once it is past about 31% of white, so a
 // half-opacity disabled row, a scrim or a "sending" bubble prints the same
-// as full ink: those cues are lost on this panel (test_gui_eink pins it).
+// as full ink (test_gui_eink pins it), so the GUI draws those states another
+// way on this panel (ShellWidgets.h kEinkPanel, #2259).
 constexpr uint8_t kEinkInkCutoff = 80;
 
 // Whether a pixel with brightness `luma` (0-255) is black ink.

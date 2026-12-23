@@ -1000,6 +1000,142 @@ TEST_F(Gui, EnterOnDisplaysFirstRowActsOnIt) {
   }
 }
 
+// #2259: a row that's off. Messages & alerts with notifications off greys
+// three rows on a lit panel; on e-paper they say "Disabled" instead.
+TEST_F(Gui, ARowThatIsOffReadsAsOffOnEveryPanel) {
+  model->prefs.notify_on = 0;
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Msg);
+  pump();
+  EXPECT_EQ(countShown("Disabled"), kEink ? 3u : 0u);
+  if (kEink) EXPECT_EQ(faded(), 0u) << "e-paper still fades a row it prints as full ink";
+  else EXPECT_GE(faded(), 3u) << "the lit panel stopped greying rows that are off";
+}
+
+// Negative: with notifications on, no row says "Disabled" on either panel.
+TEST_F(Gui, ARowThatIsOnNeverSaysDisabled) {
+  model->prefs.notify_on = 1;
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Msg);
+  pump();
+  EXPECT_EQ(countShown("Disabled"), 0u);
+}
+
+// #2259: the scrims. Part black prints as nothing on e-paper, so there each
+// one covers; on a lit panel each still dims.
+TEST_F(Gui, ScrimsCoverOnEpaperAndDimWhenLit) {
+  const lv_opa_t want_sheet = kEink ? LV_OPA_COVER : LV_OPA_50;
+  // A setting's picker (sheetBackdrop).
+  model->prefs.notify_on = 1;
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Msg);
+  pump();
+  ASSERT_TRUE(tap("New channels default"));
+  ASSERT_NE(shell->_ss_obj, nullptr);
+  EXPECT_EQ(lv_obj_get_style_bg_opa(shell->_ss_obj, LV_PART_MAIN), want_sheet);
+  // The SD card notice.
+  shell->sdNotice(true, 1, 10);
+  ASSERT_NE(shell->_sdn, nullptr);
+  EXPECT_EQ(lv_obj_get_style_bg_opa(shell->_sdn, LV_PART_MAIN), kEink ? LV_OPA_COVER : LV_OPA_70);
+  shell->sdNotice(false, 0, 0);
+  // The LoRa popover.
+  shell->status().openPopover(LoraReadings{}, 0);
+  ASSERT_NE(shell->status()._pop, nullptr);
+  EXPECT_EQ(lv_obj_get_style_bg_opa(shell->status()._pop, LV_PART_MAIN), want_sheet);
+  // A covering scrim starts below the strip, which stays readable; a dimming one may cover it.
+  lv_obj_update_layout(lv_layer_top());
+  EXPECT_EQ(lv_obj_get_y(shell->status()._pop), kEink ? 20 : 0);   // the 20 px strip
+  shell->status().closePopover();
+  pump();   // its delete is async: let it run before TearDown cleans the top layer
+}
+
+// #2259: a DM's own messages. Lit: sending fades. E-paper (Modern): filled
+// went out, a thin outline is sending, a heavy outline wasn't delivered.
+TEST_F(Gui, ADirectMessagesDeliveryReadsOnEveryPanel) {
+  const uint8_t key[32] = {7, 7, 7};
+  const int t = model->msgs.thread(ThreadKind::Direct, key, sizeof key, "Ash");
+  model->msgs.addOwn(t, 1763400000u, "gone out", 8, Delivery::Delivered);
+  model->msgs.addOwn(t, 1763400001u, "on its way", 10, Delivery::Sending);
+  model->msgs.addOwn(t, 1763400002u, "never got", 9, Delivery::Failed);
+  shell->showTab(Tab::Chat);
+  shell->openThread(t);
+  pump();
+  auto bubbleOf = [](const char* text) {
+    lv_obj_t* l = labelOf(text);
+    return l ? lv_obj_get_parent(l) : nullptr;
+  };
+  lv_obj_t* sent = bubbleOf("gone out");
+  lv_obj_t* sending = bubbleOf("on its way");
+  lv_obj_t* failed = bubbleOf("never got");
+  ASSERT_TRUE(sent && sending && failed);
+  EXPECT_TRUE(shows("sending…")) << "the meta line no longer names the state";
+  const lv_part_t m = LV_PART_MAIN;
+  EXPECT_EQ(lv_obj_get_style_bg_opa(sent, m), LV_OPA_COVER);
+  if (kEink) {
+    EXPECT_EQ(faded(), 0u);
+    EXPECT_EQ(lv_obj_get_style_opa(sending, m), LV_OPA_COVER);
+    EXPECT_EQ(lv_obj_get_style_bg_opa(sending, m), LV_OPA_TRANSP) << "sending is filled like a sent one";
+    EXPECT_EQ(lv_obj_get_style_border_width(sending, m), 1);
+    EXPECT_EQ(lv_obj_get_style_border_width(failed, m), 2) << "failed reads like sending";
+  } else {
+    EXPECT_EQ(lv_obj_get_style_opa(sending, m), LV_OPA_60);
+    EXPECT_EQ(lv_obj_get_style_bg_opa(sending, m), LV_OPA_COVER);
+    EXPECT_EQ(lv_obj_get_style_border_width(failed, m), 1);
+  }
+}
+
+// #2259, Classic look: every own bubble is an outline, so on e-paper sending
+// reads from the meta line, and a failed one still has the heavy outline.
+TEST_F(Gui, AClassicDirectMessagesDeliveryReadsOnEveryPanel) {
+  shell->_look = lookTokens(Look::Classic);
+  const uint8_t key[32] = {8, 8, 8};
+  const int t = model->msgs.thread(ThreadKind::Direct, key, sizeof key, "Ash");
+  model->msgs.addOwn(t, 1763400000u, "gone out", 8, Delivery::Delivered);
+  model->msgs.addOwn(t, 1763400001u, "on its way", 10, Delivery::Sending);
+  model->msgs.addOwn(t, 1763400002u, "never got", 9, Delivery::Failed);
+  shell->showTab(Tab::Chat);
+  shell->openThread(t);
+  pump();
+  lv_obj_t* l_sending = labelOf("on its way");
+  lv_obj_t* l_failed = labelOf("never got");
+  ASSERT_TRUE(l_sending && l_failed);
+  lv_obj_t* sending = lv_obj_get_parent(l_sending);
+  lv_obj_t* failed = lv_obj_get_parent(l_failed);
+  EXPECT_TRUE(shows("sending…"));
+  EXPECT_TRUE(shows("✓ delivered"));
+  EXPECT_EQ(lv_obj_get_style_border_width(failed, LV_PART_MAIN), kEink ? 2 : 1);
+  EXPECT_EQ(lv_obj_get_style_opa(sending, LV_PART_MAIN), kEink ? LV_OPA_COVER : LV_OPA_60);
+  if (kEink) EXPECT_EQ(faded(), 0u);
+}
+
+// #2259: GPS seeking. Lit: the icon pulses. E-paper: no pulse (it can't show,
+// and each step would redraw), and seeking drops the four ticks instead.
+TEST_F(Gui, GpsSeekingReadsOnEveryPanel) {
+  StatusBar& sb = shell->status();
+  StatusReadings r{};
+  snprintf(r.clock, sizeof r.clock, "12:00");
+  r.gps = GpsIcon::Fix2D;
+  sb.update(r, 0);
+  auto ticksShown = [&] {
+    int n = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(sb._gps); i++) {
+      lv_obj_t* ch = lv_obj_get_child(sb._gps, int32_t(i));
+      n += lv_obj_check_type(ch, &lv_line_class) && !lv_obj_has_flag(ch, LV_OBJ_FLAG_HIDDEN);
+    }
+    return n;
+  };
+  EXPECT_EQ(ticksShown(), 4);
+  r.gps = GpsIcon::Seeking;
+  sb.update(r, 0);
+  EXPECT_EQ(lv_anim_get(sb._gps, nullptr) != nullptr, !kEink);
+  EXPECT_EQ(ticksShown(), kEink ? 0 : 4);
+  r.gps = GpsIcon::Fix3D;   // a fix brings the ticks back and stops any pulse
+  sb.update(r, 0);
+  EXPECT_EQ(ticksShown(), 4);
+  EXPECT_EQ(lv_anim_get(sb._gps, nullptr), nullptr);
+  EXPECT_EQ(lv_obj_get_style_opa(sb._gps, LV_PART_MAIN), LV_OPA_COVER);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

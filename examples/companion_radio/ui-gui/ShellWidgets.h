@@ -29,6 +29,12 @@ constexpr bool kEinkPanel = true;
 constexpr bool kEinkPanel = false;
 #endif
 
+// A scrim's opacity. Black under a sheet or a notice dims the screen on a lit
+// panel; e-paper prints black as paper and the dimmed ink as full ink, so a
+// part-black scrim changes nothing there. It covers instead, and what's open
+// stands alone on blank paper (#2259).
+inline lv_opa_t scrimOpa(lv_opa_t lit) { return kEinkPanel ? lv_opa_t(LV_OPA_COVER) : lit; }
+
 // The param of a CLICKED that a button (USR hold) sent rather than a touch.
 inline const char* byButton() {
   static const char kByButton[] = "button";

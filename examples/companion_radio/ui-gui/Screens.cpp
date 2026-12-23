@@ -194,7 +194,7 @@ lv_obj_t* GuiShell::host(lv_obj_t* scr) {
 lv_obj_t* GuiShell::sheetBackdrop() {
   lv_obj_t* b = box(lv_layer_top(), _lay.w, _lay.h - kStatusH);
   lv_obj_set_pos(b, 0, kStatusH);
-  lv_obj_set_style_bg_opa(b, LV_OPA_50, 0);
+  lv_obj_set_style_bg_opa(b, scrimOpa(LV_OPA_50), 0);
   lv_obj_set_style_bg_color(b, lv_color_black(), 0);
   lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
   return b;
@@ -228,7 +228,7 @@ void GuiShell::sdNotice(bool show, uint16_t done, uint16_t total) {
   if (!_sdn) {
     _sdn = box(lv_layer_top(), _lay.w, _lay.h - kStatusH);
     lv_obj_set_pos(_sdn, 0, kStatusH);
-    lv_obj_set_style_bg_opa(_sdn, LV_OPA_70, 0);
+    lv_obj_set_style_bg_opa(_sdn, scrimOpa(LV_OPA_70), 0);
     lv_obj_set_style_bg_color(_sdn, lv_color_black(), 0);
     lv_obj_add_flag(_sdn, LV_OBJ_FLAG_CLICKABLE);   // taps don't reach the screen under it
     lv_obj_t* p = box(_sdn, _lay.w - 24, LV_SIZE_CONTENT);
@@ -1098,17 +1098,29 @@ void GuiShell::buildConversation(lv_obj_t* content) {
     lv_obj_set_style_pad_hor(bub, _look.own_msg_outline ? 6 : 8, 0);
     lv_obj_set_style_pad_ver(bub, _look.own_msg_outline ? 3 : 4, 0);
     const bool failed = own && Delivery(m->delivery) == Delivery::Failed;
+    const bool sending = own && Delivery(m->delivery) == Delivery::Sending;
+    // E-paper (#2259): a sending bubble can't fade, and a failed one can't be
+    // red. So weight does it: a filled bubble went out, a thin outline is
+    // still sending (Modern), a heavy outline wasn't delivered. The meta line
+    // above names the state in words on every panel.
+    const bool hollow_sending = sending && kEinkPanel && !_look.own_msg_outline;
+    const lv_coord_t failed_border = kEinkPanel ? 2 : 1;
     uint32_t ink = own ? _t.sigInk : _t.ink;
     if (_look.own_msg_outline) {
-      lv_obj_set_style_border_width(bub, 1, 0);
+      lv_obj_set_style_border_width(bub, failed ? failed_border : 1, 0);
       lv_obj_set_style_border_color(bub, c(failed ? _t.bad : own ? _t.sig : _t.line), 0);
       if (own) {
         lv_obj_set_style_bg_opa(bub, lv_opa_t(_t.wash >> 24), 0);
         lv_obj_set_style_bg_color(bub, c(_t.wash), 0);
       }
       ink = _t.ink;
-    } else if (failed) {
+    } else if (hollow_sending) {
       lv_obj_set_style_border_width(bub, 1, 0);
+      lv_obj_set_style_border_color(bub, c(_t.sig), 0);
+      lv_obj_set_style_radius(bub, _look.bubble_radius, 0);
+      ink = _t.ink;
+    } else if (failed) {
+      lv_obj_set_style_border_width(bub, failed_border, 0);
       lv_obj_set_style_border_color(bub, c(_t.bad), 0);
       lv_obj_set_style_radius(bub, _look.bubble_radius, 0);
       ink = _t.ink;
@@ -1130,7 +1142,7 @@ void GuiShell::buildConversation(lv_obj_t* content) {
         lv_obj_align(tail, own ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, own ? 8 : -8, 4);
       }
     }
-    if (own && Delivery(m->delivery) == Delivery::Sending) lv_obj_set_style_opa(bub, LV_OPA_60, 0);
+    if (sending && !kEinkPanel) lv_obj_set_style_opa(bub, LV_OPA_60, 0);
     // A DM that wasn't delivered: hold the bubble to send it again (mockup 6).
     if (failed) {
       lv_obj_add_flag(bub, LV_OBJ_FLAG_CLICKABLE);
@@ -3017,7 +3029,7 @@ void GuiShell::buildLogin(lv_obj_t* scr) {
 
   lv_obj_t* scrim = box(scr, _lay.content_w, _lay.h - kStatusH);
   lv_obj_set_pos(scrim, 0, kStatusH);
-  lv_obj_set_style_bg_opa(scrim, LV_OPA_50, 0);
+  lv_obj_set_style_bg_opa(scrim, scrimOpa(LV_OPA_50), 0);
   lv_obj_set_style_bg_color(scrim, lv_color_black(), 0);
   lv_obj_add_flag(scrim, LV_OBJ_FLAG_CLICKABLE);   // a tap above the sheet closes it
   lv_obj_add_event_cb(
