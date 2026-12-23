@@ -138,6 +138,18 @@ def main():
     t = gen.file_patterns("LilyGo_T-Echo_repeater", "nrf52")
     expect(bool(re.search(t["flash"], "LilyGo_T-Echo_repeater-v1.7.1-ca8bbf4.zip")), "env with a hyphen matches")
     expect(not re.search(t["flash"], "LilyGo_T-Echo_repeater_diag-v1.7.1-ca8bbf4.zip"), "hyphenated env stays exact")
+    expect("\\-" not in t["flash"], "a hyphen in an env is left bare, not escaped")
+
+    print("patterns use only syntax Python re and JavaScript RegExp (with or without u) read alike")
+    js_safe = re.compile(r"(?:\^|\$|\\\.|[A-Za-z0-9_-]|\[(?:[0-9A-Za-z.]|[0-9a-z]-[0-9a-z]|[A-Z]-[A-Z])+\]"
+                         r"|[+?]|\{[0-9]+,[0-9]+\}|\(\?:|\))+")
+    expect(not js_safe.fullmatch("^a\\-b$"), "the syntax check rejects an escaped hyphen")
+    expect(not js_safe.fullmatch("^a(?<n>b)$"), "the syntax check rejects a named group")
+    committed_cat = json.loads((ROOT / ".github" / "flasher-config.json").read_text(encoding="utf-8"))
+    pats = [rx for dev in committed_cat["device"] for fw in dev["firmware"] for rx in fw["github"]["files"].values()]
+    bad = [rx for rx in pats if not js_safe.fullmatch(rx)]
+    expect(len(pats) > 0 and not bad, f"every committed pattern ({len(pats)}) is in the shared subset"
+           + ("" if not bad else ": " + bad[0]))
 
     print("build_catalog: shape the frontend reads, deterministic")
     cat = gen.build_catalog(small_map())
@@ -191,6 +203,18 @@ def main():
         catf.unlink()
         code, out = run_cli(["--check", "--root", str(d)])
         expect(code == 1 and "stale or missing" in out, "check fails when the catalog is missing")
+
+        catf.mkdir()  # exists, but can't be read as a file
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 2 and "can't read the committed catalog" in out, "check exits 2 on an unreadable catalog")
+        catf.rmdir()
+
+        code, out = run_cli(["--map", str(d / "no-such-asset-list.txt"), "--root", str(d)])
+        expect(code == 2 and "can't read the asset list" in out, "map exits 2 on a missing asset list")
+
+        (d / ".github" / "flasher-devices.yml").unlink()
+        code, out = run_cli(["--check", "--root", str(d)])
+        expect(code == 2 and "can't read the inputs" in out, "check exits 2 on a missing device map")
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
