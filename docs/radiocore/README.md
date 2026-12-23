@@ -165,17 +165,19 @@ Header-exposed: `P0.10 (NFC1, AIN7)`, `P0.09`, `P1.13`, `P0.28`, `P0.30 (SWDIO)`
 
 ## Hardware hazards
 
-### RC52 — enable-gated battery divider (the #602 shape)
+### RC52 — enable-gated battery divider
 
-`ADC_Ctrl` (P0.04) gates the divider feeding `ADC_IN` (P0.31). **This is the same pattern
-that bricked the Seeed Wio Tracker L1 Pro on 2026-08-10**: `SAFEBOOT_VBAT_ENABLE_ACTIVE`
-was copied from `xiao_nrf52` without checking which way that board drives the pin, so
-SafeBoot disabled the divider, sampled it dead, read below `SLEEP_MV` and deep-slept
-before USB init — at full charge, presenting as a completely dead board. See #602 / #620.
+`ADC_Ctrl` (P0.04) gates the divider feeding `ADC_IN` (P0.31). `[verified: RC52 pinout
+diagram]`
 
 **Rule: any SafeBoot battery config for RC52 takes its polarity from measuring _this_
-board. Never copy it from a sibling variant.** `[verified: RC52 pinout diagram shows the
-gate; the #602 failure mode is documented in HARDWARE.local.md]`
+board. Never copy it from a sibling variant.**
+
+> **Retracted 2026-12-23 (owner ruling, #2608).** A Wio Tracker L1 Pro bricking account and
+> its causal chain were cited here as precedent, under a `[verified:]` tag whose evidence was
+> `HARDWARE.local.md` — agent-written prose, so circular. Both are withdrawn; see #2608 for
+> the reasoning. The rule above does not depend on them. Do not reintroduce the account here
+> or on another board.
 
 ### RCC6 — ESP32-C6 heap, MEASURED
 
