@@ -925,6 +925,81 @@ TEST_F(Mention, ATokenPastTheBudgetChangesNothing) {
   EXPECT_STREQ(shell->_draft.text(), "1234 @W");
 }
 
+// ------------------------------------- e-paper cues (#2258, #2259, Epic #2605)
+//
+// On e-paper (env:native_gui_shell) each pixel prints black or white and the
+// theme is always high contrast, so a theme pick and partial opacity both
+// show nothing there. Each state that leaned on them must read some other
+// way. On a lit panel (env:native_gui_shell_lit) nothing changes.
+
+#ifdef GUI_PANEL_EINK
+constexpr bool kEink = true;
+#else
+constexpr bool kEink = false;
+#endif
+
+namespace {
+
+// Shown objects under `o` drawn at part opacity: whole-object, or a part fill.
+void collectFaded(lv_obj_t* o, std::vector<lv_obj_t*>* out) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+  const lv_opa_t a = lv_obj_get_style_opa(o, LV_PART_MAIN);
+  const lv_opa_t b = lv_obj_get_style_bg_opa(o, LV_PART_MAIN);
+  if ((a > LV_OPA_TRANSP && a < LV_OPA_COVER) || (b > LV_OPA_TRANSP && b < LV_OPA_COVER)) out->push_back(o);
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) collectFaded(lv_obj_get_child(o, int32_t(i)), out);
+}
+
+size_t faded() {
+  std::vector<lv_obj_t*> out;
+  collectFaded(lv_scr_act(), &out);
+  collectFaded(lv_layer_top(), &out);
+  return out.size();
+}
+
+size_t countShown(const char* text) {
+  size_t n = 0;
+  for (lv_obj_t* l : labels()) n += strcmp(lv_label_get_text(l), text) == 0;
+  return n;
+}
+
+// The text of the first label under `o`, or "".
+const char* firstLabel(lv_obj_t* o) {
+  std::vector<lv_obj_t*> ls;
+  if (o) collectLabels(o, &ls);
+  return ls.empty() ? "" : lv_label_get_text(ls[0]);
+}
+
+}  // namespace
+
+// #2258: no Theme row on e-paper, and Display opens with Look focused.
+TEST_F(Gui, DisplayShowsAThemeRowOnlyWhereAThemeShows) {
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Display);
+  pump();
+  EXPECT_EQ(labelOf("Theme") != nullptr, !kEink) << "the Theme row is " << (kEink ? "drawn on e-paper" : "missing");
+  ASSERT_TRUE(labelOf("Look"));
+  lv_obj_t* f = lv_group_get_focused(shell->_group);
+  ASSERT_NE(f, nullptr) << "Display opened with nothing focused";
+  EXPECT_STREQ(firstLabel(f), kEink ? "Look" : "Theme");
+}
+
+// #2258: Enter on the row Display opens on acts on that row.
+TEST_F(Gui, EnterOnDisplaysFirstRowActsOnIt) {
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Display);
+  pump();
+  lv_obj_t* f = lv_group_get_focused(shell->_group);
+  ASSERT_NE(f, nullptr);
+  lv_event_send(f, LV_EVENT_CLICKED, nullptr);
+  pump();
+  if (kEink) {
+    EXPECT_EQ(shell->_ss, GuiShell::SetSheet::Pick) << "Enter on Look didn't open its picker";
+    EXPECT_EQ(shell->_set_page, SetPage::Display);
+  } else {
+    EXPECT_EQ(shell->_set_page, SetPage::Theme) << "Enter on Theme didn't open Theme";
+  }
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
