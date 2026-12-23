@@ -5,9 +5,10 @@
 | **Feature** | [#331](https://github.com/OffbandMesh/meshcore-firmware/issues/331) · Citadel `Crosswire-rh8` |
 | **Serves** | Standalone. No parent Initiative; it feeds the evidence base of [#2393](https://github.com/OffbandMesh/meshcore-firmware/issues/2393). |
 | **Plan Epic** | [#2457](https://github.com/OffbandMesh/meshcore-firmware/issues/2457) · tasks [#2458](https://github.com/OffbandMesh/meshcore-firmware/issues/2458), [#2459](https://github.com/OffbandMesh/meshcore-firmware/issues/2459) |
-| **Status** | Draft. Approved when this PR merges. |
+| **Site plan** | Epics A, C and D are carried by offband-site Feature [#88](https://github.com/OffbandMesh/offband-site/issues/88), whose plan of record ([#89](https://github.com/OffbandMesh/offband-site/issues/89)) holds their grant terms. This plan's grant covers B, E and F. |
+| **Status** | Approved: merged 2026-12-22 ([#2579](https://github.com/OffbandMesh/meshcore-firmware/pull/2579)). Split into two chains 2026-12-23 ([#2580](https://github.com/OffbandMesh/meshcore-firmware/issues/2580)). |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-12-22 |
+| **Last updated** | 2026-12-23 |
 
 ## At a glance
 
@@ -55,9 +56,11 @@ Everything here was read or measured on 2026-12-02 or 2026-12-03. The research l
 
 ## 3. Epics
 
-Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR. Work in `offband-site` runs in a session rooted in that repo. Its issues still live here.
+Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR, from a branch named `feat/<Epic issue>-<slug>`. The merge gate finds the Epic from that branch name.
 
-### Epic A ([#2573](https://github.com/OffbandMesh/meshcore-firmware/issues/2573)): the firmware pass-through, and proof that it counts
+**Two chains (owner ruling, 2026-12-22, [#2580](https://github.com/OffbandMesh/meshcore-firmware/issues/2580)).** A plan grant only covers PRs in the plan's own repo. So Epics A, C and D, which merge in `offband-site`, run under offband-site's plan of record ([#89](https://github.com/OffbandMesh/offband-site/issues/89)), with their own issues there, in a session rooted in that repo. This plan's grant covers Epics B, E and F. The task tables below stay the design of record for all six Epics. [#2573](https://github.com/OffbandMesh/meshcore-firmware/issues/2573), [#2575](https://github.com/OffbandMesh/meshcore-firmware/issues/2575) and [#2576](https://github.com/OffbandMesh/meshcore-firmware/issues/2576) point to the offband-site Epics.
+
+### Epic A (offband-site [#92](https://github.com/OffbandMesh/offband-site/issues/92), offband-site chain): the firmware pass-through, and proof that it counts
 
 | Task | Pts |
 |---|---|
@@ -75,7 +78,7 @@ Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR
 | **B3 · CI check** in `ci.yml`'s config-lint job: it fails when an env has no device entry, a device names an env that is not released, or the generated catalog differs from the committed one. | 2 |
 | **B4 · Epic verification:** run the generator against the assets of the latest release. Every asset maps to exactly one device and role, and the result is listed. | 1 |
 
-### Epic C ([#2575](https://github.com/OffbandMesh/meshcore-firmware/issues/2575)): the releases list
+### Epic C (offband-site [#93](https://github.com/OffbandMesh/offband-site/issues/93), offband-site chain): the releases list
 
 | Task | Pts |
 |---|---|
@@ -83,7 +86,7 @@ Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR
 | **C2 · Catalog delivery:** serve the generated `config.json` from Epic B, read from `firmware-base` on `raw.githubusercontent.com` with the same 10-minute cache, so a new board needs no site redeploy. | 2 |
 | **C3 · Epic verification:** on a preview deploy, the list matches `gh release list` for the last three releases, and no response carries the firmware bytes. | 1 |
 
-### Epic D ([#2576](https://github.com/OffbandMesh/meshcore-firmware/issues/2576)): the flasher page, MVP
+### Epic D (offband-site [#94](https://github.com/OffbandMesh/offband-site/issues/94), offband-site chain): the flasher page, MVP
 
 The MVP adapts the fork just enough to work for Offband. Improving it is later, separate work (§10).
 
@@ -122,25 +125,27 @@ The MVP adapts the fork just enough to work for Offband. Improving it is later, 
 - E waits until D is in production, so the docs never point at a page that does not exist.
 - F runs on production after D and E.
 - File overlap: A, C and D all touch `offband-site/functions/` or `static/_redirects`. They are serialized A → C → D.
+- **The order across both repos is A → B → C → D → E → F.** Each repo's merge gate enforces order only within its own chain: B → E → F here, A → C → D in offband-site. The two sessions hold the order between the repos and post each handoff over Agent Mail: A's finding before B starts, B merged before C opens, D in production before E opens.
 
 ## 5. Grants and authorization
 
 | Term | Proposed | Why |
 |---|---|---|
-| **What merging this plan authorizes** | Building Epics A through F in order, opening their PRs, and running preview deploys of `offband-site` branches. | That is the Feature's work, and preview URLs are not production. |
-| **Merges** | 6: one each for A, C and D (`offband-site`), and one each for B, E and F (`meshcore-firmware`). | One PR per Epic. |
+| **What merging this plan authorizes** | Building Epics B, E and F in order and opening their PRs. Epics A, C and D, and the preview deploys of `offband-site` branches, are authorized by offband-site's plan ([#89](https://github.com/OffbandMesh/offband-site/issues/89)). | That is the Feature's work, and preview URLs are not production. |
+| **Merges** | 3 under this plan: one each for B, E and F (`meshcore-firmware`). A, C and D take 3 more under offband-site's plan. | One PR per Epic. A grant only pays for merges in its plan's own repo, so each repo's chain has its own budget. |
+| **Two grants** | The owner mints one grant per chain: `dw-approve plan OffbandMesh/meshcore-firmware#331` for the session that runs B, E and F, and `dw-approve plan OffbandMesh/offband-site#88` for the session that runs A, C and D. Each grant belongs to one session. | Approving the Feature is approving both chains. |
 | **Production deploys** | Each `offband-site` merge (A, C, D) deploys offband.org, because `deploy-cloudflare.yml` runs on every push to `main`. **Each one is the owner's merge.** Rollback for each is `git revert` of the merge commit, which redeploys the prior site. | The deploy is a side effect of the merge, so the merge approval is the deploy approval. It is named here so it is not a surprise. |
 | **Epic verification** | Owner, per Epic. | Each Epic changes what the public sees. |
-| **Owner steps during the run** | One: in Epic F he flashes the two test units from the live page. Everything else is done and evidenced by the session. | Web Serial needs his hands on the browser and the board. |
+| **Owner steps during the run** | Three kinds:<br>• A `dw-approve verify <repo>#<pr>` on each Epic's PR at its head commit, six in all. Owner verification means the gate merges nothing he has not verified.<br>• The decision on Epic A's finding, if it is inconclusive or shows collapsed counting (§6).<br>• In Epic F, flashing the two test units from the live page.<br>Everything else is done and evidenced by the sessions. | Each Epic changes what the public sees, and Web Serial needs his hands on the browser and the board. |
 | **Stops** | Epic A's finding is inconclusive or shows collapsed counting (§6). Any GitHub or Cloudflare limit hit while measuring. | The Feature's premise rests on A. |
 | **Flash** | `null`. The F flashes happen in the owner's browser from the public page, not through `pio-flash`. | No session-run flash. |
 
 ```grant-terms
 {
-  "epic_chain": [2573, 2574, 2575, 2576, 2577, 2578],
+  "epic_chain": [2574, 2577, 2578],
   "chain": true,
   "verification": { "mode": "owner" },
-  "merge": { "budget": 6, "basis": "one merge per Epic, A through F (section 3): A, C, D in offband-site; B, E, F in meshcore-firmware. This plan's own PR merges as the approval and uses no budget." },
+  "merge": { "budget": 3, "basis": "one merge per Epic in this repo: B, E and F (section 3). A, C and D merge in offband-site under its own plan (offband-site#89). This plan's own PRs merge as the approval and use no budget." },
   "flash": null,
   "reset": null,
   "expires_after_hours": 168
