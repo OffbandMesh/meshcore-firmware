@@ -308,12 +308,14 @@ private:
 #ifdef GUI_OPT_INPLACE
   // #2168 prototype: the open conversation follows the store in place. Each
   // shown row's seq and what its look depends on; a change the rows can't
-  // absorb (an evicted row in the middle, the route line) rebuilds.
+  // absorb (an evicted row in the middle, the route line, the thread's name)
+  // rebuilds.
   static constexpr uint8_t kRowsMax = 40;
   uint32_t _row_seq[kRowsMax] = {};
   uint32_t _row_sig[kRowsMax] = {};
   uint8_t _rows = 0;
   char _route_shown[32] = {};
+  char _name_shown[offband::gui::kThreadNameLen] = {};
   uint32_t rowSig(uint32_t seq);
   bool conversationInPlace();
 #endif
