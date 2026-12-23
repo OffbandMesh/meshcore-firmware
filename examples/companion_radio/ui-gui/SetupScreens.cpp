@@ -23,6 +23,11 @@ enum RowKind : uint8_t { kVal, kSel, kNav, kTog, kRo, kInfo };
 enum RadioRow : uint8_t { rPreset, rFreq, rBw, rSf, rCr, rTx, rRepeat, rPath, rSave };
 enum MsgRow : uint8_t { mOn, mDm, mCh, mDefault, mNode, mAlert, mClear, mJump };
 enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff };
+// E-paper shows one theme whatever is stored (kEinkTheme), so a Theme row
+// there would change nothing: it isn't drawn, and Display opens on the row
+// after it, so Enter has a row to act on (#2258).
+constexpr bool kThemeRow = !kEinkPanel;
+constexpr uint8_t kDisplayFirstRow = kThemeRow ? dTheme : dLook;
 enum NodeRowId : uint8_t { nName, nKey, nGps, nPos, nGpsSecs };
 enum PrivacyRow : uint8_t { pLoc, pAcks, pBase, pLocTel, pEnv };
 enum ContactsRow : uint8_t { cAuto, cChat, cRpt, cRoom, cSens, cHops, cCount };
@@ -79,7 +84,7 @@ void GuiShell::resetSetup() {
 void GuiShell::setOpen(SetPage p) {
   if (p < SetPage::Count) _set_focus = p;   // the list row to come back to
   _set_page = p;
-  _set_focus_row = 0;
+  _set_focus_row = p == SetPage::Display ? kDisplayFirstRow : 0;
   _set_note[0] = '\0';
   _note_row = 0xFF;
   if (p == SetPage::Radio) _radio_was = _radio_now = _model->radioValues();
@@ -94,9 +99,9 @@ void GuiShell::setBack() {
     return;
   }
   _model->savePrefsNow();   // leaving a page keeps what changed on it
-  if (_set_page == SetPage::Theme) {   // back to Display, on its Theme row
+  if (_set_page == SetPage::Theme) {   // back to Display, on its Theme row (there's none on e-paper)
     _set_page = SetPage::Display;
-    _set_focus_row = 0;
+    _set_focus_row = kDisplayFirstRow;
   } else {
     _set_page = SetPage::List;
   }
@@ -447,7 +452,7 @@ void GuiShell::buildDisplayPage(lv_obj_t* content) {
   const GuiPrefs& g = _model->guiPrefs();
   char v[24];
   setSection(body, "Appearance");
-  setRow(body, dTheme, "Theme", nullptr, themeName(g.theme), kNav, false, false, false);
+  if (kThemeRow) setRow(body, dTheme, "Theme", nullptr, themeName(g.theme), kNav, false, false, false);
   setRow(body, dLook, "Look", "Rounded or square", kLookName[g.look & 1], kSel, false, false, false);
   setRow(body, dClock, "Clock", nullptr, g.clock_12h ? "12-hour" : "24-hour", kSel, false, false, false);
   // Epic L (#1610, mockup 1): amber while not set, as the clock is UTC then.

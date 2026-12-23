@@ -1780,7 +1780,8 @@ void UITask::setupSummary(SetPage page, char* out, size_t n) {
       autoAddText(_prefs->manual_add_contacts & 1, _prefs->autoadd_config, out, n);
       break;
     case SetPage::Display:
-      snprintf(out, n, "%s", themeName(_prefs->gui.theme));
+      // The theme on screen: on e-paper, not the stored one it ignores (#2258).
+      snprintf(out, n, "%s", themeName(uint8_t(shownTheme(_prefs->gui.theme))));
       break;
     case SetPage::About:
 #ifdef OFFBAND_VERSION

@@ -20,6 +20,16 @@ using offband::gui::FontRole;
 // geometry is GuiShell::_lay (Epic H): class A portrait or class B landscape.
 constexpr int16_t kStatusH = 20;
 
+// An e-paper panel (T-Deck Pro, GUI_PANEL_EINK) prints each pixel black or
+// white at one cutoff (EinkFrame.h), and always in the high-contrast theme.
+// Partial opacity doesn't survive that, and neither does a theme pick, so a
+// cue drawn with either needs another form there (#2258, #2259).
+#ifdef GUI_PANEL_EINK
+constexpr bool kEinkPanel = true;
+#else
+constexpr bool kEinkPanel = false;
+#endif
+
 // The param of a CLICKED that a button (USR hold) sent rather than a touch.
 inline const char* byButton() {
   static const char kByButton[] = "button";

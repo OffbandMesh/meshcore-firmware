@@ -57,8 +57,10 @@ restart. A phone that is already paired stays paired.
 ### 2. Read the home screen
 
 The GUI image shows the Offband home screen in black and white, with no grey, so text and
-lines stay sharp. It always uses the high-contrast theme: picking another theme on this
-radio changes nothing on screen. Each e-paper update takes
+lines stay sharp. It always uses the high-contrast theme, so **Settings › Display** has no
+Theme row on this radio and opens on **Look**.
+
+Each e-paper update takes
 most of a second, and the screen waits at least a second after one before the next, so
 changes show up a moment late. The whole screen flashes once when the radio starts and
 when the screen wakes, to set a clean image; after that it only redraws what changed.
