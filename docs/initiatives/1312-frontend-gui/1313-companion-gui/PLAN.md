@@ -212,6 +212,10 @@ SD card decisions (owner, 2026-10-21, #1433): the card can be swapped while runn
 | **K2 · LVGL 9 evaluation:** a written comparison, no migration (decision 7). | 3 |
 | **K3 · Sign-off:** the Feature's done-when list checked off. | 1 |
 
+### Epic S: the badge's sound system on the GUI (#1765)
+
+The GUI never joined the shared tune engine (`ToneEngine.h`, #1788), so the client hides tunes for the V4 TFT and the R8, and a channel's tune is dropped. Epic S has its own plan of record and grant: [1765-gui-sound/PLAN.md](1765-gui-sound/PLAN.md). The owner ruled on 2026-12-24 that custom typed tunes, the T-Deck speaker and SD sound files are later Epics.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time.
