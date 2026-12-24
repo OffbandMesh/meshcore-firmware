@@ -147,7 +147,16 @@ def main():
     expect(not js_safe.fullmatch("^a(?<n>b)$"), "the syntax check rejects a named group")
     committed_cat = json.loads((ROOT / ".github" / "flasher-config.json").read_text(encoding="utf-8"))
     pats = [rx for dev in committed_cat["device"] for fw in dev["firmware"] for rx in fw["github"]["files"].values()]
-    bad = [rx for rx in pats if not js_safe.fullmatch(rx)]
+    # The token check says which constructs appear, not that they form a pattern;
+    # compiling catches unbalanced groups and misplaced quantifiers.
+    def compiles(rx):
+        try:
+            re.compile(rx)
+            return True
+        except re.error:
+            return False
+    expect(not compiles("^a(?:b$"), "an unbalanced group fails to compile")
+    bad = [rx for rx in pats if not js_safe.fullmatch(rx) or not compiles(rx)]
     expect(len(pats) > 0 and not bad, f"every committed pattern ({len(pats)}) is in the shared subset"
            + ("" if not bad else ": " + bad[0]))
 
