@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2168
+impact: none
+reason: >-
+  Faster screen changes on the T-Deck Pro's e-paper GUI image, and nothing a
+  user sets or reads differently. Each speed-up sits behind a GUI_OPT flag
+  that only the T-Deck Pro GUI env and its host tests set, so every color GUI
+  board builds exactly as before. The screens show the same content in the
+  same places; they get there with fewer label measurements, fewer rebuilds
+  and less waiting after a tap. The T-Deck Pro guide is still a draft
+  (docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md) and is
+  published only when a release carries a non-diagnostic T-Deck Pro image,
+  so no published page describes this screen, and the draft already says
+  changes show up a moment late, which stays true.
