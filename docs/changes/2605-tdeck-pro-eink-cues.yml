@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2605
+impact: none
+reason: >-
+  Covers #2258 and #2259, both on the T-Deck Pro's e-paper GUI only. Settings
+  Display drops a Theme row the panel ignored, and states the GUI drew with
+  part opacity get forms that print in black and white: a "Disabled" word on
+  rows that are off, covering scrims behind menus, an outline for a direct
+  message still sending and a heavier one for one not delivered, and a still
+  GPS ring without its ticks while seeking. Every color GUI board draws
+  exactly as before. The only guide that describes this screen is the T-Deck
+  Pro draft (docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md),
+  which this change updates; it is published only when a release carries a
+  non-diagnostic T-Deck Pro image, so no published page changes.
