@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Epic S: Sounds mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Offband theme tokens, copied from ObScreen.dc.html (as in the Epic E and F mockups).
+   Static markup: renders in viewers that don't run scripts. */
+:root{
+  --bg:#0F1412; --bg2:#161C19; --bg3:#1D2521; --line:#34403A; --line2:#232C28;
+  --ink:#EFF3E8; --ink2:#BAC4B5; --dim:#7C8B82; --sig:#7BEFA8; --sigInk:#0F1412;
+  --wash:rgba(123,239,168,.09); --warn:#FFA552; --bad:#FF7A6E; --r:6px;
+  --sans:'Barlow Condensed',sans-serif; --mono:'JetBrains Mono',monospace;
+  --page:#0a0d0c; --pageInk:#cfd6cc;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--pageInk);font-family:var(--sans);padding:24px 16px 48px}
+h1{font-size:26px;font-weight:600;color:var(--ink)}
+h3{font-size:18px;font-weight:600;color:var(--sig);margin:28px 0 10px}
+.lede{font-size:16px;color:var(--dim);margin:6px 0 8px;max-width:960px}
+.grid{display:flex;flex-wrap:wrap;gap:28px}
+.card{width:300px}
+.card h2{font-size:18px;font-weight:600;color:var(--ink)}
+.card .n{font-family:var(--mono);font-size:12px;color:var(--sig);margin-right:6px}
+.card p{font-size:14px;color:var(--ink2);margin:4px 0 10px;line-height:1.3;min-height:54px}
+.card ul{font-size:13px;color:var(--dim);margin:10px 0 0 16px;line-height:1.35}
+.dev{width:300px;height:400px;border:1px solid #2a332f;border-radius:10px;overflow:hidden;background:#000}
+.scr{width:240px;height:320px;transform:scale(1.25);transform-origin:0 0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.sb{height:20px;flex:none;background:var(--bg2);border-bottom:1px solid var(--line2);display:flex;align-items:center;
+  padding:0 6px;font-family:var(--mono);font-size:10px;color:var(--ink2);gap:5px}
+.sb .clk{color:var(--ink);font-weight:600}
+.sb .right{margin-left:auto}
+.tabs{height:40px;flex:none;border-top:1px solid var(--line2);background:var(--bg2);display:flex;margin-top:auto}
+.tabs div{flex:1;display:flex;align-items:center;justify-content:center;font-size:9px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--dim);border-top:2px solid transparent}
+.tabs div.on{color:var(--sig);background:var(--wash);border-top-color:var(--sig)}
+.lh{display:flex;align-items:center;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.lh .t{font-size:16px;font-weight:600} .lh .id{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--dim)}
+.cat{display:flex;align-items:center;gap:7px;height:34px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.cat .ic{width:20px;height:20px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:var(--r);background:var(--wash);color:var(--sig);font-size:11px}
+.cat .k{font-size:13px;flex:none} .cat .v{flex:1;min-width:0;text-align:right;font-size:10px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{color:var(--dim)}
+.sh{display:flex;align-items:center;gap:6px;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.sh .bk{font-size:16px;color:var(--sig)} .sh .t{font-size:15px;font-weight:600}
+.body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.sec{padding:6px 8px 2px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);flex:none}
+.row{display:flex;align-items:center;gap:6px;min-height:34px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.row.focus{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.row.off{opacity:.45}
+.row .kk{flex:1;min-width:0} .row .k{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .hint{font-size:9px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .v{font-size:11px;color:var(--ink2);white-space:nowrap} .row .v.m{font-family:var(--mono)}
+.row .v.warn{color:var(--warn)}
+.dd{color:var(--dim);font-size:9px}
+.tog{width:28px;height:16px;flex:none;display:flex;align-items:center;padding:0 2px;border-radius:999px;border:1.5px solid var(--line)}
+.tog i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.tog.on{background:var(--sig);border:none;justify-content:flex-end;padding:0 2px} .tog.on i{width:12px;height:12px;background:var(--sigInk)}
+.save{flex:none;padding:4px 6px;border-top:1px solid var(--line)}
+.save div{height:30px;display:flex;align-items:center;justify-content:center;border-radius:var(--r);background:var(--sig);color:var(--sigInk);font-size:13px;font-weight:600}
+.scrim{position:absolute;left:0;right:0;top:20px;bottom:0;background:rgba(0,0,0,.5)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg3);border-top:1px solid var(--line);border-radius:12px 12px 0 0;padding-bottom:6px}
+.sheet .st{font-size:14px;font-weight:600;padding:10px 12px 2px} .sheet .ss{font-size:10px;color:var(--dim);padding:0 12px 6px}
+.opt{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;font-size:13px}
+.opt .rd{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--line);flex:none}
+.opt.on .rd{border-color:var(--sig);background:radial-gradient(var(--sig) 40%,transparent 45%)}
+.opt.hot{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.step{display:flex;align-items:center;justify-content:center;gap:14px;padding:8px 12px}
+.step .b{width:40px;height:34px;border:1px solid var(--line);border-radius:var(--r);display:flex;align-items:center;justify-content:center;font-size:18px}
+.step .b.hot{border-color:var(--sig);color:var(--sig)}
+.step .val{font-family:var(--mono);font-size:24px;font-weight:600;min-width:90px;text-align:center}
+.lim{font-family:var(--mono);font-size:9px;color:var(--dim);text-align:center}
+.btns{display:flex;gap:6px;padding:6px 12px 0}
+.btn{flex:1;height:32px;border-radius:var(--r);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px}
+.btn.pri{background:var(--sig);border-color:var(--sig);color:var(--sigInk);font-weight:600}
+.btn.red{border-color:var(--bad);color:var(--bad)}
+.btn.hot{outline:2px solid var(--ink);outline-offset:-4px}
+.field{margin:2px 12px 6px;height:32px;border:1px solid var(--sig);background:var(--wash);border-radius:var(--r);display:flex;align-items:center;padding:0 8px;font-family:var(--mono);font-size:16px}
+.caret{display:inline-block;width:1px;height:14px;background:var(--sig);margin-left:2px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:0 6px}
+.pad div{height:28px;background:var(--bg2);border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:14px}
+.pad .w{font-family:var(--sans);font-size:12px;color:var(--ink2)}
+.act{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 8px;border-bottom:1px solid var(--line2)}
+.act .k{font-size:13px} .act .hint{font-size:9px;color:var(--dim)} .act.red .k{color:var(--bad)} .act.amb .k{color:var(--warn)}
+.boot{flex:1;display:flex;align-items:center;justify-content:center}
+.bootc{display:flex;flex-direction:column;align-items:center;gap:6px;width:200px}
+.logo{width:56px;height:56px;border-radius:14px;background:radial-gradient(circle at 50% 55%,var(--sig) 0 18%,transparent 19%),conic-gradient(from 200deg,var(--bg3),var(--line));border:1px solid var(--line)}
+.bname{font-size:22px;font-weight:600;letter-spacing:.02em;line-height:1}
+.mono9{font-family:var(--mono);font-size:9px}
+.checks{width:100%;display:flex;flex-direction:column;gap:1px;margin-top:4px}
+.ck{display:flex;gap:6px} .ck .ok{color:var(--sig)} .ck .pend{color:var(--warn)} .ck .t{color:var(--ink2)}
+.prog{width:100%;height:3px;background:var(--line);margin-top:4px} .prog i{display:block;width:72%;height:100%;background:var(--sig)}
+.mo{display:flex;gap:5px;align-items:center;justify-content:center} .mo .l{display:flex;gap:2px}
+.mo i{display:block;height:2px;background:var(--line)} .mo i.d{width:3px} .mo i.h{width:7px} .mo i.on{background:var(--ink)}
+.mo.wide{width:100%;justify-content:space-between;margin-top:4px} .mo.wide .l{gap:3px} .mo.wide i{height:3px} .mo.wide i.d{width:4px} .mo.wide i.h{width:9px} .mo.wide i.on{background:var(--sig)}
+/* Epic S additions: menu rows with an icon and a sub-line, the preview mark. */
+.mrow{display:flex;align-items:center;gap:9px;height:38px;padding:0 12px;flex:none}
+.mrow.hot{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.mrow .ic{width:22px;height:22px;border-radius:var(--r);background:var(--wash);color:var(--sig);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.mrow .tx{display:flex;flex-direction:column;min-width:0} .mrow .k{font-size:13px} .mrow .s{font-size:9px;color:var(--dim)}
+.opt .pl{margin-left:auto;font-size:10px;color:var(--dim);font-family:var(--mono)}
+.opt.hot .pl{color:var(--sig)}
+.opt .src{font-size:9px;color:var(--dim);margin-left:4px}
+.ghost{flex:1;display:flex;flex-direction:column;gap:6px;padding:8px}
+.ghost div{height:34px;border-radius:var(--r);background:var(--bg2)}
+.ghost div:nth-child(2){width:70%;align-self:flex-end;background:var(--bg3)}
+.q{font-size:15px;color:var(--ink2);max-width:1000px;margin:8px 0;line-height:1.35} .q b{color:var(--warn)}
+</style></head><body>
+<h1>Epic S (#1765): the GUI's sounds</h1>
+<p class="lede">Offband theme, Modern look, native 240×320 shown at 1.25×. These are the V4 TFT and R8 GUI builds, the two GUI boards with a buzzer. The T-Deck has none, so it shows none of this. Tune names are the shipped table's (Chime, Kerplop, Tick, Bloop, Drop, Knock) plus tunes pushed from the client. The bullets are the behavior to build.</p>
+<p class="q"><b>Built already (S1):</b> every sound plays through the same tune engine as the badge and the T1000-E, so a tune set from the Offband client now plays on these boards. These screens let you set them on the radio itself.</p>
+
+<h3>Where it lives, and the page</h3><div class="grid">
+
+<div class="card"><h2><span class="n">1</span>Messages &amp; alerts</h2><p>"Alert with: Buzzer / Silent" becomes a <b>Sounds</b> row that opens a page. The buzzer switch moves onto it.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ ◎ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Messages &amp; alerts</span></div><div class="body"><div class="sec">Notifications</div>
+<div class="row"><div class="kk"><div class="k">Enable notifications</div><div class="hint">Messages and adverts</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k">Direct messages</div><div class="hint">New DM from a contact</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k">Channel messages</div><div class="hint">Per channel: All / Mentions / Off</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k">New channels default</div></div><span class="v">All</span><span class="dd">▾</span></div>
+<div class="row"><div class="kk"><div class="k">New node discovered</div><div class="hint">Repeaters or contacts heard</div></div><span class="tog on"><i></i></span></div>
+<div class="row focus"><div class="kk"><div class="k">Sounds</div><div class="hint">Buzzer and a tune per event</div></div><span class="v">Buzzer</span><span class="chev">›</span></div>
+<div class="sec">Messaging</div>
+<div class="row"><div class="kk"><div class="k">Clear path on max retry</div><div class="hint">After 3 failed sends</div></div><span class="tog"><i></i></span></div></div>
+<div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div></div></div>
+<ul><li>The row's value is "Buzzer" or "Silent", as "Alert with" showed.</li><li>The switches above still decide <i>whether</i> a message alerts. Sounds decides what it sounds like.</li></ul></div>
+
+<div class="card"><h2><span class="n">2</span>Sounds</h2><p>The buzzer switch, then one row per event this board can sound, each showing its tune.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ ◎ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Sounds</span></div><div class="body">
+<div class="row"><div class="kk"><div class="k">Buzzer</div><div class="hint">Off silences every sound</div></div><span class="tog on"><i></i></span></div>
+<div class="sec">Tunes</div>
+<div class="row focus"><div class="kk"><div class="k">Direct message</div></div><span class="v">Chime</span><span class="dd">▾</span></div>
+<div class="row"><div class="kk"><div class="k">Channel message</div><div class="hint">A channel can pick its own</div></div><span class="v">Kerplop</span><span class="dd">▾</span></div>
+<div class="row"><div class="kk"><div class="k">New contact</div><div class="hint">Only with no app connected</div></div><span class="v">Silent</span><span class="dd">▾</span></div>
+<div class="row"><div class="kk"><div class="k">Buzzer on</div><div class="hint">When you switch it on</div></div><span class="v">Tick</span><span class="dd">▾</span></div></div>
+<div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div></div></div>
+<ul><li>Each change is kept at once, as the rest of Messages &amp; alerts.</li><li>The defaults are the sounds these boards make today, so nothing changes until you pick something.</li><li>The same settings the Offband client changes: set it in either place and the other shows it.</li></ul></div>
+
+<div class="card"><h2><span class="n">3</span>Sounds, buzzer off</h2><p>The tune rows grey out but stay readable, as rows under a switched-off toggle do elsewhere.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ ◎ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Sounds</span></div><div class="body">
+<div class="row focus"><div class="kk"><div class="k">Buzzer</div><div class="hint">Off silences every sound</div></div><span class="tog"><i></i></span></div>
+<div class="sec">Tunes</div>
+<div class="row off"><div class="kk"><div class="k">Direct message</div></div><span class="v">Chime</span><span class="dd">▾</span></div>
+<div class="row off"><div class="kk"><div class="k">Channel message</div><div class="hint">A channel can pick its own</div></div><span class="v">Kerplop</span><span class="dd">▾</span></div>
+<div class="row off"><div class="kk"><div class="k">New contact</div><div class="hint">Only with no app connected</div></div><span class="v">Silent</span><span class="dd">▾</span></div>
+<div class="row off"><div class="kk"><div class="k">Buzzer on</div><div class="hint">When you switch it on</div></div><span class="v">Tick</span><span class="dd">▾</span></div></div>
+<div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div></div></div>
+<ul><li>The buzzer switch here is the same one the client's mute changes.</li><li>Greyed rows can't be opened while the buzzer is off: a preview would play nothing.</li></ul></div>
+</div>
+
+<h3>Picking a tune</h3><div class="grid">
+
+<div class="card"><h2><span class="n">4</span>The tune sheet</h2><p>Moving onto a tune plays it once. Picking it keeps it.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ ◎ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Sounds</span></div><div class="body">
+<div class="row"><div class="kk"><div class="k">Buzzer</div></div><span class="tog on"><i></i></span></div></div>
+<div class="scrim"></div><div class="sheet"><div class="st">Direct message</div><div class="ss">Moving onto a tune plays it</div>
+<div class="opt"><span class="rd"></span>Silent</div>
+<div class="opt on"><span class="rd"></span>Chime</div>
+<div class="opt"><span class="rd"></span>Kerplop</div>
+<div class="opt hot"><span class="rd"></span>Tick<span class="pl">♪ playing</span></div>
+<div class="opt"><span class="rd"></span>Bloop</div>
+<div class="opt"><span class="rd"></span>Drop</div>
+<div class="opt"><span class="rd"></span>Knock</div>
+<div class="opt"><span class="rd"></span>Ridge call<span class="src">from app</span></div></div></div></div>
+<ul><li>USR / AUX move and play; USR hold picks; AUX hold closes and keeps the old tune. Touch: a tap plays and moves the cursor, a second tap picks.</li><li>Tunes pushed from the client follow the six built-in ones, with "from app" beside them; an empty slot isn't listed.</li><li>The list scrolls when it is longer than the sheet.</li></ul></div>
+
+<div class="card"><h2><span class="n">5</span>A channel's menu</h2><p>A <b>Sound</b> row after Notifications. It opens the same sheet with "Default" first.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Ridge crew</span></div>
+<div class="ghost"><div></div><div></div></div>
+<div class="scrim"></div><div class="sheet"><div class="st">Ridge crew</div><div class="ss">&nbsp;</div>
+<div class="mrow"><span class="ic">✎</span><div class="tx"><span class="k">Write message</span><span class="s">Open the keyboard</span></div></div>
+<div class="mrow"><span class="ic">♪</span><div class="tx"><span class="k">Notifications</span><span class="s">Alert on every message</span></div></div>
+<div class="mrow hot"><span class="ic">♫</span><div class="tx"><span class="k">Sound</span><span class="s">Default (Kerplop)</span></div></div>
+<div class="mrow"><span class="ic">⚿</span><div class="tx"><span class="k">Channel key</span><span class="s">Show it to share</span></div></div>
+<div class="mrow"><span class="ic" style="color:var(--bad);background:rgba(255,122,110,.1)">⨯</span><div class="tx"><span class="k" style="color:var(--bad)">Leave channel</span><span class="s">Remove it from this radio</span></div></div></div>
+<div class="tabs"><div>Home</div><div class="on">Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div></div></div>
+<ul><li>The sub-line is the channel's own tune, or "Default (…)" naming the Channel message tune it falls back to.</li><li>Hidden when the buzzer is off or the channel's notifications are Off: it would never play.</li><li>Stored with the channel, the same field the client sets (#1523).</li></ul></div>
+
+<div class="card"><h2><span class="n">6</span>A channel's tune sheet</h2><p>"Default" follows Sounds › Channel message, so changing that changes every channel left on Default.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">21:07</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Ridge crew</span></div>
+<div class="ghost"><div></div><div></div></div>
+<div class="scrim"></div><div class="sheet"><div class="st">Ridge crew · sound</div><div class="ss">Moving onto a tune plays it</div>
+<div class="opt on"><span class="rd"></span>Default<span class="src">Kerplop</span></div>
+<div class="opt"><span class="rd"></span>Silent</div>
+<div class="opt"><span class="rd"></span>Chime</div>
+<div class="opt hot"><span class="rd"></span>Bloop<span class="pl">♪ playing</span></div>
+<div class="opt"><span class="rd"></span>Drop</div>
+<div class="opt"><span class="rd"></span>Knock</div>
+<div class="opt"><span class="rd"></span>Ridge call<span class="src">from app</span></div></div>
+<div class="tabs"><div>Home</div><div class="on">Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div></div></div>
+<ul><li>On this radio "Silent" and Notifications: Off sound the same: nothing, still counted unread. Silent is listed because the client offers it, and a channel set to Silent from the client must show as Silent here.</li></ul></div>
+</div>
+
+<h3>What is left out, and why</h3>
+<p class="q"><b>Room message and Sent</b> are tune events on the badge, but these boards never sound them: nothing on the GUI sends a room alert, and the sent tone is only for boards with no screen. A row for either would set a tune that never plays, so they are not listed.</p>
+<p class="q"><b>New node discovered</b> keeps its own short chirp, as today. It is a separate alert from New contact, which only fires when no app is connected.</p>
+<p class="q"><b>Typing a tune on the radio</b>, the T-Deck speaker and sound files on the SD card were ruled Later (2026-12-24) and are not here.</p>
+</body></html>
