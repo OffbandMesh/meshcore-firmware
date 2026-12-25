@@ -31,8 +31,10 @@ In `variants/lilygo_tdeck_pro/target.cpp`, with comments removed:
 In `variants/lilygo_tdeck_pro/platformio.ini`, with `;` comments removed:
 - `[LilyGo_TDeck_Pro_hw]` defines everything in REQUIRED in its build_flags:
   `PERSISTANT_GPS`; `DEFAULT_GPS_ENABLED=1`, so a fresh install starts On on every
-  build (owner, 2026-11-30, #2360); and since #2362 `ENV_INCLUDE_GPS=1`,
-  `OFFBAND_GPS_POWER_SAVE`, `GPS_BAUD_RATE=38400` and `PIN_GPS_TX=44`;
+  build (owner, 2026-11-30, #2360); since #2362 `ENV_INCLUDE_GPS=1`,
+  `OFFBAND_GPS_POWER_SAVE`, `GPS_BAUD_RATE=38400` and `PIN_GPS_TX=44`; and since
+  #2627 `OFFBAND_GPS_PROBE_ATTEMPT_MS=180000` and `OFFBAND_GPS_PROGRESS_CAP_MS=300000`,
+  the Power save try length a cold-starting module needs;
 - no section sets one of the valued flags to anything else, in build_flags or
   build_src_flags, and nothing unflags any of them;
 - no section defines `PIN_GPS_RX` (FORBIDDEN): in MeshCore's naming that is the
@@ -84,6 +86,10 @@ REQUIRED = (
     ("OFFBAND_GPS_POWER_SAVE", None, "Power save is not built and the GPS row cannot offer it"),
     ("GPS_BAUD_RATE", "38400", "auto-baud tries another rate before the module's 38400"),
     ("PIN_GPS_TX", "44", "the module's TX (GPIO44) is not read as the GPS line"),
+    ("OFFBAND_GPS_PROBE_ATTEMPT_MS", "180000",
+     "a Power save retry gets 90 s, ends before a cold start can fix, and never recovers (#2627)"),
+    ("OFFBAND_GPS_PROGRESS_CAP_MS", "300000",
+     "a Power save try that is acquiring is cut off at its window (#2627)"),
 )
 # PIN_GPS_RX is the MODULE's RX in MeshCore's naming: the ESP32's TX to it, GPIO43. That
 # pad is U0TXD, the boot ROM's and the log mirror's TX (plan P6). Defined anywhere, the

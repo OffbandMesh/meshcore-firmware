@@ -25,6 +25,12 @@
 #if !defined(DEFAULT_GPS_ENABLED) || DEFAULT_GPS_ENABLED != 1
 #error "T-Deck Pro: DEFAULT_GPS_ENABLED must be 1, so a fresh install starts On (#2360)."
 #endif
+#if !defined(OFFBAND_GPS_PROBE_ATTEMPT_MS) || OFFBAND_GPS_PROBE_ATTEMPT_MS != 180000
+#error "T-Deck Pro: OFFBAND_GPS_PROBE_ATTEMPT_MS must be 180000, or a Power save retry ends before a cold start can fix (#2627)."
+#endif
+#if !defined(OFFBAND_GPS_PROGRESS_CAP_MS) || OFFBAND_GPS_PROGRESS_CAP_MS != 300000
+#error "T-Deck Pro: OFFBAND_GPS_PROGRESS_CAP_MS must be 300000, so a try that is acquiring runs on (#2627)."
+#endif
 
 TDeckProBoard board;
 
