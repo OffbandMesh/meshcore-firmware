@@ -6497,7 +6497,10 @@ void MyMesh::gpsPowerLoop() {
   // satellite count afterwards would let them disagree, and the log is the only view of
   // this a bench ever gets.
   const offband::GpsSnapshot snap = sensors.gpsSnapshot();
-  const offband::GpsPowerAction a = _gps_machine.tick(millis(), snap.fix);
+  // #2627: acquiring = the module has sent the time or reports satellites in use. The
+  // provider clears both at power-off, so either one here came from this try.
+  const bool acquiring = snap.epoch != 0 || snap.sats > 0;
+  const offband::GpsPowerAction a = _gps_machine.tick(millis(), snap.fix, acquiring);
 
   _gps_activity = a.activity;
   if (a.next_wait_ms > 0) {
@@ -6514,6 +6517,11 @@ void MyMesh::gpsPowerLoop() {
     mesh_log_line(MLOG_DEBUG, "[gps] %s fails=%u wait_s=%u sats=%d\n",
                   a.fix_acquired ? "fix" : (a.attempt_failed ? "nofix" : "searching"),
                   (unsigned)a.failures, (unsigned)(a.next_wait_ms / 1000U), (int)snap.sats);
+  }
+  if (a.attempt_extended) {
+    mesh_log_line(MLOG_DEBUG, "[gps] extend: acquiring at window end, cap_s=%u sats=%d time=%ld\n",
+                  (unsigned)(offband::kGpsProgressCapMs / 1000U), (int)snap.sats,
+                  (long)snap.epoch);
   }
 
   const int8_t want = a.gps_on ? 1 : 0;

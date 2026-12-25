@@ -81,7 +81,36 @@ constexpr uint32_t kGpsFirstAttemptTimeoutMs = 180000;
 // ~1.4 mAh instead of ~2.8 mAh, and over an indoor weekend that is the difference between
 // ~14 mAh and ~27 mAh spent confirming the obvious. 90 s still clears every successful
 // acquisition #1553 measured.
+//
+// #2627: a board sets its own with OFFBAND_GPS_PROBE_ATTEMPT_MS. 90 s assumes a wake is
+// warm, which holds where the module keeps its backup data through the power cut. On the
+// T-Deck Pro on 2026-12-01 every wake was a cold start -- the time arrived at 127 s, the
+// fix at 132 s -- so after one miss every 90 s retry ended before the module had even
+// sent the time, and Power save never recovered (#2364). That board sets 180 s.
+#ifdef OFFBAND_GPS_PROBE_ATTEMPT_MS
+constexpr uint32_t kGpsProbeAttemptTimeoutMs = OFFBAND_GPS_PROBE_ATTEMPT_MS;
+#else
 constexpr uint32_t kGpsProbeAttemptTimeoutMs = 90000;
+#endif
+
+// #2627: how long a try may run on past its window while the module shows it is
+// acquiring -- it has sent the time, or reports satellites in use. 0, the default, means
+// never: every board other than one that sets OFFBAND_GPS_PROGRESS_CAP_MS keeps exactly
+// the behaviour above.
+//
+// Why "the time" counts: the module sends a date only after it has decoded a satellite's
+// own clock, and on 12-01 that came ~5 s before the fix. The satellite count does not
+// help on its own: it is satellites USED in a solution, and it read 0 for the whole of
+// every cold search until the fix landed.
+//
+// The cost is bounded: a try that is acquiring and still misses runs to the cap instead
+// of the window, at searching current, once per wait. A try with nothing to show ends at
+// its window exactly as before, so an indoor board pays nothing.
+#ifdef OFFBAND_GPS_PROGRESS_CAP_MS
+constexpr uint32_t kGpsProgressCapMs = OFFBAND_GPS_PROGRESS_CAP_MS;
+#else
+constexpr uint32_t kGpsProgressCapMs = 0;
+#endif
 
 // The wait after a SUCCESSFUL fix, before attempting again.
 //
@@ -106,6 +135,9 @@ struct GpsPowerConfig {
   uint32_t first_attempt_timeout_ms = kGpsFirstAttemptTimeoutMs;
   uint32_t probe_attempt_timeout_ms = kGpsProbeAttemptTimeoutMs;
   uint8_t max_backoff_shift = kGpsMaxBackoffShift;
+  // Total length of a try that was acquiring when its window ended. At or below the
+  // window it never extends anything, so 0 is off.
+  uint32_t progress_cap_ms = kGpsProgressCapMs;
 };
 
 // The longest Power-save interval that can be stored, in seconds. Beyond this the
@@ -285,6 +317,7 @@ struct GpsPowerAction {
   bool attempt_started = false;    // an attempt just began
   bool fix_acquired = false;       // an attempt just succeeded
   bool attempt_failed = false;     // an attempt just timed out
+  bool attempt_extended = false;   // the window ended while acquiring; running to the cap
   uint8_t failures = 0;            // consecutive failures, after this tick
   uint32_t next_wait_ms = 0;       // how long the wait now in progress is
 };
@@ -307,6 +340,7 @@ public:
     _mode = m;
     _failures = 0;
     _attempting = false;
+    _extended = false;
     _since_ms = now_ms - gpsBackoffWaitMs(_cfg, 0);
   }
 
@@ -322,7 +356,9 @@ public:
   GpsMode mode() const { return _mode; }
   uint8_t failures() const { return _failures; }
 
-  GpsPowerAction tick(uint32_t now_ms, bool fix) {
+  // `acquiring` (#2627): the module has sent the time or reports satellites in use. It is
+  // read once, at the moment the window ends, and only matters if the config has a cap.
+  GpsPowerAction tick(uint32_t now_ms, bool fix, bool acquiring = false) {
     GpsPowerAction a;
     a.failures = _failures;
 
@@ -342,15 +378,29 @@ public:
     const int32_t elapsed = (int32_t)(now_ms - _since_ms);
 
     if (_attempting) {
+      const uint32_t window = gpsAttemptTimeoutMs(_cfg, _failures);
+      const uint32_t limit = _extended ? _cfg.progress_cap_ms : window;
       if (fix) {
         _failures = 0;
         _attempting = false;
+        _extended = false;
         _since_ms = now_ms;
         a.fix_acquired = true;
         a.failures = 0;
-      } else if (elapsed >= (int32_t)gpsAttemptTimeoutMs(_cfg, _failures)) {
+      } else if (elapsed >= (int32_t)limit) {
+        // Decided once, here, and never re-checked: the satellite count flickers between
+        // sentences, and a rule that re-read it every tick would end a good try on one
+        // empty reading.
+        if (!_extended && acquiring && _cfg.progress_cap_ms > window) {
+          _extended = true;
+          a.attempt_extended = true;
+          a.gps_on = true;
+          a.activity = GpsActivity::Searching;
+          return a;
+        }
         if (_failures < 255) _failures++;
         _attempting = false;
+        _extended = false;
         _since_ms = now_ms;
         a.attempt_failed = true;
         a.failures = _failures;
@@ -370,6 +420,7 @@ public:
     const uint32_t wait = gpsBackoffWaitMs(_cfg, _failures);
     if (elapsed >= (int32_t)wait) {
       _attempting = true;
+      _extended = false;
       _since_ms = now_ms;
       a.gps_on = true;
       a.activity = GpsActivity::Searching;
@@ -388,6 +439,7 @@ private:
   uint32_t _since_ms = 0;
   uint8_t _failures = 0;
   bool _attempting = false;
+  bool _extended = false;   // this try's window ended while acquiring (#2627)
 };
 
 // Should the duty cycle re-arm: pick the mode up again, clear its failure count and

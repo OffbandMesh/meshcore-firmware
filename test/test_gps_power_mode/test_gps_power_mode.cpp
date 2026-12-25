@@ -26,16 +26,23 @@ struct Sim {
   uint32_t powered_ms = 0;          // total time GPS was on
   std::vector<uint32_t> waits;      // each wait as it began
 
+  int extensions = 0;
+
+  // `acquiring_after_ms` is how long into an attempt the module starts showing it is
+  // acquiring (#2628): the machine's `acquiring` input. UINT32_MAX never does, which is every test
+  // written before the extension existed.
   void go(GpsPowerMachine& m, uint32_t fix_after_ms, uint32_t limit_ms,
-          uint32_t step_ms = 1000) {
+          uint32_t step_ms = 1000, uint32_t acquiring_after_ms = UINT32_MAX) {
     uint32_t attempt_began = 0;
     bool was_on = false;
     bool fix = false;
+    bool acquiring = false;
     while (ms < limit_ms) {
-      const GpsPowerAction a = m.tick(ms, fix);
+      const GpsPowerAction a = m.tick(ms, fix, acquiring);
       if (a.attempt_started) { attempts++; attempt_began = ms; }
       if (a.fix_acquired) fixes++;
       if (a.attempt_failed) failures++;
+      if (a.attempt_extended) extensions++;
       if (a.next_wait_ms) {
         if (waits.empty() || waits.back() != a.next_wait_ms || a.fix_acquired ||
             a.attempt_failed) {
@@ -46,6 +53,8 @@ struct Sim {
       if (a.gps_on && !was_on) attempt_began = ms;
       was_on = a.gps_on;
       fix = a.gps_on && fix_after_ms != UINT32_MAX && (ms - attempt_began) >= fix_after_ms;
+      acquiring = a.gps_on && acquiring_after_ms != UINT32_MAX &&
+                 (ms - attempt_began) >= acquiring_after_ms;
       ms += step_ms;
     }
   }
@@ -301,6 +310,193 @@ TEST(GpsAttemptTimeout, ASuccessRestoresTheGenerousTimeout) {
   outside.go(m, 60000, indoors.ms + 12 * kHour);   // 60 s: inside even a probe
   ASSERT_EQ(0, (int)m.failures()) << "no fix landed, so the premise of this test is gone";
   EXPECT_EQ(kGpsFirstAttemptTimeoutMs, gpsAttemptTimeoutMs(GpsPowerConfig(), m.failures()));
+}
+
+// ---- a try long enough for a board that cold-starts on every wake (#2627) --------------
+//
+// On the T-Deck Pro, cutting GPS_EN takes the module's backup domain with it, so every
+// wake is a cold start: 127 s and 132 s to time, or nothing (#2364, 2026-12-01). With the
+// 90 s probe window, one miss means every later try ends before a cold start can finish.
+// Two rules fix it, both off unless a board turns them on.
+
+namespace {
+
+// The values the T-Deck Pro sets (variants/lilygo_tdeck_pro/platformio.ini).
+GpsPowerConfig coldWakeCfg() {
+  GpsPowerConfig cfg;
+  cfg.probe_attempt_timeout_ms = 180000;
+  cfg.progress_cap_ms = 300000;
+  return cfg;
+}
+
+// Drives one attempt from its start with a fixed `acquiring`, never fixing, and returns
+// how long it ran before failing (or UINT32_MAX if it never failed within `limit`).
+uint32_t attemptLength(GpsPowerMachine& m, uint32_t start, bool acquiring,
+                       int* extensions = nullptr, uint32_t limit = 3600000) {
+  for (uint32_t t = start; t < start + limit; t += 1000) {
+    const GpsPowerAction a = m.tick(t, false, acquiring);
+    if (a.attempt_extended && extensions) (*extensions)++;
+    if (a.attempt_failed) return t - start;
+  }
+  return UINT32_MAX;
+}
+
+}  // namespace
+
+// The defaults are what every board other than the T-Deck Pro builds with, so they have
+// to be today's numbers exactly.
+TEST(GpsColdWake, TheDefaultsAreTodaysNumbers) {
+  EXPECT_EQ(90000u, kGpsProbeAttemptTimeoutMs);
+  EXPECT_EQ(0u, kGpsProgressCapMs);
+  const GpsPowerConfig cfg;
+  EXPECT_EQ(90000u, cfg.probe_attempt_timeout_ms);
+  EXPECT_EQ(0u, cfg.progress_cap_ms);
+  // And a config built from the stored interval keeps them.
+  const GpsPowerConfig fromPrefs = gpsConfigFromPrefs(600);
+  EXPECT_EQ(90000u, fromPrefs.probe_attempt_timeout_ms);
+  EXPECT_EQ(0u, fromPrefs.progress_cap_ms);
+}
+
+TEST(GpsColdWake, ByDefaultAcquiringDoesNotExtendATry) {
+  GpsPowerMachine m;
+  m.setMode(GpsMode::PowerSave, 0);
+  int ext = 0;
+  EXPECT_EQ(kGpsFirstAttemptTimeoutMs, attemptLength(m, 0, true, &ext))
+      << "a board that never set a cap had its try extended";
+  EXPECT_EQ(0, ext);
+}
+
+TEST(GpsColdWake, ASetRetryWindowIsUsedAfterAMiss) {
+  const GpsPowerConfig cfg = coldWakeCfg();
+  EXPECT_EQ(180000u, gpsAttemptTimeoutMs(cfg, 1));
+  EXPECT_EQ(180000u, gpsAttemptTimeoutMs(cfg, 200));
+
+  GpsPowerMachine m(cfg);
+  m.setMode(GpsMode::PowerSave, 0);
+  const uint32_t first = attemptLength(m, 0, false);
+  ASSERT_EQ(180000u, first);
+  // The wait after one miss is the plain interval, then the next try starts.
+  const uint32_t next = first + kGpsIntervalMs;
+  EXPECT_EQ(180000u, attemptLength(m, next, false))
+      << "the retry after a miss did not get the board's own window";
+}
+
+TEST(GpsColdWake, AcquiringAtTheWindowsEndRunsTheTryToTheCap) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  int ext = 0;
+  EXPECT_EQ(300000u, attemptLength(m, 0, true, &ext));
+  EXPECT_EQ(1, ext) << "the extension must be reported exactly once, when it starts";
+}
+
+TEST(GpsColdWake, AFixDuringTheExtensionSucceedsWithNoFailureCounted) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  Sim r;
+  // Time from the module at 120 s, a fix at 250 s: past the 180 s window, inside the cap.
+  r.go(m, 250000, 6 * kHour, 1000, 120000);
+  EXPECT_GT(r.fixes, 0);
+  EXPECT_EQ(0, r.failures);
+  EXPECT_GT(r.extensions, 0);
+  EXPECT_EQ(0, (int)m.failures());
+}
+
+TEST(GpsColdWake, NothingAcquiredAtTheWindowsEndFailsAtTheWindow) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  int ext = 0;
+  EXPECT_EQ(180000u, attemptLength(m, 0, false, &ext))
+      << "an indoor try with nothing in view was kept powered past its window";
+  EXPECT_EQ(0, ext);
+}
+
+TEST(GpsColdWake, ACapAtOrBelowTheWindowNeverExtends) {
+  for (uint32_t cap : {180000u, 100000u, 1u}) {
+    GpsPowerConfig cfg = coldWakeCfg();
+    cfg.progress_cap_ms = cap;
+    GpsPowerMachine m(cfg);
+    m.setMode(GpsMode::PowerSave, 0);
+    int ext = 0;
+    EXPECT_EQ(180000u, attemptLength(m, 0, true, &ext)) << "cap " << cap;
+    EXPECT_EQ(0, ext) << "cap " << cap;
+  }
+}
+
+// Decided once, at the window's end. The satellite count flickers between sentences
+// (12-25: fix=0 sats=3, then 4), and a rule that re-checked it every tick would end the
+// try on one empty reading.
+TEST(GpsColdWake, TheExtensionIsDecidedOnceAtTheWindowsEnd) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  int ext = 0;
+  uint32_t failed_at = UINT32_MAX;
+  for (uint32_t t = 0; t < 400000; t += 1000) {
+    const bool acquiring = t == 180000;   // seen at the window's end, then never again
+    const GpsPowerAction a = m.tick(t, false, acquiring);
+    if (a.attempt_extended) ext++;
+    if (a.attempt_failed) { failed_at = t; break; }
+  }
+  EXPECT_EQ(1, ext);
+  EXPECT_EQ(300000u, failed_at);
+}
+
+// The extension is per try: the next try starts with a plain window again.
+TEST(GpsColdWake, EachTryStartsWithAPlainWindow) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  ASSERT_EQ(300000u, attemptLength(m, 0, true));
+  EXPECT_EQ(180000u, attemptLength(m, 300000 + kGpsIntervalMs, false));
+}
+
+// The #2364 case itself, timed from the 12-01 14:34 wake: time from the module at 127 s,
+// a fix at 132 s. No sky for the first try, then sky. Today's numbers never recover,
+// because every retry ends at 90 s, before the module has even sent the time. The
+// board's 180 s window recovers on the first retry.
+TEST(GpsColdWake, ABoardThatColdStartsOnEveryWakeRecoversAfterAMiss) {
+  auto run = [](GpsPowerConfig cfg, int* fixes) {
+    GpsPowerMachine m(cfg);
+    m.setMode(GpsMode::PowerSave, 0);
+    Sim indoors;
+    indoors.go(m, UINT32_MAX, 200000);           // the first try misses
+    Sim outside;
+    outside.ms = indoors.ms;
+    outside.go(m, 132000, indoors.ms + 24 * kHour, 1000, 127000);
+    *fixes = outside.fixes;
+  };
+  int today = 0, board = 0;
+  run(GpsPowerConfig(), &today);
+  run(coldWakeCfg(), &board);
+  EXPECT_EQ(0, today) << "premise changed: today's numbers now recover on their own";
+  EXPECT_GT(board, 0) << "a board that cold-starts on every wake still can't recover";
+}
+
+// A slower cold start than 12-01's: time at 175 s, the fix at 240 s. The 180 s window
+// alone ends the try after the module has shown it is acquiring and before it fixes;
+// the extension is what lands it.
+TEST(GpsColdWake, ASlowColdStartIsLandedByTheExtensionNotTheWindow) {
+  auto run = [](GpsPowerConfig cfg, int* fixes, int* failures) {
+    GpsPowerMachine m(cfg);
+    m.setMode(GpsMode::PowerSave, 0);
+    Sim r;
+    r.go(m, 240000, 6 * kHour, 1000, 175000);
+    *fixes = r.fixes;
+    *failures = r.failures;
+  };
+  GpsPowerConfig windowOnly = coldWakeCfg();
+  windowOnly.progress_cap_ms = 0;
+  int f0 = 0, x0 = 0, f1 = 0, x1 = 0;
+  run(windowOnly, &f0, &x0);
+  run(coldWakeCfg(), &f1, &x1);
+  EXPECT_EQ(0, f0) << "premise changed: the window alone now lands this one";
+  EXPECT_GT(f1, 0) << "the extension did not land a fix the module was acquiring";
+  EXPECT_EQ(0, x1);
+}
+
+// The minimum stored interval sits above the longest try, or Power save is GPS held on
+// with extra steps.
+TEST(GpsColdWake, TheLongestTryFitsInsideTheShortestInterval) {
+  const GpsPowerConfig cfg = coldWakeCfg();
+  EXPECT_LE(cfg.progress_cap_ms, kGpsMinPsIntervalS * 1000u);
 }
 
 // ---- the stored pref, and the gps_enabled bool it lives beside (#1555) -----------------
