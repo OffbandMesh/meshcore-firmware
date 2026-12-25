@@ -260,6 +260,23 @@ TEST(ToneEvents, DefaultsReproduceTodaysBehavior) {
   EXPECT_EQ(kTuneSilent, defaultTuneFor(ToneEvent::NewContact));
 }
 
+// #2613 (Epic #1765): the GUI (ui-gui) hard-codes these three strings in notify() and
+// moves onto the engine in S1. Resolved end to end -- event, default id, melody -- the
+// engine must play exactly what the GUI plays today, or a V4 TFT or R8 that merely took
+// the update starts making a different noise. No GUI env overrides a DEFAULT_TONE_*
+// (checked in the resolved config, 2026-12-24), so the fleet defaults are what it gets.
+// Room, new contact and sent fall through the GUI's switch today and must stay silent.
+TEST(ToneEvents, TheGuiHearsTheSameSoundsOnTheEngine) {
+  EXPECT_STREQ("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7",
+               tuneRtttl(defaultTuneFor(ToneEvent::ContactMessage)));
+  EXPECT_STREQ("kerplop:d=16,o=6,b=120:32g#,32c#",
+               tuneRtttl(defaultTuneFor(ToneEvent::ChannelMessage)));
+  EXPECT_STREQ("ack:d=32,o=8,b=120:c", tuneRtttl(defaultTuneFor(ToneEvent::Ack)));
+  EXPECT_EQ(nullptr, tuneRtttl(defaultTuneFor(ToneEvent::RoomMessage)));
+  EXPECT_EQ(nullptr, tuneRtttl(defaultTuneFor(ToneEvent::NewContact)));
+  EXPECT_EQ(nullptr, tuneRtttl(defaultTuneFor(ToneEvent::Sent)));
+}
+
 // The send tone is off fleet-wide and the badge env turns it on, so this test asserts
 // the fleet default. It compiles without the badge's -D, which is the case being pinned.
 TEST(ToneEvents, TheSendToneIsSilentUnlessABoardAsksForIt) {
