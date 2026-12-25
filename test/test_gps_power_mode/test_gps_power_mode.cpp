@@ -440,6 +440,22 @@ TEST(GpsColdWake, TheExtensionIsDecidedOnceAtTheWindowsEnd) {
   EXPECT_EQ(300000u, failed_at);
 }
 
+// Acquiring that only shows up after the window has ended is too late: the try already
+// failed on the window's tick (review, #2627).
+TEST(GpsColdWake, AcquiringAfterTheWindowEndedIsTooLate) {
+  GpsPowerMachine m(coldWakeCfg());
+  m.setMode(GpsMode::PowerSave, 0);
+  int ext = 0;
+  uint32_t failed_at = UINT32_MAX;
+  for (uint32_t t = 0; t < 400000; t += 1000) {
+    const GpsPowerAction a = m.tick(t, false, t >= 181000);
+    if (a.attempt_extended) ext++;
+    if (a.attempt_failed) { failed_at = t; break; }
+  }
+  EXPECT_EQ(0, ext);
+  EXPECT_EQ(180000u, failed_at);
+}
+
 // The extension is per try: the next try starts with a plain window again.
 TEST(GpsColdWake, EachTryStartsWithAPlainWindow) {
   GpsPowerMachine m(coldWakeCfg());

@@ -105,7 +105,17 @@ constexpr uint32_t kGpsProbeAttemptTimeoutMs = 90000;
 //
 // The cost is bounded: a try that is acquiring and still misses runs to the cap instead
 // of the window, at searching current, once per wait. A try with nothing to show ends at
-// its window exactly as before, so an indoor board pays nothing.
+// its window exactly as before.
+//
+// One case pays it with no fix in sight (review, #2627): a module that kept its backup
+// data can send a date from its own clock before it hears any satellite, so indoors every
+// failed try runs to the cap. MicroNMEA takes the RMC date whatever the status field
+// says. On the T-Deck Pro's numbers that is at most 120 s more per try, at ~15 mA, and
+// backoff spaces tries out to 8 h: about 5 mAh over an indoor 48 h. A module in that
+// state also fixes in seconds wherever there is sky, so the cost buys nothing there --
+// accepted because it is small and bounded, and because telling the two dates apart would
+// need a guess about how fast a date can be decoded. The "[gps] extend" log line shows
+// every time it happens.
 #ifdef OFFBAND_GPS_PROGRESS_CAP_MS
 constexpr uint32_t kGpsProgressCapMs = OFFBAND_GPS_PROGRESS_CAP_MS;
 #else
