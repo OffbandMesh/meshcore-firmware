@@ -25,6 +25,7 @@
 #ifdef PIN_BUZZER
   #include <helpers/ui/buzzer.h>
   #include <helpers/ui/Tunes.h>   // #2086: the trigger plays a builtin by id
+  #include "../ToneEngine.h"      // #2614: every event plays through the shared engine
 #endif
 
 class UITask : public AbstractUITask, public ShellModel {
@@ -42,10 +43,15 @@ public:
   void notify(UIEventType t = UIEventType::none) override;
   void applyBuzzerMute(bool quiet) override;
 #ifdef PIN_BUZZER
-  // #2086: the trigger seam. This UI has no tune engine, so it plays the builtin straight
-  // from the table, at Trigger priority so the next arriving message cannot cut it off.
-  // Whether a board ever calls it is MyMesh's OFFBAND_TUNE_TRIGGER, not this.
+  // #2086: the trigger seam, at Trigger priority so the next arriving message cannot cut it
+  // off. Whether a board ever calls it is MyMesh's OFFBAND_TUNE_TRIGGER, not this.
   bool playTriggerTune() override;
+  // #2614: a channel message, resolved against its channel's own tune (#1523). Whether it
+  // alerts at all was decided in MyMesh before this is called.
+  void notifyChannel(uint8_t channel_idx) override;
+  // #2614: the client reaches the tune table, event tunes, slots and auditions through this;
+  // MyMesh offers tunes (OFFBAND_CAP2_TUNES) only when it is non-null.
+  offband::ToneEngine* toneEngine() override { return &_tones; }
 #endif
   void loop() override;
 
@@ -160,6 +166,7 @@ private:
 
 #ifdef PIN_BUZZER
   genericBuzzer _buzzer;
+  offband::ToneEngine _tones;   // #2614: every tune event plays through it
 #endif
   uint32_t _started_at = 0;
 

@@ -16,6 +16,10 @@
 #include <helpers/gui/ClockPolicy.h>
 #include <helpers/gui/EinkFrame.h>   // kEinkTheme
 #include <helpers/gui/GuiViews.h>
+#include <helpers/gui/GuiSounds.h>   // #2614: the GUI's switches, before the tune engine
+#ifdef PIN_BUZZER
+  #include "../ToneEvents.h"   // #2614: toneEventFor
+#endif
 #include <helpers/gui/SignalLevel.h>
 #include <helpers/gui/hw/Chsc6xTouch.h>
 #include <helpers/gui/hw/Cst66xxTouch.h>
@@ -369,6 +373,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef PIN_BUZZER
   _buzzer.begin();
   _buzzer.quiet(_prefs ? _prefs->buzzer_quiet : false);
+  _tones.begin(&_buzzer, the_mesh.dataStore(), _prefs);   // #2614
   _buzzer.startup();
 #endif
 
@@ -2080,34 +2085,31 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
 }
 
 #ifdef PIN_BUZZER
-// #2086: reports whether the buzzer took the request. The buzzer itself refuses while
-// quiet, and refuses a request below whatever is playing, so nothing here repeats that.
+// #2086: reports whether the buzzer took the request. The engine already honors quiet and
+// refuses a request below whatever is playing, so nothing here repeats that.
 bool UITask::playTriggerTune() {
-  const char* melody = offband::tuneRtttl(offband::kTuneTrigger);
-  if (melody == nullptr) return false;
-  const offband::TonePlay r = _buzzer.play(melody, offband::TonePriority::Trigger);
-  return r == offband::TonePlay::Played;
+  return _tones.playId(offband::kTuneTrigger, offband::TonePriority::Trigger) ==
+         offband::TonePlay::Played;
+}
+
+// #2614: a channel's own tune, else the Channel event's tune (ToneEngine::playChannel).
+void UITask::notifyChannel(uint8_t channel_idx) {
+  ChannelDetails ch;
+  _tones.playChannel(the_mesh.getChannel(channel_idx, ch) ? ch.tune
+                                                          : offband::kChannelTuneUnset);
 }
 #endif
 
-// The stock ui-new sounds, so a GUI companion sounds like any other.
+// #2614: every event plays through the shared tune engine, so the client's choices reach
+// this board. The GUI's own switches are applied first (GuiSounds.h); the engine's defaults
+// are the three melodies this UI hard-coded before (test_tunes pins that).
 void UITask::notify(UIEventType t) {
 #ifdef PIN_BUZZER
-  switch (t) {
-    case UIEventType::contactMessage:
-      // Messages & alerts: notifications on, and Direct messages on.
-      if (_prefs && (!_prefs->gui.notify_on || !_prefs->gui.notify_dm)) break;
-      _buzzer.play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
-      break;
-    case UIEventType::channelMessage:
-      _buzzer.play("kerplop:d=16,o=6,b=120:32g#,32c#");
-      break;
-    case UIEventType::ack:
-      _buzzer.play("ack:d=32,o=8,b=120:c");
-      break;
-    default:
-      break;
-  }
+  offband::ToneEvent ev;
+  if (!offband::toneEventFor(t, ev)) return;
+  const bool on = _prefs ? _prefs->gui.notify_on : true;
+  const bool dm = _prefs ? _prefs->gui.notify_dm : true;
+  if (offband::gui::eventSounds(ev, on, dm)) _tones.playEvent(ev);
 #else
   (void)t;
 #endif
