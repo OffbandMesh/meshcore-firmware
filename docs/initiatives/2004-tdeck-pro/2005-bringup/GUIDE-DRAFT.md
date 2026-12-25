@@ -163,17 +163,17 @@ setting is Off. **Settings › Sensors** also shows **Next try** with the time l
 - **Off** turns the GPS's power off. Set the radio's position by hand in
   **Settings › Node › Position** instead.
 - **Power save** turns the GPS on to get a position, then off for an hour before the next
-  try. The client can change the wait, down to five minutes. A try gives up after three
-  minutes the first time, and after 90 seconds from then on. If tries keep failing, the wait
-  grows, up to eight hours, and drops back to the normal wait as soon as a try gets a
-  position.
+  try. The client can change the wait, down to five minutes. Each try gives up after three
+  minutes. If the GPS has already picked up the time from the satellites by then, the try
+  carries on for up to five minutes. If tries keep failing, the wait grows, up to eight
+  hours, and drops back to the normal wait as soon as a try gets a position.
 
 **Why On is the default.** On the radio we tested, cutting the GPS's power for just a fifth
 of a second lost the satellite data it keeps to find a position quickly. Its next position
 took 35 minutes, in the same spot where it otherwise took about 13 seconds. Off and Power
-save cut the power for far longer than that. A Power save try gives up long before that, so on
-a T-Deck Pro, Power save may not get a position at all. It stays available while this is
-looked into.
+save cut the power for far longer than that. In Power save on that radio, each try had to
+start from scratch: the try that got a position took a little over two minutes, and two
+others found nothing in three. On keeps the GPS ready.
 
 **On the diagnostic images, the side-port log stops while the GPS is off.** The GPS and the
 log on the side connector share a pin. Before the log stops, it prints
