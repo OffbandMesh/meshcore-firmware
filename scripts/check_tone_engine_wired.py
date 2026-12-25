@@ -355,9 +355,11 @@ def main():
         print("FAIL: " + f)
     if findings:
         return 1
-    fams = buzzer_families(config)
-    print("OK: %d UI families with a buzzer play through ToneEngine (%s)"
-          % (len(fams), ", ".join(sorted(fams))))
+    fams = sorted(buzzer_families(config))
+    wired = [f for f in fams if f not in KNOWN_GAPS]
+    gaps = ", ".join("%s (#%d)" % (k, v) for k, v in sorted(KNOWN_GAPS.items()))
+    print("OK: %s play through ToneEngine; known gaps, noted above: %s"
+          % (", ".join(wired), gaps or "none"))
     return 0
 
 
