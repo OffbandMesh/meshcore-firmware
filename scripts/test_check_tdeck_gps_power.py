@@ -27,7 +27,8 @@ GOOD = "MicroNMEALocationProvider nmea(Serial1, &rtc_clock, GPS_RESET, -1, &boar
 
 
 HW_OK = ("  -D ENV_INCLUDE_GPS=1\n  -D PIN_GPS_TX=44\n  -D GPS_BAUD_RATE=38400\n"
-         "  -D PERSISTANT_GPS=1\n  -D DEFAULT_GPS_ENABLED=1\n  -D OFFBAND_GPS_POWER_SAVE=1\n")
+         "  -D PERSISTANT_GPS=1\n  -D DEFAULT_GPS_ENABLED=1\n  -D OFFBAND_GPS_POWER_SAVE=1\n"
+         "  -D OFFBAND_GPS_PROBE_ATTEMPT_MS=180000\n  -D OFFBAND_GPS_PROGRESS_CAP_MS=300000\n")
 
 
 def hw_without(flag):
@@ -43,6 +44,12 @@ def ini(hw_name="LilyGo_TDeck_Pro_hw", hw_flags=HW_OK,
             "  ${esp32_base.build_flags}\n%s\n"
             "[env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag]\nextends = %s\n"
             "build_flags =\n%s%s" % (hw_name, hw_flags, env_extends, env_flags, extra))
+
+
+def env_for_flag_tests(drop):
+    """A resolved T-Deck env with every required flag but `drop`."""
+    flags = [l.strip() for l in HW_OK.splitlines() if not l.strip().startswith("-D %s" % drop)]
+    return ["env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag", [["build_flags", flags]]]
 
 
 def main():
@@ -183,6 +190,26 @@ def main():
     for flag in ("OFFBAND_GPS_POWER_SAVE", "ENV_INCLUDE_GPS", "GPS_BAUD_RATE", "PIN_GPS_TX"):
         f = chk.check_ini(ini(extra="build_unflags =\n  -D %s\n" % flag))
         expect(any("unflags %s" % flag in x for x in f), "an env that unflags %s is reported" % flag)
+
+    # #2627: the Power save cold-start window. Missing, the board falls back to the 90 s
+    # retry and never recovers from a miss; a different value is the same failure.
+    for flag, bad in (("OFFBAND_GPS_PROBE_ATTEMPT_MS", "90000"),
+                      ("OFFBAND_GPS_PROGRESS_CAP_MS", "0")):
+        f = chk.check_ini(ini(hw_flags=hw_without(flag)))
+        expect(any("does not define %s=" % flag in x for x in f),
+               "a base without %s is reported (got %r)" % (flag, f))
+        f = chk.check_ini(ini(env_flags="  ${LilyGo_TDeck_Pro_hw.build_flags}\n  -D %s=%s\n" % (flag, bad)))
+        expect(any("sets %s=%s" % (flag, bad) in x for x in f), "an env setting %s=%s is reported" % (flag, bad))
+        f = chk.check_ini(ini(extra="build_unflags =\n  -D %s\n" % flag))
+        expect(any("unflags %s" % flag in x for x in f), "an env that unflags %s is reported" % flag)
+        f = chk.check_resolved([env_for_flag_tests(flag)])
+        expect(any("does not get %s" % flag in x for x in f),
+               "a resolved env without %s is reported (got %r)" % (flag, f))
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, chk.TARGET), encoding="utf-8") as fh:
+            tgt = fh.read()
+        f = chk.check_guards(tgt.replace("defined(%s)" % flag, "defined(NOT_%s)" % flag))
+        expect(any(flag in x for x in f), "a removed %s guard in target.cpp is reported (got %r)" % (flag, f))
 
     print("variant sources: catches")
     f = chk.check_variant_defines({"v/target.h": "#pragma once\n#define PIN_GPS_RX 43\n"})
