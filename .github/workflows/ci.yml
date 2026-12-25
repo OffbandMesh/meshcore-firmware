@@ -230,6 +230,17 @@ jobs:
       - name: E-paper LVGL buffers come from PSRAM, colour ones from internal DMA RAM
         run: python scripts/check_lvgl_buffers.py
 
+      # #2613 (Epic #1765). The client's tune settings reach a board only through the
+      # shared ToneEngine; a UI family with its own buzzer calls compiles, beeps, and
+      # leaves the client hiding every tune control. ui-gui did that for a release.
+      # Every env with PIN_BUZZER must build a family that plays through the engine.
+      # Known gaps are listed in the script with their issue. Both steps BLOCK.
+      - name: Tone-engine wiring guard self-test
+        run: python scripts/test_check_tone_engine_wired.py
+
+      - name: Every UI family with a buzzer plays through ToneEngine
+        run: python scripts/check_tone_engine_wired.py
+
       # #2359. The T-Deck Pro's GPS RX shares a pad with the log line. Its provider must
       # hold no enable pin: the constructor drives it during static init, and stop()
       # cuts it with the pad still driven, back-feeding an unpowered module. The power
