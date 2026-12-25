@@ -22,6 +22,9 @@ namespace {
 enum RowKind : uint8_t { kVal, kSel, kNav, kTog, kRo, kInfo };
 enum RadioRow : uint8_t { rPreset, rFreq, rBw, rSf, rCr, rTx, rRepeat, rPath, rSave };
 enum MsgRow : uint8_t { mOn, mDm, mCh, mDefault, mNode, mAlert, mClear, mJump };
+// Sounds (#2616, mockup 2): the buzzer switch, then one row per kSoundEvents entry.
+constexpr uint8_t kSoundBuzzer = 0;
+constexpr uint8_t kSoundTune0 = 1;
 enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff };
 // E-paper shows one theme whatever is stored (kEinkTheme), so a Theme row
 // there would change nothing: it isn't drawn, and Display opens on the row
@@ -104,6 +107,9 @@ void GuiShell::setBack() {
   if (_set_page == SetPage::Theme) {   // back to Display, on its Theme row (there's none on e-paper)
     _set_page = SetPage::Display;
     _set_focus_row = kDisplayFirstRow;
+  } else if (_set_page == SetPage::Sounds) {   // back to Messages & alerts, on its Sounds row
+    _set_page = SetPage::Msg;
+    _set_focus_row = mAlert;
   } else {
     _set_page = SetPage::List;
   }
@@ -179,6 +185,7 @@ void GuiShell::buildSetup(lv_obj_t* content) {
   else if (_set_page == SetPage::Contacts) buildContactsPage(content);
   else if (_set_page == SetPage::Display) buildDisplayPage(content);
   else if (_set_page == SetPage::Theme) buildThemePage(content);
+  else if (_set_page == SetPage::Sounds) buildSoundsPage(content);
   else if (_set_page == SetPage::Conn) buildConnPage(content);
   else if (_set_page == SetPage::Power) buildPowerPage(content);
   else if (_set_page == SetPage::Actions) buildActionsPage(content);
@@ -445,13 +452,37 @@ void GuiShell::buildMsgPage(lv_obj_t* content) {
          kSel, false, false, false);
   setRow(body, mNode, "New node discovered", "Repeaters or contacts heard", nullptr, kTog, g.notify_new_node, false,
          !on);
-  setRow(body, mAlert, "Alert with", "Device only", _model->buzzerOn() ? "Buzzer" : "Silent", kSel, false, false,
-         false);
+  if (_model->tunesOn()) {   // #2616, mockup 1: the buzzer switch moves onto Sounds
+    setRow(body, mAlert, "Sounds", "Buzzer and a tune per event", _model->buzzerOn() ? "Buzzer" : "Silent", kNav,
+           false, false, false);
+  } else {
+    setRow(body, mAlert, "Alert with", "Device only", _model->buzzerOn() ? "Buzzer" : "Silent", kSel, false, false,
+           false);
+  }
   setSection(body, "Messaging");
   setRow(body, mClear, "Clear path on max retry", "After 3 failed sends", nullptr, kTog, g.clear_path_on_fail, false,
          false);
   setRow(body, mJump, "Jump to oldest unread", "Open chats at first unread", nullptr, kTog, g.jump_to_unread, false,
          false);
+}
+
+// Messages › Sounds (#2616, owner-approved mockups 2 and 3): the buzzer, then a tune per
+// event the GUI sounds. With the buzzer off the tune rows grey and can't be opened: a
+// preview would play nothing. Each pick is stored at once, in the prefs the client sets.
+void GuiShell::buildSoundsPage(lv_obj_t* content) {
+  setHeader(content, "Sounds");
+  lv_obj_t* body = pageBody(content);
+  const bool on = _model->buzzerOn();
+  setRow(body, kSoundBuzzer, "Buzzer", "Off silences every sound", nullptr, kTog, on, false, false);
+  setSection(body, "Tunes");
+  static const char* const kName[kSoundRowCount] = {"Direct message", "Channel message", "New contact", "Buzzer on"};
+  static const char* const kHint[kSoundRowCount] = {nullptr, "A channel can pick its own",
+                                                    "Only with no app connected", "When you switch it on"};
+  char v[offband::kMaxSlotName + 1];
+  for (int i = 0; i < kSoundRowCount; i++) {
+    _model->tuneLabel(_model->eventTune(kSoundEvents[i]), v, sizeof v);
+    setRow(body, uint8_t(kSoundTune0 + i), kName[i], kHint[i], v[0] ? v : "Silent", kSel, false, false, !on);
+  }
 }
 
 // Display (cSetSub, mockup 8): Appearance and Screen, applied at once.
@@ -1030,9 +1061,22 @@ void GuiShell::setRowPressed(uint8_t id) {
       case mNode: setFlag(g.notify_new_node); break;
       case mClear: setFlag(g.clear_path_on_fail); break;
       case mJump: setFlag(g.jump_to_unread); break;
-      case mDefault:
-      case mAlert: openSetSheet(SetSheet::Pick, id); break;
+      case mDefault: openSetSheet(SetSheet::Pick, id); break;
+      case mAlert:
+        if (_model->tunesOn()) setOpen(SetPage::Sounds);
+        else openSetSheet(SetSheet::Pick, id);
+        break;
       default: break;
+    }
+    return;
+  }
+  if (_set_page == SetPage::Sounds) {
+    if (id == kSoundBuzzer) {
+      _model->setBuzzerOn(!_model->buzzerOn());   // saves the pref, and chirps when it comes on
+      rebuild();
+    } else if (id >= kSoundTune0 && id < kSoundTune0 + kSoundRowCount && _model->buzzerOn()) {
+      // An off row takes no focus or tap already (setRow); this holds the rule here too.
+      openTuneSheet(TuneFor::Event, uint8_t(id - kSoundTune0), -1);
     }
     return;
   }
@@ -1262,6 +1306,8 @@ bool GuiShell::setAction(Action a) {
 
 void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
   closeSetSheet();
+  _ss_tune = _ss_tune_pending;   // #2616: set by openTuneSheet() only, and used once
+  _ss_tune_pending = TuneFor::None;
   _ss = kind;
   _ss_row = row;
   _ss_cur = 0;
@@ -1402,6 +1448,10 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
                 return;
               }
               const int w = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))) - 1);
+              if (self->_ss_tune != TuneFor::None && self->_ss_top + w != self->_ss_cur) {
+                self->setSheetCursor(self->_ss_top + w);   // #2616 mockup 4: a first tap plays it
+                return;
+              }
               self->_ss_cur = self->_ss_top + w;
               self->later([](GuiShell* g) { g->setSheetCommit(); });
             },
@@ -1652,10 +1702,43 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
 }
 
 void GuiShell::closeSetSheet() {
+  if (_ss_tune != TuneFor::None) {   // an audition stops with its sheet; nothing else is cut off
+    if (_ss_tune_played) _model->stopTune();
+    _ss_tune = TuneFor::None;
+  }
   if (_ss_obj) lv_obj_del(_ss_obj);
   _ss_obj = _ss_list = _ss_value = _ss_limit = nullptr;
   for (auto& o : _ss_item) o = nullptr;
   _ss = SetSheet::None;
+}
+
+// A tune sheet (#2616): the radio's listed tunes, read once as it opens so the rows
+// can't shift under the cursor. The option already chosen counts as heard, so opening
+// the sheet plays nothing; moving onto another tune plays it.
+void GuiShell::openTuneSheet(TuneFor what, uint8_t ev_row, int thread) {
+  _ss_tune_n = _model->listTunes(_ss_tune_ids, int(sizeof _ss_tune_ids));
+  _ss_tune_row = ev_row < kSoundRowCount ? ev_row : 0;
+  _ss_tune_thread = thread;
+  _ss_tune_heard = -1;
+  _ss_tune_played = false;
+  // openSetSheet() closes any sheet first, which clears _ss_tune; set it after that
+  // close and before the build reads it, through the hook below.
+  _ss_tune_pending = what;
+  openSetSheet(SetSheet::Pick, 0);
+}
+
+void GuiShell::tunePreview() {
+  if (_ss_cur == _ss_tune_heard) return;
+  const bool first = _ss_tune_heard < 0;
+  _ss_tune_heard = _ss_cur;
+  if (first) return;   // the sheet opening, not a move
+  _ss_tune_played = true;
+  const int k = _ss_tune == TuneFor::Channel ? _ss_cur - 1 : _ss_cur;
+  if (k < 0) {   // Default: what the channel would play
+    _model->previewTune(_model->eventTune(offband::ToneEvent::ChannelMessage));
+  } else if (k < _ss_tune_n) {
+    _model->previewTune(_ss_tune_ids[k]);
+  }
 }
 
 // The cursor: the washed option (Pick, the window following it), or an
@@ -1671,6 +1754,7 @@ void GuiShell::setSheetCursor(int i) {
     if (i < top) top = i;
     if (i >= top + win) top = i - win + 1;
     setPickTop(top);
+    if (_ss_tune != TuneFor::None) tunePreview();
     return;
   }
   for (int j = 0; j < _ss_count && j < int(kSheetItems); j++) {
@@ -1742,6 +1826,12 @@ void GuiShell::stepApply(int v) {
 
 const char* GuiShell::pickTitle(const char** sub) {
   *sub = nullptr;
+  if (_ss_tune != TuneFor::None) {
+    *sub = "Moving onto a tune plays it";
+    if (_ss_tune == TuneFor::Channel) return _ss_tune_title;
+    static const char* const kName[kSoundRowCount] = {"Direct message", "Channel message", "New contact", "Buzzer on"};
+    return kName[_ss_tune_row < kSoundRowCount ? _ss_tune_row : 0];
+  }
   if (_set_page == SetPage::Power) return "Screen off after";
   if (_set_page == SetPage::Sensors) {
     *sub = "Temperature; pressure stays hPa";
@@ -1792,6 +1882,7 @@ const char* GuiShell::pickTitle(const char** sub) {
 }
 
 int GuiShell::pickCount() {
+  if (_ss_tune != TuneFor::None) return _ss_tune_n + (_ss_tune == TuneFor::Channel ? 1 : 0);
   if (_set_page == SetPage::Power) return int(kOffCount);
   if (_set_page == SetPage::Sensors) return 2;   // °F, °C
   if (_set_page == SetPage::Debug) return int(kLogCount);
@@ -1822,6 +1913,14 @@ int GuiShell::pickCount() {
 
 int GuiShell::pickCurrent() {
   GuiPrefs& g = _model->guiPrefs();
+  if (_ss_tune == TuneFor::Event) {
+    return tuneRow(_ss_tune_ids, _ss_tune_n, _model->eventTune(kSoundEvents[_ss_tune_row]));
+  }
+  if (_ss_tune == TuneFor::Channel) {
+    uint8_t stored = offband::kChannelTuneUnset;
+    if (!_model->channelTune(_ss_tune_thread, &stored)) return -1;
+    return channelStoredRow(_ss_tune_ids, _ss_tune_n, stored);
+  }
   if (_set_page == SetPage::Power) return choiceIndex(kOffChoices, kOffCount, _model->screenOffSecs());
   if (_set_page == SetPage::Sensors) return g.temp_f ? 0 : 1;
   if (_set_page == SetPage::Debug) {
@@ -1863,6 +1962,16 @@ int GuiShell::pickCurrent() {
 }
 
 void GuiShell::pickText(int i, char* out, size_t n) {
+  if (_ss_tune != TuneFor::None) {
+    const int k = _ss_tune == TuneFor::Channel ? i - 1 : i;
+    if (k < 0) {
+      textf(out, n, "%s", "Default");
+      return;
+    }
+    if (k < _ss_tune_n) _model->tuneLabel(_ss_tune_ids[k], out, n);
+    else if (n) out[0] = '\0';
+    return;
+  }
   if (_set_page == SetPage::Power) return durationText(kOffChoices[i], out, n);
   if (_set_page == SetPage::Sensors) {
     textf(out, n, "%s", i == 0 ? "°F" : "°C");
@@ -1908,6 +2017,16 @@ void GuiShell::pickText(int i, char* out, size_t n) {
 }
 
 void GuiShell::pickSide(int i, char* out, size_t n) {
+  if (_ss_tune != TuneFor::None) {
+    if (n) out[0] = '\0';
+    const int k = _ss_tune == TuneFor::Channel ? i - 1 : i;
+    if (k < 0) {   // Default: what it falls back to, Sounds › Channel message
+      _model->tuneLabel(_model->eventTune(offband::ToneEvent::ChannelMessage), out, n);
+    } else if (k < _ss_tune_n && offband::isSlotId(_ss_tune_ids[k])) {
+      textf(out, n, "%s", "from app");
+    }
+    return;
+  }
   if (_set_page == SetPage::Display && _ss_row == dZone) {
     zonePickSide(i, _model->zone(), _ss_gz, _model->utcNow(), out, n);
     return;
@@ -1918,6 +2037,14 @@ void GuiShell::pickSide(int i, char* out, size_t n) {
 // A pick: Radio's go to the draft (Save applies them); the others apply now.
 void GuiShell::pickApply(int i) {
   GuiPrefs& g = _model->guiPrefs();
+  if (_ss_tune == TuneFor::Event) {
+    if (i >= 0 && i < _ss_tune_n) _model->setEventTune(kSoundEvents[_ss_tune_row], _ss_tune_ids[i]);
+    return;
+  }
+  if (_ss_tune == TuneFor::Channel) {
+    _model->setChannelTune(_ss_tune_thread, channelRowStored(_ss_tune_ids, _ss_tune_n, i));
+    return;
+  }
   if (_set_page == SetPage::Sensors) {   // Units
     g.temp_f = i == 0 ? 1 : 0;
     _model->prefsChanged();

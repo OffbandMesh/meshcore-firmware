@@ -104,6 +104,18 @@ public:
   void setScreenOffSecs(uint16_t secs) override;
   bool buzzerOn() override;
   void setBuzzerOn(bool on) override;
+#ifdef PIN_BUZZER
+  // Settings › Sounds and a channel's Sound (#2616), through the shared tune engine.
+  bool tunesOn() override { return true; }
+  int listTunes(uint8_t* ids, int max) override;
+  void tuneLabel(uint8_t id, char* out, size_t n) override;
+  uint8_t eventTune(offband::ToneEvent ev) override;
+  bool setEventTune(offband::ToneEvent ev, uint8_t id) override;
+  void previewTune(uint8_t id) override;
+  void stopTune() override;
+  bool channelTune(int thread, uint8_t* stored) override;
+  bool setChannelTune(int thread, uint8_t stored) override;
+#endif
   void deviceInfo(DeviceInfo* out) override;
   void setBleOn(bool on) override;
   bool setBlePin(uint32_t pin) override;

@@ -14,6 +14,7 @@
 #include <helpers/gui/ChannelAdd.h>
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/GuiPrefs.h>
+#include <helpers/gui/GuiSounds.h>
 #include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/InputMap.h>
@@ -77,6 +78,7 @@ struct ActView {
 enum class SetPage : uint8_t {
   Node, Radio, Stats, Sensors, Sd, Privacy, Contacts, Msg, Display, Conn, Power, Actions, Debug, About, Count,
   Theme = 0x40,   // Display › Theme (not in the list)
+  Sounds = 0x41,  // Messages › Sounds (#2616, not in the list)
   List = 0xFF
 };
 
@@ -172,6 +174,18 @@ public:
   virtual void setScreenOffSecs(uint16_t secs) = 0;
   virtual bool buzzerOn() = 0;            // Alert with: Buzzer, or Silent
   virtual void setBuzzerOn(bool on) = 0;
+  // Settings › Sounds and a channel's Sound (#2616). A board without the tune engine
+  // answers false to tunesOn() and keeps "Alert with"; the rest are then never called.
+  virtual bool tunesOn() { return false; }
+  virtual int listTunes(uint8_t* ids, int max) { (void)ids; (void)max; return 0; }   // listTuneIds
+  virtual void tuneLabel(uint8_t id, char* out, size_t n) { (void)id; if (n) out[0] = '\0'; }
+  virtual uint8_t eventTune(offband::ToneEvent ev) { (void)ev; return offband::kTuneSilent; }   // what plays
+  virtual bool setEventTune(offband::ToneEvent ev, uint8_t id) { (void)ev; (void)id; return false; }   // saves
+  virtual void previewTune(uint8_t id) { (void)id; }   // the sheet's audition, as the cursor moves
+  virtual void stopTune() {}
+  // A channel thread's stored tune byte (id + 1; 0 Default), and its writer.
+  virtual bool channelTune(int thread, uint8_t* stored) { (void)thread; (void)stored; return false; }
+  virtual bool setChannelTune(int thread, uint8_t stored) { (void)thread; (void)stored; return false; }
   // #2430: the press now acting was made during an e-paper refresh and replayed after
   // it, onto whatever the refresh drew. The GPS picker ignores such a press.
   virtual bool pressCaughtInRefresh() { return false; }
@@ -393,6 +407,12 @@ private:
   void closeSetText(bool keep);
   void buildDisplayPage(lv_obj_t* content);
   void buildThemePage(lv_obj_t* content);
+  void buildSoundsPage(lv_obj_t* content);
+  // A tune sheet (#2616): the Pick sheet over the radio's tunes, for an event on
+  // Sounds or for a channel from its menu. The cursor auditions; a pick stores.
+  enum class TuneFor : uint8_t { None, Event, Channel };
+  void openTuneSheet(TuneFor what, uint8_t ev_row, int thread);
+  void tunePreview();
   void buildConnPage(lv_obj_t* content);
   void buildPowerPage(lv_obj_t* content);
   void buildActionsPage(lv_obj_t* content);
@@ -498,6 +518,15 @@ private:
   int _ss_top = 0;                       // the picker's first option on screen
   int _ss_gz = 0;                        // the GPS zone when the sheet opened (Time zone)
   int _ss_picked = -1;                   // the option the value has now
+  TuneFor _ss_tune = TuneFor::None;      // a tune sheet, and for what (#2616)
+  uint8_t _ss_tune_row = 0;              // Event: the Sounds row (kSoundEvents)
+  int _ss_tune_thread = -1;              // Channel: its chat thread
+  uint8_t _ss_tune_ids[offband::kPickerIdEnd] = {};   // what the sheet lists, in order
+  int _ss_tune_n = 0;
+  int _ss_tune_heard = -1;               // the option last auditioned
+  bool _ss_tune_played = false;          // an audition sounded: closing stops it
+  TuneFor _ss_tune_pending = TuneFor::None;   // handed from openTuneSheet() to openSetSheet()
+  char _ss_tune_title[48] = {};          // Channel: "<name> · sound"
   int16_t _ss_drag = 0;                  // a drag's travel since the last row step
   bool _ss_dragged = false;
   void setPickTop(int top);
@@ -604,11 +633,11 @@ private:
   lv_obj_t* _sdn = nullptr;
   lv_obj_t* _sdn_bar = nullptr;
   lv_obj_t* _sdn_count = nullptr;
-  lv_obj_t* _sheet_rows[4] = {};
+  lv_obj_t* _sheet_rows[5] = {};   // the channel menu's five, at most
   // A channel's menu (Epic R mockup 8): which action each row is, since
   // Channel key appears only for a private channel.
-  enum MenuRow : uint8_t { MenuWrite, MenuNotify, MenuKey, MenuLeave };
-  uint8_t _menu_rows[4] = {};
+  enum MenuRow : uint8_t { MenuWrite, MenuNotify, MenuSound, MenuKey, MenuLeave };
+  uint8_t _menu_rows[5] = {};
   int _leave_thread = -1;   // the channel Leave's confirmation names
   uint8_t _sheet_count = 0;
   int _sheet_hot = 0;
