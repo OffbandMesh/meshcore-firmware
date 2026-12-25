@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 1765
+impact: none
+reason: >-
+  Epic S, on the Heltec V4 TFT and V4 R8 TFT GUI builds only. The GUI plays every
+  sound through the same tune engine as the QCC badge and the T1000-E (#2614), so
+  tunes set from the Offband client, per-channel tunes included, now play on these
+  boards, with the same defaults they had (Chime, Kerplop, Tick). Settings >
+  Messages & alerts swaps its "Alert with" row for a Sounds page: the buzzer
+  switch and a tune for Direct message, Channel message, New contact and Buzzer
+  on, each auditioned as the cursor moves (#2616). A channel's menu gains a Sound
+  row, Default first. The T-Deck GUI has no buzzer and keeps "Alert with". No
+  page in docs/user/ describes the companion GUI, so no published guide changes;
+  the screens follow the owner-approved mockups in
+  docs/initiatives/1312-frontend-gui/1313-companion-gui/1765-gui-sound/.

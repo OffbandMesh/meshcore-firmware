@@ -707,7 +707,7 @@ bool GuiShell::action(Action a) {
     }
   }
   // Setup: its pages and edit sheets (SetupScreens.cpp).
-  if (_tab == Tab::Setup && setAction(a)) return true;
+  if ((_tab == Tab::Setup || _ss != SetSheet::None) && setAction(a)) return true;
   // Adding a channel (Epic R, ChannelScreens.cpp).
   if (_chan != ChanStep::None && _tab == Tab::Chat && chanAction(a)) return true;
   // The login sheet: a key cursor as in Compose; Back closes it.
@@ -2215,6 +2215,24 @@ void GuiShell::openSheet(Sheet kind) {
   // The design's "Only @<name> and replies" promised replies, which MeshCore
   // can't tell apart (owner pick a, 2026-10-16).
   const char* mention = "Only when you're @mentioned";
+  // The Sound row's sub-line: the channel's own tune, or "Default (…)" naming the
+  // Channel message tune it falls back to (mockup 5).
+  char soundSub[offband::kMaxSlotName + 16] = "";
+  if (kind == Sheet::Menu) {
+    uint8_t stored = offband::kChannelTuneUnset;
+    char nm[offband::kMaxSlotName + 1];
+    if (_model->channelTune(_thread, &stored) && stored != offband::kChannelTuneUnset) {
+      _model->tuneLabel(offband::decodeChannelTune(stored), nm, sizeof nm);
+    } else {
+      nm[0] = '\0';
+    }
+    if (nm[0]) {
+      textf(soundSub, sizeof soundSub, "%s", nm);
+    } else {
+      _model->tuneLabel(_model->eventTune(offband::ToneEvent::ChannelMessage), nm, sizeof nm);
+      textf(soundSub, sizeof soundSub, "Default (%s)", nm[0] ? nm : "Silent");
+    }
+  }
   if (kind == Sheet::Notify) {
     _sheet_count = 3;
   } else {
@@ -2226,6 +2244,11 @@ void GuiShell::openSheet(Sheet kind) {
     _sheet_count = 0;
     _menu_rows[_sheet_count++] = MenuWrite;
     _menu_rows[_sheet_count++] = MenuNotify;
+    // #2616 mockup 5: hidden when it would never play -- buzzer off, or the channel's
+    // notifications Off (MyMesh then never calls notifyChannel()).
+    if (held && _model->tunesOn() && _model->buzzerOn() && mode != NotifyMode::Off) {
+      _menu_rows[_sheet_count++] = MenuSound;
+    }
     if (held && priv) _menu_rows[_sheet_count++] = MenuKey;
     // #1896: Public can't be left (owner, 2026-10-28); the radio refuses it too.
     const bool is_public = held && memcmp(key, offband::kPublicChannelKey, kChannelKeyLen) == 0;
@@ -2253,6 +2276,7 @@ void GuiShell::openSheet(Sheet kind) {
       switch (_menu_rows[i]) {
         case MenuWrite: name = "Write message"; sub = "Open the keyboard"; break;
         case MenuNotify: name = "Notifications"; sub = kModeTitle[uint8_t(mode)]; break;
+        case MenuSound: name = "Sound"; sub = soundSub; break;
         case MenuKey: name = "Channel key"; sub = "Show it to share"; break;
         default: name = "Leave channel"; sub = "Remove it from this radio"; break;
       }
@@ -2393,6 +2417,13 @@ void GuiShell::sheetPick(int i) {
   } else if (kind == Sheet::Menu && i < _sheet_count && _menu_rows[i] == MenuKey) {
     closeSheet();
     showChannelKey();
+  } else if (kind == Sheet::Menu && i < _sheet_count && _menu_rows[i] == MenuSound) {
+    const Thread* th = _model->store().threadAt(_thread);
+    char raw[64];
+    snprintf(raw, sizeof raw, "%s · sound", th ? th->name : "Channel");
+    displayText(raw, strlen(raw), _ss_tune_title, sizeof _ss_tune_title);
+    closeSheet();
+    openTuneSheet(TuneFor::Channel, 0, _thread);
   } else if (kind == Sheet::Menu && i < _sheet_count && _menu_rows[i] == MenuLeave) {
     closeSheet();
     openLeaveSheet();

@@ -1405,6 +1405,51 @@ void UITask::setScreenOffSecs(uint16_t secs) {
 
 bool UITask::buzzerOn() { return !buzzerQuiet(); }
 
+#ifdef PIN_BUZZER
+// #2616: Settings › Sounds and a channel's Sound. Every rule lives in the engine and the
+// slot store, so a pick here and a SET from the client store exactly the same bytes.
+int UITask::listTunes(uint8_t* ids, int max) {
+  return offband::gui::listTuneIds([this](uint8_t id) { return _tones.listed(id); }, ids, max);
+}
+
+void UITask::tuneLabel(uint8_t id, char* out, size_t n) {
+  offband::tuneLabel(the_mesh.dataStore(), id, out, n);
+}
+
+uint8_t UITask::eventTune(offband::ToneEvent ev) {
+  uint8_t stored = 0, effective = offband::kTuneSilent;
+  _tones.eventTone(uint8_t(ev), stored, effective);
+  return effective;
+}
+
+bool UITask::setEventTune(offband::ToneEvent ev, uint8_t id) {
+  if (!_tones.setEventTone(uint8_t(ev), id)) return false;   // the client's own rule
+  _prefs_dirty = true;   // saved when idle, and on leaving the page (savePrefsNow)
+  return true;
+}
+
+// A preview plays even with notifications off: it is the person asking to hear it. The
+// buzzer switch still silences it (the tune rows can't be opened while it is off).
+void UITask::previewTune(uint8_t id) { _tones.preview(id); }
+
+void UITask::stopTune() { _tones.stop(); }
+
+bool UITask::channelTune(int thread, uint8_t* stored) {
+  const int slot = channelSlot(thread);
+  ChannelDetails ch;
+  if (slot < 0 || !the_mesh.getChannel(uint8_t(slot), ch) || ch.name[0] == 0) return false;
+  *stored = ch.tune;
+  return true;
+}
+
+// The one writer of a channel's tune, as the client's CHTUNE SET (#1525): a no-op writes
+// no flash.
+bool UITask::setChannelTune(int thread, uint8_t stored) {
+  const int slot = channelSlot(thread);
+  return slot >= 0 && the_mesh.setChannelTune(uint8_t(slot), stored);
+}
+#endif
+
 void UITask::setBuzzerOn(bool on) {
   if (buzzerOn() != on) toggleBuzzer();   // saves the pref, and chirps when it comes on
 }
