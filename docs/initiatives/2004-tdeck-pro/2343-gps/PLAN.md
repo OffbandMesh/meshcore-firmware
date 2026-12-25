@@ -142,9 +142,25 @@ Power save's actual current is measured in B7, on the real code, not on a probe.
 | **C2 · `OUTCOMES.md`** beside this plan: plain summary first, then what was delivered, the evidence, and what's left. | 2 |
 | **C3 · Push, PR, merge.** | 1 |
 
+### Epic D: POWER SAVE RECOVERY ([#2627](https://github.com/OffbandMesh/meshcore-firmware/issues/2627))
+
+Added 2026-12-25 on the owner's ruling ("Build the fix now"), from B7's result in [#2364](https://github.com/OffbandMesh/meshcore-firmware/issues/2364).
+
+**Why.** On tdeck-pro-1 on 2026-12-01, every Power save wake was a cold start: cutting `GPS_EN` lost the module's backup data. The try that got a fix had the time at 127 s and the fix at 132 s. Two other 180 s tries got nothing, not even the time. After one miss, every retry got the shared 90 s probe window, ended before a cold start could finish, and the wait backed off toward 8 h. Power save could never recover.
+
+**What, and what it doesn't settle.** The retry gets the same 180 s as the first try, so after a miss every retry has the first try's chance, not none. A try still running when the module has sent the time runs on to 300 s. Neither makes a cold start faster or brings the backup data back. Whether the backup cell holds through the cut (row 3; a fix 11.6 s after a full power-off on 2026-12-25 suggests it now does) is measured in C1.
+
+| Task | Points |
+|---|---|
+| **D1 · The machine** ([#2628](https://github.com/OffbandMesh/meshcore-firmware/issues/2628)):<br>• `OFFBAND_GPS_PROBE_ATTEMPT_MS` sets the retry window, default 90000.<br>• `OFFBAND_GPS_PROGRESS_CAP_MS`, default 0 (off): a try whose window ends while the module is acquiring (it has sent the time, or reports satellites in use) runs on to the cap, decided once at the window's end. The satellite count alone is no signal: it read 0 for the whole of every cold search on 12-01.<br>• Host tests, positive and negative, including the 12-01 timing. | 2 |
+| **D2 · The T-Deck Pro opts in** ([#2629](https://github.com/OffbandMesh/meshcore-firmware/issues/2629)): 180000 and 300000 on `[LilyGo_TDeck_Pro_hw]`, required by `check_tdeck_gps_power.py` with negative tests and by `#error` guards in `target.cpp`. Every other board keeps 90 s and no extension. | 1 |
+| **D3 · Push, PR, merge** ([#2630](https://github.com/OffbandMesh/meshcore-firmware/issues/2630)), with this amendment, the guide draft's Power save paragraph and the `docs/changes/` record. | 1 |
+
+The bench check is C1's Power save run, which records each wake's time to fix and whether a try was extended.
+
 ## 5. Order and dependencies
 
-P → B → C. Epic A is done (§4).
+P → B → D → C. Epic A is done (§4). D lands before C1, so the integrated run tests it.
 
 - **B1 before B2.** B2's power call runs on the input-only port B1 sets up.
 - **B3 and B4 are independent of B1 and B2** and can be built in parallel inside the Epic.

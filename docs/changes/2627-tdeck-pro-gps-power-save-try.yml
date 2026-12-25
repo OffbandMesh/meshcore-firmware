@@ -1,0 +1,16 @@
+schema_version: 1
+issue: 2627
+impact: none
+reason: >-
+  Changes how long a Power save GPS try lasts on the T-Deck Pro only. Retries
+  get three minutes instead of 90 seconds, and a try still running when the
+  module has sent the time carries on for up to five minutes. Every other
+  board builds with the old numbers, because both values are off unless a
+  board's build sets them, and a host test pins those defaults. The QCC badge
+  and T1000-E guides state 90 seconds and stay true.
+  The T-Deck Pro has no published guide yet: it is published when a release
+  carries a non-diagnostic T-Deck Pro image. Its draft,
+  docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, stated the old
+  three-minute and 90-second tries, and this PR corrects its Power save
+  paragraph and the "Why On is the default" note to match. Nothing in
+  docs/user changes.
