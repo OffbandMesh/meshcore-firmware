@@ -129,6 +129,8 @@ public:
   void reboot() override;
   uint16_t deleteAllPaths() override;
   int channelSlots(offband::gui::ChannelSlot* out, int max) override;
+  bool conferenceSwitch() override;   // Epic Y (#2632)
+  void setConferenceSwitch(bool on, offband::gui::ConferenceResult* out) override;
   int addChannel(int slot, const char* name, const uint8_t key[offband::gui::kChannelKeyLen]) override;
   void newChannelKey(uint8_t out[offband::gui::kChannelKeyLen]) override;
   bool channelOf(int thread, uint8_t key[offband::gui::kChannelKeyLen], bool* is_private) override;
