@@ -118,18 +118,57 @@ def branch_findings(label, branch, need, forbid, first_choice=None):
     return findings
 
 
-_IF_BLOCK = re.compile(r"\bif\s*\(([^)]*)\)\s*\{([^}]*)\}")
-_B2_MISSING = re.compile(r"!\s*b2\b|\bb2\s*==\s*(?:nullptr|NULL|0)\b")
+_IF = re.compile(r"\bif\s*\(")
+
+
+def _balanced(text, i, open_ch, close_ch):
+    """Index just past the bracket that closes the one opened before text[i], or None."""
+    depth = 1
+    while i < len(text) and depth:
+        if text[i] == open_ch:
+            depth += 1
+        elif text[i] == close_ch:
+            depth -= 1
+        i += 1
+    return i if depth == 0 else None
+
+
+def _if_statements(body):
+    """(condition, block) for every `if (...) {...}` and `if (...) stmt;`, at any depth.
+    Parentheses and braces are matched, so `if (!(b1 && b2))` and a nested block
+    inside the body are read whole."""
+    out = []
+    for m in _IF.finditer(body):
+        end = _balanced(body, m.end(), "(", ")")
+        if end is None:
+            continue
+        cond = body[m.end():end - 1]
+        rest = body[end:]
+        stripped = rest.lstrip()
+        if stripped.startswith("{"):
+            start = end + (len(rest) - len(stripped)) + 1
+            close = _balanced(body, start, "{", "}")
+            block = body[start:close - 1] if close else ""
+        else:
+            block = rest.split(";", 1)[0]
+        out.append((cond, block))
+    return out
 
 
 def one_buffer_findings(body):
     """#2651: a missing second buffer must not fail lvglBegin(). One buffer
     draws (LVGL waits for each flush); refusing it left the color T-Deck with
-    no GUI when only 15 KB of internal DMA RAM was short."""
+    no GUI when only 15 KB of internal DMA RAM was short.
+
+    Rule: no `if` whose condition mentions b2 at all may return false, in any
+    spelling (`!b2`, `b2 == nullptr`, `!(b1 && b2)`, `(!b1) || (!b2)`). A
+    failure that can happen in single-buffer mode must be tested on its own
+    condition, not inside a b2 test; that deliberately rejects
+    `if (!b2) { if (x) return false; }` as well."""
     findings = []
-    for cond, block in _IF_BLOCK.findall(body):
-        if _B2_MISSING.search(cond) and re.search(r"\breturn\s+false\b", block):
-            findings.append("%s: lvglBegin() returns false when b2 is missing (if (%s)); "
+    for cond, block in _if_statements(body):
+        if re.search(r"\bb2\b", cond) and re.search(r"\breturn\s+false\b", block):
+            findings.append("%s: lvglBegin() returns false under a test of b2 (if (%s)); "
                             "one draw buffer is enough, so only a missing b1 may fail (#2651)"
                             % (LVGL_PORT, " ".join(cond.split())))
     return findings
