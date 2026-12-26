@@ -76,11 +76,21 @@ def main():
     ONE_B1 = "  if (!b1) {\n    return false;\n  }"
     fails(sub(ONE_B1, "  if (!b1 || !b2) {\n    heap_caps_free(b1);\n    heap_caps_free(b2);\n"
                       "    return false;\n  }"),
-          "returns false when b2 is missing", "the old both-or-nothing test is caught")
+          "under a test of b2", "the old both-or-nothing test is caught")
     fails(sub(ONE_B1, "  if (!b2 || !b1) {\n    return false;\n  }"),
-          "returns false when b2 is missing", "the same test written b2-first is caught")
+          "under a test of b2", "the same test written b2-first is caught")
     fails(sub(ONE_B1, "  if (b2 == nullptr) {\n    return false;\n  }"),
-          "returns false when b2 is missing", "b2 == nullptr failing the GUI is caught")
+          "under a test of b2", "b2 == nullptr failing the GUI is caught")
+    # From the review: inner parentheses, a negated conjunction, no braces, a nested block.
+    fails(sub(ONE_B1, "  if ((!b1) || (!b2)) {\n    return false;\n  }"),
+          "under a test of b2", "a parenthesised (!b1) || (!b2) is caught")
+    fails(sub(ONE_B1, "  if (!(b1 && b2)) {\n    return false;\n  }"),
+          "under a test of b2", "!(b1 && b2) is caught")
+    fails(sub(ONE_B1, "  if (!b1 || !b2) return false;"),
+          "under a test of b2", "the unbraced form is caught")
+    fails(sub(ONE_B1, "  if (!b2) {\n    if (bytes) {\n      heap_caps_free(b1);\n    }\n"
+                      "    return false;\n  }"),
+          "under a test of b2", "return false after a nested block is caught")
 
     print("positives (#2651)")
     expect("if (!b2) {" in REAL and not chk.one_buffer_findings(chk.function_body(chk.strip_comments(REAL))),

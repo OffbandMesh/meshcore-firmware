@@ -237,7 +237,7 @@ bool lvglBegin(GuiPanel& panel) {
     return false;
   }
   if (!b2) {
-    mesh_log_line(MLOG_BOOT, "[gui] lvgl single buffer: the second %uB draw buffer didn't fit; drawing is slower\n",
+    mesh_log_line(MLOG_BOOT, "[gui] lvgl single buffer: only one %uB draw buffer fit; drawing is slower\n",
                   (unsigned)bytes);
   }
   if (!panel.begin(bytes)) {
