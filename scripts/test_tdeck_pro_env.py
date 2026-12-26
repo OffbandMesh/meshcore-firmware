@@ -65,6 +65,8 @@ LVP_VALUES = {"AUTO_SHUTDOWN_MILLIVOLTS": "3400", "DEFAULT_SAFE_BOOT_SLEEP_MV": 
 # The cutoff and gate tests (#2563, #2564) and SafeBoot's own rules.
 LVP_TESTS = ("test_tdeck_pro_lvp", "test_safeboot_wake", "test_low_batt_cutoff")
 LVP_GATE_FLAGS = tuple(LVP_VALUES) + ("SAFEBOOT_GAUGE_BQ27220",)
+# #2649: the active-high power enables SafeBoot holds off through its sleep.
+HOLD_OFF_PINS = ("PIN_MODEM_EN", "PIN_KEYBOARD_LED", "PIN_DISPLAY_FRONTLIGHT", "P_LORA_EN")
 VARIANT_HEADERS = sorted(VARIANT.glob("*.h"))
 MAIN = ROOT / "examples" / "companion_radio" / "main.cpp"
 # The battery's host tests (#2312, #2313): the gauge driver, the charger byte and
@@ -428,6 +430,15 @@ def lvp_failures(hw, envs, root_ini, headers=None):
                 or undefines(body, "SAFEBOOT_GAUGE_BQ27220") or undefines(hw, "SAFEBOOT_GAUGE_BQ27220"):
             out.append("%s must set SAFEBOOT_GAUGE_BQ27220: the board has no Vbat pin, so SafeBoot reads "
                        "the gauge or nothing" % name)
+        # #2649: SafeBoot sleeps before board.begin(), so it must hold these off itself. The
+        # modem (41) and the keyboard LED (42) come out of reset pulled up, and a SafeBoot
+        # sleep with them left that way took power-on resets and left the board unpowered.
+        hold = flag(body, "SAFEBOOT_HOLD_OFF_PINS") or flag(hw, "SAFEBOOT_HOLD_OFF_PINS") or ""
+        held = set(p for p in hold.split(",") if p)
+        for pin in HOLD_OFF_PINS:
+            if pin not in held:
+                out.append("%s: SAFEBOOT_HOLD_OFF_PINS must list %s, or SafeBoot's sleep leaves it as "
+                           "the reset left it (#2649)" % (name, pin))
         for off in ("SAFE_BOOT_DISABLED", "PIN_VBAT_READ", "SAFEBOOT_PIN_VBAT_READ"):
             # Any spelling, -D NAME or -DNAME: either one turns it on.
             if any(re.search(r"-D\s*%s(?:=\S*)?(?:\s|$)" % off, strip_comments(b, ";")) for b in (body, hw)):
@@ -1144,6 +1155,21 @@ def test_negative_the_cutoff_undefined_in_an_env_is_caught():
 def test_negative_safeboot_without_the_gauge_is_caught():
     _lvp_fails_with("must set SAFEBOOT_GAUGE_BQ27220", _sub(
         _real()[0], "  -D SAFEBOOT_GAUGE_BQ27220=1   ; no Vbat divider: SafeBoot reads the BQ27220 (#2564)\n", ""))
+
+
+_HOLD_LINE = "  -D SAFEBOOT_HOLD_OFF_PINS=PIN_MODEM_EN,PIN_KEYBOARD_LED,PIN_DISPLAY_FRONTLIGHT,P_LORA_EN\n"
+
+
+def test_negative_safeboot_without_the_power_hold_is_caught():
+    _lvp_fails_with("must list PIN_MODEM_EN", _sub(_real()[0], _HOLD_LINE, ""))
+
+
+def test_negative_the_modem_missing_from_the_power_hold_is_caught():
+    ini = _sub(_real()[0], _HOLD_LINE,
+               "  -D SAFEBOOT_HOLD_OFF_PINS=PIN_KEYBOARD_LED,PIN_DISPLAY_FRONTLIGHT,P_LORA_EN\n")
+    _lvp_fails_with("must list PIN_MODEM_EN", ini)
+    got = failures(ini, *_real()[1:])
+    assert not any("must list PIN_KEYBOARD_LED" in f for f in got), got
 
 
 def test_negative_safeboot_disabled_is_caught():

@@ -20,6 +20,7 @@
 #include "MeshLog.h"
 #include "helpers/SafeBootWake.h"   // #1687: how the sleep ends, and what the log says
 #include "helpers/SafeBootGps.h"    // #2032: the GPS goes off before a hold
+#include "helpers/SafeBootPowerHold.h"  // #2649: power enables held off through the sleep
 #include "helpers/SafeBootHold.h"   // #2310: the reset that started a hold survives it
 #if defined(SAFEBOOT_SSD1306_I2C_ADDR)
   #include <Wire.h>
@@ -163,6 +164,7 @@ uint16_t g_heldSleeps = 0;
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "soc/rtc.h"
+#include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #if __has_include("rom/rtc.h")
 #include "rom/rtc.h"
@@ -816,8 +818,69 @@ void safeBootGpsOff()
     if (!offband::gpsEnablePinUsable((long)(SAFEBOOT_GPS_EN))) return;
     pinMode(SAFEBOOT_GPS_EN, OUTPUT);
     digitalWrite(SAFEBOOT_GPS_EN, offband::gpsEnableOffLevel(SAFEBOOT_GPS_EN_ACTIVE));
+#if defined(ESP32) && defined(SAFEBOOT_HOLD_OFF_PINS)
+    // #2649: an ESP32 drops an output level in deep sleep unless the pad is held, so the
+    // write above alone does not last through the sleep it is meant for. Released at entry.
+    gpio_hold_en((gpio_num_t)(SAFEBOOT_GPS_EN));
+#endif
 #endif
 }
+
+// #2649: the board's active-high power enables, driven off and held through the sleep.
+// See SafeBootPowerHold.h for why SafeBoot cannot leave them as the reset left them.
+#if defined(ESP32) && defined(SAFEBOOT_HOLD_OFF_PINS)
+const int kSafeBootHoldOff[] = {SAFEBOOT_HOLD_OFF_PINS};
+constexpr size_t kSafeBootHoldOffCount = sizeof(kSafeBootHoldOff) / sizeof(kSafeBootHoldOff[0]);
+int g_holdOffAtEntry[kSafeBootHoldOffCount];
+
+// At entry, every boot: read each pin as the reset (or a SafeBoot hold) left it, drive it
+// low, then release any hold, so board.begin() drives it exactly as before. Level first and
+// the hold released last, so the pad never drives high on the way.
+void safeBootPowerPinsAtEntry()
+{
+    for (size_t i = 0; i < kSafeBootHoldOffCount; i++) {
+        g_holdOffAtEntry[i] = -1;
+        if (!offband::safeBootHoldPinUsable(kSafeBootHoldOff[i]))
+            continue;
+        const gpio_num_t g = (gpio_num_t)kSafeBootHoldOff[i];
+        gpio_set_direction(g, GPIO_MODE_INPUT);
+        g_holdOffAtEntry[i] = gpio_get_level(g);
+        gpio_set_level(g, 0);
+        gpio_set_direction(g, GPIO_MODE_OUTPUT);
+        gpio_hold_dis(g);
+    }
+#if defined(SAFEBOOT_GPS_EN)
+    // The GPS enable is released, not driven: #2364 reads it as the reset left it, and the
+    // board powers the GPS before anything transmits on the shared UART pin (#2359).
+    if (offband::gpsEnablePinUsable((long)(SAFEBOOT_GPS_EN)))
+        gpio_hold_dis((gpio_num_t)(SAFEBOOT_GPS_EN));
+#endif
+}
+
+// Before a refusal's sleep: hold every listed pin low (and the GPS enable, held by
+// safeBootGpsOff()), keep the holds through deep sleep, and log what the reset had left.
+void safeBootHoldPowerOff()
+{
+    for (size_t i = 0; i < kSafeBootHoldOffCount; i++) {
+        if (!offband::safeBootHoldPinUsable(kSafeBootHoldOff[i]))
+            continue;
+        const gpio_num_t g = (gpio_num_t)kSafeBootHoldOff[i];
+        gpio_set_level(g, 0);
+        gpio_set_direction(g, GPIO_MODE_OUTPUT);
+        gpio_hold_en(g);
+    }
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+    gpio_deep_sleep_hold_en();
+#endif
+    char pins[160];
+    mesh_log_print(MLOG_BOOT, "[SafeBoot] power enables held off; at entry %s\r\n",
+                   offband::formatHoldPins(pins, sizeof pins, kSafeBootHoldOff, g_holdOffAtEntry,
+                                           kSafeBootHoldOffCount));
+}
+#else
+[[maybe_unused]] void safeBootPowerPinsAtEntry() {}
+void safeBootHoldPowerOff() {}
+#endif
 
 // #1691: SOS in Morse on the status LED before a refusing board goes dark. SafeBoot runs
 // before the display exists, so the LED is the only thing that can tell the person holding
@@ -1043,6 +1106,7 @@ void SafeBoot::checkAndMaybeSleep()
     // its source in the capture. A sleep armed with the button left its pad on the RTC mux;
     // hand it back to the digital side before the button is read again.
     g_esp32Wake = readEsp32SleepWake();
+    safeBootPowerPinsAtEntry();  // #2649
 #if defined(PIN_USER_BTN)
     if (safeBootButtonCanWake())
         rtc_gpio_deinit((gpio_num_t)(PIN_USER_BTN));
@@ -1177,6 +1241,8 @@ void SafeBoot::checkAndMaybeSleep()
     meshLogDrainUart();   // the sleep would cut the mirror's copy off mid-line
 
     safeBootGpsOff();     // #2032: a held GPS drew 52-77 mA from the cell on the QCC badge
+    safeBootHoldPowerOff();  // #2649: and nothing else the board powers comes on in the sleep
+    meshLogDrainUart();
     blinkSafeBootSos();   // #1691: the only signal a board can give before its display exists
     enterSafeBootSleep(sleep_secs, wake);
 }

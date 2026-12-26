@@ -15,6 +15,7 @@
 #include <helpers/SafeBootGps.h>
 #include <helpers/SafeBootWake.h>
 #include <helpers/SafeBootHold.h>
+#include <helpers/SafeBootPowerHold.h>
 
 using namespace offband;
 
@@ -175,6 +176,49 @@ TEST(Esp32ButtonWake, EveryWakeSourceHasItsOwnName) {
   EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::Button), "button");
   EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::Other), "other");
   EXPECT_STRNE(esp32SleepWakeText(Esp32SleepWake::Timer), esp32SleepWakeText(Esp32SleepWake::Button));
+}
+
+// ---- #2649: power enables held off through the sleep -------------------------------
+
+TEST(SafeBootPowerHold, RealPinsAreHoldableAndNoPinIsNot) {
+  EXPECT_TRUE(safeBootHoldPinUsable(0));
+  EXPECT_TRUE(safeBootHoldPinUsable(41));   // the T-Deck Pro's modem enable
+  EXPECT_TRUE(safeBootHoldPinUsable(48));   // the S3's highest GPIO
+  EXPECT_FALSE(safeBootHoldPinUsable(-1));  // "no such pin"
+  EXPECT_FALSE(safeBootHoldPinUsable(49));
+  EXPECT_FALSE(safeBootHoldPinUsable(255));
+}
+
+TEST(SafeBootPowerHold, TheLogLineNamesEachPinAndWhatTheResetLeft) {
+  const int pins[] = {41, 42, 45, 46};
+  const int levels[] = {1, 1, 0, 0};
+  char buf[96];
+  EXPECT_STREQ(formatHoldPins(buf, sizeof buf, pins, levels, 4), "GPIO41=1 GPIO42=1 GPIO45=0 GPIO46=0");
+}
+
+TEST(SafeBootPowerHold, APinThatCannotBeHeldIsShownAsSkipped) {
+  const int pins[] = {41, -1};
+  const int levels[] = {1, -1};
+  char buf[64];
+  EXPECT_STREQ(formatHoldPins(buf, sizeof buf, pins, levels, 2), "GPIO41=1 GPIO-1=skip");
+}
+
+TEST(SafeBootPowerHold, AShortBufferIsTruncatedAndTerminated) {
+  const int pins[] = {41, 42, 45, 46};
+  const int levels[] = {1, 1, 0, 0};
+  char buf[12];
+  formatHoldPins(buf, sizeof buf, pins, levels, 4);
+  EXPECT_EQ(strlen(buf), sizeof buf - 1);
+  EXPECT_EQ(strncmp(buf, "GPIO41=1 GP", 11), 0);
+  char none[1] = {'x'};
+  formatHoldPins(none, sizeof none, pins, levels, 4);
+  EXPECT_EQ(none[0], '\0');
+  EXPECT_EQ(formatHoldPins(nullptr, 8, pins, levels, 4), nullptr);
+}
+
+TEST(SafeBootPowerHold, AnEmptyListIsAnEmptyLine) {
+  char buf[8] = "junk";
+  EXPECT_STREQ(formatHoldPins(buf, sizeof buf, nullptr, nullptr, 0), "");
 }
 
 // ---- which sleep -------------------------------------------------------------------
