@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <MeshLog.h>
+#include <helpers/gui/ConferenceJoin.h>   // Epic Y (#2632)
 #include <esp_heap_caps.h>
 #include <helpers/diagnostics/HeapStages.h>   // #2515
 #include <helpers/diagnostics/ResetTrace.h>   // #2263
@@ -2132,6 +2133,12 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
 #ifdef PIN_BUZZER
 // #2086: reports whether the buzzer took the request. The engine already honors quiet and
 // refuses a request below whatever is playing, so nothing here repeats that.
+// Epic Y (#2632): the GUI has the switch, so the behavior follows it. Before
+// begin() there are no prefs, and Off is the shipped state.
+bool UITask::conferenceOn() const {
+  return offband::gui::conferenceBehaviorOn(true, _prefs != nullptr && _prefs->gui.qcc != 0);
+}
+
 bool UITask::playTriggerTune() {
   return _tones.playId(offband::kTuneTrigger, offband::TonePriority::Trigger) ==
          offband::TonePlay::Played;

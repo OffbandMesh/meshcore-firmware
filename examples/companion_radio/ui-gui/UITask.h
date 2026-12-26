@@ -46,6 +46,7 @@ public:
   // #2086: the trigger seam, at Trigger priority so the next arriving message cannot cut it
   // off. Whether a board ever calls it is MyMesh's OFFBAND_TUNE_TRIGGER, not this.
   bool playTriggerTune() override;
+  bool conferenceOn() const override;   // Epic Y (#2632): Settings › Experimental
   // #2614: a channel message, resolved against its channel's own tune (#1523). Whether it
   // alerts at all was decided in MyMesh before this is called.
   void notifyChannel(uint8_t channel_idx) override;
