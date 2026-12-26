@@ -72,6 +72,22 @@ def main():
     fails(REAL.replace("bool lvglBegin(GuiPanel& panel) {", "bool lvglStart(GuiPanel& panel) {"),
           "lvglBegin(GuiPanel&) not found", "a renamed function fails closed")
 
+    # #2651: the GUI starts on one buffer; refusing it is the defect.
+    ONE_B1 = "  if (!b1) {\n    return false;\n  }"
+    fails(sub(ONE_B1, "  if (!b1 || !b2) {\n    heap_caps_free(b1);\n    heap_caps_free(b2);\n"
+                      "    return false;\n  }"),
+          "returns false when b2 is missing", "the old both-or-nothing test is caught")
+    fails(sub(ONE_B1, "  if (!b2 || !b1) {\n    return false;\n  }"),
+          "returns false when b2 is missing", "the same test written b2-first is caught")
+    fails(sub(ONE_B1, "  if (b2 == nullptr) {\n    return false;\n  }"),
+          "returns false when b2 is missing", "b2 == nullptr failing the GUI is caught")
+
+    print("positives (#2651)")
+    expect("if (!b2) {" in REAL and not chk.one_buffer_findings(chk.function_body(chk.strip_comments(REAL))),
+           "a missing b2 that only logs is accepted")
+    expect(chk.check_source(sub(ONE_B1, "  if (b1 == nullptr) {\n    return false;\n  }")) == [],
+           "failing on a missing b1 alone is accepted")
+
     if FAILURES:
         print("\n%d failure(s)." % len(FAILURES))
         return 1

@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 2651
+impact: none
+reason: >-
+  This restores the Offband GUI drawing on the color T-Deck's screen. On current firmware-base the second
+  LVGL draw buffer no longer fits in internal RAM, and the GUI gave up and
+  left the screen dark. It now starts with one buffer when only one fits,
+  which draws a little slower. Nothing a user sets or sends changes, and no
+  published page says otherwise, so there is nothing to rewrite. One boot
+  line says when the GUI is running on a single buffer, for whoever reads a
+  capture.

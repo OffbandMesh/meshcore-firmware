@@ -224,17 +224,28 @@ bool lvglBegin(GuiPanel& panel) {
   mesh_log_line(MLOG_BOOT, "[gui] lvgl bufs %uB: b1=%s b2=%s\n", (unsigned)bytes,
                 !b1 ? "FAILED" : esp_ptr_external_ram(b1) ? "psram" : "internal",
                 !b2 ? "FAILED" : esp_ptr_external_ram(b2) ? "psram" : "internal");
-  if (!b1 || !b2) {
-    heap_caps_free(b1);
-    heap_caps_free(b2);
+  // One buffer is enough to draw: LVGL then waits for each flush to finish
+  // before it draws into the buffer again, so the screen is a little slower,
+  // not dark. Giving up when only the second buffer failed left the color
+  // T-Deck with no GUI at all (#2651). Only no buffer at all is a failure.
+  // scripts/check_lvgl_buffers.py fails CI if the both-or-nothing test returns.
+  if (!b1) {
+    b1 = b2;
+    b2 = nullptr;
+  }
+  if (!b1) {
     return false;
+  }
+  if (!b2) {
+    mesh_log_line(MLOG_BOOT, "[gui] lvgl single buffer: the second %uB draw buffer didn't fit; drawing is slower\n",
+                  (unsigned)bytes);
   }
   if (!panel.begin(bytes)) {
     heap_caps_free(b1);
     heap_caps_free(b2);
     return false;
   }
-  s_buf_bytes = 2 * bytes;
+  s_buf_bytes = (b2 ? 2 : 1) * bytes;
 
   lv_init();
   lv_disp_draw_buf_init(&s_draw_buf, b1, b2, px);
