@@ -235,7 +235,7 @@ The QCC badge boots holding the conference channels (`variants/qcc_badge/QccChan
   - Keys come from each channel's name. A real-crypto test pins every derived key to the badge table's stored key.
 - **The setting.** It is `qcc` in the GUI's saved settings (`/prefs.json`, "gui" group), default 0, so an older file loads Off.
 - **The gate.** `AbstractUITask::conferenceOn()` defaults to true, so the badge, the T1000-E and the Wio Tracker behave as before. The GUI returns its switch, and `MyMesh` checks it at both places the conference behavior runs.
-- **The client.** Two new sub-codes on the device-UI command, 0x23 GET and 0x24 SET (a SET to On runs the same join), plus capability tag 0x0A in the 0xC5 capability list. The contract is in `OffbandConfigProtocol.h`. The client half is a separate issue against the client.
+- **The client.** Two new sub-codes on the device-UI command, 0x24 GET and 0x25 SET (a SET to On runs the same join; 0x23 turned out to be claimed by Epic F's published plan for `INTRO_INBOUND`, #2490/#2494), plus capability tag 0x0A in the 0xC5 capability list. The contract is in `OffbandConfigProtocol.h`. The client half is a separate issue against the client.
 - **The screen.** A new Experimental page in Setup, after Debug and before About device. The join's result shows in the row's hint. Mockups: [`2632-qcc-switch/epic-y-experimental-mockups.html`](2632-qcc-switch/epic-y-experimental-mockups.html).
 
 | Task | Issue | Content |

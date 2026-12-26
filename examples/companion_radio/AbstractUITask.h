@@ -139,6 +139,16 @@ public:
   // (the badge, the T1000-E, the Wio Tracker) behaves exactly as before. The GUI
   // overrides it with its Settings › Experimental switch, which ships Off.
   virtual bool conferenceOn() const { return true; }
+  // #2642: the same switch from the client (0xC5 0x24/0x25, tag 0x0A). hasConferenceSwitch()
+  // false means no switch to read or set, and the client is told so. The setter is the
+  // radio's own switch: on joins the missing conference channels, off removes nothing; it
+  // fills the three counts (each 0 when nothing happened) and returns the switch as stored.
+  virtual bool hasConferenceSwitch() const { return false; }
+  virtual bool setConferenceFromApp(bool on, uint8_t* joined, uint8_t* already, uint8_t* skipped) {
+    (void)on;
+    *joined = *already = *skipped = 0;
+    return false;
+  }
 
   // #542 B1: OLED mode (0 auto, 1 always-on, 2 always-off). No-op default: UIs
   // without a controllable display inherit it and are unaffected. Applied live from

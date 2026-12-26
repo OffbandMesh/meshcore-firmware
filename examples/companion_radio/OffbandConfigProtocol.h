@@ -409,7 +409,26 @@ constexpr uint8_t OFFBAND_UI_DMINTRO_SET    = 0x1F; // #2432: RESERVED, not impl
 constexpr uint8_t OFFBAND_UI_INTRO_HELD     = 0x20; // #2432: RESERVED, radio -> client only
 constexpr uint8_t OFFBAND_UI_INTRO_REVOKED  = 0x21; // #2432: RESERVED, radio -> client only
 constexpr uint8_t OFFBAND_UI_INTRO_DECLINE  = 0x22; // #2432: RESERVED, not implemented yet
-// Next free sub-code: 0x23. 0x7F is OFFBAND_UI_ERR and is not available.
+// #2642 (Epic Y #2632): the Queen City Con switch, Settings › Experimental on the GUI.
+// Gated on OFFBAND_INFO_TAG_CONFERENCE (0x0A); a radio without the switch answers
+// ERR_UNSUPPORTED_ACTION.
+//
+//   CONF_GET  [0xC5][0x24]        -> [0xC5][0x24][on]
+//   CONF_SET  [0xC5][0x25][on]    -> [0xC5][0x25][on][joined][already][skipped]
+//     on:      0 off (the default), 1 on. Anything else is ERR_MALFORMED.
+//     joined:  conference channels this SET added to the radio
+//     already: conference channels the radio already held, matched by key
+//     skipped: conference channels that did not fit (no free slot, or the write failed)
+//
+// A SET to 1 adds the missing channels, as the radio's own switch does; a SET to 0
+// removes nothing and reports 0 0 0. A SET to 1 while already on joins again, so it is
+// also how a client re-adds a channel the user left. `on` in the SET reply is the value
+// RE-READ after the write, never an echo of the request.
+// 0x23 is NOT free: Epic F's plan (#2490, plan/2490-epic-f, 2026-12-10) claims it for
+// INTRO_INBOUND, radio -> client, built under #2494. These two start above it.
+constexpr uint8_t OFFBAND_UI_CONF_GET       = 0x24; // #2642
+constexpr uint8_t OFFBAND_UI_CONF_SET       = 0x25; // #2642
+// Next free sub-code: 0x26 (0x23 is claimed above). 0x7F is OFFBAND_UI_ERR and is not available.
 
 // === 0xC5 0x1C CAPABILITY ADVERT TAGS (#1994) ================================
 //
@@ -450,8 +469,10 @@ constexpr uint8_t OFFBAND_INFO_TAG_CLI_REPLY_CONT   = 0x08;  // #2215, len 0; RE
 // #2432: RESERVED. This radio sends and accepts single-key DM introductions and, once the
 // client opts in with 0xC5 0x1F, emits 0xC5 0x20/0x21 (Feature #2327). Not emitted yet.
 constexpr uint8_t OFFBAND_INFO_TAG_DM_INTRO         = 0x09;  // #2432, len 0; value via 0x1E/0x1F
+// #2642: this radio has the Queen City Con switch (Settings › Experimental). GUI boards.
+constexpr uint8_t OFFBAND_INFO_TAG_CONFERENCE       = 0x0A;  // #2642, len 0; value via 0x24/0x25
 constexpr uint8_t OFFBAND_INFO_TAG_CONTINUE         = 0xFF;  // #1994, len 1; resume cursor
-// Next free tag: 0x0A. 0x00 is not a valid tag.
+// Next free tag: 0x0B. 0x00 is not a valid tag.
 //
 // EMITTING 0x04 AND 0x05 (#2068, not implemented by this change):
 //   0x04 only when the LIVE DISPLAY DRIVER reports a usable display. NOT #ifdef

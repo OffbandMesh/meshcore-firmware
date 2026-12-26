@@ -46,6 +46,8 @@ constexpr uint8_t kPlanTagDisplayRotation = 0x02;   // #1990
 constexpr uint8_t kPlanTagAckCapacity     = 0x03;   // #1001, the one record with a value
 constexpr uint8_t kPlanTagDisplayControl  = 0x04;   // #2067
 constexpr uint8_t kPlanTagLedControl      = 0x05;   // #2067
+constexpr uint8_t kPlanTagDmIntro         = 0x09;   // #2432
+constexpr uint8_t kPlanTagConference      = 0x0A;   // #2642 (Epic Y #2632)
 
 // One planned record. `has_value` rather than a length because every value carried in this
 // frame is one byte and the contract keeps it that way: a value rides here only where it is
@@ -73,11 +75,18 @@ struct InfoPlanInputs {
   // MainBoard::canControlLed().
   bool can_control_led = false;
   uint8_t ack_capacity = 0;
+  // #2432: single-key DM introductions. Every companion sets it; it was added after the
+  // plan at the call site until #2642 needed a tag above it and moved it in here, where
+  // the order is checked.
+  bool dm_intro = false;
+  // #2642: the board has the Queen City Con switch (Settings › Experimental on the GUI),
+  // readable and settable over 0xC5 0x24/0x25.
+  bool conference_switch = false;
 };
 
-// Every tag this build can emit. ACK_CAPACITY is unconditional; the other four are each
-// gated, so a plan holds between one and five records.
-constexpr size_t kInfoPlanMax = 5;
+// Every tag this build can emit. ACK_CAPACITY is unconditional; the other six are each
+// gated, so a plan holds between one and seven records.
+constexpr size_t kInfoPlanMax = 7;
 
 // Builds the record plan IN ASCENDING TAG ORDER.
 //
@@ -102,6 +111,12 @@ inline size_t buildInfoPlan(const InfoPlanInputs& in, InfoRecord out[kInfoPlanMa
   }
   if (advertisesLedControl(in.can_control_led)) {
     out[n++] = InfoRecord{kPlanTagLedControl, false, 0};
+  }
+  if (in.dm_intro) {
+    out[n++] = InfoRecord{kPlanTagDmIntro, false, 0};
+  }
+  if (in.conference_switch) {
+    out[n++] = InfoRecord{kPlanTagConference, false, 0};
   }
   return n;
 }

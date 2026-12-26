@@ -1752,6 +1752,18 @@ void UITask::setConferenceSwitch(bool on, ConferenceResult* out) {
   if (out) *out = r;
 }
 
+// #2642: the client's switch is this one. The Experimental page reads the pref when it
+// is next drawn, so a page open at the time shows the new state on its next rebuild.
+bool UITask::setConferenceFromApp(bool on, uint8_t* joined, uint8_t* already, uint8_t* skipped) {
+  ConferenceResult r{};
+  setConferenceSwitch(on, &r);
+  auto clamp = [](int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); };
+  *joined = clamp(r.joined);
+  *already = clamp(r.already);
+  *skipped = clamp(r.skipped);
+  return conferenceSwitch();
+}
+
 // R3 (#1750). Private means neither Public nor a hashtag: only then is the key
 // a secret worth showing, and only then is it gone for good on Leave.
 bool UITask::channelOf(int thread, uint8_t key[kChannelKeyLen], bool* is_private) {
@@ -2178,15 +2190,15 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   _unread = msgcount;
 }
 
-#ifdef PIN_BUZZER
-// #2086: reports whether the buzzer took the request. The engine already honors quiet and
-// refuses a request below whatever is playing, so nothing here repeats that.
-// Epic Y (#2632): the GUI has the switch, so the behavior follows it. Before
-// begin() there are no prefs, and Off is the shipped state.
+// Epic Y (#2632): the GUI has the switch, so the behavior follows it, on every GUI board.
+// Before begin() there are no prefs, and Off is the shipped state.
 bool UITask::conferenceOn() const {
   return offband::gui::conferenceBehaviorOn(true, _prefs != nullptr && _prefs->gui.qcc != 0);
 }
 
+#ifdef PIN_BUZZER
+// #2086: reports whether the buzzer took the request. The engine already honors quiet and
+// refuses a request below whatever is playing, so nothing here repeats that.
 bool UITask::playTriggerTune() {
   return _tones.playId(offband::kTuneTrigger, offband::TonePriority::Trigger) ==
          offband::TonePlay::Played;
