@@ -50,6 +50,11 @@ public:
   // mounts; after a reboot with the slot empty, the header disk is red
   // rather than hidden (owner pick A, 2026-10-21).
   uint8_t sd_used;
+  // Epic Y (#2632): Settings › Experimental › Queen City Con. Off on a fresh
+  // flash and on an upgrade (owner, 2026-12-25): a file without the key loads
+  // as Off. Turning it on joins the conference channels; the conference
+  // behavior in these images runs only while it is on.
+  uint8_t qcc;
 
   NotifyMode channelMode(uint8_t slot) const;
   void setChannelMode(uint8_t slot, NotifyMode m);

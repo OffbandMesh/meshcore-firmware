@@ -216,6 +216,39 @@ SD card decisions (owner, 2026-10-21, #1433): the card can be swapped while runn
 
 The GUI never joined the shared tune engine (`ToneEngine.h`, #1788), so the client hides tunes for the V4 TFT and the R8, and a channel's tune is dropped. Epic S has its own plan of record and grant: [1765-gui-sound/PLAN.md](1765-gui-sound/PLAN.md). The owner ruled on 2026-12-24 that custom typed tunes, the T-Deck speaker and SD sound files are later Epics.
 
+### Epic Y: Settings › Experimental and the Queen City Con switch (#2632)
+
+The QCC badge boots holding the conference channels (`variants/qcc_badge/QccChannels.h`, #1364). A GUI radio at the con gets none of them, and the conference behavior built into the GUI images runs with no way to turn it off. The owner asked on 2026-12-25 for an on-device Experimental section, like the client's, with a switch for it.
+
+**Rulings (owner, 2026-12-25):**
+- The switch starts Off, on a fresh flash and on an upgrade. While it's Off, no channels are joined.
+- Turning it on joins the channels. Turning it off removes nothing.
+- It's on every GUI board: the V4 TFT, the R8, the T-Deck and the T-Deck Pro.
+- The Offband client's Experimental section drives the same switch in this Epic.
+
+**Design:**
+- **The join.** `src/helpers/gui/ConferenceJoin.h` plans it without writing anything:
+  - each missing channel goes, by key, into the first free slot, in the badge table's order
+  - a channel already held keeps its slot, name and settings
+  - a full table joins what fits and counts the rest
+  - The radio does the writes through the app's own channel path (`cmdSetChannel`), so each new channel gets the default notification mode and its Chats thread. #test and #echo get the badge's silent tune.
+  - Keys come from each channel's name. A real-crypto test pins every derived key to the badge table's stored key.
+- **The setting.** It is `qcc` in the GUI's saved settings (`/prefs.json`, "gui" group), default 0, so an older file loads Off.
+- **The gate.** `AbstractUITask::conferenceOn()` defaults to true, so the badge, the T1000-E and the Wio Tracker behave as before. The GUI returns its switch, and `MyMesh` checks it at both places the conference behavior runs.
+- **The client.** Two new sub-codes on the device-UI command, 0x23 GET and 0x24 SET (a SET to On runs the same join), plus capability tag 0x0A in the 0xC5 capability list. The contract is in `OffbandConfigProtocol.h`. The client half is a separate issue against the client.
+- **The screen.** A new Experimental page in Setup, after Debug and before About device. The join's result shows in the row's hint. Mockups: [`2632-qcc-switch/epic-y-experimental-mockups.html`](2632-qcc-switch/epic-y-experimental-mockups.html).
+
+| Task | Issue | Content |
+|---|---|---|
+| Y0 | #2639 | The join planner and the gate, with host tests |
+| Y1 | #2640 | The saved setting, and the gate wired to it |
+| Y2 | #2641 | Settings › Experimental and the switch, to the approved mockups |
+| Y3 | #2642 | The 0xC5 sub-codes and capability tag, radio side; the client issue filed |
+| Y4 | #2643 | Epic verification on the GUI boards, with the owner |
+| Y5 | #2644 | Push, PR and merge |
+
+**Stops:** the mockups' yes before Y2, and the bench at Y4. Merge: one PR, approved by the owner's merge token.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time.

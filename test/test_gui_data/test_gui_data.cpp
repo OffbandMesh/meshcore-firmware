@@ -504,6 +504,31 @@ TEST(Prefs, TemperatureUnitDefaultsToFahrenheitAndIsKept) {
   EXPECT_EQ(b.temp_f, 1);
 }
 
+// Epic Y (#2632): the Queen City Con switch. Off on a new radio and on an
+// older file (owner, 2026-12-25); kept once set; 0 or 1.
+TEST(Prefs, ConferenceSwitchDefaultsOffIsKeptAndSanitizes) {
+  GuiPrefs p;
+  EXPECT_EQ(p.qcc, 0);
+  p.qcc = 1;
+  RoundTripStream s;
+  ASSERT_TRUE(p.saveSerial(s));
+  s.rewind();
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.qcc, 1);
+  b.qcc = 9;
+  b.sanitize();
+  EXPECT_EQ(b.qcc, 1);
+}
+
+TEST(Prefs, AnOlderFileLoadsTheConferenceSwitchOff) {
+  RoundTripStream s;
+  s.setText("{theme:2,sdused:1}");   // a file from before the key existed
+  GuiPrefs p;
+  ASSERT_TRUE(p.loadSerial(s));
+  EXPECT_EQ(p.qcc, 0);
+}
+
 TEST(Prefs, MissingKeysKeepDefaults) {
   RoundTripStream s;
   s.setText("{theme:2}");  // ConfigSerializer keys are unquoted

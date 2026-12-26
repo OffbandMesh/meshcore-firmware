@@ -1877,7 +1877,8 @@ void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t 
   // `from.name` is this badge's stored name for the contact, which is NUL-terminated and
   // not truncated the way a channel message's stored sender is -- so the plain form of
   // the rule is correct here, where the channel path needs the wire-splitting form.
-  if (_ui != NULL && offband::messageFiresTrigger(from.name, text)) {
+  // Epic Y (#2632): and only while this build lets the conference behavior run.
+  if (_ui != NULL && _ui->conferenceOn() && offband::messageFiresTrigger(from.name, text)) {
     // `accepted`, not `sounded` -- see the channel path below for why the distinction is
     // load-bearing on this board.
     const bool accepted = _ui->playTriggerTune();
@@ -1950,7 +1951,7 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
   // variation selector, and so a long name keeps its mark on the air and loses it in the
   // store. Handing the rule the stored sender would work for short names and fail
   // silently for long ones, which nothing on any screen would reveal.
-  if (_ui != NULL) {
+  if (_ui != NULL && _ui->conferenceOn()) {   // Epic Y (#2632): the switch, where a build has one
     ChannelDetails trig_ch;
     if (getChannel(channel_idx, trig_ch) &&
         offband::channelNameMatches(trig_ch.name, OFFBAND_TUNE_TRIGGER_CHANNEL) &&

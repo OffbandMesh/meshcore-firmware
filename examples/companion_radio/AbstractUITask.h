@@ -133,6 +133,13 @@ public:
   // all. Only the badge overrides it.
   virtual bool playTriggerTune() { return false; }
 
+  // Epic Y (#2632): whether the conference behavior may run on this build. Same
+  // shape as playTriggerTune: the switch lives in a UITask's settings, and the mesh
+  // layer asks rather than reaching. The default is true, so a build with no switch
+  // (the badge, the T1000-E, the Wio Tracker) behaves exactly as before. The GUI
+  // overrides it with its Settings › Experimental switch, which ships Off.
+  virtual bool conferenceOn() const { return true; }
+
   // #542 B1: OLED mode (0 auto, 1 always-on, 2 always-off). No-op default: UIs
   // without a controllable display inherit it and are unaffected. Applied live from
   // the 0xC5 display SET sub-code and at boot.
