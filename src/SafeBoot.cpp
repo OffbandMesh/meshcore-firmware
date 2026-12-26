@@ -26,6 +26,12 @@
   #include <Wire.h>
   #include "helpers/SafeBootDisplay.h"   // #1889: the panel sleeps before SafeBoot decides
 #endif
+#if defined(SAFEBOOT_EINK_SCREEN)
+  #include <new>
+  #include <SPI.h>
+  #include <GxEPD2_BW.h>
+  #include "helpers/SafeBootEinkScreen.h"  // #2648: the e-paper says why the board is dark
+#endif
 #if defined(SAFEBOOT_GAUGE_BQ27220)
   #include <Wire.h>
   #include "helpers/power/Bq27220.h"       // #2564: the cell voltage from the fuel gauge
@@ -882,6 +888,78 @@ void safeBootHoldPowerOff()
 void safeBootHoldPowerOff() {}
 #endif
 
+// #2648: e-paper keeps its last frame with no power, so a board SafeBoot refuses still shows
+// the home screen from before the reset and looks awake. Draw why it is dark, once per hold
+// (SafeBootEinkScreen.h). Only on a refused boot: a boot that goes ahead never gets here.
+// Nothing else has touched the SPI bus yet, and the deep sleep that follows ends in a reset,
+// so the bus is brought up and released here and board init never sees this state.
+#if defined(SAFEBOOT_EINK_SCREEN)
+#if !defined(EINK_DISPLAY_MODEL) || !defined(PIN_DISPLAY_CS) || !defined(PIN_DISPLAY_DC) || \
+    !defined(PIN_DISPLAY_RST) || !defined(PIN_DISPLAY_BUSY) || !defined(PIN_DISPLAY_SCLK) || \
+    !defined(PIN_DISPLAY_MOSI) || !defined(PIN_DISPLAY_MISO)
+#error "SAFEBOOT_EINK_SCREEN needs EINK_DISPLAY_MODEL and the panel's PIN_DISPLAY_* pins"
+#endif
+#if defined(SAFEBOOT_EINK_DESELECT_PINS)
+// The other chips on the panel's bus, held deselected while it is driven: the same lines,
+// driven high in the same order, as board init does before it powers the radio.
+const int kSafeBootEinkDeselect[] = {SAFEBOOT_EINK_DESELECT_PINS};
+#endif
+
+void safeBootPaintScreen(uint16_t mv, uint16_t attempts_before)
+{
+    if (!offband::safeBootShouldPaintScreen(attempts_before, mv, DEFAULT_SAFE_BOOT_WAKE_MV)) {
+        mesh_log_print(MLOG_BOOT, "[SafeBoot] e-paper: not redrawn (attempt %u, %u mV)\r\n",
+                       (unsigned)attempts_before + 1u, (unsigned)mv);
+        return;
+    }
+    const uint32_t t0 = millis();
+#if defined(SAFEBOOT_EINK_DESELECT_PINS)
+    for (int pin : kSafeBootEinkDeselect) {
+        pinMode(pin, OUTPUT);
+        digitalWrite(pin, HIGH);
+    }
+#endif
+    // A paged buffer from the heap: an eighth of the full frame's 9.6 KB, and nothing held
+    // in RAM by a boot that goes ahead.
+    using Panel = GxEPD2_BW<EINK_DISPLAY_MODEL, EINK_DISPLAY_MODEL::HEIGHT / 8>;
+    Panel* epd = new (std::nothrow)
+        Panel(EINK_DISPLAY_MODEL(PIN_DISPLAY_CS, PIN_DISPLAY_DC, PIN_DISPLAY_RST, PIN_DISPLAY_BUSY));
+    if (epd == nullptr) {
+        mesh_log_print(MLOG_BOOT, "[SafeBoot] e-paper: no memory for the screen\r\n");
+        return;
+    }
+    SPIClass spi(FSPI);
+    epd->epd2.selectSPI(spi, SPISettings(4000000, MSBFIRST, SPI_MODE0));
+    spi.begin(PIN_DISPLAY_SCLK, PIN_DISPLAY_MISO, PIN_DISPLAY_MOSI, PIN_DISPLAY_CS);
+    epd->init(0, true, 2, false);   // as GuiPanel::begin(): no Serial diag, a first init
+    epd->setRotation(0);
+    epd->setFullWindow();
+
+    char mv_text[12];
+    offband::safeBootScreenMv(mv_text, sizeof mv_text, mv);
+    offband::SafeBootScreenLine lines[8];
+    const size_t count = offband::safeBootScreenLines(mv_text, lines, sizeof lines / sizeof lines[0]);
+    epd->firstPage();
+    do {
+        epd->fillScreen(GxEPD_WHITE);
+        epd->setTextColor(GxEPD_BLACK);
+        epd->setTextWrap(false);
+        for (size_t i = 0; i < count; i++) {
+            epd->setTextSize(lines[i].size);
+            epd->setCursor(offband::safeBootLineX(lines[i], (int16_t)epd->width()), lines[i].y);
+            epd->print(lines[i].text);
+        }
+    } while (epd->nextPage());
+    epd->hibernate();   // the controller off; the glass keeps the frame
+    spi.end();
+    delete epd;
+    mesh_log_print(MLOG_BOOT, "[SafeBoot] e-paper: low-battery screen drawn (%u mV) in %lu ms\r\n",
+                   (unsigned)mv, (unsigned long)(millis() - t0));
+}
+#else
+void safeBootPaintScreen(uint16_t, uint16_t) {}
+#endif
+
 // #1691: SOS in Morse on the status LED before a refusing board goes dark. SafeBoot runs
 // before the display exists, so the LED is the only thing that can tell the person holding
 // it that the battery is the problem -- a dark, silent board otherwise reads as broken.
@@ -1240,6 +1318,8 @@ void SafeBoot::checkAndMaybeSleep()
     Serial.flush();
     meshLogDrainUart();   // the sleep would cut the mirror's copy off mid-line
 
+    safeBootPaintScreen(mv, st.attempts);  // #2648: before the loads go off, once per hold
+    meshLogDrainUart();
     safeBootGpsOff();     // #2032: a held GPS drew 52-77 mA from the cell on the QCC badge
     safeBootHoldPowerOff();  // #2649: and nothing else the board powers comes on in the sleep
     meshLogDrainUart();

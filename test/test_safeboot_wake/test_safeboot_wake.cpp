@@ -16,6 +16,7 @@
 #include <helpers/SafeBootWake.h>
 #include <helpers/SafeBootHold.h>
 #include <helpers/SafeBootPowerHold.h>
+#include <helpers/SafeBootEinkScreen.h>
 
 using namespace offband;
 
@@ -219,6 +220,62 @@ TEST(SafeBootPowerHold, AShortBufferIsTruncatedAndTerminated) {
 TEST(SafeBootPowerHold, AnEmptyListIsAnEmptyLine) {
   char buf[8] = "junk";
   EXPECT_STREQ(formatHoldPins(buf, sizeof buf, nullptr, nullptr, 0), "");
+}
+
+// ---- #2648: the e-paper's low-battery screen ----------------------------------------
+
+TEST(SafeBootEinkScreen, TheFirstSleepOfAHoldPaints) {
+  EXPECT_TRUE(safeBootShouldPaintScreen(0, 3931, 3700 + 350));
+  EXPECT_TRUE(safeBootShouldPaintScreen(0, 3399, 3700));
+}
+
+TEST(SafeBootEinkScreen, ALaterRecheckDoesNotRepaint) {
+  // The screen is already on the glass; a refresh costs the low cell about a second.
+  EXPECT_FALSE(safeBootShouldPaintScreen(1, 3931, 4050));
+  EXPECT_FALSE(safeBootShouldPaintScreen(12, 3931, 4050));
+}
+
+TEST(SafeBootEinkScreen, AGoodReadingRefusedForACooldownSaysNothing) {
+  // A forced cooldown after an unclean reset can refuse a boot at a good reading.
+  EXPECT_FALSE(safeBootShouldPaintScreen(0, 4050, 4050));
+  EXPECT_FALSE(safeBootShouldPaintScreen(0, 4200, 4050));
+}
+
+TEST(SafeBootEinkScreen, TheReadingIsShownInMillivolts) {
+  char buf[12];
+  EXPECT_STREQ(safeBootScreenMv(buf, sizeof buf, 3931), "3931 mV");
+  char tiny[4];
+  EXPECT_STREQ(safeBootScreenMv(tiny, sizeof tiny, 3931), "393");
+  EXPECT_EQ(safeBootScreenMv(nullptr, 8, 3931), nullptr);
+}
+
+TEST(SafeBootEinkScreen, EveryLineFitsThePanelAndNoneOverlap) {
+  char mv[12];
+  safeBootScreenMv(mv, sizeof mv, 65535);   // the widest reading there can be
+  SafeBootScreenLine lines[8];
+  const size_t n = safeBootScreenLines(mv, lines, 8);
+  ASSERT_GE(n, 3u);
+  EXPECT_STREQ(lines[1].text, "65535 mV");
+  int16_t prev_bottom = 0;
+  for (size_t i = 0; i < n; i++) {
+    EXPECT_LE(safeBootLineWidth(lines[i]), kSafeBootScreenW) << lines[i].text;
+    EXPECT_GE(lines[i].y, prev_bottom) << lines[i].text;
+    prev_bottom = (int16_t)(lines[i].y + kSafeBootGlyphH * lines[i].size);
+    EXPECT_LE(prev_bottom, kSafeBootScreenH) << lines[i].text;
+  }
+}
+
+TEST(SafeBootEinkScreen, LinesAreCenteredAndAWideOneStartsAtTheEdge) {
+  const SafeBootScreenLine l = {"3931 mV", 3, 0};   // 7 glyphs * 18 px = 126
+  EXPECT_EQ(safeBootLineX(l), (240 - 126) / 2);
+  const SafeBootScreenLine wide = {"0123456789012345678901", 2, 0};   // 264 px
+  EXPECT_EQ(safeBootLineX(wide), 0);
+}
+
+TEST(SafeBootEinkScreen, TheLineListRespectsItsBounds) {
+  SafeBootScreenLine lines[2];
+  EXPECT_EQ(safeBootScreenLines("1 mV", lines, 2), 2u);
+  EXPECT_EQ(safeBootScreenLines("1 mV", nullptr, 8), 0u);
 }
 
 // ---- which sleep -------------------------------------------------------------------
