@@ -1,0 +1,16 @@
+schema_version: 1
+issue: 2632
+impact: none
+reason: >-
+  Epic Y, on the companion GUI builds (Heltec V4 TFT, V4 R8 TFT, T-Deck, T-Deck
+  Pro). Settings gains an Experimental page, between Debug and About device, with
+  one switch, Queen City Con, which ships off. Turning it on adds the conference
+  channels the radio doesn't already hold, the same set the QCC badge ships with;
+  turning it off removes nothing. The Offband client can read and set the same
+  switch over 0xC5 0x24/0x25, advertised by capability tag 0x0A; that contract is
+  recorded in examples/companion_radio/OffbandConfigProtocol.h and
+  docs/offband_info_frame_contract.md, both updated in this change, and the client
+  half is OffbandMesh/meshcore-client#1466. No page in docs/user/ describes the
+  companion GUI, so no published guide changes; the screens follow the
+  owner-approved mockups in
+  docs/initiatives/1312-frontend-gui/1313-companion-gui/2632-qcc-switch/.
