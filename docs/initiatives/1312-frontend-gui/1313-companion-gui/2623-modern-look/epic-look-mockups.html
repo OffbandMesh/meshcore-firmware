@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Epic Look (#2623): Home as cards, and the Tinted theme, mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Offband tokens from src/helpers/gui/GuiTheme.cpp. Tinted is the proposal.
+   Static markup: renders in viewers that don't run scripts. */
+:root{--sans:'Barlow Condensed',sans-serif;--mono:'JetBrains Mono',monospace;--page:#0a0d0c;--pageInk:#cfd6cc}
+.off{--bg:#0F1412;--bg2:#161C19;--bg3:#1D2521;--line:#34403A;--line2:#232C28;--ink:#EFF3E8;--ink2:#BAC4B5;--dim:#7C8B82;
+  --sig:#7BEFA8;--sigInk:#0F1412;--wash:rgba(123,239,168,.09);--warn:#FFA552;--bad:#FF7A6E}
+.tint{--bg:#10182E;--bg2:#162140;--bg3:#1D2A4F;--line:#2E3D66;--line2:#22305A;--ink:#F2F5FF;--ink2:#C9D3F0;--dim:#8E9BC4;
+  --sig:#7CC4FF;--sigInk:#10182E;--wash:rgba(124,196,255,.12);--warn:#FFA552;--bad:#FF7A6E;
+  --radio:#2458D3;--mesh:#0B7A6C;--msg:#6D3FD6;--loc:#A8570C;--hw:#8C3B4A;--pwr:#2F7D32;--look:#A3368F;--sys:#4A5568}
+.r6{--r:6px;--rc:10px} .rc{--r:0;--rc:0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--pageInk);font-family:var(--sans);padding:24px 16px 48px}
+h1{font-size:26px;font-weight:600;color:#EFF3E8}
+h3{font-size:18px;font-weight:600;color:#7BEFA8;margin:30px 0 10px}
+.lede{font-size:16px;color:#9aa69e;margin:6px 0 8px;max-width:980px;line-height:1.3}
+.grid{display:flex;flex-wrap:wrap;gap:28px}
+.card{width:300px} .card.w{width:400px}
+.card h2{font-size:18px;font-weight:600;color:#EFF3E8}
+.card .n{font-family:var(--mono);font-size:12px;color:#7BEFA8;margin-right:6px}
+.card p{font-size:14px;color:#BAC4B5;margin:4px 0 10px;line-height:1.3;min-height:54px}
+.card ul{font-size:13px;color:#8a978f;margin:10px 0 0 16px;line-height:1.35}
+.dev{width:300px;height:400px;border:1px solid #2a332f;border-radius:10px;overflow:hidden;background:#000}
+.dev.l{width:400px;height:300px}
+.scr{width:240px;height:320px;transform:scale(1.25);transform-origin:0 0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.dev.l .scr{width:320px;height:240px}
+.sb{height:20px;flex:none;background:var(--bg2);border-bottom:1px solid var(--line2);display:flex;align-items:center;
+  padding:0 6px;font-family:var(--mono);font-size:10px;color:var(--ink2);gap:5px}
+.sb .clk{color:var(--ink);font-weight:600} .sb .right{margin-left:auto}
+.tabs{height:40px;flex:none;border-top:1px solid var(--line2);background:var(--bg2);display:flex;margin-top:auto}
+.tabs div{flex:1;display:flex;align-items:center;justify-content:center;font-size:9px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--dim);border-top:2px solid transparent}
+.tabs div.on{color:var(--sig);background:var(--wash);border-top-color:var(--sig)}
+/* class B: rail down the left */
+.lbody{flex:1;display:flex;min-height:0}
+.rail{width:48px;flex:none;background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.rail div{flex:1;display:flex;align-items:center;justify-content:center;font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);border-left:2px solid transparent}
+.rail div.on{color:var(--sig);background:var(--wash);border-left-color:var(--sig)}
+.content{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px;gap:7px}
+/* Home */
+.hh{display:flex;align-items:flex-end;flex:none}
+.hh .nm{font-size:16px;font-weight:600;line-height:1} .hh .key{font-family:var(--mono);font-size:8px;color:var(--dim)}
+.hh .tag{margin-left:auto;border:1px solid var(--sig);color:var(--sig);font-size:9px;letter-spacing:.1em;padding:1px 5px}
+.lines{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);border-left:1px solid var(--line);flex:none}
+.lines .c{width:50%;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 6px}
+.dev.l .lines .c{width:33.333%}
+.cards{display:flex;flex-wrap:wrap;gap:6px;flex:none}
+.cards .c{width:calc(50% - 3px);border-radius:var(--rc);background:var(--bg2);border:1px solid var(--line2);padding:5px 7px;min-height:50px}
+.dev.l .cards .c{width:calc(33.333% - 4px);min-height:56px}
+.c .cn{font-size:9px;letter-spacing:.12em;color:var(--dim);display:flex;align-items:center;gap:4px}
+.c .val{font-family:var(--mono);font-size:15px;font-weight:600;line-height:1.15}
+.c .sub{font-size:9px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tint .cards .c{border:none}
+.tint .cards .c .cn{color:rgba(255,255,255,.8)} .tint .cards .c .val{color:#fff} .tint .cards .c .sub{color:#fff;opacity:.88}
+.bd{width:13px;height:13px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:8px;background:rgba(255,255,255,.18)}
+.adv{margin-top:auto;height:34px;flex:none;border-radius:var(--r);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--sig)}
+/* Settings */
+.lh{display:flex;align-items:center;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.lh .t{font-size:16px;font-weight:600} .lh .id{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--dim)}
+.cat{display:flex;align-items:center;gap:7px;height:34px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.cat .ic{width:20px;height:20px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:var(--r);background:var(--wash);color:var(--sig);font-size:11px}
+.cat .k{font-size:13px;flex:none} .cat .v{flex:1;min-width:0;text-align:right;font-size:10px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{color:var(--dim)}
+.tiles{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;overflow:hidden}
+.tl{width:calc(50% - 3px);height:52px;border-radius:var(--rc);padding:6px 7px;display:flex;flex-direction:column;justify-content:space-between;background:var(--bg2);border:1px solid var(--line2)}
+.tl .top{display:flex;align-items:center;gap:6px} .tl .ib{width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;background:var(--wash)}
+.tl .k{font-size:14px;font-weight:600;line-height:1} .tl .v{font-size:9px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tint .tl{border:none} .tint .tl .ib{background:rgba(255,255,255,.2)} .tint .tl .k{color:#fff} .tint .tl .v{color:#fff;opacity:.88}
+/* Chats / Nodes */
+.th{display:flex;align-items:center;gap:7px;min-height:38px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.av{width:22px;height:22px;flex:none;border-radius:var(--r);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+.th .mid{flex:1;min-width:0} .th .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .th .pv{font-size:9px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .rt{text-align:right;font-size:9px;color:var(--dim);font-family:var(--mono)}
+.ub{display:inline-block;min-width:14px;height:14px;border-radius:7px;background:var(--sig);color:var(--sigInk);font-size:9px;font-weight:600;text-align:center;line-height:14px;padding:0 3px;margin-top:2px}
+.th.hot{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.seg{display:flex;gap:4px;padding:6px 8px;flex:none} .seg div{flex:1;height:22px;border-radius:999px;border:1px solid var(--line);font-size:10px;display:flex;align-items:center;justify-content:center;color:var(--ink2)}
+.seg div.on{background:var(--sig);border-color:var(--sig);color:var(--sigInk);font-weight:600}
+.bars{font-family:var(--mono);font-size:9px;color:var(--sig)}
+/* Theme picker */
+.tp{display:flex;flex-wrap:wrap;gap:8px;padding:8px}
+.tpt{width:calc(50% - 4px);height:58px;border-radius:var(--r);padding:6px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--line)}
+.tpt.on{border:2px solid var(--sig)}
+.tpt .k{font-size:13px} .sw{display:flex;gap:4px} .sw i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.25)}
+.sw.cat i{border-radius:3px}
+.sh{display:flex;align-items:center;gap:6px;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.sh .bk{font-size:16px;color:var(--sig)} .sh .t{font-size:15px;font-weight:600}
+table.pal{border-collapse:collapse;margin:8px 0 0;font-size:14px}
+table.pal td,table.pal th{border-bottom:1px solid #232c28;padding:5px 10px;text-align:left}
+table.pal th{color:#8a978f;font-weight:400}
+table.pal .chip{display:inline-block;width:64px;height:22px;border-radius:6px;color:#fff;font-size:12px;line-height:22px;text-align:center}
+table.ch{border-collapse:collapse;margin-top:8px;font-size:14px;max-width:1000px}
+table.ch td,table.ch th{border:1px solid #232c28;padding:6px 8px;vertical-align:top;text-align:left}
+table.ch th{color:#7BEFA8;font-weight:600}
+</style></head><body>
+
+<h1>Epic Look (#2623): Home as cards, and the Tinted theme</h1>
+<p class="lede">Mockups for the owner's yes before any code. Offband values are the GUI's real tokens (<code>GuiTheme.cpp</code>); Tinted is proposed. Each screen is 240×320 (V4 TFT, the R8) or 320×240 (T-Deck), drawn at 1.25×. Cell values are samples in the firmware's formats. The rulings so far: Home becomes six separate cards on Modern, for every theme; Classic keeps today's grid; Tinted is an added theme and the default doesn't change; the T-Deck Pro stays on Mono HC.</p>
+
+<!-- ===================== HOME ===================== -->
+<h3>Home</h3>
+<div class="grid">
+
+<div class="card"><h2><span class="n">1</span>Today: Offband, Modern</h2>
+<p>For comparison. One bordered 2×3 grid with hairlines between the cells, so the cells have no corners.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Trail-Node</div><div class="key">a3f2 91c0</div></div><div class="tag">COMPANION</div></div>
+    <div class="lines">
+      <div class="c"><div class="cn">RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c"><div class="cn">HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c"><div class="cn">UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c"><div class="cn">GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c"><div class="cn">BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c"><div class="cn">AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div>
+  <div class="tabs"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">2</span>Cards: Offband, Modern</h2>
+<p>Six separate cards, 6 px apart, 10 px corners, each on <code>bg2</code> with a hairline edge. Same cells, same order, same contents.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Trail-Node</div><div class="key">a3f2 91c0</div></div><div class="tag">COMPANION</div></div>
+    <div class="cards">
+      <div class="c"><div class="cn">RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c"><div class="cn">HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c"><div class="cn">UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c"><div class="cn">GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c"><div class="cn">BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c"><div class="cn">AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div>
+  <div class="tabs"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">3</span>Cards: Tinted, Modern</h2>
+<p>Each card filled with its category's color, with a small icon badge by the name, on a deep navy field. The name and icon carry the meaning as well as the color.</p>
+<div class="dev"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Trail-Node</div><div class="key">a3f2 91c0</div></div><div class="tag">COMPANION</div></div>
+    <div class="cards">
+      <div class="c" style="background:var(--radio)"><div class="cn"><span class="bd">📡</span>RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c" style="background:var(--mesh)"><div class="cn"><span class="bd">👥</span>HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c" style="background:var(--msg)"><div class="cn"><span class="bd">💬</span>UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c" style="background:var(--loc)"><div class="cn"><span class="bd">📍</span>GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c" style="background:var(--pwr)"><div class="cn"><span class="bd">🔋</span>BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c" style="background:var(--radio)"><div class="cn"><span class="bd">📈</span>AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div>
+  <div class="tabs"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">4</span>Classic: unchanged</h2>
+<p>Look = Classic keeps today's square hairline grid, on any theme. Shown in Tinted: square, and no fills, because Classic draws hairline boxes.</p>
+<div class="dev"><div class="scr tint rc">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Trail-Node</div><div class="key">a3f2 91c0</div></div><div class="tag">COMPANION</div></div>
+    <div class="lines">
+      <div class="c"><div class="cn">RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c"><div class="cn">HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c"><div class="cn">UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c"><div class="cn">GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c"><div class="cn">BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c"><div class="cn">AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div>
+  <div class="tabs"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card w"><h2><span class="n">5</span>T-Deck landscape: Offband cards</h2>
+<p>Three across, two rows, beside the rail. Same gap and corner.</p>
+<div class="dev l"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lbody"><div class="rail"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Ridge-TDeck</div><div class="key">7b10 e4d2</div></div><div class="tag">COMPANION</div></div>
+    <div class="cards">
+      <div class="c"><div class="cn">RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c"><div class="cn">HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c"><div class="cn">UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c"><div class="cn">GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c"><div class="cn">BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c"><div class="cn">AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div></div>
+</div></div></div>
+
+<div class="card w"><h2><span class="n">6</span>T-Deck landscape: Tinted cards</h2>
+<p>The same layout in Tinted.</p>
+<div class="dev l"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lbody"><div class="rail"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Ridge-TDeck</div><div class="key">7b10 e4d2</div></div><div class="tag">COMPANION</div></div>
+    <div class="cards">
+      <div class="c" style="background:var(--radio)"><div class="cn"><span class="bd">📡</span>RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c" style="background:var(--mesh)"><div class="cn"><span class="bd">👥</span>HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c" style="background:var(--msg)"><div class="cn"><span class="bd">💬</span>UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c" style="background:var(--loc)"><div class="cn"><span class="bd">📍</span>GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c" style="background:var(--pwr)"><div class="cn"><span class="bd">🔋</span>BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c" style="background:var(--radio)"><div class="cn"><span class="bd">📈</span>AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div></div>
+</div></div></div>
+</div>
+
+<!-- ===================== SETTINGS ===================== -->
+<h3>Settings: two ways (choice 1)</h3>
+<p class="lede">Settings today is a list, not a grid: one 34 px row per page, with a 20 px icon tile, the name and the current value. Only Display › Theme draws tiles. A theme changes colors only, so whichever layout is picked applies on Modern in every theme, as Home does; Classic keeps the list.</p>
+<div class="grid">
+
+<div class="card"><h2><span class="n">7</span>A: the list, colored badges (Tinted)</h2>
+<p>Layout unchanged. In Tinted, each row's icon tile is filled with its category's color. Offband draws it exactly as today.</p>
+<div class="dev"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lh"><span class="t">Settings</span><span class="id">Trail-Node</span></div>
+  <div style="overflow:hidden;flex:1">
+  <div class="cat"><span class="ic" style="background:var(--loc);color:#fff">👤</span><span class="k">Node</span><span class="v">Trail-Node</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--radio);color:#fff">📡</span><span class="k">Radio</span><span class="v">910.525 · SF7</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--radio);color:#fff">📈</span><span class="k">Radio stats</span><span class="v">−112 dBm</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--hw);color:#fff">🌡</span><span class="k">Sensors</span><span class="v">2 found</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--hw);color:#fff">💾</span><span class="k">SD card</span><span class="v">29.1 GB free</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--sys);color:#fff">🛡</span><span class="k">Privacy</span><span class="v">Location off</span><span class="chev">›</span></div>
+  <div class="cat"><span class="ic" style="background:var(--mesh);color:#fff">👥</span><span class="k">Contacts</span><span class="v">Auto-add all</span><span class="chev">›</span></div>
+  </div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">8</span>B: a tile grid (Tinted)</h2>
+<p>Two across: icon badge beside a large name, the value under it, the whole tile in its category's color. Fifteen pages make eight rows, so it scrolls about as far as the list.</p>
+<div class="dev"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lh"><span class="t">Settings</span><span class="id">Trail-Node</span></div>
+  <div class="tiles">
+    <div class="tl" style="background:var(--loc)"><div class="top"><span class="ib">👤</span><span class="k">Node</span></div><div class="v">Trail-Node</div></div>
+    <div class="tl" style="background:var(--radio)"><div class="top"><span class="ib">📡</span><span class="k">Radio</span></div><div class="v">910.525 · SF7</div></div>
+    <div class="tl" style="background:var(--radio)"><div class="top"><span class="ib">📈</span><span class="k">Radio stats</span></div><div class="v">−112 dBm</div></div>
+    <div class="tl" style="background:var(--hw)"><div class="top"><span class="ib">🌡</span><span class="k">Sensors</span></div><div class="v">2 found</div></div>
+    <div class="tl" style="background:var(--hw)"><div class="top"><span class="ib">💾</span><span class="k">SD card</span></div><div class="v">29.1 GB free</div></div>
+    <div class="tl" style="background:var(--sys)"><div class="top"><span class="ib">🛡</span><span class="k">Privacy</span></div><div class="v">Location off</div></div>
+    <div class="tl" style="background:var(--mesh)"><div class="top"><span class="ib">👥</span><span class="k">Contacts</span></div><div class="v">Auto-add all</div></div>
+    <div class="tl" style="background:var(--msg)"><div class="top"><span class="ib">🔔</span><span class="k">Messages</span></div><div class="v">All messages</div></div>
+  </div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">9</span>B in Offband</h2>
+<p>If B is picked, Offband gets the grid too (a theme can't change layout): dark tiles with a hairline edge and the wash behind the icon.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lh"><span class="t">Settings</span><span class="id">Trail-Node</span></div>
+  <div class="tiles">
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">👤</span><span class="k">Node</span></div><div class="v">Trail-Node</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">📡</span><span class="k">Radio</span></div><div class="v">910.525 · SF7</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">📈</span><span class="k">Radio stats</span></div><div class="v">−112 dBm</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">🌡</span><span class="k">Sensors</span></div><div class="v">2 found</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">💾</span><span class="k">SD card</span></div><div class="v">29.1 GB free</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">🛡</span><span class="k">Privacy</span></div><div class="v">Location off</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">👥</span><span class="k">Contacts</span></div><div class="v">Auto-add all</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:var(--sig)">🔔</span><span class="k">Messages</span></div><div class="v">All messages</div></div>
+  </div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+</div></div></div>
+</div>
+
+<!-- ===================== OTHER SCREENS ===================== -->
+<h3>Chats, Nodes and the Theme picker in Tinted</h3>
+<div class="grid">
+
+<div class="card"><h2><span class="n">10</span>Chats (Tinted)</h2>
+<p>Colors only: the navy field, the blue signal color on unread badges and the selection. A channel's tile takes the messages color, a person's their node type's.</p>
+<div class="dev"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lh"><span class="t">Chats</span><span class="id">2 unread</span></div>
+  <div class="th hot"><span class="av" style="background:var(--msg);color:#fff">#</span><div class="mid"><div class="nm">#hiking</div><div class="pv">Sam: meet at the trailhead</div></div><div class="rt">14:30<br><span class="ub">1</span></div></div>
+  <div class="th"><span class="av" style="background:var(--radio);color:#fff">A</span><div class="mid"><div class="nm">Alex</div><div class="pv">On my way</div></div><div class="rt">14:12<br><span class="ub">1</span></div></div>
+  <div class="th"><span class="av" style="background:var(--msg);color:#fff">#</span><div class="mid"><div class="nm">Public</div><div class="pv">Ridge-TDeck: test from the ridge</div></div><div class="rt">13:58</div></div>
+  <div class="th"><span class="av" style="background:var(--msg);color:#fff">#</span><div class="mid"><div class="nm">#valley</div><div class="pv">Repeater on the tower is back</div></div><div class="rt">Tue</div></div>
+  <div class="tabs"><div>Home</div><div class="on">Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">11</span>Nodes (Tinted)</h2>
+<p>The node-type tile is filled solid with its type's color and a white glyph; today it's the type color at 14% behind a tinted glyph.</p>
+<div class="dev"><div class="scr tint r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="seg"><div class="on">All</div><div>Chat</div><div>Rpt</div><div>Room</div></div>
+  <div class="th"><span class="av" style="background:var(--radio);color:#fff">👤</span><div class="mid"><div class="nm">Alex</div><div class="pv">direct · 2m</div></div><div class="rt"><span class="bars">▂▄▆</span><br>+6.2</div></div>
+  <div class="th"><span class="av" style="background:var(--msg);color:#fff">📡</span><div class="mid"><div class="nm">Tower-RPT</div><div class="pv">1 hop · 4m</div></div><div class="rt"><span class="bars">▂▄_</span><br>−3.5</div></div>
+  <div class="th"><span class="av" style="background:var(--loc);color:#fff">🏠</span><div class="mid"><div class="nm">Valley Room</div><div class="pv">2 hops · 1h</div></div><div class="rt"><span class="bars">▂__</span><br>−9.0</div></div>
+  <div class="th"><span class="av" style="background:var(--look);color:#fff">🌡</span><div class="mid"><div class="nm">Garden-Sense</div><div class="pv">direct · 9m</div></div><div class="rt"><span class="bars">▂▄▆</span><br>+4.1</div></div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div class="on">Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">12</span>Display › Theme, five tiles</h2>
+<p>Tinted joins as the fifth tile (saved as id 4, after Accent, so every saved choice keeps its meaning). Its swatches show category colors.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="sh"><span class="bk">‹</span><span class="t">Theme</span></div>
+  <div class="tp">
+    <div class="tpt on" style="background:#0F1412"><span class="k" style="color:#EFF3E8">Offband</span><div class="sw"><i style="background:#7BEFA8"></i><i style="background:#BAC4B5"></i><i style="background:#1D2521"></i><i style="background:#FFA552"></i></div></div>
+    <div class="tpt" style="background:#1D2D3D"><span class="k" style="color:#F5F5F8">Steel</span><div class="sw"><i style="background:#94BCE3"></i><i style="background:#B5D9FD"></i><i style="background:#2C455D"></i><i style="background:#FFA552"></i></div></div>
+    <div class="tpt" style="background:#000"><span class="k" style="color:#fff">Mono HC</span><div class="sw"><i style="background:#fff"></i><i style="background:#fff"></i><i style="background:#1A1A1A"></i><i style="background:#fff"></i></div></div>
+    <div class="tpt" style="background:#0F1412"><span class="k" style="color:#EFF3E8">Accent</span><div class="sw"><i style="background:#F2D27A"></i><i style="background:#BAC4B5"></i><i style="background:#1D2521"></i><i style="background:#FFA552"></i></div></div>
+    <div class="tpt" style="background:#10182E"><span class="k" style="color:#F2F5FF">Tinted</span><div class="sw cat"><i style="background:#2458D3"></i><i style="background:#0B7A6C"></i><i style="background:#6D3FD6"></i><i style="background:#2F7D32"></i></div></div>
+  </div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+</div></div></div>
+</div>
+
+<!-- ===================== PALETTE ===================== -->
+<h3>Tinted's tile categories and contrast</h3>
+<p class="lede">White text on each fill, WCAG ratio computed from the hex values (AA for normal text is 4.5:1). Every title clears it. Host tests will hold every Tinted fill to at least 4.5:1.</p>
+<table class="pal">
+<tr><th>Category</th><th>Fill</th><th>White</th><th>Used by</th></tr>
+<tr><td>Radio</td><td><span class="chip" style="background:#2458D3">#2458D3</span></td><td>6.2</td><td>Home RADIO, AIRTIME · Radio, Radio stats · Companion nodes</td></tr>
+<tr><td>Mesh</td><td><span class="chip" style="background:#0B7A6C">#0B7A6C</span></td><td>5.2</td><td>Home HEARD · Contacts, Connectivity</td></tr>
+<tr><td>Messages</td><td><span class="chip" style="background:#6D3FD6">#6D3FD6</span></td><td>6.3</td><td>Home UNREAD · Messages &amp; alerts · channels · Repeater nodes</td></tr>
+<tr><td>Location</td><td><span class="chip" style="background:#A8570C">#A8570C</span></td><td>5.2</td><td>Home GPS · Node · Room nodes</td></tr>
+<tr><td>Hardware</td><td><span class="chip" style="background:#8C3B4A">#8C3B4A</span></td><td>7.4</td><td>Sensors, SD card</td></tr>
+<tr><td>Power</td><td><span class="chip" style="background:#2F7D32">#2F7D32</span></td><td>5.1</td><td>Home BATTERY · Power</td></tr>
+<tr><td>Appearance</td><td><span class="chip" style="background:#A3368F">#A3368F</span></td><td>6.0</td><td>Display · Sensor nodes</td></tr>
+<tr><td>System</td><td><span class="chip" style="background:#4A5568">#4A5568</span></td><td>7.5</td><td>Privacy, Actions, Debug, Experimental, About device</td></tr>
+</table>
+
+<!-- ===================== CHOICES ===================== -->
+<h3>Choices for the owner</h3>
+<table class="ch">
+<tr><th>#</th><th>Question</th><th>Recommended</th><th>Other</th></tr>
+<tr><td>1</td><td>Settings' main page on Modern</td><td><b>B, the tile grid</b> (mockups 8–9): it's the Cairn look you pointed at, and it matches Home going to cards. Classic keeps the list.</td><td>A, keep the list and color only the icon badges (mockup 7)</td></tr>
+<tr><td>2</td><td>Card corner</td><td><b>10 px</b>: visibly rounded at 240 wide without eating the text. Rows, fields and buttons stay 6 px.</td><td>12 px</td></tr>
+<tr><td>3</td><td>Tinted's colors: the navy field and the eight category fills above</td><td><b>As drawn</b></td><td>Name changes</td></tr>
+<tr><td>4</td><td>Nodes and Chats in Tinted</td><td><b>Solid type tiles</b> (mockups 10–11)</td><td>Keep today's 14% tint, recolored</td></tr>
+</table>
+
+</body></html>
