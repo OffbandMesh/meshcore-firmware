@@ -16,7 +16,11 @@ Why this exists
   driver DMAs straight from them. A PSRAM buffer there would be a DMA fault, not
   a saving.
 
-Either mistake compiles, links and passes every other check. Only a boot on
+- **A missing second buffer must not stop the GUI (#2651).** One buffer
+  draws, a little slower. Refusing to start without both left the color T-Deck
+  dark when internal RAM fell 15 KB short.
+
+Each mistake compiles, links and passes every other check. Only a boot on
 the board shows it, so this check holds the choice in place.
 
 What it cannot check
@@ -114,6 +118,23 @@ def branch_findings(label, branch, need, forbid, first_choice=None):
     return findings
 
 
+_IF_BLOCK = re.compile(r"\bif\s*\(([^)]*)\)\s*\{([^}]*)\}")
+_B2_MISSING = re.compile(r"!\s*b2\b|\bb2\s*==\s*(?:nullptr|NULL|0)\b")
+
+
+def one_buffer_findings(body):
+    """#2651: a missing second buffer must not fail lvglBegin(). One buffer
+    draws (LVGL waits for each flush); refusing it left the color T-Deck with
+    no GUI when only 15 KB of internal DMA RAM was short."""
+    findings = []
+    for cond, block in _IF_BLOCK.findall(body):
+        if _B2_MISSING.search(cond) and re.search(r"\breturn\s+false\b", block):
+            findings.append("%s: lvglBegin() returns false when b2 is missing (if (%s)); "
+                            "one draw buffer is enough, so only a missing b1 may fail (#2651)"
+                            % (LVGL_PORT, " ".join(cond.split())))
+    return findings
+
+
 def check_source(text):
     """Findings for the text of LvglPort.cpp; empty means clean."""
     body = function_body(strip_comments(text))
@@ -132,6 +153,7 @@ def check_source(text):
     findings += branch_findings("colour panel", colour,
                                 need=("MALLOC_CAP_DMA", "MALLOC_CAP_INTERNAL"),
                                 forbid=("MALLOC_CAP_SPIRAM",))
+    findings += one_buffer_findings(body)
     return findings
 
 
@@ -150,7 +172,8 @@ def main():
         print("FAIL: " + f)
     if findings:
         return 1
-    print("OK: e-paper LVGL buffers prefer PSRAM; colour panel buffers are internal DMA")
+    print("OK: e-paper LVGL buffers prefer PSRAM; colour panel buffers are internal DMA; "
+          "one buffer is enough to start")
     return 0
 
 
