@@ -5,7 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <stdio.h>
 #include <string.h>
+
+#include <string>
 
 #include "helpers/gui/ConferenceJoin.h"
 
@@ -184,6 +187,54 @@ TEST(ConferenceJoin, AnOversizedTableIsCappedNotOverrun) {
   for (int i = 0; i < kConferenceMax + 3; i++) fill(keys[i], uint8_t(0x80 + i));
   const ConferencePlan p = planConferenceJoin(r.slots, kSlots, keys, kConferenceMax + 3);
   EXPECT_EQ(p.joined, kConferenceMax);
+}
+
+// ------------------------------------------------------------ the row's note
+// The words are the owner-approved mockups' (3–6), so a change here is a copy
+// change he hasn't seen.
+
+namespace {
+std::string note(bool on, int joined, int already, int skipped, bool* warn) {
+  char out[48];
+  conferenceNote(on, ConferenceResult{joined, already, skipped}, out, sizeof out, warn);
+  return out;
+}
+}  // namespace
+
+TEST(ConferenceNote, MatchesTheMockups) {
+  bool warn = true;
+  EXPECT_EQ(note(true, 7, 0, 0, &warn), "Joined 7 channels");
+  EXPECT_FALSE(warn);
+  EXPECT_EQ(note(true, 4, 3, 0, &warn), "Joined 4 \xC2\xB7 3 already here");
+  EXPECT_FALSE(warn);
+  EXPECT_EQ(note(true, 2, 0, 5, &warn), "Joined 2 \xC2\xB7 5 didn't fit");
+  EXPECT_TRUE(warn);
+  EXPECT_EQ(note(false, 0, 0, 0, &warn), "Channels kept \xC2\xB7 leave them from Chat");
+  EXPECT_FALSE(warn);
+}
+
+TEST(ConferenceNote, EdgeCasesReadRight) {
+  bool warn = false;
+  EXPECT_EQ(note(true, 1, 0, 0, &warn), "Joined 1 channel");
+  EXPECT_EQ(note(true, 0, 7, 0, &warn), "Already joined");
+  EXPECT_FALSE(warn);
+  EXPECT_EQ(note(true, 0, 0, 7, &warn), "Joined 0 \xC2\xB7 7 didn't fit");
+  EXPECT_TRUE(warn) << "nothing fit is a shortfall, not a success";
+}
+
+TEST(ConferenceNote, EveryNoteFitsTheShellsBuffer) {
+  // GuiShell::_set_note is 48 bytes. snprintf would truncate silently.
+  char out[48];
+  for (int on = 0; on < 2; on++) {
+    for (int j = 0; j <= 12; j++) {
+      for (int k = 0; k <= 12; k++) {
+        const int needed = snprintf(nullptr, 0, "Joined %d \xC2\xB7 %d already here", j, k);
+        ASSERT_LT(needed, int(sizeof out));
+        conferenceNote(on != 0, ConferenceResult{j, k, 0}, out, sizeof out, nullptr);
+        EXPECT_LT(strlen(out), sizeof out - 1) << "truncated";
+      }
+    }
+  }
 }
 
 // ------------------------------------------------------------ the gate

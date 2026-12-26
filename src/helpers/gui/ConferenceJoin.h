@@ -10,7 +10,9 @@
 // planner never writes anything. It says where each missing channel would go,
 // and the caller does the writes through the app's own channel path.
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "ChannelAdd.h"
@@ -84,6 +86,38 @@ inline ConferencePlan planConferenceJoin(const ChannelSlot* slots, int count,
     plan.joined++;
   }
   return plan;
+}
+
+// What switching on did, after the writes: a planned channel whose write was
+// refused counts as skipped, so the numbers are what the radio now holds.
+struct ConferenceResult {
+  int joined;
+  int already;
+  int skipped;
+};
+
+// The Experimental row's hint after a switch (owner-approved mockups 3–6):
+//   on:  "Joined 7 channels", "Joined 4 · 3 already here", "Joined 2 · 5 didn't fit",
+//        "Already joined" when every channel was held
+//   off: "Channels kept · leave them from Chat"
+// *warn is set when something didn't fit, so the screen draws it in amber.
+inline void conferenceNote(bool on, const ConferenceResult& r, char* out, size_t n, bool* warn) {
+  if (warn) *warn = false;
+  if (!out || n == 0) return;
+  if (!on) {
+    snprintf(out, n, "Channels kept \xC2\xB7 leave them from Chat");
+    return;
+  }
+  if (r.skipped > 0) {
+    if (warn) *warn = true;
+    snprintf(out, n, "Joined %d \xC2\xB7 %d didn't fit", r.joined, r.skipped);
+  } else if (r.joined == 0) {
+    snprintf(out, n, "Already joined");
+  } else if (r.already > 0) {
+    snprintf(out, n, "Joined %d \xC2\xB7 %d already here", r.joined, r.already);
+  } else {
+    snprintf(out, n, "Joined %d channel%s", r.joined, r.joined == 1 ? "" : "s");
+  }
 }
 
 // Whether the conference behavior may run. A build with no switch (the badge,

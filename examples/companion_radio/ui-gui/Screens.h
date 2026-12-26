@@ -15,6 +15,7 @@
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/GuiPrefs.h>
 #include <helpers/gui/GuiSounds.h>
+#include <helpers/gui/ConferenceJoin.h>   // Epic Y (#2632): Settings › Experimental
 #include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/InputMap.h>
@@ -76,7 +77,9 @@ struct ActView {
 // Setup's pages, in the drawn list's order (Blocked is Contacts, owner pick
 // a, 2026-10-17).
 enum class SetPage : uint8_t {
-  Node, Radio, Stats, Sensors, Sd, Privacy, Contacts, Msg, Display, Conn, Power, Actions, Debug, About, Count,
+  Node, Radio, Stats, Sensors, Sd, Privacy, Contacts, Msg, Display, Conn, Power, Actions, Debug,
+  Experimental,   // Epic Y (#2632): before About (owner-approved mockup 1)
+  About, Count,
   Theme = 0x40,   // Display › Theme (not in the list)
   Sounds = 0x41,  // Messages › Sounds (#2616, not in the list)
   List = 0xFF
@@ -237,6 +240,15 @@ public:
   // a channel the radio no longer holds; rejoining finds the same chat.
   virtual bool leaveChannel(int thread) = 0;
   virtual bool channelHeld(const uint8_t key[offband::gui::kChannelKeyLen]) = 0;
+  // Settings › Experimental (Epic Y #2632). The Queen City Con switch, saved with the
+  // GUI's settings. Turning it on joins the conference channels that are missing and
+  // reports what happened; turning it off removes nothing and reports zeros. The
+  // defaults are a build with no switch: never on, nothing joined.
+  virtual bool conferenceSwitch() { return false; }
+  virtual void setConferenceSwitch(bool on, offband::gui::ConferenceResult* out) {
+    (void)on;
+    if (out) *out = offband::gui::ConferenceResult{};
+  }
   virtual ~ShellModel() {}
 };
 
@@ -417,6 +429,7 @@ private:
   void buildPowerPage(lv_obj_t* content);
   void buildActionsPage(lv_obj_t* content);
   void buildDebugPage(lv_obj_t* content);
+  void buildExperimentalPage(lv_obj_t* content);   // Epic Y (#2632)
   void buildAboutPage(lv_obj_t* content);
   void actionDone(uint8_t row, const char* note);   // an action's one-line result
   // The open picker or stepper, for whichever page and row opened it.
@@ -498,9 +511,10 @@ private:
   offband::gui::RadioValues _radio_was{};
   offband::gui::RadioValues _radio_now{};
   int _preset_hint = -1;                 // the preset last picked, among twins
-  char _set_note[24] = {};               // shown on Save, or an action's row, for 2 s
+  char _set_note[48] = {};               // shown on Save, or an action's row, for 2 s (Epic Y's notes reach 37)
   uint32_t _set_note_at = 0;
   uint8_t _note_row = 0xFF;              // Actions: the row the note is for
+  bool _note_warn = false;               // Experimental: the note is a shortfall, drawn amber
   lv_obj_t* _set_save = nullptr;
   SetSheet _ss = SetSheet::None;
   uint8_t _ss_row = 0;                   // the row the sheet edits

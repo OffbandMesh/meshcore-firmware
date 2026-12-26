@@ -192,8 +192,23 @@ public:
     *p = false;
     return true;
   }
-  bool leaveChannel(int) override { return false; }
+  int leaves = 0;
+  bool leaveChannel(int) override {
+    leaves++;
+    return false;
+  }
   bool channelHeld(const uint8_t*) override { return true; }
+  // Settings › Experimental (Epic Y #2632): the switch, each call to it, and what
+  // switching on reports.
+  bool conf_on = false;
+  std::vector<bool> conf_calls;
+  ConferenceResult conf_result{4, 3, 0};
+  bool conferenceSwitch() override { return conf_on; }
+  void setConferenceSwitch(bool on, ConferenceResult* out) override {
+    conf_on = on;
+    conf_calls.push_back(on);
+    if (out) *out = on ? conf_result : ConferenceResult{};
+  }
 };
 
 // --------------------------------------------------------------- the rig
@@ -1134,6 +1149,47 @@ TEST_F(Gui, GpsSeekingReadsOnEveryPanel) {
   EXPECT_EQ(ticksShown(), 4);
   EXPECT_EQ(lv_anim_get(sb._gps, nullptr), nullptr);
   EXPECT_EQ(lv_obj_get_style_opa(sb._gps, LV_PART_MAIN), LV_OPA_COVER);
+}
+
+// ------------------------------------------------ Settings › Experimental (Epic Y #2632)
+
+// Mockups 1 and 2: listed in Setup, and the switch ships Off. Opening the page
+// changes nothing.
+TEST_F(Gui, ExperimentalIsListedAndOpeningItChangesNothing) {
+  shell->showTab(Tab::Setup);
+  pump();
+  EXPECT_EQ(countShown("Experimental"), 1u);
+  shell->setOpen(SetPage::Experimental);
+  pump();
+  EXPECT_EQ(countShown("Queen City Con"), 1u);
+  EXPECT_TRUE(model->conf_calls.empty()) << "opening the page switched it";
+}
+
+// Mockup 4: on joins, and the row says what happened.
+TEST_F(Gui, SwitchingTheConferenceOnJoinsAndSaysWhatHappened) {
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Experimental);
+  pump();
+  ASSERT_TRUE(tap("Queen City Con"));
+  pump();
+  ASSERT_EQ(model->conf_calls.size(), 1u);
+  EXPECT_TRUE(model->conf_calls[0]);
+  EXPECT_EQ(countShown("Joined 4 \xC2\xB7 3 already here"), 1u);
+}
+
+// Mockup 6 (negative): off removes nothing and says so (owner, 2026-12-25).
+TEST_F(Gui, SwitchingTheConferenceOffRemovesNothing) {
+  model->conf_on = true;
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Experimental);
+  pump();
+  ASSERT_TRUE(tap("Queen City Con"));
+  pump();
+  ASSERT_EQ(model->conf_calls.size(), 1u);
+  EXPECT_FALSE(model->conf_calls[0]);
+  EXPECT_EQ(model->leaves, 0) << "switching off left a channel";
+  EXPECT_TRUE(model->added.empty());
+  EXPECT_EQ(countShown("Channels kept \xC2\xB7 leave them from Chat"), 1u);
 }
 
 int main(int argc, char** argv) {

@@ -49,9 +49,12 @@ const char* const kLookName[] = {"Modern", "Classic"};
 
 const char* const kPageName[] = {"Node",    "Radio",        "Radio stats", "Sensors", "SD card", "Privacy", "Contacts",
                                  "Messages & alerts", "Display", "Connectivity", "Power", "Actions", "Debug",
-                                 "About device"};
+                                 "Experimental", "About device"};
 // The list's icon tiles: the font's emoji nearest the drawn icons.
-const char* const kPageIcon[] = {"👤", "📡", "📈", "🌡", "💾", "🛡", "👥", "🔔", "🖥", "📶", "🔋", "⚡", "🔧", "📋"};
+const char* const kPageIcon[] = {"👤", "📡", "📈", "🌡", "💾", "🛡", "👥", "🔔", "🖥", "📶", "🔋", "⚡", "🔧", "🧪", "📋"};
+static_assert(sizeof(kPageIcon) / sizeof(kPageIcon[0]) == size_t(SetPage::Count), "one icon per page");
+// Experimental (Epic Y #2632, mockups 2–6): its one row so far.
+constexpr uint8_t kXpConference = 0;
 // SD card (Epic I, mockup 3): the one action row.
 constexpr uint8_t kSdFormat = 0;
 // Sensors (Epic M): the Units row's id, past any reading's.
@@ -156,7 +159,8 @@ void GuiShell::updateSetup(uint32_t now_ms) {
   _set_note[0] = '\0';
   if (_note_row != 0xFF) {   // an action's result: its row's hint comes back
     _note_row = 0xFF;
-    if (_tab == Tab::Setup && !_locked && (_set_page == SetPage::Actions || _set_page == SetPage::Sd) &&
+    if (_tab == Tab::Setup && !_locked &&
+        (_set_page == SetPage::Actions || _set_page == SetPage::Sd || _set_page == SetPage::Experimental) &&
         _ss == SetSheet::None && _sheet == Sheet::None) {
       rebuild();
     }
@@ -190,6 +194,7 @@ void GuiShell::buildSetup(lv_obj_t* content) {
   else if (_set_page == SetPage::Power) buildPowerPage(content);
   else if (_set_page == SetPage::Actions) buildActionsPage(content);
   else if (_set_page == SetPage::Debug) buildDebugPage(content);
+  else if (_set_page == SetPage::Experimental) buildExperimentalPage(content);
   else buildAboutPage(content);
 }
 
@@ -1023,6 +1028,31 @@ void GuiShell::buildDebugPage(lv_obj_t* content) {
   setRow(body, gReset, "Last reset", nullptr, resetName(d.reset_code), kRo, false, false, false);
 }
 
+// Experimental (Epic Y #2632, owner-approved mockups 2–6): one sentence on what
+// the page is, then the Queen City Con switch. The result of a switch shows in the
+// row's hint for 2 s, as an action's does; in class B, which has no hint line, it
+// takes the value column (the #1730 rule).
+void GuiShell::buildExperimentalPage(lv_obj_t* content) {
+  setHeader(content, "Experimental");
+  lv_obj_t* body = pageBody(content);
+  lv_obj_t* intro = label(body, FontRole::Label, _t.dim,
+                          "Features still being tried out. Each starts off and may change or go away.");
+  lv_obj_set_width(intro, LV_PCT(100));
+  lv_label_set_long_mode(intro, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_pad_hor(intro, 8, 0);
+  lv_obj_set_style_pad_top(intro, 6, 0);
+  lv_obj_set_style_pad_bottom(intro, 4, 0);
+  setSection(body, "Events");
+  const bool note = _note_row == kXpConference && _set_note[0];
+  const bool note_below = note && _lay.hints;
+  lv_obj_t* row = setRow(body, kXpConference, "Queen City Con", note_below ? _set_note : "Joins the conference channels",
+                         note && !note_below ? _set_note : nullptr, kTog, _model->conferenceSwitch(), false, false);
+  if (!note || !_model->conferenceSwitch()) return;   // the Off note keeps the hint's own ink (mockup 6)
+  lv_obj_t* kk = lv_obj_get_child(row, 0);
+  lv_obj_t* shown = note_below ? lv_obj_get_child(kk, 1) : lv_obj_get_child(row, 1);   // the value, before the toggle
+  if (shown) lv_obj_set_style_text_color(shown, c(_note_warn ? _t.warn : _t.sig), 0);
+}
+
 // About device (mockup 17): all read-only; the rows take focus so the
 // buttons can scroll to the end.
 void GuiShell::buildAboutPage(lv_obj_t* content) {
@@ -1067,6 +1097,18 @@ void GuiShell::setRowPressed(uint8_t id) {
         else openSetSheet(SetSheet::Pick, id);
         break;
       default: break;
+    }
+    return;
+  }
+  if (_set_page == SetPage::Experimental) {
+    if (id == kXpConference) {
+      // Epic Y (#2632): on joins what's missing; off removes nothing (owner, 2026-12-25).
+      const bool on = !_model->conferenceSwitch();
+      ConferenceResult r{};
+      _model->setConferenceSwitch(on, &r);
+      char note[sizeof _set_note];
+      conferenceNote(on, r, note, sizeof note, &_note_warn);
+      actionDone(kXpConference, note);
     }
     return;
   }

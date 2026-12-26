@@ -3,6 +3,10 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 #include <helpers/gui/ConferenceJoin.h>   // Epic Y (#2632)
+// Epic Y: the badge's conference table, by path. Only the badge env puts
+// variants/qcc_badge on the include path, and the GUI envs must not take the rest
+// of that folder (its variant and target headers) with it.
+#include "../../../variants/qcc_badge/QccChannels.h"
 #include <esp_heap_caps.h>
 #include <helpers/diagnostics/HeapStages.h>   // #2515
 #include <helpers/diagnostics/ResetTrace.h>   // #2263
@@ -1707,6 +1711,47 @@ int UITask::addChannel(int slot, const char* name, const uint8_t key[kChannelKey
 
 void UITask::newChannelKey(uint8_t out[kChannelKeyLen]) { the_mesh.getRNG()->random(out, kChannelKeyLen); }
 
+// ----------------------------------------------- Settings › Experimental (Epic Y #2632)
+
+bool UITask::conferenceSwitch() { return _prefs && _prefs->gui.qcc; }
+
+// On joins the badge's conference channels that are missing, in the badge's order,
+// each through addChannel() (the app's own path: notification default, Chats
+// thread), then the badge's per-channel tune where it has one, so #test and #echo
+// arrive silent. Keys come from the names; test_channel_key pins them to the
+// table's stored keys. Off removes nothing (owner, 2026-12-25).
+void UITask::setConferenceSwitch(bool on, ConferenceResult* out) {
+  ConferenceResult r{};
+  if (_prefs) {
+    _prefs->gui.qcc = on ? 1 : 0;
+    prefsChanged();
+  }
+  if (on && _prefs) {
+    constexpr int kN = offband::kQccPreflashChannelCount;
+    static_assert(kN <= kConferenceMax, "the conference table outgrew the planner");
+    uint8_t keys[kN][kChannelKeyLen];
+    for (int i = 0; i < kN; i++) offband::hashtagChannelKey(offband::kQccPreflashChannels[i].name, keys[i]);
+    ChannelSlot slots[MAX_GROUP_CHANNELS];
+    const int count = channelSlots(slots, MAX_GROUP_CHANNELS);
+    const ConferencePlan plan = planConferenceJoin(slots, count, keys, kN);
+    r.already = plan.already;
+    r.skipped = plan.skipped;
+    for (int i = 0; i < kN; i++) {
+      if (plan.slot[i] < 0) continue;
+      const auto& c = offband::kQccPreflashChannels[i];
+      if (addChannel(plan.slot[i], c.name, keys[i]) < 0) {
+        r.skipped++;   // the slot was refused: say so rather than count it joined
+        continue;
+      }
+      if (c.tune != offband::kChannelTuneUnset) the_mesh.setChannelTune(uint8_t(plan.slot[i]), c.tune);
+      r.joined++;
+    }
+  }
+  mesh_log_line(MLOG_BOOT, "[gui] conference %s: joined %d, held %d, skipped %d\n", on ? "on" : "off", r.joined,
+                r.already, r.skipped);
+  if (out) *out = r;
+}
+
 // R3 (#1750). Private means neither Public nor a hashtag: only then is the key
 // a secret worth showing, and only then is it gone for good on Leave.
 bool UITask::channelOf(int thread, uint8_t key[kChannelKeyLen], bool* is_private) {
@@ -1833,6 +1878,9 @@ void UITask::setupSummary(SetPage page, char* out, size_t n) {
     case SetPage::Display:
       // The theme on screen: on e-paper, not the stored one it ignores (#2258).
       snprintf(out, n, "%s", themeName(uint8_t(shownTheme(_prefs->gui.theme))));
+      break;
+    case SetPage::Experimental:   // Epic Y (#2632): "On" once anything on the page is on (mockup 1)
+      snprintf(out, n, "%s", _prefs->gui.qcc ? "On" : "Off");
       break;
     case SetPage::About:
 #ifdef OFFBAND_VERSION
