@@ -71,12 +71,13 @@ Owner ruling 1 (2026-12-26), as recorded on #2592: *"cap SX1262 drive at 12. Int
 - **Saving and reporting the cap:**
   - The 1W base env sets `-D LORA_TX_POWER=12` and `-D MAX_LORA_TX_POWER=12`. The companion app already reads its maximum from `CMD_DEVICE_QUERY` (`MyMesh.cpp:4537`), and prefs loading already limits to it (`MyMesh.cpp:2755`).
   - **Companion app command:** on the 1W, a value above 12 is saved as 12 and answered with OK, not rejected (choice 1).
-  - **CLI `set tx`:** limits the value to −9..`MAX_LORA_TX_POWER` before saving. Today this path has no limit. `MAX_LORA_TX_POWER` defaults to 30 in `CommonCLI` when a board doesn't set it, the same range prefs loading already applies, so on other boards `set tx` now saves what a reboot would have loaded anyway. `get tx` then reports the saved 12. The reply text is choice 2.
+  - **CLI `set tx`:** limits the value to −9..`MAX_LORA_TX_POWER` before saving. Today this path has no limit. `MAX_LORA_TX_POWER` defaults to 30 in `CommonCLI` when a board doesn't set it, the same range prefs loading already applies, so on other boards `set tx` now saves what a reboot would have loaded anyway. `get tx` then reports the saved 12. When the value was capped, the reply is "OK - capped at 12" (choice 2); otherwise it stays "OK". The reply must always start with "OK", because clients read that as success.
   - **Prefs loading in `CommonCLI`:** uses the same −9..`MAX_LORA_TX_POWER` range, so a 22 saved by other firmware loads as 12.
 - **Tests (native suite, CI):**
   - Positive: −9, 0 and 12 pass through unchanged at the radio and in saved prefs.
   - Negative: 13, 14, 20, 22 and 30 reach the chip as 12, are saved as 12 and read back as 12. The radio-class clamp is also tested with the save paths bypassed.
-  - Other boards: a non-1W build's CLI still accepts 22.
+  - CLI reply: `set tx 22` on the 1W answers "OK - capped at 12", and `set tx 10` answers "OK".
+  - Other boards: a non-1W build's CLI still accepts 22 and answers "OK".
 
 ## 4. Order and dependencies
 
@@ -135,7 +136,7 @@ Sent with the diag build. The tester does every step on their own unit.
 |---|---|---|
 | Radio class, any TX power request | Whether a requested drive above 12 is safe | **stop**: clamp to 12. The request is never applied. |
 | Prefs load | Whether a saved value from other firmware (e.g. 22) is safe | **stop**: load as 12, save as 12. |
-| Companion app command, value above 12 | Whether the user meant more than the board allows | **stop**: save 12, report 12. Choice 1 decides whether other boards get the same rule. |
+| Companion app command, value above 12 | Whether the user meant more than the board allows | **stop**: save 12, report 12. Choice 1 decides whether other boards also save their own maximum instead of rejecting. |
 | SafeBoot battery read at power-on, 1000-3400 mV | Whether a low reading is a flat battery or a wrong pin | **stop**: back to sleep, as on every board (owner ruling 3, "normal"). Recovery is a double-tap reset. |
 | SafeBoot battery read at power-on, below 1000 mV | Whether there is a battery at all | **existing fleet behavior, not introduced here**: taken as "no battery" (USB power) and boot continues (`src/SafeBoot.cpp:921-927`). Ruling 3 keeps SafeBoot as it is on every board. The tester capture (step 4) shows the reading, so a wrong pin is caught on the first boot. |
 | Radio init after `LORA_PWR_EN` goes high | Why init failed (power, pins, module) | **stop**: radio init failure is reported on the boot beacon and over USB, as on other boards. No retry at higher drive. |
@@ -161,8 +162,8 @@ No branch this plan adds proceeds on an unconfirmed condition, so no fail-open g
 
 | # | Question | Option A | Option B | Rec. | Your choice |
 |---|---|---|---|---|---|
-| 1 | An app request above the cap | **Save 12, answer OK, on the 1W only.** Other boards keep today's "reject above max". | Save at max and answer OK on every board. Changes behavior fleet-wide. | ⭐ A | |
-| 2 | CLI reply to `set tx 22` on the 1W | **Plain "OK".** `get tx` shows 12. Every remote-admin client already understands "OK". | "OK - capped at 12". Clearer, but a client that checks for exactly "OK" might show it as a failure. | ⭐ A | |
+| 1 | An app request above the board's maximum. The cap of 12 is the 1W's maximum only; every other board keeps its own. | **1W only:** the 1W saves 12 and answers OK. Every other board keeps today's behavior and rejects a request above its own maximum. | **Every board:** each board saves its own maximum (12 on the 1W, unchanged on the others) and answers OK instead of rejecting. No board's maximum changes. | ⭐ A | |
+| 2 | CLI reply to `set tx 22` on the 1W | Plain "OK". `get tx` shows 12, but the reply doesn't say the value changed. | **"OK - capped at 12".** It starts with "OK", which clients treat as success: the Offband client's repeater settings screen accepts any reply starting with "OK" (`lib/screens/repeater_settings_screen.dart`, `_classifySaveResponse`), and firmware already sends "OK - interval rounded to %d" (`src/helpers/CommonCLI.cpp:1288`) and upstream's "OK - Advert sent". Closed-source clients can't be checked [hypothesis: they accept these existing "OK - …" replies, so they accept this one]. | ⭐ B (owner, 2026-12-26) | |
 
 ## 10. Carried-in work
 
