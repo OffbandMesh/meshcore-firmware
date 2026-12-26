@@ -439,6 +439,16 @@ def lvp_failures(hw, envs, root_ini, headers=None):
             if pin not in held:
                 out.append("%s: SAFEBOOT_HOLD_OFF_PINS must list %s, or SafeBoot's sleep leaves it as "
                            "the reset left it (#2649)" % (name, pin))
+        # #2648: without the screen, a refused boot leaves the home screen up and the board
+        # looks awake while it sleeps. The radio and card must be deselected on the shared bus.
+        if not (has_flag(body, "SAFEBOOT_EINK_SCREEN") or has_flag(hw, "SAFEBOOT_EINK_SCREEN")):
+            out.append("%s must set SAFEBOOT_EINK_SCREEN: a refused boot would leave the last frame "
+                       "on the e-paper (#2648)" % name)
+        desel = flag(body, "SAFEBOOT_EINK_DESELECT_PINS") or flag(hw, "SAFEBOOT_EINK_DESELECT_PINS") or ""
+        for pin in ("P_LORA_NSS", "TDECK_PRO_SD_CS"):
+            if pin not in desel.split(","):
+                out.append("%s: SAFEBOOT_EINK_DESELECT_PINS must list %s, or it can answer on the "
+                           "panel's bus while SafeBoot draws (#2648)" % (name, pin))
         for off in ("SAFE_BOOT_DISABLED", "PIN_VBAT_READ", "SAFEBOOT_PIN_VBAT_READ"):
             # Any spelling, -D NAME or -DNAME: either one turns it on.
             if any(re.search(r"-D\s*%s(?:=\S*)?(?:\s|$)" % off, strip_comments(b, ";")) for b in (body, hw)):
@@ -1170,6 +1180,19 @@ def test_negative_the_modem_missing_from_the_power_hold_is_caught():
     _lvp_fails_with("must list PIN_MODEM_EN", ini)
     got = failures(ini, *_real()[1:])
     assert not any("must list PIN_KEYBOARD_LED" in f for f in got), got
+
+
+def test_negative_safeboot_without_the_eink_screen_is_caught():
+    _lvp_fails_with("must set SAFEBOOT_EINK_SCREEN",
+                    _sub(_real()[0], "  -D SAFEBOOT_EINK_SCREEN=1\n", ""))
+
+
+def test_negative_the_card_left_selected_while_safeboot_draws_is_caught():
+    ini = _sub(_real()[0], "  -D SAFEBOOT_EINK_DESELECT_PINS=P_LORA_NSS,TDECK_PRO_SD_CS\n",
+               "  -D SAFEBOOT_EINK_DESELECT_PINS=P_LORA_NSS\n")
+    _lvp_fails_with("must list TDECK_PRO_SD_CS", ini)
+    got = failures(ini, *_real()[1:])
+    assert not any("must list P_LORA_NSS" in f for f in got), got
 
 
 def test_negative_safeboot_disabled_is_caught():
