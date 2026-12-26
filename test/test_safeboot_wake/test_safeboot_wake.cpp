@@ -115,6 +115,68 @@ TEST(ButtonRelease, TheWindowCoversHumanPressesNotJustTheDebounce) {
   EXPECT_GE(kButtonReleaseWaitMs, 2000u);
 }
 
+// ---- #2647: the ESP32 button wake is never armed into a loop ----------------------
+//
+// Measured on the T-Deck Pro, D1 (#2568), 2026-12-26: SafeBoot slept for 240 s and woke in
+// 0.29 s, then in 2.3 s and 13 ms on its 480 s and 600 s backoffs, with no timer wake among
+// them. The ext1 button wake was the only other source armed.
+
+namespace {
+const ButtonSense kIdleActiveLow = chooseButtonSense(/*pressed_high=*/false, /*idle_level=*/1);
+const ButtonSense kHeldActiveLow = chooseButtonSense(/*pressed_high=*/false, /*idle_level=*/0);
+}  // namespace
+
+TEST(Esp32ButtonWake, AnIdleButtonAfterAPowerOnIsArmed) {
+  EXPECT_TRUE(safeBootEsp32ArmButton(/*can_wake=*/true, kIdleActiveLow, Esp32SleepWake::NotFromSleep));
+}
+
+TEST(Esp32ButtonWake, AnIdleButtonAfterATimerWakeIsArmed) {
+  EXPECT_TRUE(safeBootEsp32ArmButton(true, kIdleActiveLow, Esp32SleepWake::Timer));
+}
+
+TEST(Esp32ButtonWake, AButtonThatReadsPressedIsNeverArmed) {
+  // Its ext1 condition is already true: the chip would wake the moment it slept.
+  EXPECT_FALSE(safeBootEsp32ArmButton(true, kHeldActiveLow, Esp32SleepWake::NotFromSleep));
+  EXPECT_FALSE(safeBootEsp32ArmButton(true, kHeldActiveLow, Esp32SleepWake::Timer));
+}
+
+TEST(Esp32ButtonWake, AButtonWakeDisarmsTheNextSleepEvenWhenTheLineIsIdle) {
+  // The T-Deck Pro's line read idle awake and fired in sleep. After a button wake the next
+  // sleep runs on the timer alone, so a line that dips in sleep cannot hold a loop.
+  EXPECT_FALSE(safeBootEsp32ArmButton(true, kIdleActiveLow, Esp32SleepWake::Button));
+  // A timer wake that follows re-arms it.
+  EXPECT_TRUE(safeBootEsp32ArmButton(true, kIdleActiveLow, Esp32SleepWake::Timer));
+}
+
+TEST(Esp32ButtonWake, AnUnknownWakeSourceDoesNotDisarmTheButton) {
+  // "Other" is not the button, so it is no evidence against the button's line.
+  EXPECT_TRUE(safeBootEsp32ArmButton(true, kIdleActiveLow, Esp32SleepWake::Other));
+}
+
+TEST(Esp32ButtonWake, APinThatCannotWakeTheChipIsNeverArmed) {
+  // No button (PIN_USER_BTN=-1), or a pad that is not an RTC pin.
+  EXPECT_FALSE(safeBootEsp32ArmButton(/*can_wake=*/false, kIdleActiveLow, Esp32SleepWake::NotFromSleep));
+  EXPECT_FALSE(safeBootEsp32ArmButton(false, kIdleActiveLow, Esp32SleepWake::Timer));
+}
+
+TEST(Esp32ButtonWake, AnActiveHighButtonFollowsTheSameRules) {
+  const ButtonSense idle = chooseButtonSense(/*pressed_high=*/true, /*idle_level=*/0);
+  const ButtonSense held = chooseButtonSense(/*pressed_high=*/true, /*idle_level=*/1);
+  EXPECT_TRUE(safeBootEsp32ArmButton(true, idle, Esp32SleepWake::Timer));
+  EXPECT_TRUE(idle.sense_high);   // ext1 ANY_HIGH, never the old fixed ANY_LOW
+  EXPECT_TRUE(idle.pull_down);
+  EXPECT_FALSE(safeBootEsp32ArmButton(true, held, Esp32SleepWake::Timer));
+  EXPECT_FALSE(safeBootEsp32ArmButton(true, idle, Esp32SleepWake::Button));
+}
+
+TEST(Esp32ButtonWake, EveryWakeSourceHasItsOwnName) {
+  EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::NotFromSleep), "not from sleep");
+  EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::Timer), "timer");
+  EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::Button), "button");
+  EXPECT_STREQ(esp32SleepWakeText(Esp32SleepWake::Other), "other");
+  EXPECT_STRNE(esp32SleepWakeText(Esp32SleepWake::Timer), esp32SleepWakeText(Esp32SleepWake::Button));
+}
+
 // ---- which sleep -------------------------------------------------------------------
 
 TEST(Nrf52Wake, TheBatteryComparatorComesFirst) {

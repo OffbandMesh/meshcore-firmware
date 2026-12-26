@@ -590,6 +590,58 @@ inline void safeBootFeedWatchdog()
 
 offband::ButtonSense g_buttonSense = {false, false, false};
 
+#if defined(ESP32)
+// #2647: what ended the last deep sleep, read once at SafeBoot entry, and the raw values
+// behind it so a capture never has to infer the source.
+offband::Esp32SleepWake g_esp32Wake = offband::Esp32SleepWake::NotFromSleep;
+int g_esp32WakeCause = 0;
+uint64_t g_esp32WakeExt1 = 0;
+
+// The button can wake the chip only through an RTC pad. A board with no button says
+// PIN_USER_BTN=-1 (lilygo_t_impulse_plus); the old `1 << PIN_USER_BTN` was undefined there.
+[[maybe_unused]] static bool safeBootButtonCanWake()
+{
+#if defined(PIN_USER_BTN) && SOC_PM_SUPPORT_EXT_WAKEUP
+    const int p = (int)(PIN_USER_BTN);
+    return p >= 0 && rtc_gpio_is_valid_gpio((gpio_num_t)p);
+#else
+    return false;
+#endif
+}
+
+// The button's bit in an ext1 mask, or 0 for a board with no button. Through a variable,
+// so PIN_USER_BTN=-1 never becomes a negative constant shift.
+[[maybe_unused]] static uint64_t safeBootButtonMask()
+{
+#if defined(PIN_USER_BTN)
+    const int p = (int)(PIN_USER_BTN);
+    return (p >= 0 && p < 64) ? (((uint64_t)1) << p) : 0;
+#else
+    return 0;
+#endif
+}
+
+static offband::Esp32SleepWake readEsp32SleepWake()
+{
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP)
+        return offband::Esp32SleepWake::NotFromSleep;
+    const esp_sleep_wakeup_cause_t c = esp_sleep_get_wakeup_cause();
+    g_esp32WakeCause = (int)c;
+    if (c == ESP_SLEEP_WAKEUP_TIMER)
+        return offband::Esp32SleepWake::Timer;
+#if SOC_PM_SUPPORT_EXT_WAKEUP
+    if (c == ESP_SLEEP_WAKEUP_EXT1) {
+        g_esp32WakeExt1 = esp_sleep_get_ext1_wakeup_status();
+        // Only a wake on the button's own pad is a button wake. A board whose runtime sleep
+        // arms ext1 on another pin (the T-Beam's LoRa DIO1) reports that as "other".
+        if ((g_esp32WakeExt1 & safeBootButtonMask()) != 0)
+            return offband::Esp32SleepWake::Button;
+    }
+#endif
+    return offband::Esp32SleepWake::Other;
+}
+#endif
+
 #if defined(NRF52_PLATFORM) && defined(BATTERY_LPCOMP_INPUT)
 // Start the comparator and report whether its input is already above the line. Registers
 // are set before ENABLE, as the datasheet requires, and SYSTEM_OFF must not be entered with
@@ -629,6 +681,26 @@ bool armBatteryComparator()
 offband::SafeBootWake planSafeBootWake()
 {
 #if defined(ESP32)
+    // #2647: decide whether the button may wake this sleep, and say so. Arming a wake whose
+    // condition is already true, or one that just fired with nobody holding the button,
+    // loops: on the T-Deck Pro the sleep ended in 13 ms to 2.3 s instead of 240-600 s.
+#if defined(PIN_USER_BTN)
+    if (safeBootButtonCanWake()) {
+        const int pin = (int)(PIN_USER_BTN);
+        const bool pressed_high = (USER_BTN_PRESSED == HIGH);
+        pinMode(pin, pressed_high ? INPUT_PULLDOWN : INPUT_PULLUP);
+        delay(10);
+        const uint32_t t0 = millis();
+        const int level = offband::waitForButtonIdle(
+            pressed_high, offband::kButtonReleaseWaitMs, [pin]() { return digitalRead(pin); },
+            [](uint32_t ms) { delay(ms); });
+        g_buttonSense = offband::chooseButtonSense(pressed_high, level);
+        g_buttonSense.usable = offband::safeBootEsp32ArmButton(true, g_buttonSense, g_esp32Wake);
+        mesh_log_print(MLOG_BOOT, "[SafeBoot] button GPIO%d: level=%d after %u ms, this boot %s -> %s\r\n",
+                       pin, level, (unsigned)(millis() - t0), offband::esp32SleepWakeText(g_esp32Wake),
+                       g_buttonSense.usable ? "armed" : "NOT armed, timer only");
+    }
+#endif
     return offband::SafeBootWake::TimedDeepSleep;
 #elif defined(NRF52_PLATFORM)
 #if defined(SAFEBOOT_NRF52_BUTTON)
@@ -791,18 +863,37 @@ void blinkSafeBootSos()
     // Timer wake.
     esp_sleep_enable_timer_wakeup((uint64_t)secs * 1000000ULL);
 
-#ifdef PIN_USER_BTN
-    // Allow the user to force-wake by pressing the button. ext1 is wired
-    // up downstream in normal sleep helpers when buttons are configured;
-    // we do the minimum here so we don't depend on it.
-#if SOC_PM_SUPPORT_EXT_WAKEUP
-    uint64_t mask = ((uint64_t)1) << PIN_USER_BTN;
+#if defined(PIN_USER_BTN) && SOC_PM_SUPPORT_EXT_WAKEUP
+    // A press may also end the sleep, but only where planSafeBootWake() found the button
+    // idle and not the cause of this very boot (#2647). The digital pull does not survive
+    // deep sleep, so hold the idle level with the RTC pad's own pull, and keep the RTC
+    // peripheral domain powered so that pull stays on. Without it a floating line reads
+    // as a press and wakes the chip at once, which the T-Deck Pro did on 2026-12-26.
+    if (g_buttonSense.usable) {
+        const gpio_num_t pin = (gpio_num_t)(PIN_USER_BTN);
+        rtc_gpio_init(pin);
+        rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+        if (g_buttonSense.pull_down) {
+            rtc_gpio_pullup_dis(pin);
+            rtc_gpio_pulldown_en(pin);
+        } else {
+            rtc_gpio_pulldown_dis(pin);
+            rtc_gpio_pullup_en(pin);
+        }
+#if SOC_PM_SUPPORT_RTC_PERIPH_PD
+        esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+#endif
+        const uint64_t mask = safeBootButtonMask();
+        if (g_buttonSense.sense_high) {
+            esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_HIGH);
+        } else {
 #ifdef CONFIG_IDF_TARGET_ESP32
-    esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ALL_LOW);
+            esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ALL_LOW);
 #else
-    esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+            esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
 #endif
-#endif
+        }
+    }
 #endif
 
     Serial.flush();
@@ -946,6 +1037,20 @@ void SafeBoot::checkAndMaybeSleep()
     mesh_log_print(MLOG_BOOT, "[SafeBoot] RESETREAS=0x%08lx GPREGRET=0x%02x GPREGRET2=0x%02x\r\n",
                    (unsigned long)s_early_resetreas, (unsigned)s_early_gpregret,
                    (unsigned)s_early_gpregret2);
+#endif
+#if defined(ESP32)
+    // #2647: name what ended the last deep sleep before anything else, so every wake leaves
+    // its source in the capture. A sleep armed with the button left its pad on the RTC mux;
+    // hand it back to the digital side before the button is read again.
+    g_esp32Wake = readEsp32SleepWake();
+#if defined(PIN_USER_BTN)
+    if (safeBootButtonCanWake())
+        rtc_gpio_deinit((gpio_num_t)(PIN_USER_BTN));
+#endif
+    if (g_esp32Wake != offband::Esp32SleepWake::NotFromSleep)
+        mesh_log_print(MLOG_BOOT, "[SafeBoot] woke from deep sleep: %s (cause=%d ext1=0x%llx)\r\n",
+                       offband::esp32SleepWakeText(g_esp32Wake), g_esp32WakeCause,
+                       (unsigned long long)g_esp32WakeExt1);
 #endif
     g_lastResetUnclean = detectUncleanReset();
 

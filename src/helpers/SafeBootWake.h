@@ -51,6 +51,43 @@ inline ButtonSense chooseButtonSense(bool pressed_high, int idle_level) {
   return b;
 }
 
+// #2647: what woke an ESP32 out of SafeBoot's deep sleep, as the log line names it.
+// SafeBoot arms two sources there: the timer, and ext1 on the button. Anything else is
+// reported as "other" with its raw code, never folded into one of the two.
+enum class Esp32SleepWake : uint8_t {
+  NotFromSleep,  // the reset was not a deep-sleep wake (power-on, RST, watchdog...)
+  Timer,
+  Button,        // ext1 on PIN_USER_BTN
+  Other,
+};
+
+inline const char* esp32SleepWakeText(Esp32SleepWake w) {
+  switch (w) {
+    case Esp32SleepWake::NotFromSleep: return "not from sleep";
+    case Esp32SleepWake::Timer: return "timer";
+    case Esp32SleepWake::Button: return "button";
+    case Esp32SleepWake::Other: return "other";
+  }
+  return "?";
+}
+
+// #2647: may an ESP32 SafeBoot sleep arm the button (ext1) as a wake source?
+//
+// On the T-Deck Pro (D1, #2568) the button wake fired at once: SafeBoot slept for 240 s and
+// woke in 0.29 s, then in 2.3 s and 13 ms on its longer backoffs, with no timer wake among
+// them. A wake that fires at once is a boot loop, so the button is armed only when
+//   - the board has a button and the pin can wake the chip (`can_wake`);
+//   - it reads idle now (`sense.usable`): a line already at its pressed level would wake the
+//     chip the moment it slept, the same rule as the nRF52 path (#1687);
+//   - this boot was not itself a button wake. If it was, and the line has since gone idle,
+//     either a person tapped it or the line dips in sleep. SafeBoot cannot tell which, so
+//     the next sleep runs on the timer alone. That costs a deliberate press one backoff
+//     period, and it means a line that dips in sleep can never hold the board in a loop.
+inline bool safeBootEsp32ArmButton(bool can_wake, const ButtonSense& sense,
+                                   Esp32SleepWake this_boot) {
+  return can_wake && sense.usable && this_boot != Esp32SleepWake::Button;
+}
+
 // How long SafeBoot waits for a held button to be let go before calling it stuck. The press
 // that wakes a ButtonOnly sleep is still down when the restarted firmware reaches this check,
 // a few milliseconds in -- a person's tap lasts 100-300 ms and a deliberate press a second or
