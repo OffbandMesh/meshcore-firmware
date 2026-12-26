@@ -11,6 +11,7 @@
 // and the caller does the writes through the app's own channel path.
 
 #include <stdint.h>
+#include <string.h>
 
 #include "ChannelAdd.h"
 
@@ -47,28 +48,39 @@ inline ConferencePlan planConferenceJoin(const ChannelSlot* slots, int count,
                                          const uint8_t (*keys)[kChannelKeyLen], int n) {
   ConferencePlan plan{};
   if (n > kConferenceMax) n = kConferenceMax;
-  if (count < 0) count = 0;
-  if (count > 64) count = 64;   // MAX_GROUP_CHANNELS is 40 on every GUI env
+  if (!slots || count < 0) count = 0;
+  // The planned-slot mask is 64 bits. MAX_GROUP_CHANNELS is 40 on every GUI env,
+  // so nothing real is cut; a larger table would plan into its first 64 only.
+  if (count > 64) count = 64;
 
-  // A working copy, so slots planned earlier in this call count as taken.
-  ChannelSlot work[64];
-  for (int i = 0; i < count; i++) work[i] = slots[i];
+  // No copy of the table: this runs on the GUI task's stack, inside an LVGL
+  // callback. Slots planned earlier in this call are a bit each.
+  uint64_t planned = 0;
 
   for (int i = 0; i < n; i++) {
     plan.slot[i] = -1;
-    if (findChannelByKey(work, count, keys[i]) >= 0) {
+    bool held = findChannelByKey(slots, count, keys[i]) >= 0;
+    for (int j = 0; j < i && !held; j++) {   // or planned already, under an earlier entry
+      held = plan.slot[j] >= 0 && memcmp(keys[j], keys[i], kChannelKeyLen) == 0;
+    }
+    if (held) {
       plan.held[i] = true;
       plan.already++;
       continue;
     }
-    const int free_slot = firstFreeChannelSlot(work, count);
+    int free_slot = -1;
+    for (int s = 1; s < count; s++) {   // never 0: it is Public's (firstFreeChannelSlot)
+      if (!slots[s].used && !(planned & (uint64_t(1) << s))) {
+        free_slot = s;
+        break;
+      }
+    }
     if (free_slot < 0) {
       plan.skipped++;
       continue;
     }
     plan.slot[i] = int8_t(free_slot);
-    work[free_slot].used = true;
-    for (unsigned b = 0; b < kChannelKeyLen; b++) work[free_slot].key[b] = keys[i][b];
+    planned |= uint64_t(1) << free_slot;
     plan.joined++;
   }
   return plan;
