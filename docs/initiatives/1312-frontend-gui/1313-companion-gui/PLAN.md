@@ -332,6 +332,35 @@ The QCC badge boots holding the conference channels (`variants/qcc_badge/QccChan
 
 **Stops:** the mockups' yes before Y2, and the bench at Y4. Merge: one PR, approved by the owner's merge token.
 
+### Epic Look: Home as rounded cards, and the Tinted theme (#2623)
+
+On 2026-12-24 the owner compared the GUI with another firmware's Home and Settings screens: *"We don't have to change our theme necessarily, but Cairn looks prettier than ours."* Other firmware is a source of ideas only, never code or assets.
+
+**Rulings (owner):**
+- Home becomes six separate cards on Modern, for every theme (2026-12-25: *"Yes, move home to 6 cells as separate cards."*). The cells and their contents don't change. Classic keeps today's hairline grid.
+- Tinted is a fifth theme, with color-filled tiles. It is an option; the default theme doesn't change.
+- Mockups approved on 2026-12-26, with the recommended choices (*"those are looking nice. Proceed with the"* … *"choices."*):
+  - Settings' main page becomes a two-across tile grid on Modern, in every theme. Classic keeps the list. (Settings today is a list with a 20 px icon tile per row, not a grid.)
+  - Cards (Home's cells, the Settings tiles) get a 10 px corner. Rows, fields and buttons keep the 6 px `radius`.
+  - Tinted's colors are as drawn: a navy field (`bg` #10182E) and eight category fills, each at least 4.5:1 against white text.
+  - In Tinted, a node's or chat's type tile is filled solid with a white glyph.
+
+**Design:**
+- **Tokens first** (`src/helpers/gui/GuiTheme.h`). `LookTokens` gains `card_radius` (Modern 10, Classic 0). `ThemeTokens` gains a fill per tile category (radio, mesh, messages, location, hardware, power, appearance, system), the ink drawn on a fill, and a `filled_tiles` switch. The four existing themes keep `filled_tiles` off and draw exactly as today; host tests pin their values. A theme changes colors only, so the issue's proposed tile title size is not a theme token.
+- **Tinted is `ThemeId` 4**, appended so every saved id keeps its meaning. An older firmware that reads 4 already falls back to Offband (`GuiPrefs::sanitize()`), and so does any unknown id. The theme is a GUI setting the client doesn't reach, so no wire change.
+- **Screens.** `buildHome()` draws cards on Modern and the hairline grid on Classic; the Settings list becomes a grid on Modern; node and chat type tiles read the fills in Tinted; Display › Theme shows five tiles. The T-Deck Pro stays on Mono HC (`kEinkTheme`).
+- Mockups: [`2623-modern-look/epic-look-mockups.html`](2623-modern-look/epic-look-mockups.html).
+
+| Task | Issue | Content |
+|---|---|---|
+| Look-0 | #2653 | Mockups and this section, to the owner's yes |
+| Look-1 | #2654 | The card corner, category fills and Tinted as tokens, with host tests |
+| Look-2 | #2655 | Home as cards, Settings as a grid, type tiles, and Tinted under Theme |
+| Look-3 | #2656 | Epic verification on the GUI boards, with the owner |
+| Look-4 | #2657 | Push, PR and merge |
+
+**Stops:** the mockups' yes (given), and the bench at Look-3. Merge: one PR, approved by the owner's merge token.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time. Epic O (#1700) comes after Epic I's SD layer and Epic W (#1891). Its T-Deck Pro task also follows Feature #2674.
