@@ -90,6 +90,9 @@ h3{font-size:18px;font-weight:600;color:#7BEFA8;margin:30px 0 10px}
 .sw.cat i{border-radius:3px}
 .sh{display:flex;align-items:center;gap:6px;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
 .sh .bk{font-size:16px;color:var(--sig)} .sh .t{font-size:15px;font-weight:600}
+/* The radio draws every icon as a one-color font glyph (Noto Emoji), so the
+   mockups paint the emoji's shape in the element's color, as the device does. */
+.scr .av,.scr .ib,.scr .ic,.scr .bd{-webkit-text-fill-color:transparent;text-shadow:0 0 0 currentColor}
 table.pal{border-collapse:collapse;margin:8px 0 0;font-size:14px}
 table.pal td,table.pal th{border-bottom:1px solid #232c28;padding:5px 10px;text-align:left}
 table.pal th{color:#8a978f;font-weight:400}
@@ -365,7 +368,50 @@ table.ch th{color:#7BEFA8;font-weight:600}
   <div class="tabs"><div>Home</div><div>Chat</div><div class="on">Nodes</div><div>Map</div><div>Setup</div></div>
 </div></div></div>
 </div>
-<p class="lede">Emoji glyphs draw in their own colors in this mockup; on the radio the type glyph is a one-color font glyph (Noto Emoji), so the glyph color in 13–15 is what the device would show.</p>
+<p class="lede">Every icon on this page is drawn in one color, as the radio draws it (a one-color Noto Emoji glyph). An earlier version of this page showed the emoji in full color, which the device can't do. Two icons, 📈 and 💾, come out as solid squares here because the browser's color versions fill their box; the radio's glyphs for them are outlines.</p>
+
+<!-- ===================== OFFBAND ACCENTS ===================== -->
+<h3>A little color in Offband (proposal)</h3>
+<p class="lede">Offband keeps its dark tiles and green signal color; only the icons take a color, one per category, kept light so they read on the dark field. Nothing is filled. Shown on the Settings grid and on Home's cards.</p>
+<div class="grid">
+
+<div class="card"><h2><span class="n">16</span>Settings grid, colored icons</h2>
+<p>Each icon in its category's light color on a faint wash of the same color. Names, values and the chrome stay as Offband draws them.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="lh"><span class="t">Settings</span><span class="id">Trail-Node</span></div>
+  <div class="tiles">
+    <div class="tl"><div class="top"><span class="ib" style="color:#F2B56B;background:rgba(242,181,107,.14)">👤</span><span class="k">Node</span></div><div class="v">Trail-Node</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#8CC8FF;background:rgba(140,200,255,.14)">📡</span><span class="k">Radio</span></div><div class="v">910.525 · SF7</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#8CC8FF;background:rgba(140,200,255,.14)">📈</span><span class="k">Radio stats</span></div><div class="v">−112 dBm</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#F59AAE;background:rgba(245,154,174,.14)">🌡</span><span class="k">Sensors</span></div><div class="v">2 found</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#F59AAE;background:rgba(245,154,174,.14)">💾</span><span class="k">SD card</span></div><div class="v">29.1 GB free</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#AEB8C8;background:rgba(174,184,200,.14)">🛡</span><span class="k">Privacy</span></div><div class="v">Location off</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#6FD6C5;background:rgba(111,214,197,.14)">👥</span><span class="k">Contacts</span></div><div class="v">Auto-add all</div></div>
+    <div class="tl"><div class="top"><span class="ib" style="color:#C3A5FF;background:rgba(195,165,255,.14)">🔔</span><span class="k">Messages</span></div><div class="v">All messages</div></div>
+  </div>
+  <div class="tabs"><div>Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div class="on">Setup</div></div>
+</div></div></div>
+
+<div class="card"><h2><span class="n">17</span>Home cards, colored icons</h2>
+<p>A small icon beside each cell's name, in that cell's category color. The values stay white, so the numbers are still what you read first.</p>
+<div class="dev"><div class="scr off r6">
+  <div class="sb"><span class="clk">14:32</span><span>▂▄▆</span><span class="right">87%</span></div>
+  <div class="content">
+    <div class="hh"><div><div class="nm">Trail-Node</div><div class="key">a3f2 91c0</div></div><div class="tag">COMPANION</div></div>
+    <div class="cards">
+      <div class="c"><div class="cn"><span class="bd" style="color:#8CC8FF;background:rgba(140,200,255,.14)">📡</span>RADIO</div><div class="val">910.525</div><div class="sub">SF7 · BW62.5 · CR5</div></div>
+      <div class="c"><div class="cn"><span class="bd" style="color:#6FD6C5;background:rgba(111,214,197,.14)">👥</span>HEARD</div><div class="val">23</div><div class="sub">14 rpt · 2 room · 7 chat</div></div>
+      <div class="c"><div class="cn"><span class="bd" style="color:#C3A5FF;background:rgba(195,165,255,.14)">💬</span>UNREAD</div><div class="val">2</div><div class="sub">1 DM · 1 channel</div></div>
+      <div class="c"><div class="cn"><span class="bd" style="color:#F2B56B;background:rgba(242,181,107,.14)">📍</span>GPS</div><div class="val">3D fix</div><div class="sub">9 sats · clock set</div></div>
+      <div class="c"><div class="cn"><span class="bd" style="color:#9BE08A;background:rgba(155,224,138,.14)">🔋</span>BATTERY</div><div class="val">87%</div><div class="sub">4.02 V</div></div>
+      <div class="c"><div class="cn"><span class="bd" style="color:#8CC8FF;background:rgba(140,200,255,.14)">📈</span>AIRTIME</div><div class="val">0.8%</div><div class="sub">tx, last hour</div></div>
+    </div>
+    <div class="adv">Send advert</div>
+  </div>
+  <div class="tabs"><div class="on">Home</div><div>Chat</div><div>Nodes</div><div>Map</div><div>Setup</div></div>
+</div></div></div>
+</div>
 
 <!-- ===================== PALETTE ===================== -->
 <h3>Tinted's tile categories and contrast</h3>
