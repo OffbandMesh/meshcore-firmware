@@ -24,6 +24,7 @@
 #include <helpers/OffbandInfoAdvert.h>   // #1994: the 0xC5 0x1C capability advert
 #include <helpers/IndicatorCaps.h>      // #2068: what this radio may claim about its indicators
 #include <helpers/OffbandInfoPlan.h>    // #2214: which advert records, in which order
+#include <helpers/ConferenceFrames.h>   // #2642: the Queen City Con switch over 0xC5
 #include <helpers/ChannelSlotGuard.h>   // #1865: no channel written over another
 #include <helpers/ChannelKeys.h>        // #1896: Public's key, for the slot guard
 #include <helpers/BlePin.h>             // #2222: a PIN set while running is used at once
@@ -3457,6 +3458,24 @@ void MyMesh::handleCmdFrame(size_t len) {
       _serial->writeFrame(out_frame, 4);
       return;
     }
+    // #2642 (Epic Y #2632): the Queen City Con switch. Asked of the UI before any hardware
+    // gate below: it is a setting, not a part. Frames built in helpers/ConferenceFrames.h.
+    if (offband::isConferenceSub(sub)) {
+      static_assert(offband::kConfGet == offband::OFFBAND_UI_CONF_GET &&
+                        offband::kConfSet == offband::OFFBAND_UI_CONF_SET &&
+                        offband::kConfResp == offband::RESP_CODE_OFFBAND_DEVICE_UI &&
+                        offband::kConfErr == offband::OFFBAND_UI_ERR &&
+                        offband::kConfErrUnsupp == offband::OFFBAND_UI_ERR_UNSUPPORTED_ACTION &&
+                        offband::kConfErrMalformed == offband::OFFBAND_UI_ERR_MALFORMED,
+                    "ConferenceFrames.h drifted from the protocol registry");
+      const bool has = _ui != NULL && _ui->hasConferenceSwitch();
+      const size_t n = offband::conferenceReply(
+          cmd_frame, (size_t)len, has, [&]() { return _ui->conferenceOn(); },
+          [&](bool on, uint8_t* j, uint8_t* a, uint8_t* s) { return _ui->setConferenceFromApp(on, j, a, s); },
+          out_frame);
+      _serial->writeFrame(out_frame, n);
+      return;
+    }
     if (sub == offband::OFFBAND_UI_INTRO_DECLINE) {
       if (len < 2 + PUB_KEY_SIZE) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
@@ -3905,7 +3924,9 @@ void MyMesh::handleCmdFrame(size_t len) {
                     offband::kPlanTagDisplayRotation == offband::OFFBAND_INFO_TAG_DISPLAY_ROTATION &&
                     offband::kPlanTagAckCapacity == offband::OFFBAND_INFO_TAG_ACK_CAPACITY &&
                     offband::kPlanTagDisplayControl == offband::OFFBAND_INFO_TAG_DISPLAY_CONTROL &&
-                    offband::kPlanTagLedControl == offband::OFFBAND_INFO_TAG_LED_CONTROL,
+                    offband::kPlanTagLedControl == offband::OFFBAND_INFO_TAG_LED_CONTROL &&
+                    offband::kPlanTagDmIntro == offband::OFFBAND_INFO_TAG_DM_INTRO &&
+                    offband::kPlanTagConference == offband::OFFBAND_INFO_TAG_CONFERENCE,
                     "advert plan tags drifted from the protocol registry");
 
       offband::InfoPlanInputs inputs;
@@ -3934,6 +3955,13 @@ void MyMesh::handleCmdFrame(size_t len) {
       // replaces the byte feat/994-delivery-observability put at offset 87, and needs no
       // FIRMWARE_VER_CODE bump: the tag's presence is the version.
       inputs.ack_capacity = (uint8_t)EXPECTED_ACK_TABLE_SIZE;
+      // #2331 (Feature #2327): this radio sends and accepts single-key DM introductions and,
+      // once the client opts in with 0xC5 0x1F, pushes 0xC5 0x20/0x21. Every companion.
+      // Same tag (0x09), same place on the wire as when it was added after the plan; #2642
+      // moved it into the plan so the tag above it is checked for order with the rest.
+      inputs.dm_intro = true;
+      // #2642: the Queen City Con switch, readable and settable over 0x23/0x24.
+      inputs.conference_switch = (_ui != NULL && _ui->hasConferenceSwitch());
 
       offband::InfoAdvert advert(&out_frame[2], cap);
       offband::InfoRecord plan[offband::kInfoPlanMax];
@@ -3956,12 +3984,6 @@ void MyMesh::handleCmdFrame(size_t len) {
         ui_err(offband::OFFBAND_UI_ERR_UNSUPPORTED_ACTION);
         return;
       }
-      // #2331 (Feature #2327): this radio sends and accepts single-key DM introductions and,
-      // once the client opts in with 0xC5 0x1F, pushes 0xC5 0x20/0x21. Every companion.
-      if (offband::OFFBAND_INFO_TAG_DM_INTRO >= cursor) {
-        advert.addFlag(offband::OFFBAND_INFO_TAG_DM_INTRO);
-      }
-
       const size_t area = advert.finish();
       if (outcome == offband::InfoPlanOutcome::Stalled) {
         // Nothing fit at this capacity, so there is no cursor worth sending: a CONTINUE

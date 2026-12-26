@@ -173,7 +173,8 @@ present here with no merged constant means the number is still unclaimed and nob
 | `0x07` | `TAG_CLI_REMOTE` | 0 | RESERVED, not emitted yet: remote CLI (`TXT_TYPE_CLI_COMMAND` 3) is sent for the client and run from a contact granted it (`ContactInfo` flag `0x10`) | none | #2211 |
 | `0x08` | `TAG_CLI_REPLY_CONT` | 0 | RESERVED, not emitted yet: this radio continues a long local CLI reply in `0xC5 0x1D` frames, on a connection whose client requested this advert | none | #2215 |
 | `0x09` | `TAG_DM_INTRO` | 0 | RESERVED, not emitted yet: this radio sends and accepts single-key DM introductions, and emits `0xC5 0x20`/`0x21` once the client opts in with `0xC5 0x1F` | `0xC5 0x1E`/`0x1F` | #2432 (#2327) |
-| `0x0A`–`0xFE` | free | | | | |
+| `0x0A` | `TAG_CONFERENCE` | 0 | this radio has the Queen City Con switch (Settings › Experimental on the GUI boards) | `0xC5 0x24`/`0x25` | #2642 (#2632) |
+| `0x0B`–`0xFE` | free | | | | |
 | `0xFF` | `TAG_CONTINUE` | 1 | resume cursor | — | #1994 |
 
 `0x00` is not a valid tag. `0xC5` sub-codes `0x01`–`0x1B` are allocated; `0x1C` is this advert;

@@ -42,11 +42,16 @@ public:
   void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount) override;
   void notify(UIEventType t = UIEventType::none) override;
   void applyBuzzerMute(bool quiet) override;
+  // Epic Y (#2632): Settings › Experimental, on every GUI board, buzzer or not (owner,
+  // "All GUI boards"). Outside the PIN_BUZZER block on purpose: inside it, a board
+  // without a buzzer kept the default conferenceOn() of true and had no switch.
+  bool conferenceOn() const override;
+  bool hasConferenceSwitch() const override { return true; }   // #2642
+  bool setConferenceFromApp(bool on, uint8_t* joined, uint8_t* already, uint8_t* skipped) override;
 #ifdef PIN_BUZZER
   // #2086: the trigger seam, at Trigger priority so the next arriving message cannot cut it
   // off. Whether a board ever calls it is MyMesh's OFFBAND_TUNE_TRIGGER, not this.
   bool playTriggerTune() override;
-  bool conferenceOn() const override;   // Epic Y (#2632): Settings › Experimental
   // #2614: a channel message, resolved against its channel's own tune (#1523). Whether it
   // alerts at all was decided in MyMesh before this is called.
   void notifyChannel(uint8_t channel_idx) override;

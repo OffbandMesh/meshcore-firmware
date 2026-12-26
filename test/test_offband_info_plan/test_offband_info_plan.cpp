@@ -52,22 +52,27 @@ std::vector<Rec> parse(const uint8_t* buf, size_t len, bool* ok = nullptr) {
   return out;
 }
 
-// The four gated inputs as a bit pattern, so a test can sweep all sixteen states and name
-// the one that failed.
+// The six gated inputs as a bit pattern, so a test can sweep all 64 states and name the
+// one that failed. #2642 added dm_intro (bit 4) and conference_switch (bit 5).
+constexpr unsigned kCombos = 64;
+constexpr unsigned kAll = kCombos - 1;
 InfoPlanInputs inputsFor(unsigned bits, uint8_t ack = 7) {
   InfoPlanInputs in;
   in.buzzer_fitted     = (bits & 1u) != 0;
   in.supports_rotation = (bits & 2u) != 0;
   in.has_display       = (bits & 4u) != 0;
   in.can_control_led   = (bits & 8u) != 0;
+  in.dm_intro          = (bits & 16u) != 0;
+  in.conference_switch = (bits & 32u) != 0;
   in.ack_capacity      = ack;
   return in;
 }
 
 const char* describe(unsigned bits) {
-  static char buf[96];
-  snprintf(buf, sizeof buf, "buzzer=%d rotation=%d display=%d led=%d",
-           (bits & 1u) ? 1 : 0, (bits & 2u) ? 1 : 0, (bits & 4u) ? 1 : 0, (bits & 8u) ? 1 : 0);
+  static char buf[128];
+  snprintf(buf, sizeof buf, "buzzer=%d rotation=%d display=%d led=%d intro=%d conf=%d",
+           (bits & 1u) ? 1 : 0, (bits & 2u) ? 1 : 0, (bits & 4u) ? 1 : 0, (bits & 8u) ? 1 : 0,
+           (bits & 16u) ? 1 : 0, (bits & 32u) ? 1 : 0);
   return buf;
 }
 
@@ -78,14 +83,14 @@ bool hasTag(const std::vector<Rec>& recs, uint8_t tag) {
   return false;
 }
 
-constexpr size_t kRoomy = 64;      // far above any plan: 5 records is at most 11 bytes
+constexpr size_t kRoomy = 64;      // far above any plan: 7 records is at most 15 bytes
 
 }  // namespace
 
 // ------------------------------------------------------- the order, over every input
 
 TEST(InfoPlan, EveryCombinationAscendsStrictly) {
-  for (unsigned bits = 0; bits < 16; bits++) {
+  for (unsigned bits = 0; bits < kCombos; bits++) {
     InfoRecord plan[kInfoPlanMax];
     const size_t n = buildInfoPlan(inputsFor(bits), plan);
     ASSERT_GE(n, 1u) << describe(bits) << ": ACK_CAPACITY is unconditional";
@@ -99,7 +104,7 @@ TEST(InfoPlan, EveryCombinationAscendsStrictly) {
 }
 
 TEST(InfoPlan, EveryCombinationReachesTheWireWholeAndInOrder) {
-  for (unsigned bits = 0; bits < 16; bits++) {
+  for (unsigned bits = 0; bits < kCombos; bits++) {
     uint8_t buf[kRoomy] = {0};
     InfoAdvert advert(buf, sizeof buf);
     InfoRecord plan[kInfoPlanMax];
@@ -143,7 +148,7 @@ TEST(InfoPlan, ADisplayBoardStillCarriesAckCapacity) {
 }
 
 TEST(InfoPlan, AckCapacityIsPresentWithItsValueOnEveryCombination) {
-  for (unsigned bits = 0; bits < 16; bits++) {
+  for (unsigned bits = 0; bits < kCombos; bits++) {
     uint8_t buf[kRoomy] = {0};
     InfoAdvert advert(buf, sizeof buf);
     InfoRecord plan[kInfoPlanMax];
@@ -164,13 +169,63 @@ TEST(InfoPlan, AckCapacityIsPresentWithItsValueOnEveryCombination) {
 
 TEST(InfoPlan, EveryTagFitsInTheDeclaredMaximum) {
   InfoRecord plan[kInfoPlanMax];
-  const size_t n = buildInfoPlan(inputsFor(0xF), plan);
-  EXPECT_EQ(kInfoPlanMax, n) << "all four gates open must yield exactly kInfoPlanMax records";
+  const size_t n = buildInfoPlan(inputsFor(kAll), plan);
+  EXPECT_EQ(kInfoPlanMax, n) << "every gate open must yield exactly kInfoPlanMax records";
   EXPECT_EQ(kPlanTagChanNotify, plan[0].tag);
   EXPECT_EQ(kPlanTagDisplayRotation, plan[1].tag);
   EXPECT_EQ(kPlanTagAckCapacity, plan[2].tag);
   EXPECT_EQ(kPlanTagDisplayControl, plan[3].tag);
   EXPECT_EQ(kPlanTagLedControl, plan[4].tag);
+  EXPECT_EQ(kPlanTagDmIntro, plan[5].tag);
+  EXPECT_EQ(kPlanTagConference, plan[6].tag);
+}
+
+// #2642 moved DM_INTRO (0x09) from an addFlag after the plan into the plan. A released
+// client must see the same bytes: these are the adverts the old call site wrote for a
+// buzzer + rotation + display + LED board and for a bare board, every companion adding
+// 0x09 last. A board without the conference switch must still send exactly these.
+TEST(InfoPlan, MovingDmIntroIntoThePlanLeavesTheWireUnchanged) {
+  struct Case {
+    unsigned bits;
+    std::vector<uint8_t> wire;
+  } cases[] = {
+      {16u | 15u, {0x01, 0x00, 0x02, 0x00, 0x03, 0x01, 0x07, 0x04, 0x00, 0x05, 0x00, 0x09, 0x00}},
+      {16u, {0x03, 0x01, 0x07, 0x09, 0x00}},
+  };
+  for (const auto& c : cases) {
+    uint8_t buf[kRoomy] = {0};
+    InfoAdvert advert(buf, sizeof buf);
+    InfoRecord plan[kInfoPlanMax];
+    const size_t n = buildInfoPlan(inputsFor(c.bits), plan);
+    ASSERT_EQ(InfoPlanOutcome::Complete, writeInfoPlan(advert, plan, n, 0)) << describe(c.bits);
+    const size_t area = advert.finish();
+    EXPECT_EQ(c.wire, std::vector<uint8_t>(buf, buf + area)) << describe(c.bits);
+  }
+}
+
+// The one place the move changes anything, found by review: resuming at 0x09 with room for
+// less than one flag plus the CONTINUE reserve. The old call site's addFlag failed outside
+// writeInfoPlan, so the outcome stayed Complete and an EMPTY advert went out, which the
+// contract forbids (it reads as "no capabilities"). Now it is Stalled and the caller refuses.
+// Unreachable on a real link: the payload is at least 17 bytes after the BLE MTU floor.
+TEST(InfoPlan, ResumingAtDmIntroWithNoRoomRefusesInsteadOfSendingNothing) {
+  uint8_t buf[4] = {0};
+  InfoAdvert advert(buf, sizeof buf);
+  InfoRecord plan[kInfoPlanMax];
+  const size_t n = buildInfoPlan(inputsFor(16u), plan);
+  EXPECT_EQ(InfoPlanOutcome::Stalled, writeInfoPlan(advert, plan, n, kPlanTagDmIntro));
+  EXPECT_EQ(0u, advert.finish());
+}
+
+// #2642: the switch's tag follows DM_INTRO, and only a board with the switch sends it.
+TEST(InfoPlan, TheConferenceTagIsLastAndOnlyWithTheSwitch) {
+  InfoRecord plan[kInfoPlanMax];
+  size_t n = buildInfoPlan(inputsFor(16u | 32u), plan);
+  ASSERT_EQ(3u, n);
+  EXPECT_EQ(kPlanTagDmIntro, plan[1].tag);
+  EXPECT_EQ(kPlanTagConference, plan[2].tag);
+  n = buildInfoPlan(inputsFor(16u), plan);
+  for (size_t i = 0; i < n; i++) EXPECT_NE(kPlanTagConference, plan[i].tag) << "sent without the switch";
 }
 
 // ------------------------------------------------------- each gate, present and absent
@@ -185,6 +240,8 @@ TEST(InfoPlan, EachGateOmitsItsTagWhenShut) {
       {2u, kPlanTagDisplayRotation, "rotation"},
       {4u, kPlanTagDisplayControl, "display"},
       {8u, kPlanTagLedControl, "led"},
+      {16u, kPlanTagDmIntro, "intro"},
+      {32u, kPlanTagConference, "conference"},
   };
   for (const auto& c : cases) {
     InfoRecord open_plan[kInfoPlanMax];
@@ -217,10 +274,10 @@ TEST(InfoPlan, ABareBoardStillSendsOneRecord) {
 // ------------------------------------------------------- the resume cursor
 
 TEST(InfoPlan, ACursorYieldsExactlyTheSuffixAtOrAboveIt) {
-  for (unsigned bits = 0; bits < 16; bits++) {
+  for (unsigned bits = 0; bits < kCombos; bits++) {
     InfoRecord plan[kInfoPlanMax];
     const size_t n = buildInfoPlan(inputsFor(bits), plan);
-    for (uint8_t cursor = 0; cursor <= kPlanTagLedControl + 1; cursor++) {
+    for (uint8_t cursor = 0; cursor <= kPlanTagConference + 1; cursor++) {
       uint8_t buf[kRoomy] = {0};
       InfoAdvert advert(buf, sizeof buf);
       ASSERT_EQ(InfoPlanOutcome::Complete, writeInfoPlan(advert, plan, n, cursor))
@@ -246,7 +303,7 @@ TEST(InfoPlan, ARealTruncationReportsTruncatedAndNamesTheResumeTag) {
   uint8_t buf[6] = {0};
   InfoAdvert advert(buf, sizeof buf);
   InfoRecord plan[kInfoPlanMax];
-  const size_t n = buildInfoPlan(inputsFor(0xF), plan);
+  const size_t n = buildInfoPlan(inputsFor(kAll), plan);
 
   const InfoPlanOutcome outcome = writeInfoPlan(advert, plan, n, 0);
   EXPECT_EQ(InfoPlanOutcome::Truncated, outcome)
@@ -265,7 +322,7 @@ TEST(InfoPlan, NothingFittingReportsStalled) {
   uint8_t buf[kInfoMinCapacity] = {0};
   InfoAdvert advert(buf, sizeof buf);
   InfoRecord plan[kInfoPlanMax];
-  const size_t n = buildInfoPlan(inputsFor(0xF), plan);
+  const size_t n = buildInfoPlan(inputsFor(kAll), plan);
 
   EXPECT_EQ(InfoPlanOutcome::Stalled, writeInfoPlan(advert, plan, n, 0))
       << "no progress means there is no cursor worth sending; the caller must refuse";
@@ -339,7 +396,7 @@ TEST(InfoPlan, ANullPlanIsMisordered) {
 TEST(InfoPlan, AnAdvertWithNoBufferIsMisorderedNotTruncated) {
   InfoAdvert advert(nullptr, 64);
   InfoRecord plan[kInfoPlanMax];
-  const size_t n = buildInfoPlan(inputsFor(0xF), plan);
+  const size_t n = buildInfoPlan(inputsFor(kAll), plan);
   EXPECT_EQ(InfoPlanOutcome::Misordered, writeInfoPlan(advert, plan, n, 0))
       << "a null buffer is a caller bug, not a capacity shortfall";
 }
