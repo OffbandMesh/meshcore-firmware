@@ -363,6 +363,11 @@ public:
   size_t dropAll(F&&) { return 0; }
   template <typename F>
   size_t expire(uint32_t, uint32_t, F&&) { return 0; }
+
+  // #2490 (Epic F): the offer sweep and the 0x23 sweep walk the queue by slot. With no
+  // slots there is nothing to walk, so a sweep over this finishes on its first step.
+  static constexpr size_t kSlots = 0;
+  const uint8_t* senderAt(size_t) const { return nullptr; }
 };
 
 // ---- Verified pending senders (#2327 section 3b, K6, K9, E2) ------------------------

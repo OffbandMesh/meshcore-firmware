@@ -694,6 +694,50 @@ TEST(IntroDrainPass, AnUnencodableNoticeIsSkippedNotStalled) {
   EXPECT_EQ(frames, (std::vector<std::string>{"start", "notice:11", "end"}));
 }
 
+// ---- Holding off (#2557: the Heltec V2 builds with OFFBAND_INTRO_HELD=0) --------------
+// HeldIntros<0> is its own specialization, so the drain must compile against it and
+// finish at once. Before kSlots/senderAt were added to it, the V2 companions did not build.
+
+TEST(IntroDrainPass, AHeldSweepOverNoSlotsFinishesOnItsFirstPass) {
+  HeldIntros<0, 2> held;
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  hs.start();
+  PassLink link;
+  pass(link, q, hs, ps, in, held, pending);
+  EXPECT_FALSE(hs.active());
+  EXPECT_TRUE(link.frames.empty()) << "nothing held, nothing offered";
+}
+
+TEST(IntroDrainPass, TheNoticeSweepOverNoSlotsSendsOnlyItsMarkers) {
+  HeldIntros<0, 2> held;
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  in.setSignal(true);
+  PassLink link;
+  for (int i = 0; i < 10 && in.pending(); i++) pass(link, q, hs, ps, in, held, pending);
+  EXPECT_FALSE(in.pending());
+  EXPECT_EQ(link.frames, (std::vector<std::string>{"start", "end"}));
+}
+
+TEST(IntroDrainPass, ANoSlotQueueStillOffersAQueuedSender) {
+  // Negative for "zero slots means nothing moves": the live queue does not depend on slots.
+  HeldIntros<0, 2> held;
+  PendingSenders<8> pending;
+  KeyQueue<8> q;
+  SenderSweep hs, ps;
+  InboundNotices<8> in;
+  Key a = keyOf(50);
+  q.push(a.b);
+  PassLink link;
+  EXPECT_TRUE(pass(link, q, hs, ps, in, held, pending));
+  EXPECT_EQ(link.frames, std::vector<std::string>{"offer:50"});
+}
+
 namespace {
 
 // Opt in, drain the sweep, then apply `op` and drain again: the notices `op` produced.
