@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 2731
+impact: none
+reason: >-
+  Epic E of the T-Deck Pro battery Feature (#2140, Epic #2729). On USB, SafeBoot now boots
+  a low battery instead of holding the radio asleep and dark until the charger alone lifts
+  the cell to 3.7 V, or for good when the cell isn't charging at all (#2730),
+  and the board notices when its charger has power and charging enabled but stays idle for
+  a minute: it logs the charger's status, fault and temperature-sense registers, and the
+  home screen's Battery card reads "Not charging" with the voltage (#2731). Other boards are
+  unchanged: the new MainBoard query answers false unless a board overrides it. The T-Deck
+  Pro images are bring-up diagnostic images in no release, so no published guide changes;
+  the unpublished draft, docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, now
+  says what the Battery card shows when charging is blocked, that the radio starts on USB
+  with a low battery, and what to do when it won't start.
