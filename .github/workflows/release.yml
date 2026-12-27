@@ -100,12 +100,31 @@ jobs:
   # the commit message what changed upstream. Do not switch it to a tag or a branch.
   erase-images:
     runs-on: ubuntu-latest
+    # READ ONLY, deliberately, and narrower than the workflow's contents: write.
+    #
+    # `pio run` executes third-party code at BUILD time, not just at flash time: a
+    # PlatformIO library can carry an `extraScript` in its library.json, which runs as
+    # Python on the runner. With the workflow-level token this job would hand that
+    # script contents: write on this repository -- enough to push tags or overwrite a
+    # release. Nothing here needs to write, so nothing here can.
+    permissions:
+      contents: read
     env:
       # meshcore-dev/nRF52-Flash-Format @ 2025-09-15, "Merge pull request #1 from
-      # oltaco/extrafs-format". Upstream's own platformio.ini pulls
-      # oltaco/CustomLFS @ 0.2.1 at build time -- a tag, which is upstream's choice,
-      # so that link in the chain is not pinned by commit the way this one is.
+      # oltaco/extrafs-format".
       ERASE_SOURCE_REF: 03eb1d81a8312a2d5b8a950f2e3d6a89963f76d2
+      # Upstream's platformio.ini pulls oltaco/CustomLFS at the TAG `0.2.1`, and a tag
+      # can be moved. Pinning only the top-level repo by SHA would be theater: the
+      # dependency is linked into a binary whose job is to erase a user's device, and
+      # its library.json could carry an extraScript that runs on this runner. The step
+      # below rewrites that tag to this commit and fails if the rewrite does not land.
+      # 0.2.1 resolved to this commit on 2026-12-27.
+      ERASE_LFS_REF: 6aa1bfb1db41e1bd2e600a4f76f7e84d477924d3
+      # Where each image must link. The SoftDevice sits below the application, so v6
+      # and v7 differ -- and an image linked at the wrong one is worse than no image:
+      # a v6-linked image on a v7 board overwrites the top of SoftDevice v7 itself.
+      ERASE_START_V6: "0x26000"
+      ERASE_START_V7: "0x27000"
     steps:
       - uses: actions/checkout@v7
 
@@ -132,6 +151,33 @@ jobs:
           echo "erase source pinned at $got"
           test -f LICENSE || { echo "::error::upstream LICENSE is missing" >&2; exit 1; }
 
+      - name: Pin the transitive library to a commit, not a movable tag
+        working-directory: vendor/nrf52-flash-format
+        run: |
+          set -euo pipefail
+          # Rewrite `oltaco/CustomLFS @ 0.2.1` to `...CustomLFS#<sha>`. Done here rather
+          # than by vendoring the library, which would be a much larger thing to review.
+          python3 - "$ERASE_LFS_REF" <<'PY'
+          import pathlib, re, sys
+          sha = sys.argv[1]
+          p = pathlib.Path("platformio.ini")
+          text = p.read_text(encoding="utf-8")
+          new, n = re.subn(
+              r"(https://github\.com/oltaco/CustomLFS)\s*@\s*[0-9A-Za-z.\-]+",
+              rf"\1#{sha}", text)
+          if n != 1:
+              # Zero means upstream moved or renamed the dependency and this pin is no
+              # longer doing anything; more than one means the file changed shape. Either
+              # way the assumption this step rests on is gone -- stop rather than build.
+              raise SystemExit(
+                  f"::error::expected exactly one CustomLFS tag reference, rewrote {n}. "
+                  "Upstream's platformio.ini changed: re-check the dependency and update "
+                  "ERASE_LFS_REF.")
+          p.write_text(new, encoding="utf-8")
+          print(f"pinned CustomLFS to {sha}")
+          PY
+          grep -q "CustomLFS#$ERASE_LFS_REF" platformio.ini
+
       - name: Build the erase images
         run: |
           set -euo pipefail
@@ -148,12 +194,35 @@ jobs:
             cp "$built/firmware.zip" "out/${env_name}.zip"
             # And the drag-and-drop image, converted the same way build.sh does it for
             # our own nRF52 envs, with this repo's uf2conv and the nRF52840 family id.
-            python3 bin/uf2conv/uf2conv.py "$built/firmware.hex" \
-              -c -o "out/${env_name}.uf2" -f 0xADA52840
+            # Every board in the release set is an nRF52840 running SoftDevice s140,
+            # which gen_flasher_catalog.py enforces -- an s132 or nRF52832 board would
+            # need a different family id and fails the catalog check before reaching here.
+            conv="$(python3 bin/uf2conv/uf2conv.py "$built/firmware.hex" \
+                      -c -o "out/${env_name}.uf2" -f 0xADA52840)"
+            echo "$conv"
             test -s "out/${env_name}.uf2" || {
               echo "::error::$env_name produced an empty .uf2" >&2; exit 1; }
+            # The image MUST link where its SoftDevice leaves off. A build that
+            # succeeds at the wrong address is worse than one that fails: flashed to a
+            # v7 board, a v6-linked image overwrites the top of SoftDevice v7, and the
+            # flasher offers no combined SoftDevice image to put it back. uf2conv
+            # prints the start address it read out of the hex, so assert it.
+            eval "want=\$ERASE_START_${sd^^}"
+            case "$conv" in
+              *"start address: $want"*) echo "$env_name links at $want, as expected" ;;
+              *) echo "::error::$env_name did not link at $want -- uf2conv said: $conv" >&2
+                 exit 1 ;;
+            esac
             echo "::endgroup::"
           done
+          # Belt and braces: the two images must not be identical. If upstream ever
+          # built both envs against one SoftDevice, every check above still passes
+          # while half the fleet gets an image for the wrong one.
+          if cmp -s out/FLASH_ERASE_nrf52_softdevice_v6.uf2 \
+                    out/FLASH_ERASE_nrf52_softdevice_v7.uf2; then
+            echo "::error::the v6 and v7 images are byte-identical -- one SoftDevice was built twice" >&2
+            exit 1
+          fi
           # Ship the MIT notice with the images (upstream is a separate project).
           cp vendor/nrf52-flash-format/LICENSE out/FLASH_ERASE_nrf52_LICENSE.txt
           ls -l out/

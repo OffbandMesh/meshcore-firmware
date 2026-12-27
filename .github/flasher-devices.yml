@@ -22,11 +22,17 @@
 # config-lint by name instead of quietly shipping with no recovery path. The images
 # themselves are built by release.yml's erase-images job.
 #
-# The one hand-kept part is `eraseNote:` -- an optional sentence, nrf52 only, for a
-# board the SoftDevice image does not FULLY erase. Today that is the boards with an
-# external QSPI flash chip, which needs a second image Offband has no licensed source
-# for. Write it when a board's erase is partial, so the page can say so rather than a
-# user being told "erase" and finding their data still there.
+# Whether an erase is PARTIAL is derived too, and per ROLE rather than per board. A
+# build with `-D QSPIFLASH=1` keeps its data on an external memory chip the erase image
+# cannot reach; without it the data is at internal 0xD4000, which is exactly the region
+# the image formats. On the T-Echo and the Photon the Companion roles set that flag and
+# the Repeater and Room server roles do not -- so the same board is partially erased as
+# a companion and completely erased as a repeater. The generator emits the affected
+# roles as `erase.partialRoles`, so the page can warn for the role the user picked
+# instead of warning about every build or none.
+#
+# `eraseNote:` remains as a hand-written override, nrf52 only, for a reason that cannot
+# be derived. None is set today; leave it unset unless you have such a reason.
 #
 # Diag builds ship to users, so they are listed, under their own role keys.
 
@@ -256,13 +262,6 @@ devices:
     name: LilyGo T-Echo
     maker: lilygo
     type: nrf52
-    # Keeps data on a separate QSPI flash chip, which the SoftDevice erase image does
-    # not touch (#2692 item 2). Upstream's flasher serves a second *_QSPIFlash_Format
-    # image for this board; no public source or license for it was found, so Offband
-    # publishes none and says so rather than implying a full wipe.
-    eraseNote: >-
-      Erases the internal flash only. This board also stores data on a separate flash
-      chip, which Offband has no erase image for, so some stored data survives.
     envs:
       LilyGo_T-Echo_companion_radio_ble: companionBle
       LilyGo_T-Echo_companion_radio_usb: companionUsb
@@ -284,16 +283,6 @@ devices:
     name: MeshSmith Photon nRF52 (E22P, 30 dBm)
     maker: meshsmith
     type: nrf52
-    # [hypothesis: unconfirmed] This board builds against the XIAO board definition
-    # (seeed-xiao-afruitnrf52-nrf52840), and the XIAO is one of the boards that keeps
-    # data on an external QSPI chip. Whether the Photon carries the same chip has NOT
-    # been checked against a schematic or hardware (#2692). Warned rather than left
-    # silent: for a recovery feature, telling someone data may survive and being wrong
-    # is better than promising a full wipe and being wrong. Drop this note if the
-    # hardware is confirmed to have no external flash.
-    eraseNote: >-
-      Erases the internal flash only. This board may also store data on a separate flash
-      chip, which Offband has no erase image for, so some stored data can survive.
     envs:
       meshsmith_photon_nrf52_e22p_30dbm_companion_radio_ble: companionBle
       meshsmith_photon_nrf52_e22p_30dbm_companion_radio_usb: companionUsb
@@ -368,10 +357,6 @@ devices:
     name: Seeed Studio Wio Tracker L1
     maker: seeed
     type: nrf52
-    # External QSPI flash, same as lilygo_techo above -- see the note there (#2692).
-    eraseNote: >-
-      Erases the internal flash only. This board also stores data on a separate flash
-      chip, which Offband has no erase image for, so some stored data survives.
     envs:
       WioTrackerL1_companion_radio_ble: companionBle
       WioTrackerL1_companion_radio_usb: companionUsb
@@ -423,10 +408,6 @@ devices:
     name: Seeed Studio XIAO nRF52840 + Wio-SX1262
     maker: seeed
     type: nrf52
-    # External QSPI flash, same as lilygo_techo above -- see the note there (#2692).
-    eraseNote: >-
-      Erases the internal flash only. This board also stores data on a separate flash
-      chip, which Offband has no erase image for, so some stored data survives.
     envs:
       Xiao_nrf52_companion_radio_ble: companionBle
       Xiao_nrf52_companion_radio_usb: companionUsb

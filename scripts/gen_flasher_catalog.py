@@ -62,6 +62,7 @@ FILE_SUFFIXES = {
 # name. release.yml's erase-images job publishes exactly these files.
 SOFTDEVICE_MAJORS = ("6", "7")
 ERASE_ASSET_STEM = "FLASH_ERASE_nrf52_softdevice_"
+ERASE_LICENSE_ASSET = "FLASH_ERASE_nrf52_LICENSE.txt"
 ROLE_FIELDS = ("title", "subTitle", "icon", "tooltip")
 
 
@@ -209,12 +210,30 @@ def file_patterns(env: str, mcu: str) -> dict[str, str]:
     return {ftype: stem + suffix + "$" for ftype, suffix in FILE_SUFFIXES[mcu]}
 
 
-def erase_entry(softdevice: str, note: str | None) -> dict:
+# Said to a user whose board's data store is on an external flash chip the erase image
+# cannot reach. Worded as a FUNCTIONAL warning, not a privacy caveat: someone erasing a
+# board is usually recovering it from a corrupt filesystem, and the thing they need to
+# know is that this may not fix it -- "some old data may remain" reads like a note about
+# leftover contacts and buries that.
+PARTIAL_ERASE_NOTE = (
+    "This erases the built-in storage. On this board the Companion roles keep their data "
+    "on a separate memory chip that Offband cannot erase yet, so if the problem is there, "
+    "erasing will not fix it. The Repeater and Room server roles are erased completely."
+)
+
+
+def erase_entry(softdevice: str, partial_roles: list[str], note: str | None) -> dict:
     """One nRF52 device's erase images (#2692).
 
     EXACT asset names, not patterns: these two files are published under fixed names by
     release.yml's erase-images job and shared by every board on that SoftDevice. Kept in
-    one function so the shape the flasher page reads changes in one place."""
+    one function so the shape the flasher page reads changes in one place.
+
+    `partial_roles` are the roles of THIS device whose data store is on an external flash
+    chip, so the erase image does not reach it -- derived from the build flags, and
+    per-role because the same board is partial as a companion and complete as a repeater.
+    Given to the page as a list so it can warn only for the role the user actually picked,
+    instead of warning about every build of the board or about none."""
     entry: dict = {
         "softdevice": softdevice,
         "assets": {
@@ -222,16 +241,16 @@ def erase_entry(softdevice: str, note: str | None) -> dict:
             "download": f"{ERASE_ASSET_STEM}{softdevice}.uf2",   # drag-and-drop
         },
     }
-    if note:
-        # Why this board is not FULLY erased by the image above -- a board that keeps
-        # data on an external QSPI chip needs a second image Offband does not publish
-        # (#2692 item 2). Said out loud in the catalog so the page can say it too,
-        # rather than a user being told "erase" and finding their data still there.
+    if partial_roles:
+        entry["partialRoles"] = sorted(partial_roles)
+        entry["note"] = note or PARTIAL_ERASE_NOTE
+    elif note:
         entry["note"] = note
     return entry
 
 
-def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None) -> dict:
+def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None,
+                  external_flash: dict[str, bool] | None = None) -> dict:
     """The frontend catalog. Call only on a map that validate() passed.
 
     `softdevices` maps env -> "v6"/"v7" (env_softdevices); when given, each nRF52 device
@@ -272,7 +291,11 @@ def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None
             # answers; validate() has already rejected a device whose envs disagree.
             found = {softdevices.get(env) for env in dev["envs"]} - {None}
             if found:
-                entry["erase"] = erase_entry(sorted(found)[0], dev.get("eraseNote"))
+                partial = sorted(
+                    role for env, role in dev["envs"].items()
+                    if (external_flash or {}).get(env)
+                )
+                entry["erase"] = erase_entry(sorted(found)[0], partial, dev.get("eraseNote"))
         catalog["device"].append(entry)
     return catalog
 
@@ -288,7 +311,18 @@ def map_assets(catalog: dict, names: list[str]) -> list[tuple[str, list[tuple[st
     compiled = [(d["id"], fw["role"], ftype, re.compile(rx))
                 for d in catalog["device"] for fw in d["firmware"]
                 for ftype, rx in fw["github"]["files"].items()]
-    return [(n, [(d, r, t) for d, r, t, rx in compiled if rx.search(n)]) for n in names]
+    # The erase assets (#2692) are matched by EXACT name, not by pattern: they are not
+    # built from an env and carry no version-sha, so nothing above can match them. Without
+    # this, --map reports every one of a real release's erase assets as UNMAPPED and exits
+    # 1 -- this tool calling its own release invalid.
+    exact: dict[str, list[tuple[str, str, str]]] = {}
+    for d in catalog["device"]:
+        for ftype, name in d.get("erase", {}).get("assets", {}).items():
+            exact.setdefault(name, []).append((d["id"], "erase", ftype))
+    # The licence notice ships beside them and belongs to no device.
+    exact.setdefault(ERASE_LICENSE_ASSET, [("-", "erase", "license")])
+    return [(n, exact.get(n, []) + [(d, r, t) for d, r, t, rx in compiled if rx.search(n)])
+            for n in names]
 
 
 def asset_env(name: str) -> str | None:
@@ -319,7 +353,10 @@ def inherited(sections: dict[str, dict], sec: str, key: str, seen: tuple = ()) -
     if d is None or sec in seen:
         return None
     if d.get(key):
-        return d[key].split(";")[0].strip()
+        # PlatformIO treats both `;` and `#` as comment markers, and RawConfigParser
+        # strips neither inline (inline_comment_prefixes defaults to None), so
+        # `board = rak4631  ; note` would otherwise look for boards/rak4631  ; note.json.
+        return re.split(r"[;#]", d[key])[0].strip()
     for parent in re.split(r"[,\s]+", d.get("extends", "").strip()):
         if parent:
             got = inherited(sections, parent, key, seen + (sec,))
@@ -348,14 +385,46 @@ def env_softdevices(root: Path, envs: list[str]) -> dict[str, str | None]:
                     declared = json.loads(path.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
                     declared = {}
-                version = declared.get("build", {}).get("softdevice", {}).get("sd_version", "")
+                softdevice = declared.get("build", {}).get("softdevice", {})
+                version = softdevice.get("sd_version", "")
                 # s140 6.1.1 -> v6. The erase images are per MAJOR version; upstream
                 # builds exactly two, one against each SoftDevice header set.
+                #
+                # The FAMILY must be s140 as well, not just the major. s132 (nRF52832)
+                # also has 6.x and 7.x releases, and nothing downstream would notice:
+                # the images are linked for the nRF52840's flash layout and converted
+                # with the nRF52840 UF2 family id, and upstream's ExtraFS region at
+                # 0xD4000 is past the end of a 512 KB part entirely. An s132 board must
+                # fail the check by name rather than be handed an s140 image.
                 major = str(version).split(".")[0]
-                if major in SOFTDEVICE_MAJORS:
+                if softdevice.get("sd_name") == "s140" and major in SOFTDEVICE_MAJORS:
                     sd = f"v{major}"
         out[env] = sd
     return out
+
+
+def env_external_flash(root: Path, envs: list[str]) -> dict[str, bool]:
+    """env -> does this build keep its data store on an EXTERNAL flash chip (#2692).
+
+    Derived from the build flags, not from a board list. `-D QSPIFLASH=1` switches the
+    companion's data store to CustomLFS_QSPIFlash (examples/companion_radio/main.cpp);
+    without it the store is CustomLFS ExtraFS at internal 0xD4000, which is the exact
+    region the erase image formats. So this answers whether the erase image reaches a
+    build's data -- and it is PER BUILD, not per board: on the T-Echo and the Photon the
+    companion roles set QSPIFLASH while the repeater and room-server roles do not."""
+    sections = ini_sections(root)
+
+    def flags(sec: str, seen: tuple = ()) -> str:
+        d = sections.get(sec)
+        if d is None or sec in seen:
+            return ""
+        out = d.get("build_flags", "")
+        for parent in re.split(r"[,\s]+", d.get("extends", "").strip()):
+            if parent:
+                out += " " + flags(parent, seen + (sec,))
+        return out
+
+    return {env: "QSPIFLASH" in flags(f"env:{env}") for env in envs}
 
 
 def env_platforms(root: Path) -> dict[str, str]:
@@ -402,13 +471,14 @@ def main(argv=None) -> int:
         return 2
 
     softdevices = env_softdevices(root, release_envs)
+    external = env_external_flash(root, release_envs)
     errors = validate(devmap, release_envs, env_platforms(root), softdevices)
     if errors:
         print("gen_flasher_catalog: the device map and the release set disagree:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         return 1
-    text = render(build_catalog(devmap, softdevices))
+    text = render(build_catalog(devmap, softdevices, external))
     catalog_path = root / ".github" / "flasher-config.json"
 
     if args.map:
