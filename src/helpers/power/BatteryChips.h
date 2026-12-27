@@ -223,5 +223,82 @@ inline const char* chargerChrgName(uint8_t v) {
   return k[v & 0x03];
 }
 
+// --- #2731: a charger with power that won't charge -------------------------
+//
+// 2026-12-27: a T-Deck Pro on USB read power-good, charging enabled, not
+// high-impedance and "not charging" on every read for minutes, with 0 mA into the
+// cell. A loose ground in the battery connector, and nothing on the board said so.
+
+// Power-good (REG0B bit 2), charging enabled (REG03 bit 4), not high-impedance
+// (REG00 bit 7), and charge status "not charging" (REG0B bits 4:3 = 00). Pre-charge,
+// fast charge and done are all fine; so is no input power.
+inline bool chargerIdleWithPower(uint8_t reg00, uint8_t reg03, uint8_t reg0b) {
+  return chargerPowerGood(reg0b) && (reg03 & 0x10) && !(reg00 & 0x80) && ((reg0b >> 3) & 0x03) == 0;
+}
+
+// How long the idle state must hold before it counts. After a plug-in the charger
+// detects the input and starts within a few seconds; a minute leaves wide margin.
+constexpr uint32_t kChargeBlockSustainMs = 60000;
+
+struct ChargeBlockState {
+  bool idle = false;       // the last good read was idle with power
+  uint32_t since_ms = 0;   // when that run of idle reads started
+  bool blocked = false;    // it has held for the sustain time
+};
+
+enum class ChargeBlockEvent : uint8_t { None, Started, Cleared };
+
+// One charger read into the detector. A failed read changes nothing: it neither
+// starts nor clears the warning, nor restarts the clock. Any good read that isn't
+// idle clears it at once. Unsigned subtraction, so millis() wrapping is harmless.
+inline ChargeBlockEvent chargeBlockFeed(ChargeBlockState& s, bool read_ok, bool idle_now, uint32_t now_ms,
+                                        uint32_t sustain_ms = kChargeBlockSustainMs) {
+  if (!read_ok) return ChargeBlockEvent::None;
+  if (!idle_now) {
+    const bool was = s.blocked;
+    s.idle = false;
+    s.blocked = false;
+    return was ? ChargeBlockEvent::Cleared : ChargeBlockEvent::None;
+  }
+  if (!s.idle) {
+    s.idle = true;
+    s.since_ms = now_ms;
+  }
+  if (!s.blocked && uint32_t(now_ms - s.since_ms) >= sustain_ms) {
+    s.blocked = true;
+    return ChargeBlockEvent::Started;
+  }
+  return ChargeBlockEvent::None;
+}
+
+// REG0C, the fault register, for the log. It latches: the first read after a
+// fault reports it, a second read reports the present state.
+constexpr uint8_t kChargerRegFault = 0x0C;
+constexpr uint8_t kChargerRegTs = 0x10;
+
+inline const char* chargerChrgFaultName(uint8_t reg0c) {
+  static const char* const k[4] = {"normal", "input", "thermal-shutdown", "safety-timer"};
+  return k[(reg0c >> 4) & 0x03];
+}
+
+// NTC_FAULT, REG0C bits 2:0, buck mode.
+inline const char* chargerNtcName(uint8_t reg0c) {
+  switch (reg0c & 0x07) {
+    case 0: return "normal";
+    case 2: return "warm";
+    case 3: return "cool";
+    case 5: return "cold";
+    case 6: return "hot";
+    default: return "unknown";
+  }
+}
+
+// REG10 TSPCT: the TS pin as a share of REGN, 21% + code x 0.465%, in tenths of a
+// percent. Pinned at the top (0x7f, 80.1%) the charger is reading the thermistor
+// as cold or not there at all.
+inline uint16_t chargerTsPermille(uint8_t reg10) {
+  return uint16_t(210 + ((reg10 & 0x7F) * 465u + 50u) / 100u);
+}
+
 }  // namespace power
 }  // namespace offband

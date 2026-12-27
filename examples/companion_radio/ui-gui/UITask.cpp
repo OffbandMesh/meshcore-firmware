@@ -994,8 +994,10 @@ void UITask::homeData(HomeData* d) {
   if (!gps_on) cell[3].sub[0] = '\0';
 
   snprintf(cell[4].value, sizeof cell[4].value, "%u%%", unsigned(battPercent()));
-  batterySub(_batt.seeded() ? _batt.value() : getBattMilliVolts(), millis() / 1000, cell[4].sub,
-             sizeof cell[4].sub);
+  const uint16_t batt_mv = _batt.seeded() ? _batt.value() : getBattMilliVolts();
+  // #2731: a charger with power that won't charge says so here, in place of the uptime.
+  if (board.isChargeBlocked()) batteryBlockedSub(batt_mv, cell[4].sub, sizeof cell[4].sub);
+  else batterySub(batt_mv, millis() / 1000, cell[4].sub, sizeof cell[4].sub);
 
   formatAirtime(m.airtime.dutyPermille(millis()), cell[5].value, sizeof cell[5].value);
   snprintf(cell[5].sub, sizeof cell[5].sub, "tx, last hour");
