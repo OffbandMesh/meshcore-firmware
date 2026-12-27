@@ -10,7 +10,7 @@
 | **Design of record** | `docs/frontend-gui/Offband MeshCore GUI design-handoff.zip`, spec v0.3 |
 | **Status** | Draft. Approved when this PR merges. |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-12-26 (Epic O, #1700) |
+| **Last updated** | 2026-12-27 (Epic Z, #2633) |
 
 ## At a glance
 
@@ -371,6 +371,10 @@ On 2026-12-24 the owner compared the GUI with another firmware's Home and Settin
 ### Epic Speaker: the T-Deck plays the tune engine through its speaker (#2720)
 
 Epic S left the color T-Deck silent: it has no buzzer, and its speaker sits behind an I2S amplifier that the buzzer code cannot drive. Epic Speaker makes "has sound" one switch rather than "has a buzzer pin", adds a tone generator proven against the buzzer library, and adds the T-Deck's I2S output behind the same buzzer class. It also adds "Speaker" wording and a volume control to Settings, designed first. It has its own plan of record and grant: [2720-tdeck-speaker/PLAN.md](2720-tdeck-speaker/PLAN.md). Sound files from the SD card and the T-Deck Pro (#2637) stay out.
+
+### Epic Z: a DMs tab, a tab bar that scrolls, and message requests (#2633)
+
+A sixth tab for direct messages and rooms, with Chat narrowed to channels, on a tab bar that scrolls so tabs keep their size. Message requests (single-key DM introductions, #2327) reach the GUI at parity with the Offband client: start one by sending a DM, see and accept or decline pending requests, and see on your own message whether it is waiting or was not accepted, and why. A new on-screen banner carries DMs, rooms, requests and notifying channels. It builds on Epic F (#2490, merged in #2717). Epic Z has its own plan of record and grant: [2633-dms-tab/PLAN.md](2633-dms-tab/PLAN.md), with the owner's rulings of 2026-12-25 and 2026-12-27 and the approved mockups.
 
 ## 4. Order and dependencies
 
