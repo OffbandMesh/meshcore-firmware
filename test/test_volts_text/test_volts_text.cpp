@@ -125,16 +125,26 @@ TEST(VoltsTextFloat, EveryLppVoltageMatchesTheIntegerPath) {
   }
 }
 
+// It rounds once, to hundredths. Rounding to whole millivolts first would turn 4.9 mV into
+// 5 mV and then into "0.01 V".
+TEST(VoltsTextFloat, RoundsOnceStraightToHundredths) {
+  EXPECT_EQ("0.00 V", voltsF(0.0049f));
+  EXPECT_EQ("0.01 V", voltsF(0.0051f));
+  EXPECT_EQ("4.02 V", voltsF(4.0249f));
+  EXPECT_EQ("4.03 V", voltsF(4.0251f));
+}
+
 TEST(VoltsTextFloat, AValueThatIsNotAVoltageNeverDrawsANumber) {
   EXPECT_EQ("-.-- V", voltsF(NAN));
   EXPECT_EQ("-.-- V", voltsF(-0.01f));
   EXPECT_EQ("-.-- V", voltsF(-INFINITY));
   EXPECT_EQ("-.-- V", voltsF(INFINITY));
-  EXPECT_EQ("-.-- V", voltsF(5.0e6f));   // past the uint32_t millivolt range
+  EXPECT_EQ("-.-- V", voltsF(167773.0f));   // past where a float resolves hundredths
+  EXPECT_EQ("-.-- V", voltsF(5.0e6f));
 }
 
 TEST(VoltsTextFloat, TheLargestValueInRangeStillFormats) {
-  EXPECT_EQ("4294967.00 V", voltsF(4294967.0f));
+  EXPECT_EQ("167772.00 V", voltsF(offband::kMaxFloatVolts));
 }
 
 TEST(VoltsTextFloat, AShortBufferTruncatesTheNotAVoltageTextToo) {
