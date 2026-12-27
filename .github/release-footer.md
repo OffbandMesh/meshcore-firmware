@@ -14,6 +14,7 @@
 
 ### How do I flash it?
 
-- **nRF52** — double-tap reset; the board mounts as a USB drive; drag the `*.uf2` onto it. No tools needed.
-- **ESP32** — [MeshCore web flasher](https://flasher.meshcore.io/) → **Custom Firmware**, which takes a file straight off your disk. Chromium-based browser required (Web Serial). It detects the `-merged.bin` suffix and warns before erasing — expected on a first install.
+- **Offband web flasher, any board** — [offband.org/flash](https://offband.org/flash/). Pick your board, its role and this release, then flash it over USB from the browser. Chromium-based browser required (Chrome, Edge), because it uses Web Serial. On ESP32 choose a full install (erases the chip) or an update (keeps identity and settings).
+- **nRF52, without a browser** — double-tap reset; the board mounts as a USB drive; drag the `*.uf2` onto it. No tools needed.
+- **A file you already have** — **Custom Firmware** on the same page takes a file straight off your disk: a `.bin` for ESP32, the DFU `.zip` for nRF52. It detects the `-merged.bin` suffix and warns before erasing — expected on a first install. Custom Firmware on the [MeshCore web flasher](https://flasher.meshcore.io/) remains a fallback.
 - **From source** — `pio run -e <env> -t upload`.

@@ -32,8 +32,9 @@ The firmware lives here: **`firmware-base`** is the canonical Offband tree (the 
 
 **Flashing — no toolchain required:**
 
-- **nRF52 (RAK, T-Echo, XIAO nRF52)** — double-tap reset; the board mounts as a USB drive; drag the `.uf2` onto it. Nothing to install. This is the simplest path.
-- **ESP32** — the [MeshCore web flasher](https://flasher.meshcore.io/) → **Custom Firmware**, which takes a file straight off your disk. Needs a Chromium-based browser (Web Serial). It detects the `-merged.bin` suffix and warns before erasing — expected on a first install.
+- **Offband web flasher, any board** — [offband.org/flash](https://offband.org/flash/). Pick your board, its role and a release, then flash it over USB from the browser. It needs a Chromium-based browser (Chrome, Edge), because it uses Web Serial. ESP32 boards get a choice of a full install (erases the chip) or an update (keeps identity and settings). nRF52 boards flash over serial DFU, or you can download the `.uf2`. Stable releases are shown by default; a switch shows pre-releases too.
+- **nRF52 (RAK, T-Echo, XIAO nRF52), without a browser** — double-tap reset; the board mounts as a USB drive; drag the `.uf2` onto it. Nothing to install.
+- **A file you already have** — **Custom Firmware** on the same page takes a file straight off your disk: a `.bin` for ESP32, the DFU `.zip` for nRF52. It detects the `-merged.bin` suffix and warns before erasing — expected on a first install. Custom Firmware on the [MeshCore web flasher](https://flasher.meshcore.io/) works the same way and remains a fallback.
 - **From source** — `pio run -e <env> -t upload`.
 
 Each release's notes repeat this guidance.

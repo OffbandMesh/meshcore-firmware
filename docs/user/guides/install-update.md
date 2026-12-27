@@ -105,13 +105,23 @@ routine update: a full erase removes identity and configuration.
 
 ### 4. Flash using the release's supported procedure
 
-For these ESP32 images the repository documents the
-[MeshCore web flasher](https://flasher.meshcore.io/), **Custom Firmware**, with
-the downloaded file. Use a compatible Chromium browser with Web Serial, choose
-the exact board and review the selected file and erase setting before starting.
-For an ordinary update, do not enable full erase; the one exception is the move
-to the new layout on the three 4 MB boards above. For first installation, follow
-the release's merged-image instructions and understand that erase is destructive.
+Use the [Offband web flasher](https://offband.org/flash/) in a Chromium browser
+(Chrome, Edge) with Web Serial. Choose your exact board, then the role and the
+release; turn on **Show pre-releases** to see betas and release candidates. The
+page picks the matching asset from that release, so you don't download a file
+first.
+
+On ESP32, **Full erase** is off by default, which updates the app and keeps
+identity and settings. Turning it on writes the merged image and wipes the whole
+chip. For an ordinary update, leave full erase off; the one exception is the move
+to the new layout on the three 4 MB boards above. For first installation, turn it
+on and understand that erase is destructive.
+
+If you already have the file, **Custom Firmware** on the same page takes it
+straight off your disk: the `.bin` for ESP32, the DFU `.zip` for nRF52. Choosing
+a `-merged.bin` file there shows a warning and turns **Full erase** on. Custom
+Firmware on the [MeshCore web flasher](https://flasher.meshcore.io/) remains a
+fallback. Either way, review the selected file and erase setting before starting.
 
 Keep the device connected until the tool reports completion.
 
