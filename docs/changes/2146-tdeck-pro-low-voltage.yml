@@ -6,8 +6,16 @@ reason: >-
   low-battery cutoff at 3,400 mV, and SafeBoot's boot gate, which until now needed an ADC
   pin this board doesn't have, reads the BQ27220 fuel gauge before the board starts
   (sleep below 3,400 mV, wake at 3,700 mV). SafeBoot's decision rule moved unchanged into
-  a shared host-tested function that every SafeBoot board uses; other boards' thresholds
-  and behavior are unchanged. The T-Deck Pro images are bring-up diagnostic images in no
+  a shared host-tested function that every SafeBoot board uses. Three fixes found in the
+  bench run (#2568) ride along. On every ESP32 board with a user button, SafeBoot's sleep
+  now arms the button wake only when the button reads idle, and not on the sleep after a
+  button wake, so a button that reads pressed in sleep can no longer end each sleep within
+  a second (#2647). On the T-Deck Pro, SafeBoot holds the modem, keyboard light,
+  front-light and LoRa power off through its sleep, which had lost power and never woken
+  (#2649). And the low-battery cutoff leaves a "Battery low, plug in to charge" screen on
+  the e-paper and hands off to SafeBoot's timed sleep, so charging alone starts the radio
+  again, where before it showed the home screen and needed RST (#2648). Other boards'
+  thresholds are unchanged. The T-Deck Pro images are bring-up diagnostic images in no
   release, so no published guide changes; the unpublished draft,
   docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, now says when the radio
-  shuts down, how to turn it back on, and why it may wait to start.
+  shuts down, what its screen shows, and how it starts again.
