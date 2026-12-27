@@ -364,6 +364,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   #endif
   _shell.setHardwareKeyboard(_kb_ok);   // only a flag before the shell is built
   if (_kb_ok) s_keyboard.setBacklight(keyboardBacklightFor(_screen == ScreenState::On));
+  applyStickyKeys();   // before a key is read: raw mode, or key mode as before
 #endif
 #ifdef OFFBAND_BATT_PROBE
   logBatteryProbe(true);
@@ -566,10 +567,11 @@ void UITask::pollKeys(uint32_t now) {
     // again every 2 s until it answers.
     if (now - _kb_polled >= 2000) {
       _kb_polled = now;
-      if ((_kb_ok = s_keyboard.begin())) {
+      if ((_kb_ok = s_keyboard.begin())) {   // begin() re-asks for raw mode if Sticky keys is on
         mesh_log_line(MLOG_BOOT, "[gui] keyboard ok (late)\n");
         _shell.setHardwareKeyboard(true);
         s_keyboard.setBacklight(keyboardBacklightFor(_screen == ScreenState::On));
+        applyStickyKeys();
       }
     }
   } else if (now - _kb_polled >= 10) {
@@ -597,6 +599,23 @@ void UITask::pollKeys(uint32_t now) {
                                        : InputEvent::KeyOther,
              now);
     }
+  #ifdef TDECK_KEYBOARD
+    // Epic Q (#1740): a fallback to key mode happens inside a read, so it's
+    // noticed and logged here, once. The compose marks follow the latches.
+    const uint8_t mode = uint8_t(s_keyboard.mode());
+    if (mode != _kb_mode_seen) {
+      _kb_mode_seen = mode;
+      static const char* const kModeName[] = {"key", "raw", "key (no raw mode in this keyboard)"};
+      mesh_log_line(MLOG_BOOT, "[gui] keyboard mode %s, sticky keys %s\n", kModeName[mode < 3 ? mode : 0],
+                    _prefs && _prefs->gui.sticky_keys ? "on" : "off");
+      _shell.keyboardModeChanged();   // Display › Keyboard's row, if it's open
+    }
+    const uint8_t latch = latchedMods();
+    if (latch != _kb_latch_seen) {
+      _kb_latch_seen = latch;
+      _shell.setLatchedMods(latch);
+    }
+  #endif
   }
 #endif
 #ifdef PIN_TRACKBALL_UP
@@ -1314,6 +1333,34 @@ void UITask::prefsChanged() {
     _shell.setTheme(themeTokens(_theme, _accent_shown), _look);
   }
   if (_screen == ScreenState::On) static_cast<GuiPanel*>(_display)->setBrightness(litPercent());
+  applyStickyKeys();   // Display › Keyboard takes effect at once
+}
+
+// Epic Q (#1740): the setting to the keyboard. Cheap to repeat: the driver
+// does nothing when the mode already matches.
+void UITask::applyStickyKeys() {
+#ifdef TDECK_KEYBOARD
+  if (_prefs) s_keyboard.setSticky(_prefs->gui.sticky_keys != 0);
+#endif
+}
+
+ShellModel::StickyKeys UITask::stickyKeys() {
+#ifdef TDECK_KEYBOARD
+  if (!_kb_ok || !_prefs) return StickyKeys::Absent;
+  if (!_prefs->gui.sticky_keys) return StickyKeys::Off;
+  return s_keyboard.mode() == TDeckKeyboard::Mode::NoRaw ? StickyKeys::Refused : StickyKeys::On;
+#else
+  return StickyKeys::Absent;   // only the T-Deck's keyboard reports its modifiers
+#endif
+}
+
+uint8_t UITask::latchedMods() {
+#ifdef TDECK_KEYBOARD
+  if (_kb_ok && s_keyboard.mode() == TDeckKeyboard::Mode::Raw) {
+    return offband::gui::latchBits(s_keyboard.shift(), s_keyboard.sym(), s_keyboard.alt());
+  }
+#endif
+  return 0;
 }
 
 bool UITask::pressCaughtInRefresh() { return lvglPressCaughtInRefresh(); }   // #2430

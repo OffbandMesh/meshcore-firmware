@@ -1,0 +1,17 @@
+schema_version: 1
+issue: 1740
+impact: none
+reason: >-
+  The color LilyGo T-Deck's GUI gains sticky Shift, Sym and Alt: tap a modifier
+  once and it applies to the next key, tap it twice and it stays on until tapped
+  again, and holding it works as before. It is on by default, with a new
+  Settings > Display > Keyboard row to turn it off, and Compose's key hint
+  shows the modifiers waiting for the next key. Alt+B still toggles the key
+  backlight. A keyboard whose firmware predates LilyGo's raw mode (added June
+  2025) is detected, typing stays as it was, and the row says "Not supported by
+  this keyboard". No published guide covers the color T-Deck or its GUI yet
+  (docs/user has no T-Deck guide and docs/user/features.yml has no entry for
+  it), so there is nothing to update. The T-Deck Pro's keyboard is a different
+  part with its own driver, and the Heltec V4 TFT and R8 GUI builds have no
+  keyboard; all three compile the same GUI files, and the Keyboard section
+  never shows on them. Nothing on the wire changes.

@@ -13,13 +13,13 @@
 // (examples/Keyboard_ESP32C3, MIT); the table below is the key layout it
 // scans, and no code is taken from it.
 //
-// [hypothesis] the testers' keyboards run a firmware with raw mode. LilyGo's
-// current sketch has it; whether the units shipped with that version is what
-// the diag image's raw probe answers (#1730).
+// [hypothesis] every unit's keyboard runs a firmware with raw mode. LilyGo's
+// current sketch has it; one that doesn't answers in key mode, and the
+// driver (hw/TDeckInput) falls back to key mode and says so in the log.
 //
-// Nothing here is used unless the sticky-modifier setting is on, which is
-// off by default: with it off the keyboard stays in key mode and types as
-// it always has.
+// Nothing here is used unless the Sticky keys setting is on (Display ›
+// Keyboard, on by default, owner 2026-12-27). With it off the keyboard stays
+// in key mode and types as it always has.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -49,13 +49,54 @@ TKeyCap tdeckKeyAt(uint8_t row, uint8_t col);
 // key mode's one-character reply: see tdeckRawLooksLikeKeyMode().
 bool tdeckRawValid(const uint8_t* buf, size_t len);
 
-// A read that is plainly key mode's answer, not a matrix: a printable
-// character in byte 0. A matrix byte can only reach 0x7F, and a key-mode
-// letter (0x61-0x7A) would need five or more rows of one column held at
-// once, which the probe's instructions never ask for. For the diag log only.
+// A read that is plainly key mode's answer, not a matrix: a letter in byte
+// 0. As column 0 of a matrix, a lowercase letter (0x61-0x7A) needs Space,
+// Mic and two more of that column's keys held at once, and a capital
+// (0x41-0x5A) needs Mic held with another of them. Neither happens in
+// typing. Capitals count because a message usually starts with one. The
+// driver uses this to fall back from raw mode on a keyboard without it.
 bool tdeckRawLooksLikeKeyMode(const uint8_t* buf, size_t len);
 
-// One sticky modifier (Shift or Sym). Held, it applies to every key typed
+// What one raw-mode read says, for the driver.
+//   Matrix:  fold it into TDeckRawKeys.
+//   Ignore:  a short read, or one bad read: nothing typed, nothing learned.
+//   KeyMode: the keyboard is answering in key mode.
+//
+// Key mode writes one byte and the driver reads five. What the keyboard's
+// I2C hardware sends for the other four has not been measured, so each
+// likely answer is caught:
+//   0xFF (the bus idles high): bit 7 is set, which no matrix column has.
+//     kTDeckBadReadsForKeyMode such reads in a row mean key mode.
+//   The byte repeated: five equal, nonzero bytes. As a matrix, that's the
+//     same row held in every column at once.
+//   0x00: byte 0 alone, and a key-mode character no single key makes (two
+//     or more bits: a letter, a digit, punctuation, Enter) appearing out of
+//     an idle read. As a matrix, that's two or more column-0 keys pressed
+//     inside one 10 ms poll with nothing held before. Single-bit characters
+//     stay ambiguous (Backspace reads as A, a space as Space).
+// A letter in byte 0 is key mode whatever came before: as column 0 it needs
+// three or four keys held at once (see tdeckRawLooksLikeKeyMode()).
+//
+// The probe carries state between calls. `confirmed` is set by a read only
+// raw mode can give, a key in columns 1-4, so the driver can forget a
+// mistaken key-mode verdict rather than fall back for good.
+enum class RawVerdict : uint8_t { Matrix, Ignore, KeyMode };
+constexpr uint8_t kTDeckBadReadsForKeyMode = 3;
+// Raw-mode commands sent before the driver settles in key mode: the first,
+// and one more after a key-mode answer, since a keyboard that rebooted is
+// back in key mode.
+constexpr uint8_t kTDeckMaxRawAsks = 2;
+struct RawProbe {
+  uint8_t bad_reads = 0;    // the run of reads with bit 7 set
+  bool last_idle = true;    // the last good read had no key down
+  bool confirmed = false;   // a read only raw mode gives: a key in columns 1-4
+};
+RawVerdict tdeckRawVerdict(const uint8_t* buf, size_t len, RawProbe* probe);
+// After a KeyMode verdict: the character the user typed, which byte 0 holds
+// (0 for none: key mode's idle byte, or a read with bit 7 set).
+uint8_t tdeckKeyModeChar(const uint8_t* buf, size_t len);
+
+// One sticky modifier (Shift, Sym or Alt). Held, it applies to every key typed
 // while it is down, and latches nothing. Tapped on its own, it steps
 // Off -> Once -> Locked -> Off: Once applies to the next key that types and
 // then clears; Locked stays until tapped again (the on-screen Shift's
@@ -79,6 +120,12 @@ private:
   bool _used = false;
   Latch _latch = Latch::Off;
 };
+
+// The latches as the compose foot line shows them (ShellModel::latchedMods):
+// bit 0 Shift, 1 Sym, 2 Alt for one key; bits 4, 5, 6 the same locked. A
+// held modifier with no latch sets nothing.
+constexpr uint8_t kModShift = 0x01, kModSym = 0x02, kModAlt = 0x04, kModLockedShift = 4;
+uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod& alt);
 
 // Backspace repeats while held, as on the T-Deck Pro.
 constexpr uint32_t kTDeckRepeatDelayMs = 500;
@@ -115,13 +162,16 @@ public:
 
   const StickyMod& shift() const { return _shift; }
   const StickyMod& sym() const { return _sym; }
+  // Alt does one thing on this keyboard, Alt+B for the keys' backlight (the
+  // only Alt chord LilyGo's firmware gives a meaning the GUI uses). Sticky
+  // like the others, owner 2026-12-27: Alt, then B, with no two keys held.
+  const StickyMod& alt() const { return _alt; }
 
 private:
   bool typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out);
 
   uint8_t _prev[kTDeckRawLen] = {};
-  StickyMod _shift, _sym;
-  uint8_t _alt_held = 0;
+  StickyMod _shift, _sym, _alt;
   bool _bsp_held = false;
   uint32_t _bsp_next = 0;
 };

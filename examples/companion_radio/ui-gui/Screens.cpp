@@ -397,7 +397,7 @@ void GuiShell::rebuild() {
   _cell5_sensors = false;
 
   _kb = _draft_box = _draft_label = _caret = _counter = nullptr;
-  _chips = _hint_send = nullptr;
+  _chips = _hint_send = _hint_mods = nullptr;
   _nmention = 0;
   _query_label = _match_label = _search_list = _wheel_strip = nullptr;
   _login_field = _login_status = nullptr;
@@ -1797,13 +1797,49 @@ void GuiShell::buildKeyHint(lv_obj_t* scr) {
   if (!_composing) {   // joining a channel (Epic R mockup 10)
     label(h, FontRole::BodySmall, _t.ink2, "Enter");
     label(h, FontRole::BodySmall, _t.dim, "join");
-    return;
+  } else {
+    label(h, FontRole::BodySmall, _t.ink2, "Enter");
+    _hint_send = label(h, FontRole::BodySmall, _t.dim, "send");   // "mention" while suggestions show (#2234)
+    lv_obj_set_style_pad_right(_hint_send, 8, 0);
+    label(h, FontRole::BodySmall, _t.ink2, "⌫");
+    label(h, FontRole::BodySmall, _t.dim, "on empty: back");
   }
-  label(h, FontRole::BodySmall, _t.ink2, "Enter");
-  _hint_send = label(h, FontRole::BodySmall, _t.dim, "send");   // "mention" while suggestions show (#2234)
-  lv_obj_set_style_pad_right(_hint_send, 8, 0);
-  label(h, FontRole::BodySmall, _t.ink2, "⌫");
-  label(h, FontRole::BodySmall, _t.dim, "on empty: back");
+  // Sticky keys (Epic Q #1740, mockup 3): the latched modifiers, at the right.
+  lv_obj_t* gap = box(h, 0, 1);
+  lv_obj_set_flex_grow(gap, 1);
+  _hint_mods = box(h, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(_hint_mods, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(_hint_mods, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(_hint_mods, 4, 0);
+  drawLatchedMods();
+}
+
+void GuiShell::setLatchedMods(uint8_t bits) {
+  if (bits == _latched) return;
+  _latched = bits;
+  drawLatchedMods();
+}
+
+// Outlined: for the next key only. Filled: locked. Nothing when none waits.
+void GuiShell::drawLatchedMods() {
+  if (!_hint_mods) return;
+  lv_obj_clean(_hint_mods);
+  static const char* const kMark[3] = {"⇧", "SYM", "ALT"};
+  for (uint8_t i = 0; i < 3; i++) {
+    const bool once = _latched & (1u << i);
+    const bool locked = _latched & (1u << (i + 4));
+    if (!once && !locked) continue;
+    lv_obj_t* m = box(_hint_mods, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(m, 4, 0);
+    lv_obj_set_style_radius(m, 3, 0);
+    lv_obj_set_style_border_width(m, 1, 0);
+    lv_obj_set_style_border_color(m, c(_t.sig), 0);
+    if (locked) {
+      lv_obj_set_style_bg_color(m, c(_t.sig), 0);
+      lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
+    }
+    label(m, FontRole::BodySmall, locked ? _t.bg : _t.sig, kMark[i]);
+  }
 }
 
 // The keys of the current page, labeled for the shift state.

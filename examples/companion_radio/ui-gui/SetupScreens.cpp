@@ -26,7 +26,7 @@ enum MsgRow : uint8_t { mOn, mDm, mCh, mDefault, mNode, mAlert, mClear, mJump };
 // Sounds (#2616, mockup 2): the buzzer switch, then one row per kSoundEvents entry.
 constexpr uint8_t kSoundBuzzer = 0;
 constexpr uint8_t kSoundTune0 = 1;
-enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff };
+enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff, dSticky };
 // E-paper shows one theme whatever is stored (kEinkTheme), so a Theme row
 // there would change nothing: it isn't drawn, and Display opens on the row
 // after it, so Enter has a row to act on (#2258).
@@ -551,6 +551,17 @@ void GuiShell::buildDisplayPage(lv_obj_t* content) {
   setRow(body, dDim, "Dim after", nullptr, v, kSel, false, false, false);
   durationText(_model->screenOffSecs(), v, sizeof v);
   setRow(body, dOff, "Screen off", nullptr, v, kSel, false, false, false);
+  // Epic Q (#1740, mockup 1, placement A): only where a keyboard that can do
+  // it answered. Refused: on, but the keyboard's firmware has no raw mode, so
+  // the row says so in amber and typing is as before.
+  const ShellModel::StickyKeys sticky = _model->stickyKeys();
+  if (sticky != ShellModel::StickyKeys::Absent) {
+    setSection(body, "Keyboard");
+    const bool refused = sticky == ShellModel::StickyKeys::Refused;
+    setRow(body, dSticky, "Sticky Shift, Sym and Alt", "Tap once for the next key, twice to lock",
+           refused ? "Not supported by this keyboard" : nullptr, kTog, sticky != ShellModel::StickyKeys::Off, refused,
+           false);
+  }
 }
 
 // Display › Theme: the four themes as tiles (as drawn on the wide layout),
@@ -1225,6 +1236,7 @@ void GuiShell::setRowPressed(uint8_t id) {
       case dRotation:
       case dDim:
       case dOff: openSetSheet(SetSheet::Pick, id); break;
+      case dSticky: setFlag(g.sticky_keys); break;   // prefsChanged() applies it to the keyboard
       default: break;
     }
     return;

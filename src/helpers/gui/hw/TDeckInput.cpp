@@ -4,23 +4,131 @@
 
 #include "../KeyInput.h"
 
+using offband::gui::TDeckKeyOut;
+using offband::gui::TDeckRawKeys;
+
 bool TDeckKeyboard::begin() {
   _wire.beginTransmission(offband::gui::kTDeckKeyboardAddr);
   _present = _wire.endTransmission() == 0;
+  if (_present && _want_raw) {
+    _raw_asks = 0;   // a late answer is a keyboard that just booted: in key mode
+    enterRaw();
+  }
   return _present;
 }
 
-uint8_t TDeckKeyboard::read() {
+bool TDeckKeyboard::command(uint8_t cmd) {
+  _wire.beginTransmission(offband::gui::kTDeckKeyboardAddr);
+  _wire.write(cmd);
+  return _wire.endTransmission() == 0;
+}
+
+void TDeckKeyboard::enterRaw() {
+  _keys.reset();
+  _qn = _qi = 0;
+  _probe = offband::gui::RawProbe{};
+  _raw_asks++;
+  command(offband::gui::kTDeckKbRawModeCmd);
+  _mode = Mode::Raw;
+}
+
+// Acts on a change only: every Settings change reapplies the setting, and a
+// keyboard that fell back to key mode must not be asked again for each one.
+void TDeckKeyboard::setSticky(bool on) {
+  const bool changed = on != _want_raw;
+  _want_raw = on;
+  if (!_present || !changed) return;   // begin() applies it when the keyboard answers
+  if (on) {
+    if (_mode == Mode::Raw) return;
+    _raw_asks = 0;   // turned on by hand: worth asking again, even after NoRaw
+    enterRaw();
+    return;
+  }
+  if (_mode == Mode::Raw) command(offband::gui::kTDeckKbKeyModeCmd);
+  _mode = Mode::Key;
+  _keys.reset();
+  _qn = _qi = 0;
+  if (_bl_user_off) {   // Alt+B's "off" was raw mode's; key mode's keyboard keeps its own
+    _bl_user_off = false;
+    setBacklight(_bl_duty);
+  }
+}
+
+uint8_t TDeckKeyboard::read(bool* repeat, bool* tapped_shift) {
+  if (repeat) *repeat = false;
+  if (tapped_shift) *tapped_shift = false;
   if (!_present) return 0;
+  return _mode == Mode::Raw ? readRaw(repeat, tapped_shift) : readKeyMode();
+}
+
+uint8_t TDeckKeyboard::readKeyMode() {
   if (_wire.requestFrom(offband::gui::kTDeckKeyboardAddr, uint8_t(1)) != 1) return 0;
   const int b = _wire.read();
   return b < 0 ? 0 : uint8_t(b);
 }
 
+uint8_t TDeckKeyboard::keyModeAnswer(uint8_t byte) {
+  _keys.reset();
+  _qn = _qi = 0;
+  if (_raw_asks < offband::gui::kTDeckMaxRawAsks) {
+    enterRaw();
+  } else {
+    command(offband::gui::kTDeckKbKeyModeCmd);   // harmless if it never left
+    _mode = Mode::NoRaw;
+    if (_bl_user_off) {
+      _bl_user_off = false;
+      setBacklight(_bl_duty);
+    }
+  }
+  return byte;   // the character key mode sent is still the key the user typed
+}
+
+uint8_t TDeckKeyboard::readRaw(bool* repeat, bool* tapped_shift) {
+  using namespace offband::gui;
+  if (_qi >= _qn) {
+    _qi = _qn = 0;
+    TDeckKeyOut o;
+    if (_keys.repeat(millis(), &o)) {
+      _q[0] = o;
+      _qn = 1;
+    } else {
+      uint8_t buf[kTDeckRawLen] = {};
+      const uint8_t got = _wire.requestFrom(kTDeckKeyboardAddr, uint8_t(kTDeckRawLen));
+      for (uint8_t i = 0; i < got; i++) {
+        const int b = _wire.read();
+        if (i < kTDeckRawLen) buf[i] = b < 0 ? 0 : uint8_t(b);
+      }
+      switch (tdeckRawVerdict(buf, got, &_probe)) {
+        case RawVerdict::Ignore: return 0;
+        // Byte 0 is the key the user typed; a run of bad reads typed nothing.
+        case RawVerdict::KeyMode: return keyModeAnswer(tdeckKeyModeChar(buf, got));
+        case RawVerdict::Matrix: break;
+      }
+      // Raw mode proven: a mistaken key-mode verdict earlier must not count
+      // toward falling back for good.
+      if (_probe.confirmed) _raw_asks = 0;
+      _qn = _keys.update(buf, got, millis(), _q, TDeckRawKeys::kMaxOut);
+    }
+  }
+  while (_qi < _qn) {
+    const TDeckKeyOut o = _q[_qi++];
+    if (o.backlight) {   // Alt+B: dark (by Alt+B or the screen's dimming) turns on
+      _bl_user_off = !_bl_user_off && _bl_duty != 0;
+      setBacklight(_bl_duty);
+      continue;
+    }
+    if (repeat) *repeat = o.repeat;
+    if (tapped_shift) *tapped_shift = o.tapped_shift;
+    return o.byte;
+  }
+  return 0;
+}
+
 bool TDeckKeyboard::setBacklight(uint8_t duty) {
   if (!_present) return false;
+  _bl_duty = duty;
   uint8_t cmd[offband::gui::kKeyboardBacklightCmdLen];
-  offband::gui::keyboardBacklightCommand(duty, cmd);
+  offband::gui::keyboardBacklightCommand(_bl_user_off ? 0 : duty, cmd);
   _wire.beginTransmission(offband::gui::kTDeckKeyboardAddr);
   _wire.write(cmd, sizeof cmd);
   return _wire.endTransmission() == 0;

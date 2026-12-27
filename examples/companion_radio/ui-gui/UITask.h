@@ -134,6 +134,8 @@ public:
   void reboot() override;
   uint16_t deleteAllPaths() override;
   int channelSlots(offband::gui::ChannelSlot* out, int max) override;
+  StickyKeys stickyKeys() override;   // Epic Q (#1740)
+  uint8_t latchedMods() override;
   bool conferenceSwitch() override;   // Epic Y (#2632)
   void setConferenceSwitch(bool on, offband::gui::ConferenceResult* out) override;
   int addChannel(int slot, const char* name, const uint8_t key[offband::gui::kChannelKeyLen]) override;
@@ -201,6 +203,11 @@ private:
   uint32_t _touch_probed = 0;       // the last late look for the touch chip
   bool _kb_ok = false;              // a T-Deck keyboard answered at boot
   uint32_t _kb_polled = 0;
+  // Epic Q (#1740): the keyboard mode last logged and the latches last shown,
+  // so a change is logged once and the compose marks redraw only on a change.
+  uint8_t _kb_mode_seen = 0xFF;
+  uint8_t _kb_latch_seen = 0;
+  void applyStickyKeys();
   uint8_t _track_carry[4] = {};     // trackball pulses short of a step, per direction
   bool _always_on = false;
   bool _pocket_locked = false;  // USR long hold: off, and only USR wakes it
