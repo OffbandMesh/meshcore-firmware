@@ -935,10 +935,10 @@ void safeBootPaintScreen(uint16_t mv, uint16_t attempts_before)
     epd->setRotation(0);
     epd->setFullWindow();
 
-    char mv_text[12];
-    offband::safeBootScreenMv(mv_text, sizeof mv_text, mv);
+    char volts[12];
+    offband::safeBootScreenVolts(volts, sizeof volts, mv);
     offband::SafeBootScreenLine lines[8];
-    const size_t count = offband::safeBootScreenLines(mv_text, lines, sizeof lines / sizeof lines[0]);
+    const size_t count = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
     epd->firstPage();
     do {
         epd->fillScreen(GxEPD_WHITE);
@@ -1326,6 +1326,28 @@ void SafeBoot::checkAndMaybeSleep()
     blinkSafeBootSos();   // #1691: the only signal a board can give before its display exists
     enterSafeBootSleep(sleep_secs, wake);
 }
+
+#if defined(ESP32)
+void SafeBoot::restartIntoSleep()
+{
+    // #2648: as nRF52's below. A software reset keeps RTC_NOINIT, so the next boot reads
+    // attempts > 0 as a wake from SafeBoot's own sleep: below the wake line it sleeps on
+    // the timer, and boots once the cell is charged. D1 (#2568) measured why this matters:
+    // after the cutoff at 3993 mV the cell rested back to 4008, between the lines, and a
+    // fresh boot there went ahead and ran until the cutoff tripped again. The hold records
+    // the software reset as what started it (#2310); the cutoff's own record names the cause.
+    PersistedState next = {};
+    next.magic = SAFE_BOOT_MAGIC;
+    next.backoff_secs = DEFAULT_SAFE_BOOT_RECHECK_SECS;
+    next.attempts = 1;
+    next.reserved = offband::safeBootHoldOnSleep(0, 0, (uint32_t)ESP_RST_SW);
+    storePersisted(next);
+    mesh_log_print(MLOG_BOOT, "[SafeBoot] restarting into SafeBoot's sleep\r\n");
+    Serial.flush();
+    meshLogDrainUart();
+    esp_restart();
+}
+#endif
 
 #if defined(NRF52_PLATFORM)
 void SafeBoot::restartIntoSleep()

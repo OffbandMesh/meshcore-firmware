@@ -444,6 +444,9 @@ def lvp_failures(hw, envs, root_ini, headers=None):
         if not (has_flag(body, "SAFEBOOT_EINK_SCREEN") or has_flag(hw, "SAFEBOOT_EINK_SCREEN")):
             out.append("%s must set SAFEBOOT_EINK_SCREEN: a refused boot would leave the last frame "
                        "on the e-paper (#2648)" % name)
+        if not (has_flag(body, "OFFBAND_CUTOFF_TO_SAFEBOOT") or has_flag(hw, "OFFBAND_CUTOFF_TO_SAFEBOOT")):
+            out.append("%s must set OFFBAND_CUTOFF_TO_SAFEBOOT: the running cutoff would leave the "
+                       "last frame up and sleep with no wake (#2648)" % name)
         desel = flag(body, "SAFEBOOT_EINK_DESELECT_PINS") or flag(hw, "SAFEBOOT_EINK_DESELECT_PINS") or ""
         for pin in ("P_LORA_NSS", "TDECK_PRO_SD_CS"):
             if pin not in desel.split(","):
@@ -1185,6 +1188,11 @@ def test_negative_the_modem_missing_from_the_power_hold_is_caught():
 def test_negative_safeboot_without_the_eink_screen_is_caught():
     _lvp_fails_with("must set SAFEBOOT_EINK_SCREEN",
                     _sub(_real()[0], "  -D SAFEBOOT_EINK_SCREEN=1\n", ""))
+
+
+def test_negative_the_cutoff_without_the_safeboot_handoff_is_caught():
+    _lvp_fails_with("must set OFFBAND_CUTOFF_TO_SAFEBOOT",
+                    _sub(_real()[0], "  -D OFFBAND_CUTOFF_TO_SAFEBOOT=1\n", ""))
 
 
 def test_negative_the_card_left_selected_while_safeboot_draws_is_caught():
