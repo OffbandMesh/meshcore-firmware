@@ -28,8 +28,9 @@
 # the image formats. On the T-Echo and the Photon the Companion roles set that flag and
 # the Repeater and Room server roles do not -- so the same board is partially erased as
 # a companion and completely erased as a repeater. The generator emits the affected
-# roles as `erase.partialRoles`, so the page can warn for the role the user picked
-# instead of warning about every build or none.
+# roles as `erasePartialRoles`, so the page can warn for the role the user picked
+# instead of warning about every build or none. That is a SIBLING key, because `erase`
+# itself is fixed by the page's contract as a bare asset filename.
 #
 # `eraseNote:` remains as a hand-written override, nrf52 only, for a reason that cannot
 # be derived. None is set today; leave it unset unless you have such a reason.
