@@ -324,6 +324,9 @@ private:
   uint32_t _rebuilds = 0;
 #endif
   void buildHome(lv_obj_t* content);
+  void styleCard(lv_obj_t* card, offband::gui::TileCat cat);   // Epic Look: fill and edge
+  static constexpr int16_t kCardGap = 6;                       // between Settings tiles
+  static constexpr int16_t kHomeCardGap = 4;                   // between Home cards: tighter, so Send advert fits
   void buildChats(lv_obj_t* content);
   void buildConversation(lv_obj_t* content);
   // A conversation's message row, and what follows the list (the scroll, the
@@ -360,6 +363,7 @@ private:
   void buildPlaceholder(lv_obj_t* content);
   void buildNodes(lv_obj_t* content);
   lv_obj_t* nodeRow(lv_obj_t* list, const offband::gui::NodeRow& r);
+  lv_obj_t* typeTile(lv_obj_t* parent, offband::gui::NodeKind kind);   // Epic Look: tokens + color icon
   void buildKeyboard(lv_obj_t* scr);
   void buildKeyHint(lv_obj_t* scr);
   void openSearch(bool wheel);
@@ -738,6 +742,11 @@ private:
   lv_obj_t* _value[6] = {};
   lv_obj_t* _cell_name[6] = {};   // the cells' labels; the last turns to SENSORS (Epic M)
   bool _home_sensors = false;     // the last cell is the sensors' reading
+  // Epic Look (#2623): the last cell's card and icon, which change with it
+  // between AIRTIME and SENSORS (a filled card changes category too).
+  lv_obj_t* _cell5_card = nullptr;
+  lv_obj_t* _cell5_icon = nullptr;
+  bool _cell5_sensors = false;    // what _cell5_card/_cell5_icon show now
   lv_obj_t* _sub[6] = {};
   lv_obj_t* _advert = nullptr;
   lv_obj_t* _advert_label = nullptr;

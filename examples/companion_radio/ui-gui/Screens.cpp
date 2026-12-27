@@ -7,6 +7,7 @@
 #include <helpers/TimeZones.h>
 #include <helpers/gui/BottomStack.h>
 #include <helpers/gui/LabelWrap.h>
+#include <helpers/gui/LookMap.h>
 #include <helpers/gui/LvRestyle.h>
 #include <helpers/gui/SignalLevel.h>
 #include <helpers/gui/hw/GuiFonts.h>
@@ -391,6 +392,8 @@ void GuiShell::rebuild() {
   for (auto& v : _value) v = nullptr;
   for (auto& v : _cell_name) v = nullptr;
   for (auto& s : _sub) s = nullptr;
+  _cell5_card = _cell5_icon = nullptr;
+  _cell5_sensors = false;
 
   _kb = _draft_box = _draft_label = _caret = _counter = nullptr;
   _chips = _hint_send = nullptr;
@@ -487,24 +490,68 @@ void GuiShell::buildHome(lv_obj_t* content) {
   lv_obj_set_style_pad_ver(tag, 2, 0);
   label(tag, FontRole::Label, _t.sig, "COMPANION");
 
-  // The 2x3 grid: hairlines between cells, as drawn.
-  lv_obj_t* grid = box(content, LV_PCT(100), LV_SIZE_CONTENT);
+  // The six cells. Modern (Epic Look #2623): separate cards with the card
+  // corner, an icon beside each name, and in a filled theme the category's
+  // fill with tileInk text. Classic: the 2x3 hairline grid, as drawn before.
+  const bool cards = _look.cards;
+  const int16_t cols = landscape() ? 3 : 2;   // class B: three across, two rows of 220 px
+  // The grid's holder grows to fill what's spare, which pins Send advert to
+  // the bottom. A separate spacer did that, but as a flex child it cost a
+  // row gap even when nothing was spare (owner 2026-12-26: "Shrink the cards
+  // so Send advert fits"; SendAdvertFitsWithoutScrollingHome).
+  lv_obj_t* holder = box(content, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(holder, 1);
+  lv_obj_t* grid = box(holder, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_border_side(grid, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(grid, 1, 0);
-  lv_obj_set_style_border_color(grid, c(_t.line), 0);
+  if (cards) {
+    lv_obj_set_style_pad_row(grid, kHomeCardGap, 0);
+    lv_obj_set_style_pad_column(grid, kHomeCardGap, 0);
+  } else {
+    lv_obj_set_style_border_side(grid, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_border_width(grid, 1, 0);
+    lv_obj_set_style_border_color(grid, c(_t.line), 0);
+  }
+  // Classic: LVGL takes the border off both sides of the content box
+  // whatever border_side says, so the hairline costs 2 px of width, not 1.
+  // At 1, three landscape cells came to 255 px in a 254 px box and wrapped
+  // to three rows (found by SendAdvertFitsWithoutScrollingHome).
+  const int16_t cell_w =
+      cards ? (_lay.content_w - 16 - kHomeCardGap * (cols - 1)) / cols : (_lay.content_w - 16 - 2) / cols;
   for (int i = 0; i < 6; i++) {
-    // Class B: three across, so the six cells take two rows of 220 px.
-    const int16_t cols = landscape() ? 3 : 2;
-    lv_obj_t* cell = box(grid, (_lay.content_w - 16 - 1) / cols, LV_SIZE_CONTENT);
-    lv_obj_set_style_border_side(cell, LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(cell, 1, 0);
-    lv_obj_set_style_border_color(cell, c(_t.line), 0);
+    lv_obj_t* cell = box(grid, cell_w, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(cell, 6, 0);
-    lv_obj_set_style_pad_ver(cell, 4, 0);
+    lv_obj_set_style_pad_ver(cell, cards ? 3 : 4, 0);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    _cell_name[i] = label(cell, FontRole::Label, _t.dim, kCellName[i]);
-    _value[i] = label(cell, FontRole::Data, _t.ink);
+    if (cards) {
+      lv_obj_set_style_radius(cell, _look.card_radius, 0);
+      styleCard(cell, kHomeCellCat[i]);
+    } else {
+      lv_obj_set_style_border_side(cell, LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+      lv_obj_set_style_border_width(cell, 1, 0);
+      lv_obj_set_style_border_color(cell, c(_t.line), 0);
+    }
+    const bool filled = cards && _t.filledTiles;
+    const uint32_t name_ink = filled ? _t.tileInk : _t.dim;
+    const uint32_t value_ink = filled ? _t.tileInk : _t.ink;
+    // The icon beside the name, in every theme and both looks (owner
+    // 2026-12-26: "Yes to all three" -- Home cards get an icon, and Classic
+    // uses the color icons too; it changes shapes, not icons).
+    // The row is the name's height, and the 16 px icon spills 2 px into the
+    // padding above and the value's leading below: sized to the icon, every
+    // cell grew 4 px and Send advert dropped off the screen.
+    lv_obj_t* name_row = box(cell, LV_PCT(100), lv_font_get_line_height(font(FontRole::Label)));
+    lv_obj_add_flag(name_row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_flex_flow(name_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(name_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(name_row, 4, 0);
+    // On a fill only as a card: Classic's cells stay unfilled even in Tinted.
+    lv_obj_t* ic = iconView(name_row, _t, kHomeCellIcon[i], IconSmall, FontRole::BodySmall, name_ink, cards);
+    if (i == 5) {
+      _cell5_card = cards ? cell : nullptr;   // only a card changes fill with the sensors swap
+      _cell5_icon = ic;
+    }
+    _cell_name[i] = label(name_row, FontRole::Label, name_ink, kCellName[i]);
+    _value[i] = label(cell, FontRole::Data, value_ink);
     if (i == 5) {   // Epic M: with a sensor found, a tap opens Setup › Sensors
       lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
       lv_obj_add_event_cb(
@@ -519,14 +566,12 @@ void GuiShell::buildHome(lv_obj_t* content) {
           },
           LV_EVENT_CLICKED, this);
     }
-    _sub[i] = label(cell, FontRole::Label, _t.ink2);
+    _sub[i] = label(cell, FontRole::Label, filled ? _t.tileInk : _t.ink2);
     lv_obj_set_width(_sub[i], LV_PCT(100));
     oneLine(_sub[i], FontRole::Label);
   }
 
-  // Send advert, pinned to the bottom of the content.
-  lv_obj_t* spacer = box(content, 1, 1);
-  lv_obj_set_flex_grow(spacer, 1);
+  // Send advert, pinned to the bottom of the content by the growing holder.
   _advert = box(content, LV_PCT(100), 36);
   lv_obj_set_style_border_width(_advert, 1, 0);
   lv_obj_set_style_border_color(_advert, c(_t.line), 0);
@@ -904,6 +949,35 @@ void GuiShell::updateHome(const HomeData& d) {
 #endif
   _home_sensors = d.sensors;
   if (_cell_name[5]) set(_cell_name[5], d.sensors ? "SENSORS" : kCellName[5]);
+  if (_cell5_icon && d.sensors != _cell5_sensors) {   // Epic Look: its icon (and card) follow
+    _cell5_sensors = d.sensors;
+    if (_cell5_card) styleCard(_cell5_card, d.sensors ? kHomeSensorsCat : kHomeCellCat[5]);
+    const IconId id = d.sensors ? kHomeSensorsIcon : kHomeCellIcon[5];
+    if (lv_obj_check_type(_cell5_icon, &lv_img_class)) {
+      const bool on_fill = _cell5_card && _t.filledTiles;
+      lv_img_set_src(_cell5_icon, lvIcon(id, IconSmall, on_fill ? IconOnFill : IconPlain));
+    } else {
+      lv_label_set_text(_cell5_icon, iconGlyph(id));
+    }
+  }
+}
+
+// A card's fill and edge (Epic Look #2623): the category's fill in a theme
+// that fills tiles, otherwise bg2 with a hairline, so a card still reads as
+// one on the darker field. Flat themes (Mono HC) keep the hairline only.
+void GuiShell::styleCard(lv_obj_t* card, TileCat cat) {
+  if (_t.filledTiles) {
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(card, c(_t.tile[cat]), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    return;
+  }
+  if (!_t.flat) {
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(card, c(_t.bg2), 0);
+  }
+  lv_obj_set_style_border_width(card, 1, 0);
+  lv_obj_set_style_border_color(card, c(_t.line), 0);
 }
 
 void GuiShell::setAdvertState(AdvertButton::State s) {
@@ -2446,15 +2520,15 @@ namespace {
 
 const char* const kChipLabel[5] = {"All", "Chat", "Rpt", "Room", "Sens"};
 
-// The type tile's glyph: Noto Emoji in the text fonts, one colour, so it
-// takes the type's tint like the design's stroke icons.
-const char* kindGlyph(NodeKind k) {
+// The type a node kind draws as, or NodeTypeCount for one with no type tile
+// icon (Other draws "?").
+uint8_t kindType(NodeKind k) {
   switch (k) {
-    case NodeKind::Chat: return "\xF0\x9F\x91\xA4";       // 👤
-    case NodeKind::Repeater: return "\xF0\x9F\x93\xA1";   // 📡
-    case NodeKind::Room: return "\xF0\x9F\x91\xA5";       // 👥
-    case NodeKind::Sensor: return "\xF0\x9F\x8C\xA1";     // 🌡
-    default: return "?";
+    case NodeKind::Chat: return NodeCompanion;
+    case NodeKind::Repeater: return NodeRepeater;
+    case NodeKind::Room: return NodeRoom;
+    case NodeKind::Sensor: return NodeSensor;
+    default: return NodeTypeCount;
   }
 }
 
@@ -2496,6 +2570,33 @@ void colorBars(lv_obj_t** bar, bool known, float snr, uint8_t sf, const ThemeTok
 // One node row (ObScreen nodes): 38 px, the type tile, name and "2 hops ·
 // 4m", the unread badge, bars and SNR, a chevron. Children, in order: tile,
 // text (name, sub), [badge], bars, SNR, chevron; updateNodes relies on it.
+// A node's type tile (Nodes list, radar sheet): typeTile[type] at
+// typeTileOpa behind the type's icon, the color image where the theme draws
+// them (Epic Look #2623). The older themes keep the bright type color at 14%;
+// Tinted is the category fill at 45% (owner's choice 4). Flat themes outline
+// the tile in the tint and draw the one-color glyph, as before.
+lv_obj_t* GuiShell::typeTile(lv_obj_t* parent, NodeKind kind) {
+  const uint32_t tint = kindTint(_t, kind);
+  const uint8_t type = kindType(kind);
+  lv_obj_t* tile = box(parent, 22, 22);
+  lv_obj_set_style_radius(tile, kind == NodeKind::Chat && _look.pill_chips ? LV_RADIUS_CIRCLE
+                                : _look.pill_chips                         ? 6
+                                                                           : 0,
+                          0);
+  if (_t.flat) {
+    lv_obj_set_style_border_width(tile, 1, 0);
+    lv_obj_set_style_border_color(tile, c(tint), 0);
+  } else {
+    lv_obj_set_style_bg_opa(tile, _t.typeTileOpa, 0);
+    lv_obj_set_style_bg_color(tile, c(type < NodeTypeCount ? _t.typeTile[type] : tint), 0);
+  }
+  lv_obj_t* ic = type < NodeTypeCount
+                     ? iconView(tile, _t, kNodeTypeIcon[type], IconSmall, FontRole::BodySmall, tint, !_t.flat)
+                                      : label(tile, FontRole::BodySmall, tint, "?");
+  lv_obj_center(ic);
+  return tile;
+}
+
 lv_obj_t* GuiShell::nodeRow(lv_obj_t* list, const NodeRow& r) {
   char buf[32];
   lv_obj_t* row = box(list, LV_PCT(100), 38);
@@ -2507,21 +2608,7 @@ lv_obj_t* GuiShell::nodeRow(lv_obj_t* list, const NodeRow& r) {
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(row, 6, 0);
 
-  // Type tile: 14% of the tint behind the tinted glyph; flat themes outline.
-  const uint32_t tint = kindTint(_t, r.kind);
-  lv_obj_t* tile = box(row, 22, 22);
-  lv_obj_set_style_radius(tile, r.kind == NodeKind::Chat && _look.pill_chips ? LV_RADIUS_CIRCLE
-                                : _look.pill_chips                           ? 6
-                                                                             : 0,
-                          0);
-  if (_t.flat) {
-    lv_obj_set_style_border_width(tile, 1, 0);
-    lv_obj_set_style_border_color(tile, c(tint), 0);
-  } else {
-    lv_obj_set_style_bg_opa(tile, 36, 0);
-    lv_obj_set_style_bg_color(tile, c(tint), 0);
-  }
-  lv_obj_center(label(tile, FontRole::BodySmall, tint, kindGlyph(r.kind)));
+  typeTile(row, r.kind);
 
   lv_obj_t* tx = box(row, 0, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(tx, 1);
@@ -3810,20 +3897,7 @@ void GuiShell::buildRadar(lv_obj_t* content) {
     lv_obj_set_flex_align(sh, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   }
   const NodeRow& r = rows[sel_row];
-  const uint32_t tint = kindTint(_t, r.kind);
-  lv_obj_t* tile = box(who ? who : sh, 22, 22);
-  lv_obj_set_style_radius(tile, r.kind == NodeKind::Chat && _look.pill_chips ? LV_RADIUS_CIRCLE
-                                : _look.pill_chips                           ? 6
-                                                                             : 0,
-                          0);
-  if (_t.flat) {
-    lv_obj_set_style_border_width(tile, 1, 0);
-    lv_obj_set_style_border_color(tile, c(tint), 0);
-  } else {
-    lv_obj_set_style_bg_opa(tile, 36, 0);
-    lv_obj_set_style_bg_color(tile, c(tint), 0);
-  }
-  lv_obj_center(label(tile, FontRole::BodySmall, tint, kindGlyph(r.kind)));
+  typeTile(who ? who : sh, r.kind);
   lv_obj_t* tx = side ? sh : box(sh, 0, LV_SIZE_CONTENT);
   if (!side) {
     lv_obj_set_flex_grow(tx, 1);

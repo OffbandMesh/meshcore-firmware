@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <helpers/TimeZones.h>
+#include <helpers/gui/LookMap.h>
 #include <helpers/gui/ScrollBody.h>
 
 #include "Screens.h"
@@ -50,9 +51,10 @@ const char* const kLookName[] = {"Modern", "Classic"};
 const char* const kPageName[] = {"Node",    "Radio",        "Radio stats", "Sensors", "SD card", "Privacy", "Contacts",
                                  "Messages & alerts", "Display", "Connectivity", "Power", "Actions", "Debug",
                                  "Experimental", "About device"};
-// The list's icon tiles: the font's emoji nearest the drawn icons.
-const char* const kPageIcon[] = {"👤", "📡", "📈", "🌡", "💾", "🛡", "👥", "🔔", "🖥", "📶", "🔋", "⚡", "🔧", "🧪", "📋"};
-static_assert(sizeof(kPageIcon) / sizeof(kPageIcon[0]) == size_t(SetPage::Count), "one icon per page");
+// Each page's icon and tile category are LookMap.h's kSetupPageIcon and
+// kSetupPageCat (Epic Look #2623), in this order.
+static_assert(kSetupPageCount == size_t(SetPage::Count), "one icon and category per page (LookMap.h)");
+static_assert(sizeof(kPageName) / sizeof(kPageName[0]) == size_t(SetPage::Count), "one name per page");
 // Experimental (Epic Y #2632, mockups 2–6): its one row so far.
 constexpr uint8_t kXpConference = 0;
 // SD card (Epic I, mockup 3): the one action row.
@@ -322,47 +324,85 @@ void GuiShell::buildSetupList(lv_obj_t* content) {
   lv_obj_t* who = label(h, FontRole::Meta, _t.dim);
   userText(who, _model->nodeName());
 
+  // Modern (Epic Look #2623, choice 1): a two-across grid of tiles, each the
+  // page's icon, name and summary, filled by category in a theme that fills.
+  // Classic: the list, as drawn since Epic G.
+  const bool cards = _look.cards;
   lv_obj_t* list = box(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_flow(list, cards ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+  if (cards) {
+    lv_obj_set_style_pad_all(list, 8, 0);
+    lv_obj_set_style_pad_row(list, GuiShell::kCardGap, 0);
+    lv_obj_set_style_pad_column(list, GuiShell::kCardGap, 0);
+  }
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+  const int16_t tile_w = (_lay.content_w - 16 - GuiShell::kCardGap) / 2;
   char v[48];
   for (size_t i = 0; i < kPages; i++) {
     const SetPage p = SetPage(i);
     if (p == SetPage::Sd && !_model->sdSlot()) continue;   // only boards with a card slot
-    lv_obj_t* row = box(list, LV_PCT(100), _lay.cat_row_h);   // 34, or 30 in class B
-    lv_obj_set_style_pad_hor(row, 8, 0);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, c(_t.line2), 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 7, 0);
-    lv_obj_t* ic = box(row, 20, 20);
-    lv_obj_set_style_radius(ic, _look.radius, 0);
-    if (!_t.flat) {
-      lv_obj_set_style_bg_opa(ic, lv_opa_t(_t.wash >> 24), 0);
-      lv_obj_set_style_bg_color(ic, c(_t.wash), 0);
-    }
-    lv_obj_center(label(ic, FontRole::BodySmall, p == SetPage::Actions ? _t.warn : _t.sig, kPageIcon[i]));
-    label(row, FontRole::Body, _t.ink, kPageName[i]);
     _model->setupSummary(p, v, sizeof v);
-    uint32_t value_ink = _t.ink2;
+    bool alarm = false;
     if (p == SetPage::Sd) {   // a card that's gone or won't mount reads red (mockup 2)
       SdView sd;
       _model->sdView(&sd);
-      bool alarm = false;
       sdListValue(sd.state, sd.usage_ok, sd.free_bytes, v, sizeof v, &alarm);
-      if (alarm) value_ink = _t.bad;
     }
-    lv_obj_t* vl = label(row, FontRole::BodySmall, value_ink);
-    userText(vl, v);
-    lv_obj_set_flex_grow(vl, 1);
-    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
-    oneLine(vl, FontRole::BodySmall);
-    lv_obj_t* d = box(row, 6, 12);
-    line(d, kRight, 3, _t.dim);
+    const uint32_t glyph_ink = p == SetPage::Actions ? _t.warn : _t.sig;   // the one-color icon's
+    lv_obj_t* row;
+    if (cards) {
+      const bool filled = _t.filledTiles;
+      // Tall enough for what it holds, from the fonts in use: padding, the
+      // 24 px icon, the name and the summary, the two 1 px gaps, and the edge
+      // at its widest (2 px for an SD alarm; LVGL takes it off the inside).
+      // A fixed 62 put the summary on the bottom edge (Look-2 screenshots).
+      const int16_t tile_h = 2 + 6 + kIconPx[IconLarge] + 1 + lv_font_get_line_height(font(FontRole::Body)) + 1 +
+                             lv_font_get_line_height(font(FontRole::BodySmall)) + 6 + 2;
+      row = box(list, tile_w, tile_h);
+      lv_obj_set_style_radius(row, _look.card_radius, 0);
+      styleCard(row, kSetupPageCat[i]);
+      if (alarm) {   // red on a fill wouldn't read, so the edge carries it
+        lv_obj_set_style_border_width(row, 2, 0);
+        lv_obj_set_style_border_color(row, c(_t.bad), 0);
+      }
+      lv_obj_set_style_pad_all(row, 6, 0);
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_style_pad_row(row, 1, 0);
+      iconView(row, _t, kSetupPageIcon[i], IconLarge, FontRole::Body, filled ? _t.tileInk : glyph_ink, true);
+      lv_obj_t* nm = label(row, FontRole::Body, filled ? _t.tileInk : _t.ink, kPageName[i]);
+      lv_obj_set_width(nm, LV_PCT(100));
+      oneLine(nm, FontRole::Body);
+      lv_obj_t* vl = label(row, FontRole::BodySmall, filled ? _t.tileInk : alarm ? _t.bad : _t.ink2);
+      userText(vl, v);
+      lv_obj_set_width(vl, LV_PCT(100));
+      oneLine(vl, FontRole::BodySmall);
+    } else {
+      row = box(list, LV_PCT(100), _lay.cat_row_h);   // 34, or 30 in class B
+      lv_obj_set_style_pad_hor(row, 8, 0);
+      lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+      lv_obj_set_style_border_width(row, 1, 0);
+      lv_obj_set_style_border_color(row, c(_t.line2), 0);
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+      lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_column(row, 7, 0);
+      lv_obj_t* ic = box(row, 20, 20);
+      lv_obj_set_style_radius(ic, _look.radius, 0);
+      if (!_t.flat) {
+        lv_obj_set_style_bg_opa(ic, lv_opa_t(_t.wash >> 24), 0);
+        lv_obj_set_style_bg_color(ic, c(_t.wash), 0);
+      }
+      lv_obj_center(iconView(ic, _t, kSetupPageIcon[i], IconSmall, FontRole::BodySmall, glyph_ink));
+      label(row, FontRole::Body, _t.ink, kPageName[i]);
+      lv_obj_t* vl = label(row, FontRole::BodySmall, alarm ? _t.bad : _t.ink2);
+      userText(vl, v);
+      lv_obj_set_flex_grow(vl, 1);
+      lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
+      oneLine(vl, FontRole::BodySmall);
+      lv_obj_t* d = box(row, 6, 12);
+      line(d, kRight, 3, _t.dim);
+    }
     focusable(row);
     lv_obj_set_user_data(row, reinterpret_cast<void*>(uintptr_t(i) + 1));
     lv_obj_add_event_cb(
@@ -527,7 +567,7 @@ void GuiShell::buildThemePage(lv_obj_t* content) {
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_style_pad_row(grid, 8, 0);
   lv_obj_set_style_pad_column(grid, 8, 0);
-  for (uint8_t i = 0; i < 4; i++) {
+  for (uint8_t i = 0; i < kThemeCount; i++) {   // Tinted is the fifth (Epic Look #2623)
     const ThemeTokens tt = themeTokens(ThemeId(i), g.accent);
     const bool on = g.theme == i;
     lv_obj_t* tile = box(grid, (_lay.content_w - 16 - 8) / 2, landscape() ? 52 : 62);

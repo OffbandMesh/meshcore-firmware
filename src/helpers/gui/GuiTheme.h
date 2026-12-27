@@ -72,6 +72,9 @@ constexpr Look kDefaultLook = Look::Modern;
 struct LookTokens {
   uint8_t radius;         // rows, fields, buttons
   uint8_t card_radius;    // cards: Home's cells, Settings tiles (Epic Look #2623)
+  // Home's six cells as separate cards and Settings as a two-across tile
+  // grid (Modern); Classic keeps the hairline grid and the list (#2623).
+  bool cards;
   uint8_t bubble_radius;  // message bubbles
   uint8_t bubble_tail;    // bubble tail size
   bool pill_chips;        // fully rounded chips and toggles

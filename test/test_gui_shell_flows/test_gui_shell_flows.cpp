@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,6 +35,8 @@
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/hw/GuiFonts.h>
 #include <helpers/gui/GuiTheme.h>
+#include <helpers/gui/LookMap.h>
+#include "ShellWidgets.h"   // lvIcon, kEinkPanel (Epic Look)
 #include <helpers/gui/MsgStore.h>
 
 using namespace offband::gui;
@@ -44,7 +48,17 @@ const char* const kChoices[4] = {"Create a Private Channel", "Join a Private Cha
 
 // --------------------------------------------------------------- the panel
 
-void flushCb(lv_disp_drv_t* drv, const lv_area_t*, lv_color_t*) { lv_disp_flush_ready(drv); }
+// What the panel would show, kept so Screenshots (below) can write it out.
+constexpr int kFbSide = 320;
+lv_color_t g_fb[kFbSide * kFbSide];
+
+void flushCb(lv_disp_drv_t* drv, const lv_area_t* a, lv_color_t* px) {
+  const int w = lv_area_get_width(a);
+  for (int y = a->y1; y <= a->y2; y++)
+    for (int x = a->x1; x <= a->x2; x++)
+      if (x >= 0 && y >= 0 && x < kFbSide && y < kFbSide) g_fb[y * kFbSide + x] = px[(y - a->y1) * w + (x - a->x1)];
+  lv_disp_flush_ready(drv);
+}
 
 void readCb(lv_indev_drv_t*, lv_indev_data_t* data) {
   data->point.x = 0;
@@ -1190,6 +1204,324 @@ TEST_F(Gui, SwitchingTheConferenceOffRemovesNothing) {
   EXPECT_EQ(model->leaves, 0) << "switching off left a channel";
   EXPECT_TRUE(model->added.empty());
   EXPECT_EQ(countShown("Channels kept \xC2\xB7 leave them from Chat"), 1u);
+}
+
+// ------------------------------------------- Epic Look (#2623), Look-2 #2655
+
+namespace {
+
+bool sameColor(lv_color_t got, uint32_t rgb) { return got.full == lv_color_hex(rgb & 0xFFFFFF).full; }
+
+// A Home cell's card: the cell holding its name label. On Modern the name
+// sits in a row with its icon, one level further down.
+lv_obj_t* homeCard(const char* name, bool cards) {
+  lv_obj_t* l = labelOf(name);
+  if (!l) return nullptr;
+  return cards ? lv_obj_get_parent(lv_obj_get_parent(l)) : lv_obj_get_parent(l);
+}
+
+const char* const kHomeNames[6] = {"RADIO", "HEARD", "UNREAD", "GPS", "BATTERY", "AIRTIME"};
+
+}  // namespace
+
+// Owner 2026-12-25: "Yes, move home to 6 cells as separate cards." Modern:
+// six cards with the 10 px corner and a gap, two across in portrait and
+// three across in landscape, each cell's content as before.
+TEST_F(Gui, ModernHomeIsSixSeparateRoundedCards) {
+  for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+    shell->setLayout(layoutFor(rot));
+    lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+    shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), Look::Modern);
+    shell->showTab(Tab::Home);
+    pump();
+    lv_obj_update_layout(lv_scr_act());
+    lv_obj_t* card[6];
+    for (int i = 0; i < 6; i++) {
+      card[i] = homeCard(kHomeNames[i], true);
+      ASSERT_NE(card[i], nullptr) << kHomeNames[i];
+      EXPECT_EQ(lv_obj_get_style_radius(card[i], 0), 10) << kHomeNames[i];
+      EXPECT_NE(shell->_value[i], nullptr);   // the reading is still there
+      EXPECT_NE(shell->_sub[i], nullptr);
+      for (int j = 0; j < i; j++) EXPECT_NE(card[i], card[j]) << "two cells share a card";
+    }
+    lv_obj_t* grid = lv_obj_get_parent(card[0]);
+    EXPECT_EQ(lv_obj_get_style_pad_column(grid, 0), GuiShell::kHomeCardGap);
+    EXPECT_EQ(lv_obj_get_style_border_width(grid, 0), 0) << "the hairline grid is Classic's";
+    const int across = rot ? 3 : 2;
+    for (int i = 1; i < 6; i++) {
+      const bool same_row = i % across != 0;
+      if (same_row) EXPECT_EQ(lv_obj_get_y(card[i]), lv_obj_get_y(card[i - 1])) << "rotation " << rot << " cell " << i;
+      else EXPECT_GT(lv_obj_get_y(card[i]), lv_obj_get_y(card[i - 1])) << "rotation " << rot << " cell " << i;
+    }
+  }
+  lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+}
+
+// Classic keeps the hairline grid, and (owner 2026-12-26) the color icons:
+// Classic changes shapes, not icons. Its cells are never filled, so even in
+// Tinted the icons are the plain set.
+// Owner 2026-12-26: "Shrink the cards so Send advert fits." With the cards'
+// gaps, Send advert sat half below the tab bar in portrait and Home had to
+// scroll to reach it. In every look and orientation it shows in full, with
+// Home unscrolled.
+TEST_F(Gui, SendAdvertFitsWithoutScrollingHome) {
+  for (Look look : {Look::Modern, Look::Classic}) {
+    for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+      shell->setLayout(layoutFor(rot));
+      lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+      shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), look);
+      shell->showTab(Tab::Home);
+      pump();
+      HomeData d = {};
+      d.sensors = false;
+      for (int i = 0; i < 6; i++) {   // every line filled, so no cell is shorter than real
+        snprintf(d.cells[i].value, sizeof d.cells[i].value, "910.525");
+        snprintf(d.cells[i].sub, sizeof d.cells[i].sub, "SF7 · 62.5 kHz");
+      }
+      shell->updateHome(d);
+      pump();
+      lv_obj_update_layout(lv_scr_act());
+      ASSERT_NE(shell->_advert, nullptr);
+      lv_obj_t* content = lv_obj_get_parent(shell->_advert);
+      lv_area_t btn, box;
+      lv_obj_get_coords(shell->_advert, &btn);
+      lv_obj_get_coords(content, &box);
+      const int bottom = box.y2 - lv_obj_get_style_pad_bottom(content, 0);
+      EXPECT_LE(btn.y2, bottom) << (look == Look::Modern ? "Modern" : "Classic") << " rotation " << rot << ": Send advert is "
+                                << (btn.y2 - bottom) << " px below the fold. content " << box.y1 << ".." << box.y2
+                                << ", grid h " << lv_obj_get_height(lv_obj_get_parent(homeCard("RADIO", true)))
+                                << ", cell h " << lv_obj_get_height(homeCard("RADIO", true)) << ", name row h "
+                                << lv_obj_get_height(lv_obj_get_parent(labelOf("RADIO"))) << ", name label h "
+                                << lv_obj_get_height(labelOf("RADIO")) << ", screen h " << lv_disp_get_ver_res(nullptr)
+                                << ", content_w " << shell->_lay.content_w << ", grid w "
+                                << lv_obj_get_width(lv_obj_get_parent(homeCard("RADIO", true))) << " inner "
+                                << lv_obj_get_content_width(lv_obj_get_parent(homeCard("RADIO", true))) << ", cell w "
+                                << lv_obj_get_width(homeCard("RADIO", true));
+    }
+  }
+  lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+}
+
+TEST_F(Gui, ClassicHomeKeepsTheHairlineGridWithIcons) {
+  for (ThemeId id : {ThemeId::Offband, ThemeId::Tinted}) {
+    shell->setTheme(themeTokens(id, kDefaultAccentRgb), Look::Classic);
+    shell->showTab(Tab::Home);
+    pump();
+    for (int i = 0; i < 6; i++) {
+      lv_obj_t* cell = homeCard(kHomeNames[i], true);
+      ASSERT_NE(cell, nullptr) << kHomeNames[i];
+      EXPECT_EQ(lv_obj_get_style_radius(cell, 0), 0) << kHomeNames[i];
+      EXPECT_EQ(lv_obj_get_style_border_width(cell, 0), 1) << kHomeNames[i];
+      lv_obj_t* icon = lv_obj_get_child(lv_obj_get_parent(labelOf(kHomeNames[i])), 0);
+      if (shell::kEinkPanel) {
+        EXPECT_STREQ(lv_label_get_text(icon), iconGlyph(kHomeCellIcon[i])) << kHomeNames[i];
+      } else {
+        ASSERT_TRUE(lv_obj_check_type(icon, &lv_img_class)) << kHomeNames[i];
+        EXPECT_EQ(lv_img_get_src(icon), shell::lvIcon(kHomeCellIcon[i], IconSmall, IconPlain)) << kHomeNames[i];
+      }
+    }
+    EXPECT_EQ(lv_obj_get_style_border_width(lv_obj_get_parent(homeCard("RADIO", true)), 0), 1);
+  }
+}
+
+// Tinted: each card is its category's fill with white text, and carries the
+// color icon (the one-color glyph on e-paper, which never shows Tinted in
+// use but must not draw an image if it did).
+TEST_F(Gui, TintedHomeCardsFillByCategoryWithTheirIcon) {
+  const ThemeTokens t = themeTokens(ThemeId::Tinted, kDefaultAccentRgb);
+  shell->setTheme(t, Look::Modern);
+  shell->showTab(Tab::Home);
+  pump();
+  for (int i = 0; i < 6; i++) {
+    lv_obj_t* card = homeCard(kHomeNames[i], true);
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(sameColor(lv_obj_get_style_bg_color(card, 0), t.tile[kHomeCellCat[i]])) << kHomeNames[i];
+    EXPECT_EQ(lv_obj_get_style_bg_opa(card, 0), LV_OPA_COVER);
+    EXPECT_TRUE(sameColor(lv_obj_get_style_text_color(labelOf(kHomeNames[i]), 0), t.tileInk)) << kHomeNames[i];
+    lv_obj_t* icon = lv_obj_get_child(lv_obj_get_parent(labelOf(kHomeNames[i])), 0);
+    if (shell::kEinkPanel) {
+      ASSERT_TRUE(lv_obj_check_type(icon, &lv_label_class)) << kHomeNames[i];
+      EXPECT_STREQ(lv_label_get_text(icon), iconGlyph(kHomeCellIcon[i]));
+    } else {
+      ASSERT_TRUE(lv_obj_check_type(icon, &lv_img_class)) << kHomeNames[i];
+      // On a filled card, the white-outlined set (option C).
+      EXPECT_EQ(lv_img_get_src(icon), shell::lvIcon(kHomeCellIcon[i], IconSmall, IconOnFill)) << kHomeNames[i];
+    }
+  }
+}
+
+// The outline is only for filled tiles: Offband's cards are bg2, so its
+// icons are the plain set.
+TEST_F(Gui, UnfilledCardsDrawThePlainIcons) {
+  if (shell::kEinkPanel) GTEST_SKIP() << "e-paper draws glyphs";
+  shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), Look::Modern);
+  shell->showTab(Tab::Home);
+  pump();
+  lv_obj_t* icon = lv_obj_get_child(lv_obj_get_parent(labelOf("RADIO")), 0);
+  ASSERT_TRUE(lv_obj_check_type(icon, &lv_img_class));
+  EXPECT_EQ(lv_img_get_src(icon), shell::lvIcon(IconAntenna, IconSmall, IconPlain));
+}
+
+// Owner 2026-12-26: Mono HC keeps the one-color icons.
+TEST_F(Gui, MonoHcHomeDrawsTheOneColorGlyphs) {
+  shell->setTheme(themeTokens(ThemeId::MonoHC, kDefaultAccentRgb), Look::Modern);
+  shell->showTab(Tab::Home);
+  pump();
+  lv_obj_t* icon = lv_obj_get_child(lv_obj_get_parent(labelOf("RADIO")), 0);
+  ASSERT_TRUE(lv_obj_check_type(icon, &lv_label_class));
+  EXPECT_STREQ(lv_label_get_text(icon), "📡");
+}
+
+// Epic M's last cell turns to SENSORS; its icon and filled card follow, and
+// turn back.
+TEST_F(Gui, TheSensorsCellTakesItsOwnIconAndCategory) {
+  const ThemeTokens t = themeTokens(ThemeId::Tinted, kDefaultAccentRgb);
+  shell->setTheme(t, Look::Modern);
+  shell->showTab(Tab::Home);
+  pump();
+  HomeData d = {};
+  for (bool sensors : {true, false}) {
+    d.sensors = sensors;
+    shell->updateHome(d);
+    pump();
+    lv_obj_t* card = homeCard(sensors ? "SENSORS" : "AIRTIME", true);
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(sameColor(lv_obj_get_style_bg_color(card, 0), t.tile[sensors ? kHomeSensorsCat : kHomeCellCat[5]]));
+    const IconId want = sensors ? kHomeSensorsIcon : kHomeCellIcon[5];
+    lv_obj_t* icon = lv_obj_get_child(lv_obj_get_parent(shell->_cell_name[5]), 0);
+    if (shell::kEinkPanel) EXPECT_STREQ(lv_label_get_text(icon), iconGlyph(want));
+    else EXPECT_EQ(lv_img_get_src(icon), shell::lvIcon(want, IconSmall, IconOnFill));
+  }
+}
+
+// Choice 1: Settings as a two-across tile grid on Modern. A tile opens its
+// page as the row did.
+TEST_F(Gui, ModernSettingsIsATwoAcrossGridOfTiles) {
+  shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), Look::Modern);
+  shell->showTab(Tab::Setup);
+  pump();
+  lv_obj_update_layout(lv_scr_act());
+  lv_obj_t* node = lv_obj_get_parent(labelOf("Node"));
+  lv_obj_t* radio = lv_obj_get_parent(labelOf("Radio"));
+  ASSERT_TRUE(node && radio);
+  EXPECT_EQ(lv_obj_get_width(radio), (shell->_lay.content_w - 16 - GuiShell::kCardGap) / 2);
+  EXPECT_EQ(lv_obj_get_style_radius(radio, 0), 10);
+  EXPECT_EQ(lv_obj_get_y(node), lv_obj_get_y(radio)) << "Node and Radio share the first row";
+  EXPECT_GT(lv_obj_get_x(radio), lv_obj_get_x(node));
+  // Everything a tile holds is inside its content box: the summary ends
+  // above the bottom padding and the edge, at the edge's widest (an SD alarm
+  // draws 2 px). A fixed 62 px put the summary on the tile's edge.
+  lv_obj_set_style_border_width(radio, 2, 0);
+  lv_obj_update_layout(lv_scr_act());
+  lv_obj_t* last = lv_obj_get_child(radio, lv_obj_get_child_cnt(radio) - 1);
+  lv_area_t tile, text;
+  lv_obj_get_coords(radio, &tile);
+  lv_obj_get_coords(last, &text);
+  EXPECT_LE(text.y2, tile.y2 - lv_obj_get_style_pad_bottom(radio, 0) - 2) << "the summary runs past the tile's padding";
+  ASSERT_TRUE(tap("Radio"));
+  EXPECT_EQ(shell->_set_page, SetPage::Radio);
+}
+
+TEST_F(Gui, ClassicSettingsKeepsTheList) {
+  shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), Look::Classic);
+  shell->showTab(Tab::Setup);
+  pump();
+  lv_obj_update_layout(lv_scr_act());
+  lv_obj_t* radio = lv_obj_get_parent(labelOf("Radio"));
+  ASSERT_NE(radio, nullptr);
+  EXPECT_EQ(lv_obj_get_height(radio), shell->_lay.cat_row_h);
+  EXPECT_EQ(lv_obj_get_style_radius(radio, 0), 0);
+  ASSERT_TRUE(tap("Radio"));
+  EXPECT_EQ(shell->_set_page, SetPage::Radio);
+}
+
+// Tinted is the fifth tile under Theme, and picking it stores id 4. (E-paper
+// has no Theme row to reach this page; that's #2258's test.)
+TEST_F(Gui, TintedIsOfferedUnderThemeAndStoresItsId) {
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Theme);
+  pump();
+  for (const char* name : {"Offband", "Steel", "Mono HC", "Accent", "Tinted"}) EXPECT_NE(labelOf(name), nullptr) << name;
+  ASSERT_TRUE(tap("Tinted"));
+  EXPECT_EQ(model->prefs.theme, uint8_t(ThemeId::Tinted));
+}
+
+// Type tiles read the theme's tile tokens: today's 14% bright tint in the
+// older themes, the category fill at 45% in Tinted (choice 4), with the color
+// icon where the theme draws them.
+TEST_F(Gui, TypeTilesReadTheThemesTileTokens) {
+  for (ThemeId id : {ThemeId::Offband, ThemeId::Tinted}) {
+    const ThemeTokens t = themeTokens(id, kDefaultAccentRgb);
+    shell->setTheme(t, Look::Modern);
+    pump();
+    lv_obj_t* tile = shell->typeTile(lv_scr_act(), NodeKind::Room);
+    EXPECT_TRUE(sameColor(lv_obj_get_style_bg_color(tile, 0), t.typeTile[NodeRoom])) << int(id);
+    EXPECT_EQ(lv_obj_get_style_bg_opa(tile, 0), t.typeTileOpa) << int(id);
+    lv_obj_t* icon = lv_obj_get_child(tile, 0);
+    if (shell::kEinkPanel) EXPECT_STREQ(lv_label_get_text(icon), "👥");
+    else
+      EXPECT_EQ(lv_img_get_src(icon),
+                shell::lvIcon(IconPeople, IconSmall, id == ThemeId::Tinted ? IconOnFill : IconPlain))
+          << int(id);
+  }
+  EXPECT_EQ(themeTokens(ThemeId::Offband, 0).typeTileOpa, 36);
+  EXPECT_EQ(themeTokens(ThemeId::Tinted, 0).typeTileOpa, 115);
+}
+
+// Not a check: with OFFBAND_GUI_SHOTS naming a folder, writes each screen as
+// LVGL draws it (portrait 240x320, PPM) for a person to look at before a
+// flash (Epic Look). Colors are read back through LVGL's own lv_color_to32,
+// so an icon packed in the wrong byte order shows wrong here. Skipped
+// without the variable, so CI never writes files.
+TEST_F(Gui, Screenshots) {
+  const char* dir = getenv("OFFBAND_GUI_SHOTS");
+  if (!dir || !*dir) GTEST_SKIP() << "set OFFBAND_GUI_SHOTS to a folder to write screenshots";
+  HomeData d = {};
+  snprintf(d.name, sizeof d.name, "Trail-Node");
+  snprintf(d.key, sizeof d.key, "a3f9 1c07");
+  const char* const vals[6][2] = {{"910.525", "SF7 · 62.5 kHz"}, {"14", "3 new today"}, {"2", "from 2 chats"},
+                                  {"3D", "8 sats"},              {"87%", "4.07 V"},      {"1.8%", "last hour"}};
+  for (int i = 0; i < 6; i++) {
+    snprintf(d.cells[i].value, sizeof d.cells[i].value, "%s", vals[i][0]);
+    snprintf(d.cells[i].sub, sizeof d.cells[i].sub, "%s", vals[i][1]);
+  }
+  struct Shot {
+    const char* name;
+    ThemeId theme;
+    Look look;
+    Tab tab;
+  };
+  const Shot shots[] = {
+      {"home-offband-modern", ThemeId::Offband, Look::Modern, Tab::Home},
+      {"home-tinted-modern", ThemeId::Tinted, Look::Modern, Tab::Home},
+      {"home-offband-classic", ThemeId::Offband, Look::Classic, Tab::Home},
+      {"home-tinted-classic", ThemeId::Tinted, Look::Classic, Tab::Home},
+      {"home-monohc-modern", ThemeId::MonoHC, Look::Modern, Tab::Home},
+      {"settings-offband-modern", ThemeId::Offband, Look::Modern, Tab::Setup},
+      {"settings-tinted-modern", ThemeId::Tinted, Look::Modern, Tab::Setup},
+      {"settings-offband-classic", ThemeId::Offband, Look::Classic, Tab::Setup},
+  };
+  for (const Shot& s : shots) {
+    shell->setTheme(themeTokens(s.theme, kDefaultAccentRgb), s.look);
+    shell->showTab(s.tab);
+    pump();
+    if (s.tab == Tab::Home) shell->updateHome(d);
+    pump();
+    lv_obj_invalidate(lv_scr_act());
+    lv_refr_now(nullptr);
+    std::string path = std::string(dir) + "/" + s.name + ".ppm";
+    FILE* f = fopen(path.c_str(), "wb");
+    ASSERT_NE(f, nullptr) << path;
+    const int w = lv_disp_get_hor_res(nullptr), h = lv_disp_get_ver_res(nullptr);
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        const uint32_t p = lv_color_to32(g_fb[y * kFbSide + x]);
+        const unsigned char rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
+        fwrite(rgb, 1, 3, f);
+      }
+    fclose(f);
+  }
 }
 
 int main(int argc, char** argv) {

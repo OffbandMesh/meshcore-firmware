@@ -147,6 +147,7 @@ LookTokens lookTokens(Look look) {
   }
   l.radius = 6;
   l.card_radius = 10;
+  l.cards = true;
   l.bubble_radius = 10;
   l.bubble_tail = 3;
   l.pill_chips = true;

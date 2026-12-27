@@ -5,9 +5,9 @@
 namespace offband {
 namespace gui {
 
-const IconBitmap* iconBitmap(IconId id, IconSize size) {
-  if (id >= IconCount || size >= IconSizeCount) return nullptr;
-  return &kIconBitmaps[id][size];
+const IconBitmap* iconBitmap(IconId id, IconSize size, IconStyle style) {
+  if (id >= IconCount || size >= IconSizeCount || style >= IconStyleCount) return nullptr;
+  return &kIconBitmaps[id][style][size];
 }
 
 const char* iconGlyph(IconId id) {
