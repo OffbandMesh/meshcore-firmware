@@ -9,6 +9,7 @@
 
 #include "ContactInfo.h"
 #include "ContactSlotPolicy.h"   // #2242: who asked for a contact slot, and what that permits
+#include "TableStorage.h"        // #2665: the contact table in PSRAM where there is one
 
 #define MAX_SEARCH_RESULTS   8
 
@@ -75,9 +76,10 @@ class BaseChatMesh : public mesh::Mesh {
 
   friend class ContactsIterator;
 
-  ContactInfo contacts[MAX_CONTACTS+MAX_ANON_CONTACTS];
+  // Offband #2665: PSRAM on boards that have it (TableStorage.h); read as arrays.
+  offband::TableStorage<ContactInfo, MAX_CONTACTS+MAX_ANON_CONTACTS> contacts{"contacts"};
   int num_contacts;
-  int sort_array[MAX_CONTACTS+MAX_ANON_CONTACTS];
+  offband::TableStorage<int, MAX_CONTACTS+MAX_ANON_CONTACTS> sort_array{"sort_array"};
   int matching_peer_indexes[MAX_SEARCH_RESULTS];
   unsigned long txt_send_timeout;
 #ifdef MAX_GROUP_CHANNELS
@@ -118,7 +120,7 @@ protected:
   void shiftContactTimes(uint32_t from, uint32_t to, int64_t by);
 
   void resetContacts() {
-    memset(contacts, 0, sizeof(contacts[0])*MAX_ANON_CONTACTS);   // set all to have type = ADV_TYPE_NONE(0)
+    memset(contacts.data(), 0, sizeof(contacts[0])*MAX_ANON_CONTACTS);   // set all to have type = ADV_TYPE_NONE(0)
     num_contacts = MAX_ANON_CONTACTS;  // seed the first contacts for anon requests
   }
   void populateContactFromAdvert(ContactInfo& ci, const mesh::Identity& id, const AdvertDataParser& parser, uint32_t timestamp);

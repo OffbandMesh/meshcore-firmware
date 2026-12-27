@@ -316,6 +316,20 @@ static void emitBootSummary() {
                      -1,   // no auto-shutdown on this build
   #endif
                      (int)board.isExternalPowered());
+
+  // #2665: where each big table landed. "internal" on a PSRAM board means PSRAM
+  // couldn't serve it, and the internal RAM the GUI and BLE need went to it.
+  char tables[128];
+  size_t used = 0;
+  const offband::TableRecord* rec = nullptr;
+  const int nrec = offband::tableRecords(&rec);
+  for (int i = 0; i < nrec && used < sizeof(tables); i++) {
+    int w = snprintf(tables + used, sizeof(tables) - used, "%s%s=%lu:%s", i ? " " : "", rec[i].name,
+                     (unsigned long)rec[i].bytes, offband::tablePlaceName(rec[i].place));
+    if (w < 0) break;
+    used += (size_t)w;
+  }
+  offband::crashLogf("[boot] tables %s", nrec ? tables : "none");
 }
 
 void setup() {
@@ -934,7 +948,8 @@ static void emitRadioStatusLine() {
 static void emitMemStatusLine() {
   mesh_log_line(MLOG_BOOT,
                 "[mem] up=%lus link=%d int free=%u min=%u largest=%u "
-                "psram free=%u min=%u largest=%u fs used=%luK total=%luK" MEM_LV_FMT "\n",
+                "psram free=%u min=%u largest=%u fs used=%luK total=%luK"
+                " tbl_psram=%u tbl_int=%u" MEM_LV_FMT "\n",
                 (unsigned long)(millis() / 1000UL),
                 (int)interface_manager.isConnected(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -944,7 +959,10 @@ static void emitMemStatusLine() {
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                 (unsigned long)store.getStorageUsedKb(),
-                (unsigned long)store.getStorageTotalKb() MEM_LV_ARG);
+                (unsigned long)store.getStorageTotalKb(),
+                // #2665: table bytes in PSRAM, and on internal RAM because PSRAM couldn't
+                (unsigned)offband::tableBytes(offband::TablePlace::Psram),
+                (unsigned)offband::tableBytes(offband::TablePlace::Internal) MEM_LV_ARG);
 }
 #endif
 

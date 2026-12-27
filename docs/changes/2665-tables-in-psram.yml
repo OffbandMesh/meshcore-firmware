@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2665
+impact: none
+reason: >-
+  On the ESP32 boards whose PSRAM has been confirmed on a unit (the color
+  T-Deck, the T-Deck Pro, the Heltec V4-R2 and V4-R8, the RadioCore RC32 and
+  the XIAO ESP32-S3), the contact table, its sort index and the queue of
+  messages waiting for the phone are now held in PSRAM instead of the chip's
+  internal RAM. Other boards are unchanged until a unit of theirs is tested.
+  Capacities, record layout, what is saved to flash and what goes on the air
+  are all unchanged, so nothing a user sees, sets or sends changes, and no
+  published page describes where these tables live. The internal RAM this frees
+  goes to BLE and the GUI. One boot line and two fields on the [mem] line say
+  where each table landed, for whoever reads a capture.

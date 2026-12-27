@@ -109,7 +109,7 @@ ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only, offband::con
     // be read and tested without a radio. AUTO_ADD_OVERWRITE_OLDEST is an AUTO-ADD
     // policy bit, so it decides this only for an automatic add; an add the operator
     // asked for proceeds either way, but never over a favourite.
-    const ContactInfo* table = contacts;
+    const ContactInfo* table = contacts.data();
     const offband::contacts::SlotDecision d = offband::contacts::chooseContactSlot(
         intent, shouldOverwriteWhenFull(), num_contacts, MAX_ANON_CONTACTS,
         MAX_ANON_CONTACTS + MAX_CONTACTS,
@@ -874,8 +874,8 @@ void BaseChatMesh::scanRecentContacts(int last_n, ContactVisitor* visitor) {
   for (int i = 0; i < num_contacts; i++) {  // sort the INDEXES into contacts[]
     sort_array[i] = i;
   }
-  table = contacts; // pass via global *sigh* :-(
-  qsort(sort_array, num_contacts, sizeof(sort_array[0]), cmp_adv_timestamp);
+  table = contacts.data(); // pass via global *sigh* :-(
+  qsort(sort_array.data(), num_contacts, sizeof(sort_array[0]), cmp_adv_timestamp);
 
   if (last_n == 0) {
     last_n = num_contacts;   // scan ALL
