@@ -32,9 +32,13 @@ void TDeckKeyboard::enterRaw() {
   _mode = Mode::Raw;
 }
 
-// Acts on a change only: every Settings change reapplies the setting, and a
-// keyboard that fell back to key mode must not be asked again for each one.
-void TDeckKeyboard::setSticky(bool on) {
+// Raw mode is asked for on a change only: every Settings change reapplies the
+// settings, and a keyboard that fell back to key mode must not be asked again
+// for each one.
+void TDeckKeyboard::configure(bool sticky, bool hold_symbols) {
+  _keys.setSticky(sticky);
+  _keys.setHoldSymbols(hold_symbols);
+  const bool on = sticky || hold_symbols;
   const bool changed = on != _want_raw;
   _want_raw = on;
   if (!_present || !changed) return;   // begin() applies it when the keyboard answers
@@ -57,6 +61,7 @@ void TDeckKeyboard::setSticky(bool on) {
 uint8_t TDeckKeyboard::read(bool* repeat, bool* tapped_shift) {
   if (repeat) *repeat = false;
   if (tapped_shift) *tapped_shift = false;
+  _replaces = 0;
   if (!_present) return 0;
   return _mode == Mode::Raw ? readRaw(repeat, tapped_shift) : readKeyMode();
 }
@@ -87,27 +92,30 @@ uint8_t TDeckKeyboard::readRaw(bool* repeat, bool* tapped_shift) {
   using namespace offband::gui;
   if (_qi >= _qn) {
     _qi = _qn = 0;
+    // The matrix first, every time: a key let go of just now must end its
+    // Backspace repeat or its hold before either can fire once more.
+    const uint32_t now = millis();
+    uint8_t buf[kTDeckRawLen] = {};
+    const uint8_t got = _wire.requestFrom(kTDeckKeyboardAddr, uint8_t(kTDeckRawLen));
+    for (uint8_t i = 0; i < got; i++) {
+      const int b = _wire.read();
+      if (i < kTDeckRawLen) buf[i] = b < 0 ? 0 : uint8_t(b);
+    }
+    switch (tdeckRawVerdict(buf, got, &_probe)) {
+      case RawVerdict::Ignore: break;   // nothing learned; a pending repeat or hold still counts
+      // Byte 0 is the key the user typed; a run of bad reads typed nothing.
+      case RawVerdict::KeyMode: return keyModeAnswer(tdeckKeyModeChar(buf, got));
+      case RawVerdict::Matrix:
+        // Raw mode proven: a mistaken key-mode verdict earlier must not count
+        // toward falling back for good.
+        if (_probe.confirmed) _raw_asks = 0;
+        _qn = _keys.update(buf, got, now, _q, TDeckRawKeys::kMaxOut);
+        break;
+    }
     TDeckKeyOut o;
-    if (_keys.repeat(millis(), &o)) {
+    if (_qn == 0 && (_keys.repeat(now, &o) || _keys.hold(now, &o))) {
       _q[0] = o;
       _qn = 1;
-    } else {
-      uint8_t buf[kTDeckRawLen] = {};
-      const uint8_t got = _wire.requestFrom(kTDeckKeyboardAddr, uint8_t(kTDeckRawLen));
-      for (uint8_t i = 0; i < got; i++) {
-        const int b = _wire.read();
-        if (i < kTDeckRawLen) buf[i] = b < 0 ? 0 : uint8_t(b);
-      }
-      switch (tdeckRawVerdict(buf, got, &_probe)) {
-        case RawVerdict::Ignore: return 0;
-        // Byte 0 is the key the user typed; a run of bad reads typed nothing.
-        case RawVerdict::KeyMode: return keyModeAnswer(tdeckKeyModeChar(buf, got));
-        case RawVerdict::Matrix: break;
-      }
-      // Raw mode proven: a mistaken key-mode verdict earlier must not count
-      // toward falling back for good.
-      if (_probe.confirmed) _raw_asks = 0;
-      _qn = _keys.update(buf, got, millis(), _q, TDeckRawKeys::kMaxOut);
     }
   }
   while (_qi < _qn) {
@@ -119,6 +127,7 @@ uint8_t TDeckKeyboard::readRaw(bool* repeat, bool* tapped_shift) {
     }
     if (repeat) *repeat = o.repeat;
     if (tapped_shift) *tapped_shift = o.tapped_shift;
+    _replaces = o.replaces;
     return o.byte;
   }
   return 0;

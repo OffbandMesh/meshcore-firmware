@@ -7,7 +7,8 @@ reason: >-
   again, and holding it works as before. It is on by default, with a new
   Settings > Display > Keyboard row to turn it off, and Compose's key hint
   shows the modifiers waiting for the next key. Alt+B still toggles the key
-  backlight. A keyboard whose firmware predates LilyGo's raw mode (added June
+  backlight. Holding a letter for 400 ms swaps it for the symbol printed above
+  it, with its own row in the same section, also on by default. A keyboard whose firmware predates LilyGo's raw mode (added June
   2025) is detected, typing stays as it was, and the row says "Not supported by
   this keyboard". No published guide covers the color T-Deck or its GUI yet
   (docs/user has no T-Deck guide and docs/user/features.yml has no entry for

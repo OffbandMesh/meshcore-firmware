@@ -187,6 +187,9 @@ public:
   const char* text() const { return _buf; }
   size_t length() const { return _len; }
   size_t budget() const { return _budget; }
+  // Counts every change to the text, from any caller, so one caller can tell
+  // nothing else touched it since (the T-Deck's hold-for-symbol swap, #1740).
+  uint32_t edits() const { return _edits; }
   // "14/160".
   void counter(char* out, size_t n) const;
   // Amber from 10 bytes short of the budget: 150 of 160 (owner, 2026-10-16).
@@ -196,6 +199,7 @@ private:
   char _buf[kMsgTextMax + 1] = {};
   size_t _len = 0;
   size_t _budget = kMsgTextMax;
+  uint32_t _edits = 0;
 };
 
 // Shift: one tap = the next letter capital; a double tap (kMultiClickMs) =

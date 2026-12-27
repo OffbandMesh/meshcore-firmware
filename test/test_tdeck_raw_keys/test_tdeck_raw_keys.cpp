@@ -520,6 +520,181 @@ TEST(StickyMod, NegativeReleaseWithoutPressLatchesNothing) {
   EXPECT_FALSE(m.active());
 }
 
+// --- hold a key for its symbol (#1740, owner 2026-12-27) ---
+// A swap that fires on the wrong key deletes a letter the user meant; one
+// that fires late or twice turns a held letter into "##".
+
+namespace {
+// Down at kb.now - 30: Kb::send() moves the clock on after each read.
+uint32_t pressedAt(const Kb& kb) { return kb.now - 30; }
+}  // namespace
+
+TEST(TDeckHoldSymbol, HoldingALetterSwapsItForItsSymbolOnceAtTheThreshold) {
+  Kb kb;
+  kb.down(kQ);
+  const uint32_t t0 = pressedAt(kb);
+  EXPECT_EQ(kb.typed, "q") << "the letter goes out on the press, with no delay";
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(t0 + kTDeckHoldSymbolMs - 1, &o));
+  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  EXPECT_EQ(o.byte, '#');
+  EXPECT_EQ(o.replaces, 'q');
+  EXPECT_FALSE(o.repeat);
+  EXPECT_FALSE(kb.keys.hold(t0 + 5000, &o)) << "one swap per press";
+}
+
+TEST(TDeckHoldSymbol, AShiftedLetterSwapsToo) {
+  Kb kb;
+  kb.down(kLShift);
+  kb.down(kA);
+  const uint32_t t0 = pressedAt(kb);
+  EXPECT_EQ(kb.typed, "A");
+  TDeckKeyOut o;
+  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  EXPECT_EQ(o.byte, '*');
+  EXPECT_EQ(o.replaces, 'A');
+}
+
+TEST(TDeckHoldSymbol, LettingGoOfShiftWhileTheLetterIsHeldStillSwaps) {
+  Kb kb;
+  kb.down(kLShift);
+  kb.down(kA);
+  const uint32_t t0 = pressedAt(kb);
+  kb.up(kLShift);   // the usual way a capital is typed: Shift up first
+  TDeckKeyOut o;
+  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  EXPECT_EQ(o.byte, '*');
+  EXPECT_EQ(o.replaces, 'A');
+}
+
+TEST(TDeckHoldSymbol, NegativeALetterLetGoOfBeforeTheThresholdIsOnlyTheLetter) {
+  Kb kb;
+  kb.tap(kQ);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+  EXPECT_EQ(kb.typed, "q");
+}
+
+TEST(TDeckHoldSymbol, NegativeAnyOtherKeyDuringTheHoldCancelsIt) {
+  {
+    Kb kb;   // a second letter, then let go of: neither may be swapped
+    kb.down(kQ);
+    kb.down(kE);
+    kb.up(kE);
+    TDeckKeyOut o;
+    EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+  }
+  {
+    Kb kb;   // a modifier pressed while the letter is held
+    kb.down(kQ);
+    kb.down(kLShift);
+    TDeckKeyOut o;
+    EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+  }
+}
+
+TEST(TDeckHoldSymbol, TheLastLetterOfARollCanStillBeHeld) {
+  Kb kb;
+  kb.down(kQ);
+  kb.down(kE);   // Q still down: E is the last typed, and its own hold counts
+  const uint32_t t0 = pressedAt(kb);
+  TDeckKeyOut o;
+  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  EXPECT_EQ(o.byte, '2');
+  EXPECT_EQ(o.replaces, 'e');
+}
+
+TEST(TDeckHoldSymbol, NegativeTwoLettersInOnePollAreNotSwapped) {
+  Kb kb;
+  kb.chord(kQ, kE);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o)) << "which one to swap would be a guess";
+}
+
+TEST(TDeckHoldSymbol, NegativeKeysWithNoSymbolToSwapToNeverFire) {
+  for (Pos p : {kDollar, kSpace, kEnter, kMic}) {
+    Kb kb;
+    kb.down(p);
+    TDeckKeyOut o;
+    EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o)) << "row " << int(p.row) << " col " << int(p.col);
+  }
+}
+
+TEST(TDeckHoldSymbol, NegativeUnderSymTheKeyAlreadyTypedItsSymbol) {
+  Kb kb;
+  kb.down(kSym);
+  kb.down(kQ);
+  EXPECT_EQ(kb.typed, "#");
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+}
+
+TEST(TDeckHoldSymbol, NegativeAltBHeldIsTheBacklightNotASwap) {
+  Kb kb;
+  kb.down(kAlt);
+  kb.down(kB);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+}
+
+TEST(TDeckHoldSymbol, NegativeTurnedOffAHeldLetterIsOnlyTheLetter) {
+  Kb kb;
+  kb.keys.setHoldSymbols(false);
+  kb.down(kQ);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+  EXPECT_EQ(kb.typed, "q");
+}
+
+TEST(TDeckHoldSymbol, NegativeResetKeepsTheSettings) {
+  Kb kb;
+  kb.keys.setHoldSymbols(false);
+  kb.keys.reset();   // raw mode re-entered
+  kb.down(kQ);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o));
+}
+
+// --- Sticky keys off with raw mode kept for holding ---
+
+TEST(TDeckStickyOff, NegativeATappedModifierLatchesNothing) {
+  Kb kb;
+  kb.keys.setSticky(false);
+  kb.tap(kLShift);
+  kb.tap(kSym);
+  kb.tap(kA);
+  EXPECT_EQ(kb.typed, "a");
+  EXPECT_EQ(kb.keys.shift().latch(), Latch::Off);
+  EXPECT_EQ(kb.keys.sym().latch(), Latch::Off);
+}
+
+TEST(TDeckStickyOff, AHeldModifierStillWorks) {
+  Kb kb;
+  kb.keys.setSticky(false);
+  kb.down(kLShift);
+  kb.tap(kA);
+  kb.up(kLShift);
+  EXPECT_EQ(kb.typed, "A");
+}
+
+TEST(TDeckStickyOff, TurningItOffClearsALatchSetWhileOn) {
+  Kb kb;
+  kb.tap(kLShift);
+  kb.tap(kLShift);   // locked
+  kb.keys.setSticky(false);
+  EXPECT_EQ(kb.keys.shift().latch(), Latch::Off);
+  kb.tap(kA);
+  EXPECT_EQ(kb.typed, "a");
+}
+
+TEST(StickyMod, NegativeReleaseWithLatchingOffLatchesNothing) {
+  StickyMod m;
+  m.press();
+  m.release(false);
+  EXPECT_EQ(m.latch(), Latch::Off);
+  EXPECT_FALSE(m.active());
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

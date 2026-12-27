@@ -1524,6 +1524,71 @@ TEST_F(Gui, Screenshots) {
   }
 }
 
+// ------------------------------------------------------------ hold for symbol
+//
+// #1740 (owner, 2026-12-27): a T-Deck key held swaps the letter its press
+// typed for the symbol on its cap. The swap must touch only that letter: a
+// wrong one deletes text the user meant to keep.
+
+class KeyHold : public Mention {};
+
+TEST_F(KeyHold, TheSymbolReplacesTheLetterThePressTyped) {
+  openCompose();
+  type("hi q");
+  EXPECT_TRUE(shell->replaceTyped('q', '#'));
+  pump();
+  EXPECT_STREQ(shell->_draft.text(), "hi #");
+}
+
+TEST_F(KeyHold, NegativeAKeyTypedSinceCancelsTheSwap) {
+  openCompose();
+  type("qw");
+  EXPECT_FALSE(shell->replaceTyped('q', '#'));
+  EXPECT_STREQ(shell->_draft.text(), "qw");
+}
+
+TEST_F(KeyHold, NegativeOneSwapPerLetter) {
+  openCompose();
+  type("q");
+  EXPECT_TRUE(shell->replaceTyped('q', '#'));
+  EXPECT_FALSE(shell->replaceTyped('#', '#'));
+  EXPECT_FALSE(shell->replaceTyped('q', '#'));
+  EXPECT_STREQ(shell->_draft.text(), "#");
+}
+
+// Same length, same last letter, but changed by another path (a canned
+// reply, a mention, the on-screen keys): not the letter the press typed.
+TEST_F(KeyHold, NegativeTheFieldChangedByAnotherPathCancelsTheSwap) {
+  openCompose();
+  type("q");
+  shell->_draft.backspace();
+  shell->_draft.insert("q", 1);
+  EXPECT_FALSE(shell->replaceTyped('q', '#'));
+  EXPECT_STREQ(shell->_draft.text(), "q");
+}
+
+TEST_F(KeyHold, NegativeADifferentLetterIsNotReplaced) {
+  openCompose();
+  type("q");
+  EXPECT_FALSE(shell->replaceTyped('e', '2'));
+  EXPECT_STREQ(shell->_draft.text(), "q");
+}
+
+TEST_F(KeyHold, ASentenceStartCapitalIsStillTheLetterToSwap) {
+  shell->setKeyboardSentenceCaps(true);
+  openCompose();
+  type("a");
+  ASSERT_STREQ(shell->_draft.text(), "A") << "sentence caps didn't capitalize the draft's start";
+  EXPECT_TRUE(shell->replaceTyped('a', '*'));
+  EXPECT_STREQ(shell->_draft.text(), "*");
+}
+
+TEST_F(KeyHold, NegativeWithNoFieldOpenNothingChanges) {
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_FALSE(shell->replaceTyped('q', '#'));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

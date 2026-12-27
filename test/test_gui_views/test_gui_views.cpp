@@ -612,6 +612,30 @@ TEST(Compose, BackspaceRemovesAWholeCharacter) {
   EXPECT_STREQ(c.text(), "");
 }
 
+// #1740: the hold-for-symbol swap trusts edits() to say nothing else changed
+// the text. Every change counts; a refused one changes nothing and doesn't.
+TEST(Compose, EditsCountsEveryChangeAndNoRefusal) {
+  ComposeBuffer c;
+  c.start(2);
+  uint32_t e = c.edits();
+  EXPECT_TRUE(c.insert("a", 1));
+  EXPECT_EQ(c.edits(), ++e);
+  EXPECT_TRUE(c.insert("b", 1));
+  EXPECT_EQ(c.edits(), ++e);
+  EXPECT_FALSE(c.insert("c", 1));   // over the budget
+  EXPECT_EQ(c.edits(), e);
+  EXPECT_TRUE(c.backspace());
+  EXPECT_EQ(c.edits(), ++e);
+  c.truncate(0);
+  EXPECT_EQ(c.edits(), ++e);
+  c.truncate(5);   // never lengthens: no change
+  EXPECT_EQ(c.edits(), e);
+  EXPECT_FALSE(c.backspace());   // empty
+  EXPECT_EQ(c.edits(), e);
+  c.start(160);
+  EXPECT_NE(c.edits(), e);
+}
+
 TEST(Compose, RejectsMalformedCharacters) {
   ComposeBuffer c;
   c.start(160);

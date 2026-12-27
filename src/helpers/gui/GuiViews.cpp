@@ -460,6 +460,7 @@ void ComposeBuffer::start(size_t budget) {
   _budget = budget < kMsgTextMax ? budget : kMsgTextMax;
   _len = 0;
   _buf[0] = '\0';
+  _edits++;
 }
 
 // The byte length of the UTF-8 sequence a lead byte starts; 0 if it can't
@@ -481,6 +482,7 @@ bool ComposeBuffer::insert(const char* utf8, size_t len) {
   memcpy(_buf + _len, utf8, len);
   _len += len;
   _buf[_len] = '\0';
+  _edits++;
   return true;
 }
 
@@ -504,6 +506,7 @@ bool ComposeBuffer::backspace() {
     _len--;
   } while (_len > 0 && (uint8_t(_buf[_len]) & 0xC0) == 0x80);
   _buf[_len] = '\0';
+  _edits++;
   return true;
 }
 
@@ -512,6 +515,7 @@ void ComposeBuffer::truncate(size_t len) {
   while (len > 0 && (uint8_t(_buf[len]) & 0xC0) == 0x80) len--;
   _len = len;
   _buf[_len] = '\0';
+  _edits++;
 }
 
 void ComposeBuffer::counter(char* out, size_t n) const {

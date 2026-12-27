@@ -255,6 +255,9 @@ public:
   // before and the row says so. The defaults are a board without one.
   enum class StickyKeys : uint8_t { Absent, Off, On, Refused };
   virtual StickyKeys stickyKeys() { return StickyKeys::Absent; }
+  // Hold a key for its symbol, in the same four states (Off / On its own
+  // setting, Absent and Refused the keyboard's).
+  virtual StickyKeys holdSymbols() { return StickyKeys::Absent; }
   // The modifiers waiting for the next key, for the compose foot line: bit
   // 0 Shift, 1 Sym, 2 Alt latched for one key; bits 4, 5, 6 the same locked.
   // A held modifier is not shown: the finger on it says it already.
@@ -300,6 +303,11 @@ public:
   // any other empty field leaves it to the caller as Back (#2166).
   // `tapped_shift`: a tapped Shift came with the key (sentenceCase()).
   bool typeKey(offband::gui::KeyKind k, char ch, bool tapped_shift = false);
+  // A held key's symbol (#1740): swaps it for the letter typeKey() put in
+  // last, `was` as the keyboard sent it. Only when that letter is still the
+  // field's last character and nothing was typed since; otherwise nothing
+  // changes and it returns false.
+  bool replaceTyped(char was, char now);
   // The keyboard reports its Shift (the T-Deck Pro): a letter typed at a
   // sentence start is a capital, in the fields the on-screen keyboard
   // capitalizes (#2167).
@@ -608,6 +616,13 @@ private:
   bool keyHinted() const;   // a hardware keyboard's field that keeps the key hint
   bool _hw_kb = false;                        // see setHardwareKeyboard()
   bool _kb_sentence_caps = false;             // see setKeyboardSentenceCaps()
+  // The field typeKey()'s last letter went into, and that field's edit count
+  // just after, for replaceTyped(): any other change to it since, by any
+  // path, rules the swap out.
+  const void* _kb_typed_buf = nullptr;
+  uint32_t _kb_typed_edits = 0;
+  // The open field a hardware key types into, or null.
+  offband::gui::ComposeBuffer* keyField();
   static constexpr int16_t kKeyHintH = 20;    // Compose's key hint, with a hardware keyboard
   static constexpr int16_t kWheelH = 70;   // the letter wheel's strip
   // A sheet's backdrop on the top layer (below the status strip) and the

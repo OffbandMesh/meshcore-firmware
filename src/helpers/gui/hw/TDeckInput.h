@@ -30,9 +30,10 @@ public:
   explicit TDeckKeyboard(TwoWire& wire = Wire) : _wire(wire) {}
   bool begin();
   bool present() const { return _present; }
-  // Sticky keys on (raw mode) or off (key mode). Takes effect at once, and
-  // again after a late begin().
-  void setSticky(bool on);
+  // The Display › Keyboard settings. Either on needs raw mode; both off is
+  // key mode, as the keyboard ships. Takes effect at once, and again after a
+  // late begin().
+  void configure(bool sticky, bool hold_symbols);
   Mode mode() const { return _mode; }
   // The next key byte, or 0 when none is waiting or the read failed.
   uint8_t read() { return read(nullptr, nullptr); }
@@ -41,6 +42,9 @@ public:
   // character, so `repeat` and `tapped_shift` stay false; in raw mode both
   // are real.
   uint8_t read(bool* repeat, bool* tapped_shift = nullptr);
+  // For the byte read() last returned: the character it replaces (a held
+  // key's symbol standing in for the letter its press typed), or 0.
+  uint8_t replaces() const { return _replaces; }
   // The keys' backlight, 0 (off) to 255. False if the keyboard didn't take it.
   // In raw mode Alt+B toggles it here, as the keyboard does in key mode.
   bool setBacklight(uint8_t duty);
@@ -62,6 +66,7 @@ private:
   TwoWire& _wire;
   bool _present = false;
   bool _want_raw = false;
+  uint8_t _replaces = 0;
   Mode _mode = Mode::Key;
   uint8_t _raw_asks = 0;     // raw-mode commands sent this boot
   offband::gui::RawProbe _probe;   // what raw reads have shown (tdeckRawVerdict)
