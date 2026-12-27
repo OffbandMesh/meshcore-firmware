@@ -18,13 +18,50 @@ namespace noisefloor = offband::noisefloor;
 
 static volatile uint8_t state = STATE_IDLE;
 
+#ifdef OFFBAND_BUS_BASELINE
+// #2674 A1 (#2713): how long a received packet waits for the loop, whether a
+// refresh ran meanwhile, and whether the SX1262 takes packets the firmware never
+// reads. T-Deck Pro GUI diag env only; see diagnostics/BusBaseline.h.
+#ifndef USE_SX1262
+  #error "OFFBAND_BUS_BASELINE reads the SX126x's GetStats: it is for SX1262 boards"
+#endif
+#include <MeshLog.h>
+#include "../diagnostics/BusBaseline.h"
+
+// Set by the interrupt for the first packet not yet read; a later interrupt
+// while that one is still unread only counts.
+static volatile uint32_t s_bus_irq_ms = 0;
+static volatile uint32_t s_bus_irq_seq = 0;
+static volatile bool s_bus_irq_refreshing = false;
+static volatile uint32_t s_bus_irq_while_unread = 0;
+static offband::busbase::RxWaitStats s_bus_waits;
+static offband::busbase::RxCounts s_bus_prev;
+static bool s_bus_have_prev = false;
+static uint32_t s_bus_stats_ms = 0;
+static uint32_t s_bus_irq_unread_logged = 0;
+#endif
+
 // this function is called when a complete packet
 // is transmitted by the module
-static 
+static
 #if defined(ESP8266) || defined(ESP32)
   ICACHE_RAM_ATTR
 #endif
 void setFlag(void) {
+#ifdef OFFBAND_BUS_BASELINE
+  // Receive interrupts only: a transmit-done comes in STATE_TX_WAIT. A CAD-done
+  // can come in STATE_RX; isChannelActive() then clears the flag, and the next
+  // packet's interrupt finds it clear and stamps its own time.
+  if ((state & ~STATE_INT_READY) != STATE_RX) {
+    // not a receive
+  } else if (state & STATE_INT_READY) {
+    s_bus_irq_while_unread = s_bus_irq_while_unread + 1;
+  } else {
+    s_bus_irq_ms = millis();
+    s_bus_irq_seq = offband::busbase::g_refresh_seq;
+    s_bus_irq_refreshing = offband::busbase::g_refreshing;
+  }
+#endif
   // we sent a packet, set the flag
   state |= STATE_INT_READY;
 }
@@ -158,6 +195,9 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
       //  Serial.print("  readData() -> "); Serial.println(len);
         n_recv++;
       }
+#ifdef OFFBAND_BUS_BASELINE
+      busNoteRead();
+#endif
     }
     #if defined(USE_LR2021)
     state = STATE_RX;     // LR2021 stays in Rx after readData, calling startReceive while still in Rx throws -706 errors
@@ -174,8 +214,68 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
       MESH_DEBUG_PRINTLN("RadioLibWrapper: error: startReceive(%d)", err);
     }
   }
+#ifdef OFFBAND_BUS_BASELINE
+  // Only in plain receive: no packet pending, nothing being sent, none arriving.
+  // GetStats in receive mode is no different from the RSSI read
+  // isChannelActive() already makes there; the last test just keeps the read
+  // out of a packet's way.
+  if (state == STATE_RX && millis() - s_bus_stats_ms >= offband::busbase::kStatsPeriodMs && !isReceivingPacket())
+    busStatsWindow();
+#endif
   return len;
 }
+
+#ifdef OFFBAND_BUS_BASELINE
+// A packet was just read (good or failed): how long it waited since its
+// interrupt, and whether a refresh ran or started meanwhile.
+void RadioLibWrapper::busNoteRead() {
+  const uint32_t wait_ms = millis() - s_bus_irq_ms;
+  const bool in_refresh = offband::busbase::waitedThroughRefresh(s_bus_irq_refreshing, s_bus_irq_seq,
+                                                                 offband::busbase::g_refresh_seq);
+  s_bus_waits.note(wait_ms, in_refresh);
+  const uint32_t extra = s_bus_irq_while_unread - s_bus_irq_unread_logged;
+  s_bus_irq_unread_logged = s_bus_irq_while_unread;
+  if (wait_ms > offband::busbase::kRxWaitLogMs || extra) {
+    mesh_log_line(MLOG_BOOT, "[bus] rx wait %lu ms%s, %lu more IRQ while unread\n", (unsigned long)wait_ms,
+                  in_refresh ? " through a refresh" : "", (unsigned long)extra);
+  }
+}
+
+// Every kStatsPeriodMs: the SX1262's own counts against the firmware's reads.
+void RadioLibWrapper::busStatsWindow() {
+  s_bus_stats_ms = millis();
+  uint8_t b[6] = {0};
+  const int16_t err = static_cast<SX126x*>(_radio)->getMod()->SPIreadStream(RADIOLIB_SX126X_CMD_GET_STATS, b, 6);
+  if (err != RADIOLIB_ERR_NONE) {
+    mesh_log_line(MLOG_BOOT, "[bus] GetStats failed (%d)\n", int(err));
+    return;
+  }
+  offband::busbase::RxCounts now;
+  now.chip_rx = uint16_t((b[0] << 8) | b[1]);
+  now.chip_crc = uint16_t((b[2] << 8) | b[3]);
+  now.chip_hdr = uint16_t((b[4] << 8) | b[5]);
+  now.fw_ok = n_recv;
+  now.fw_err = n_recv_errors;
+  if (s_bus_have_prev) {
+    const offband::busbase::RxWindow w = offband::busbase::rxWindow(s_bus_prev, now);
+    mesh_log_line(MLOG_BOOT,
+                  "[bus] 60s: chip rx %lu crc %lu hdr %lu%s | fw read %lu err %lu | chip-fw %ld | "
+                  "rx waits %lu, >%lu ms %lu (%lu through a refresh), max %lu ms | IRQ while unread %lu\n",
+                  (unsigned long)w.chip_rx, (unsigned long)w.chip_crc, (unsigned long)w.chip_hdr,
+                  w.chip_reset ? " (chip counters reset)" : "", (unsigned long)w.fw_ok, (unsigned long)w.fw_err,
+                  (long)w.unread, (unsigned long)s_bus_waits.count(), (unsigned long)offband::busbase::kRxWaitLogMs,
+                  (unsigned long)s_bus_waits.over(), (unsigned long)s_bus_waits.overInRefresh(),
+                  (unsigned long)s_bus_waits.maxMs(), (unsigned long)s_bus_irq_while_unread);
+  } else {
+    mesh_log_line(MLOG_BOOT, "[bus] stats start: chip rx %u crc %u hdr %u, fw read %lu err %lu\n",
+                  unsigned(now.chip_rx), unsigned(now.chip_crc), unsigned(now.chip_hdr), (unsigned long)now.fw_ok,
+                  (unsigned long)now.fw_err);
+  }
+  s_bus_prev = now;
+  s_bus_have_prev = true;
+  s_bus_waits.reset();
+}
+#endif
 
 uint32_t RadioLibWrapper::getEstAirtimeFor(int len_bytes) {
   return _radio->getTimeOnAir(len_bytes) / 1000;
