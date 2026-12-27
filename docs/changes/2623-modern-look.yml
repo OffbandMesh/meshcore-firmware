@@ -1,0 +1,16 @@
+schema_version: 1
+issue: 2623
+impact: none
+reason: >-
+  Epic Look, on the companion GUI builds (Heltec V4 TFT, V4 R8 TFT, T-Deck, T-Deck
+  Pro). On the Modern look, Home's six cells become separate rounded cards and
+  Settings becomes a two-across tile grid; Classic keeps the hairline grid and the
+  list. Every Home cell and Settings entry shows a color icon from Noto Color Emoji
+  (SIL Open Font License 1.1, credited in tools/gui/noto-emoji/), except in Mono HC
+  and on the T-Deck Pro's e-paper, which keep the one-color glyphs. A fifth theme,
+  Tinted, is offered under Setup, Display, Theme; it fills cards and tiles with a
+  color per category and outlines their icons in white. Nothing changes over the
+  companion protocol or for the client. No page in docs/user/ describes the
+  companion GUI, so no published guide changes; the screens follow the
+  owner-approved mockups in
+  docs/initiatives/1312-frontend-gui/1313-companion-gui/2623-modern-look/.
