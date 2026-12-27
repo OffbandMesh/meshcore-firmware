@@ -6,11 +6,11 @@
 | **Serves** | Initiative [#1312](https://github.com/OffbandMesh/meshcore-firmware/issues/1312), Frontend GUI. The Initiative has no plan of record of its own yet; this Feature delivers its main outcome. |
 | **Diagnosis** | Epic [#1314](https://github.com/OffbandMesh/meshcore-firmware/issues/1314), D1–D5 (done; outside the grant chain) |
 | **Plan Epic** | [#1328](https://github.com/OffbandMesh/meshcore-firmware/issues/1328) (this plan; outside the grant chain) |
-| **Build chain** | A [#1425](https://github.com/OffbandMesh/meshcore-firmware/issues/1425) → B [#1426](https://github.com/OffbandMesh/meshcore-firmware/issues/1426) → C [#1427](https://github.com/OffbandMesh/meshcore-firmware/issues/1427) → D [#1428](https://github.com/OffbandMesh/meshcore-firmware/issues/1428) → E [#1429](https://github.com/OffbandMesh/meshcore-firmware/issues/1429) → F [#1430](https://github.com/OffbandMesh/meshcore-firmware/issues/1430) → G [#1431](https://github.com/OffbandMesh/meshcore-firmware/issues/1431) → H [#1432](https://github.com/OffbandMesh/meshcore-firmware/issues/1432) → I [#1433](https://github.com/OffbandMesh/meshcore-firmware/issues/1433) → J [#1434](https://github.com/OffbandMesh/meshcore-firmware/issues/1434) → K [#1435](https://github.com/OffbandMesh/meshcore-firmware/issues/1435) |
+| **Build chain** | A [#1425](https://github.com/OffbandMesh/meshcore-firmware/issues/1425) → B [#1426](https://github.com/OffbandMesh/meshcore-firmware/issues/1426) → C [#1427](https://github.com/OffbandMesh/meshcore-firmware/issues/1427) → D [#1428](https://github.com/OffbandMesh/meshcore-firmware/issues/1428) → E [#1429](https://github.com/OffbandMesh/meshcore-firmware/issues/1429) → F [#1430](https://github.com/OffbandMesh/meshcore-firmware/issues/1430) → G [#1431](https://github.com/OffbandMesh/meshcore-firmware/issues/1431) → H [#1432](https://github.com/OffbandMesh/meshcore-firmware/issues/1432) → I [#1433](https://github.com/OffbandMesh/meshcore-firmware/issues/1433) → J [#1434](https://github.com/OffbandMesh/meshcore-firmware/issues/1434) → K [#1435](https://github.com/OffbandMesh/meshcore-firmware/issues/1435); then O [#1700](https://github.com/OffbandMesh/meshcore-firmware/issues/1700), after I and Epic W [#1891](https://github.com/OffbandMesh/meshcore-firmware/issues/1891) |
 | **Design of record** | `docs/frontend-gui/Offband MeshCore GUI design-handoff.zip`, spec v0.3 |
 | **Status** | Draft. Approved when this PR merges. |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-10-08 |
+| **Last updated** | 2026-12-26 (Epic O, #1700) |
 
 ## At a glance
 
@@ -153,8 +153,91 @@ C6 also checks the reverse risk: a 350-contact save running while the store writ
 | Task | Pts |
 |---|---|
 | **F1 · Failing tests:** distance and bearing, ring scaling. | 3 |
-| **F2 · Radar:** own position, pins by type, 1/2/3 km rings, selection sheet. This is the only map in this Feature. | 4 |
+| **F2 · Radar:** own position, pins by type, 1/2/3 km rings, selection sheet. Map tiles under it are Epic O. | 4 |
 | **F3 · Epic verification:** bench image with GPS. | 1 |
+
+### Epic O: offline maps (#1700)
+
+The Map tab is a radar with no map under it. The owner wants real maps on the GUI radios that work with no network: the radio downloads an area over Wi-Fi onto its SD card, then draws it offline.
+
+**Why the radio doesn't download from OSM's tile server.** OSM's data license (ODbL) is fine, with "© OpenStreetMap contributors" on the map. OSM's own tile server is the problem: its usage policy forbids offline use, "save this area" downloads and fetching tiles the user isn't looking at ([OSMF tile usage policy](https://operations.osmfoundation.org/policies/tiles/), read 2026-10-28). A field radio needs exactly that. OSM publishes its data for bulk download, so **offband-prod renders the tiles from OSM data and serves whole areas**, because it's our server (owner, 2026-10-28, #1700). The Offband client moves to the same source (OffbandMesh/meshcore-client#1027).
+
+**What we started from** (O0, [#2658](https://github.com/OffbandMesh/meshcore-firmware/issues/2658#issuecomment-8106448908)):
+- Epic W's Wi-Fi on demand (#1891) isn't on `firmware-base`.
+- Only the V4 R8 TFT (`PIN_SD_CS=3`) and the T-Deck (`PIN_SD_CS=39`) have the card driver. The V4 TFT has no slot. The T-Deck Pro's card is held off a bus it shares with the radio and the panel.
+- LVGL has no image decoder enabled.
+- offband-prod is arm64, 4 vCPU, 7.5 GiB RAM, with 54 G free, behind nginx and Cloudflare.
+- Cloudflare's CDN terms (2026-12-14) let it limit free, Pro and Business sites that serve a disproportionate share of pictures or large files.
+- A 50 km square is ~41 MB at z8–z15 and ~161 MB at z8–z16 (estimated at 12 KB per tile).
+
+**Rulings (owner, 2026-12-26, [#1700](https://github.com/OffbandMesh/meshcore-firmware/issues/1700#issuecomment-8107479507)):**
+
+| # | Question | Ruling |
+|---|---|---|
+| 1 | Epic W | Everything that doesn't need Wi-Fi is built now. The download (O4f) waits for Epic W to land: one Wi-Fi and BLE lifecycle, not two. Epic W (#1891, owner 2026-10-28) supersedes decision 10's Bluetooth-only MVP for GUI builds. |
+| 2 | V4 TFT | No maps. Its Map tab stays the radar and says a card slot is needed. |
+| 3 | T-Deck Pro | In, with black-and-white e-paper maps. Its card on the shared bus is Feature #2674 (SilverWaterfall). O4g follows it. |
+| 4 | Rendering | On demand from a regional vector extract, cached after the first build |
+| 5 | Coverage | The US at launch, widened as disk measurements allow |
+| 6 | Zoom | z8–z15 standard; z16 only for small areas |
+| 7 | Radio tile format | 256-px palette-indexed tiles (8-bit color, 1-bit e-paper), deflate-compressed, drawn by LVGL's built-in indexed-image support with no PNG or JPEG decoder. Standard PNG for the client. |
+| 8 | Packaging | One PMTiles v3 file per area, resumable and hash-checked |
+| 9 | Area shape | Fixed grid cells, one z10 tile each (about 26–35 km wide across the US, narrowing with latitude), built once and cached for everyone |
+| 10 | Limits | Open, rate-limited per IP, at most 16 cells per download, no account |
+| 11 | Delivery | A DNS-only hostname straight to offband-prod, after O3a measures its traffic allowance; R2 if it's too small |
+| 12 | Style and refresh | Our own simplified, high-contrast style, light first, plus the e-paper style; monthly rebuild, with the map date shown per area |
+| 13 | Grant | Epic O in `epic_chain`, merge budget +1; the offband-infra PR is separate; one go per flash |
+
+**Design:**
+- **Server (`OffbandMesh/offband-infra`).**
+  - A renderer on loopback turns the US vector extract into tiles in two styles and caches them.
+  - Standard `/{style}/{z}/{x}/{y}.png` serves the client.
+  - The radio gets cell packs. Each z10 cell is one PMTiles v3 file holding z10–z15 in the radio's tile format, with a manifest (style, map date, size, SHA-256). z8–z9 come in one shared overview pack.
+  - Packs support HTTP Range, are rate-limited per IP and capped at 16 cells per session, and are rebuilt monthly.
+  - nginx and the host checks follow the Feature #1022 shape: services on loopback, and the host answering only on 22, 80 and 443.
+- **Radio.**
+  - The pack reader is pure and host-tested.
+  - A pack's directory (uncompressed, about 1,400 entries per cell) is read into PSRAM once, when the pack opens.
+  - Tiles are inflated by the ESP32-S3's ROM `tinfl_decompress` (`esp32s3.rom.ld`). The decompressor state (about 11 KB) and a whole-tile output buffer live in PSRAM, so no 32 KB window is allocated and nothing comes from internal RAM. Each tile lands in an LVGL indexed image descriptor (palette plus indices) that LVGL's built-in decoder draws. Decoded tiles are kept in an LRU cache in PSRAM.
+  - The map layer sits under the radar. The map uses the integer zoom whose metres per pixel, at the radio's latitude, is nearest the radar's current scale. The rings and node markers are drawn at the map's true scale, so a node sits on the same spot on both.
+  - "© OpenStreetMap contributors" is always shown on the map. Settings › About adds that the data is under the ODbL, with `openstreetmap.org/copyright`.
+  - Where no cell covers the view, the radar stays, with a line saying no map is on the card for this area and how to get one.
+  - Maps live under `/maps/` on the card, behind Epic I's bus arbitration.
+  - The download writes to a temporary file, checks it against the manifest, then renames it into place, so a partial pack is never drawn.
+  - The download's Wi-Fi and TLS memory follows Epic W's memory rule. Below that rule's threshold it doesn't start, and the screen says why.
+- **Boards.**
+  - V4 R8 TFT and T-Deck: maps.
+  - T-Deck Pro: maps after #2674, with step-wise pan.
+  - V4 TFT: the radar only.
+
+| Task | Issue | Content |
+|---|---|---|
+| O0 | #2658 | DIAGNOSE: ground truth (done) |
+| O1 | #2659 | PLAN: this section, every choice answered first |
+| O2 | #2660 | DESIGN: mockups for the area picker, download progress, saved maps and the map screen |
+| O3a | #2675 | Measure: the US extract and a sample cell on offband-prod, plus its traffic allowance |
+| O3b | #2676 | Renderer, cache and XYZ tiles in two styles |
+| O3c | #2677 | z10 cell packs as PMTiles v3, with limits |
+| O3d | #2678 | nginx site, host checks and deploy |
+| O4a | #2679 | Pack reader and tile lookup, host-tested |
+| O4b | #2680 | Tile inflate and the decoded-tile cache |
+| O4c | #2681 | The map layer under the radar |
+| O4d | #2682 | Saved maps on the card |
+| O4e | #2683 | Area picker, progress and saved-maps screens |
+| O4f | #2684 | The download over Wi-Fi (after Epic W) |
+| O4g | #2685 | T-Deck Pro maps (after #2674) |
+| O5 | #2663 | TEST: Epic verification on the GUI boards, with the owner |
+| O6 | #2664 | Push, PR and merge |
+
+O3 is [#2661](https://github.com/OffbandMesh/meshcore-firmware/issues/2661) and O4 is [#2662](https://github.com/OffbandMesh/meshcore-firmware/issues/2662), the parents of their lettered tasks.
+
+**Stops:**
+- The owner's yes on O2's mockups before O4e.
+- The owner's go before O3a's run on offband-prod, and before O3d's deploy.
+- Epic W merged before O4f. #2674 merged before O4g.
+- A go per flash at O5.
+
+**Merges:** one firmware PR for Epic O, holding every O task, on the owner's approval. It therefore follows Epic W and #2674. The tile service gets its own PR in `offband-infra`. This plan section lands first, in its own plan PR (#2686), outside the merge budget (owner, 2026-12-26).
 
 ### Epic G: Settings and boot
 
@@ -251,7 +334,7 @@ The QCC badge boots holding the conference channels (`variants/qcc_badge/QccChan
 
 ## 4. Order and dependencies
 
-A → B → C → D → E → F → G → H → I → J → K, one at a time.
+A → B → C → D → E → F → G → H → I → J → K, one at a time. Epic O (#1700) comes after Epic I's SD layer and Epic W (#1891). Its T-Deck Pro task also follows Feature #2674.
 
 - A goes first because every screen needs the display, input and theme.
 - B and C come before the screens because the screens read their APIs.
@@ -263,8 +346,8 @@ A → B → C → D → E → F → G → H → I → J → K, one at a time.
 
 | Term | Proposed | Why |
 |---|---|---|
-| **What merging this plan authorizes** | Building Epics A–K as written, in order | The plan is the argument for the grant |
-| **Merges** | 11, one per Epic | Each Epic gets one PR |
+| **What merging this plan authorizes** | Building Epics A–K as written, in order, and Epic O (#1700). Epic O's deploy and its run on offband-prod each still need the owner's go. | The plan is the argument for the grant |
+| **Merges** | 12: one per Epic, A–K, plus Epic O's firmware PR. Epic O's `offband-infra` PR is approved in that repo. | Each Epic gets one PR |
 | **Epic verification** | Owner: each Epic's PR plus his bench test of its image | The GUI is judged on the device |
 | **Owner steps during the run** | A bench test at the end of each Epic; review of the nine built-to-grammar Settings screens (G7) | Bench each slice before the next |
 | **Stops** | After each Epic's bench image, until the owner's bench result | As above |
@@ -272,10 +355,10 @@ A → B → C → D → E → F → G → H → I → J → K, one at a time.
 
 ```grant-terms
 {
-  "epic_chain": [1425, 1426, 1427, 1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435],
+  "epic_chain": [1425, 1426, 1427, 1428, 1429, 1430, 1431, 1432, 1433, 1434, 1435, 1700],
   "chain": true,
   "verification": { "mode": "owner" },
-  "merge": { "budget": 11, "basis": "one merge per build Epic, A through K (#1425-#1435, section 3)" },
+  "merge": { "budget": 12, "basis": "one merge per build Epic, A through K (#1425-#1435), plus Epic O's firmware PR (#1700, section 3)" },
   "flash": null,
   "reset": null,
   "expires_after_hours": 168
@@ -329,7 +412,7 @@ Epic K has no failing-tests task: it tests the whole Feature on hardware rather 
 | 7 | Message limits | V4 1,000 in flash; 5,000 with SD | V4 500; 2,000 with SD | ⭐ A | A |
 | 8 | T-Deck without a unit on hand | Build and CI only; bench when one is available | Buy one before Epic J | ⭐ A | A |
 | 9 | T-Deck Pro (e-ink) | A later Feature | Add to this Feature | ⭐ A | A |
-| 10 | Map tiles | Out of this Feature (Radar only) | In, after you settle tile licensing | ⭐ A | A |
+| 10 | Map tiles | Out of this Feature (Radar only) | In, after you settle tile licensing | ⭐ A | A, then **B**: the owner put Epic O (#1700) under this Feature on 2026-10-21, and settled tile sourcing on 2026-10-28 (offband-prod renders from OSM data). Epic O's rulings are in §3. |
 | 11 | SafeBoot menu UI | Its own design pass later | Build it to the drawn grammar now | ⭐ A | A |
 | 12 | Accent theme's 8 preset colors | You name them | Derive 8 from the Offband palette for your review | ⭐ B | B |
 | 13 | "flood · 14" in the conversation header | Echoes heard of your own last message | Hop count of the thread's last message | you define | A |
