@@ -60,6 +60,12 @@ enum class RevokeReason : uint8_t {
 
 constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;   // plan choice 7
 
+// False on a board built with -D OFFBAND_INTRO_HELD=0 (#2557). Such a board cannot hold an
+// introduction, so it declines to accept one at all: the receive path treats it exactly as a
+// node whose owner set `dm.intro off`. See the HeldIntros<0> specialization below for why
+// that is a gate and not a refusal on the radio.
+constexpr bool kHoldingEnabled = (OFFBAND_INTRO_HELD > 0);
+
 // HeldIntro::path_len for a message that arrived DIRECT. It has no path to send back, and a
 // path return carrying an empty one would overwrite the sender's stored route with zero
 // hops (plan review finding 1), so its receipts go as bare ACKs. Same value MeshCore uses
@@ -276,22 +282,41 @@ public:
 // ---- Holding turned off for a board: HeldIntros<0> (#2557) --------------------------
 //
 // A board that cannot afford the queue's static RAM gets this instead, by building with
-// -D OFFBAND_INTRO_HELD=0. It stores nothing and costs nothing.
+// -D OFFBAND_INTRO_HELD=0. It stores nothing: one byte for the object itself, no slot.
 //
-// hold() returns RefusedFull, which is NOT a silent drop: the caller's existing
-// RefusedFull arm sends a revoked receipt with reason Full (MyMesh.cpp, on the ANON_REQ
-// path), exactly as a board whose queue is genuinely full already does. So the sender
-// learns its introduction was not accepted, over a wire response that already existed --
-// no new sub-code, no client change, and a stock or Keymind sender sees nothing it has
-// not already had to handle. The user is told to add the sender the ordinary way.
+// `kHoldingEnabled` below is the compile-time companion to this. A board built with
+// holding off ALSO stops accepting introductions at the DMK1 gate (MyMesh.cpp), exactly
+// as a node whose owner set `dm.intro off` already does, so a stranger's introduction is
+// ignored and hold() is never reached from the air at all. That is deliberate, and it is
+// why this class does not answer on the radio:
 //
-// This is a deliberate full specialization of the public surface rather than a run of
-// `if (N == 0)` branches through the primary template. Two reasons. It is provably zero
-// bytes, where a `_slots[N ? N : 1]` dummy would still cost one 244-byte entry. And a
-// method added to the primary template later fails to compile at its call site here,
-// loudly, instead of quietly operating on a slot that is never read.
+//   An earlier draft had hold() return RefusedFull so the caller's existing revoke arm
+//   would tell the sender. On a board with a real queue that arm fires once a queue is
+//   genuinely full. With N = 0 it would fire for EVERY valid introduction, including a
+//   byte-for-byte replay that a real queue drops silently -- one transmission per inbound
+//   packet, routed back along the path the packet itself supplied. On shared, duty-cycle
+//   regulated airtime that is an attacker-driven reflector and a battery drain, and
+//   answering on attempt 1 (where a real board never refuses a NEW sender) fingerprints
+//   the board besides. Reason Full would also have been untrue: the queue is not full,
+//   the feature is off, and RevokeReason::IntroOff already exists for that.
+//
+// So hold() still returns RefusedFull as a belt-and-braces result for a caller that
+// reaches it anyway -- it must return something, and refusing is the safe answer -- but
+// the gate is what the behavior rests on. Nothing new goes on the wire either way, so a
+// stock or Keymind sender sees nothing it has not already had to handle from a node with
+// introductions switched off, and no client change is needed.
+//
+// This is a deliberate partial specialization of the public surface rather than a run of
+// `if (N == 0)` branches through the primary template. Two reasons. It carries no slot,
+// where a `_slots[N ? N : 1]` dummy would still cost a 244-byte entry. And a method added
+// to the primary template later fails to compile at its call site here, loudly, instead of
+// quietly operating on a slot that is never read.
 template <size_t PerSender>
 class HeldIntros<0, PerSender> {
+  // The primary template's own assert does not apply to a specialization, so repeat it:
+  // -D OFFBAND_INTRO_HELD=0 -D OFFBAND_INTRO_PER_SENDER=0 would otherwise slip through.
+  static_assert(PerSender >= 1, "per-sender cap must be at least one, even with holding off");
+
   HeldIntros(const HeldIntros&) = delete;
   HeldIntros& operator=(const HeldIntros&) = delete;
 
@@ -302,13 +327,15 @@ public:
   size_t count() const { return 0; }
   size_t countFrom(const uint8_t*) const { return 0; }
 
-  // `replaced` is ignored: nothing was ever queued, so there is no older sender to revoke.
-  // RefusedFull makes the caller revoke THIS sender, which is the whole behavior.
-  HoldResult hold(const uint8_t* key, const Decoded& d, uint32_t, const uint8_t*, uint8_t,
+  // `replaced` is left untouched: nothing was ever queued, so there is no older sender to
+  // revoke, and the caller must not read it (its HeldReplaced arm is unreachable here).
+  HoldResult hold(const uint8_t* key, const Decoded& d, uint32_t, const uint8_t* path, uint8_t,
                   uint8_t path_bytes, uint32_t, HeldIntro* = nullptr) {
-    // Keep the primary template's argument validation, so a caller bug still reports
-    // Invalid here rather than being masked by the refusal.
-    if (key == nullptr || d.text_len > kMaxHeldText || path_bytes > MAX_PATH_SIZE) {
+    // Argument validation IDENTICAL to the primary template's, so a caller bug still
+    // reports Invalid here rather than being masked by the refusal. Keep these in step:
+    // dropping the path check made a null path with a non-zero length read as RefusedFull.
+    if (key == nullptr || d.text_len > kMaxHeldText || path_bytes > MAX_PATH_SIZE ||
+        (path_bytes > 0 && path == nullptr)) {
       return HoldResult::Invalid;
     }
     return HoldResult::RefusedFull;

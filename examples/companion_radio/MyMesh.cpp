@@ -1399,7 +1399,16 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
   }
   // A blocked key, introductions off, or someone we already know (K6): ignore it. Nothing
   // goes pending, so the TXT_MSG that follows is never decrypted, and no reply is sent.
-  if (_blocks.contains(sender.pub_key) || _prefs.dm_intro_mode == 0 ||
+  //
+  // `!kHoldingEnabled` is a board built with -D OFFBAND_INTRO_HELD=0 (#2557): it has no
+  // queue to hold the message in, so it declines here rather than accepting an
+  // introduction it cannot complete. Deciding at the gate, and not by refusing after the
+  // fact, is what keeps a board with no queue from answering every inbound introduction --
+  // including a replay a real queue drops silently -- with a transmission back along the
+  // path the packet supplied. Compile-time constant, so the whole arm folds away on a
+  // board that does hold.
+  if (!offband::intro_dm::kHoldingEnabled || _blocks.contains(sender.pub_key) ||
+      _prefs.dm_intro_mode == 0 ||
       lookupContactByPubKey(sender.pub_key, PUB_KEY_SIZE) != NULL) {
     MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X ignored (blocked, off or known)", sender.pub_key[0], sender.pub_key[1]);
     return;

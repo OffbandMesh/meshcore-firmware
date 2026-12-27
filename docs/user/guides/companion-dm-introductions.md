@@ -27,9 +27,10 @@ contact that is a person, never to a repeater or room.
 **One exception — the Heltec LoRa32 V2 cannot accept introductions.** It can still send
 them, so you can introduce yourself from a V2 as normal. But a V2 has less memory than any
 other board Offband supports, and holding introductions needs more of it than that board
-has to give. If you message someone on a V2 who doesn't have you as a contact, your radio
-reports the introduction as not accepted and you'll need to reach them another way, so
-they can add you the ordinary way first. Every other supported board accepts
+has to give. A V2 therefore behaves as though its owner had switched introductions off: it
+ignores an introduction from someone it doesn't know, and your message isn't delivered. If
+you need to reach someone running a V2 who doesn't have you as a contact, contact them
+another way and ask them to add you first. Every other supported board accepts
 introductions.
 
 A recipient running stock MeshCore firmware ignores the introduction. Your message

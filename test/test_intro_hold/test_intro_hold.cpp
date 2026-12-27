@@ -359,16 +359,23 @@ TEST(PendingSenders, RejectsBadArguments) {
 // ---- Holding turned off for a board: HeldIntros<0> (#2557) --------------------------
 //
 // Owner decision 2026-12-27: off on the Heltec V2 companions, where the 7,808-byte queue
-// does not fit dram0_0_seg. The behavior that matters is that "off" REFUSES rather than
-// silently swallowing, so the caller still revokes and the sender is told.
+// does not fit dram0_0_seg.
+//
+// Two things are under test here. The specialization stores nothing, carries no slot, and
+// never accepts an introduction. And `kHoldingEnabled`, the compile-time flag the receive
+// path reads, agrees with the configured size -- that flag is what makes such a board
+// decline a stranger's introduction at the DMK1 gate, the way a node with `dm.intro off`
+// already does, instead of answering every inbound packet on the radio.
 
-TEST(IntroHoldOff, RefusesEveryIntroductionSoTheSenderIsTold) {
+TEST(IntroHoldOff, RefusesEveryIntroductionAndStoresNone) {
   HeldIntros<0, 2> q;
   Key a = keyOf(1);
-  // Positive: a perfectly valid introduction is refused with the reason the caller's
-  // existing RefusedFull arm turns into a revoked receipt (reason Full).
+  // Positive: a perfectly valid introduction is refused rather than accepted. On a board
+  // built this way the receive path declines at the DMK1 gate and hold() is not reached
+  // from the air, so this is the belt-and-braces answer for a caller that reaches it
+  // anyway -- NOT a receipt the sender sees. The gate is why nothing is transmitted.
   EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x11111111u, kPath, 2, 2, 1000), HoldResult::RefusedFull);
-  // Not Held, not Invalid, and above all not silently dropped.
+  // Never Held, and never stored under any result.
   EXPECT_NE(q.hold(a.b, dec(101, "hi"), 0x11111112u, kPath, 2, 2, 1001), HoldResult::Held);
   EXPECT_EQ(q.count(), 0u);
   EXPECT_EQ(q.countFrom(a.b), 0u);
@@ -399,6 +406,12 @@ TEST(IntroHoldOff, StillRejectsBadArgumentsRatherThanMaskingThemAsRefused) {
   // and the bug would never show up.
   EXPECT_EQ(q.hold(nullptr, dec(100, "hi"), 0x1u, kPath, 2, 2, 1000), HoldResult::Invalid);
   EXPECT_EQ(q.hold(a.b, dec(100, too_long), 0x1u, kPath, 2, 2, 1000), HoldResult::Invalid);
+  // The case that caught a real defect: the first version of this specialization dropped
+  // the primary template's null-path check, so a non-zero path length with no path read as
+  // RefusedFull. The primary template's own RejectsBadArguments covers this; the off path
+  // did not, which is exactly why it slipped through. Keep both in step.
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x1u, nullptr, 0, 2, 1000), HoldResult::Invalid)
+      << "path bytes with no path";
   EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x1u, kPath, 2, MAX_PATH_SIZE + 1, 1000), HoldResult::Invalid);
 }
 
@@ -420,14 +433,36 @@ TEST(IntroHoldOff, EveryDrainingOperationIsANoOpAndRevokesNobody) {
   EXPECT_EQ(q.count(), 0u);
 }
 
-TEST(IntroHoldOff, CostsNoStaticRam) {
+TEST(IntroHoldOff, CarriesNoSlot) {
   // The whole point of the specialization. A `_slots[N ? N : 1]` dummy would make this
-  // 244 bytes and quietly give back 244 bytes less than the board needs.
+  // 244 bytes and quietly give back 244 bytes less than the board needs. Not zero bytes --
+  // C++ gives an empty class size 1 -- so assert "no slot", which is the claim that
+  // matters, rather than a zero the language cannot deliver.
   EXPECT_LT(sizeof(HeldIntros<0, 2>), sizeof(HeldIntro))
       << "HeldIntros<0> must not carry a slot";
   EXPECT_LE(sizeof(HeldIntros<0, 2>), 4u);
   // And the on state is still the size the measurement on #2557 was taken against.
   EXPECT_EQ(sizeof(HeldIntros<32, 2>), 32u * sizeof(HeldIntro));
+}
+
+TEST(IntroHoldOff, TheGateFlagAgreesWithTheConfiguredSize) {
+  // kHoldingEnabled is what MyMesh.cpp's receive path reads to decide whether to accept an
+  // introduction at all. If it ever disagreed with OFFBAND_INTRO_HELD, a board would either
+  // accept introductions it cannot hold or refuse ones it can. The native suite builds with
+  // the default size, so holding is on here.
+  EXPECT_EQ(kHoldingEnabled, OFFBAND_INTRO_HELD > 0);
+  EXPECT_TRUE(kHoldingEnabled) << "the native suite builds with the default size";
+}
+
+TEST(IntroHoldOff, DefaultPerSenderInstantiates) {
+  // Every other test here writes HeldIntros<0, 2> explicitly. A board writes
+  // HeldIntros<0> and takes PerSender from OFFBAND_INTRO_PER_SENDER, so instantiate that
+  // form too -- the static_assert in the specialization fires at instantiation, and this
+  // is the only test that would catch it rejecting the real default.
+  HeldIntros<0> q;
+  Key a = keyOf(7);
+  EXPECT_EQ(q.count(), 0u);
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x1u, kPath, 2, 2, 1000), HoldResult::RefusedFull);
 }
 
 int main(int argc, char** argv) {
