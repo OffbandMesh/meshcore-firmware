@@ -157,6 +157,10 @@ public:
 
   // Power management interface (boards with power management override these)
   virtual bool isExternalPowered() { return false; }
+  // #2731: the charger has external power and charging enabled, but has stayed
+  // idle (not charging, not done) for a sustained time: a battery it can't charge.
+  // Boards that can't tell answer false.
+  virtual bool isChargeBlocked() { return false; }
   virtual uint16_t getBootVoltage() { return 0; }
   virtual uint32_t getResetReason() const { return 0; }
   virtual const char* getResetReasonString(uint32_t reason) { return "Not available"; }

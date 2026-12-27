@@ -430,6 +430,11 @@ def lvp_failures(hw, envs, root_ini, headers=None):
                 or undefines(body, "SAFEBOOT_GAUGE_BQ27220") or undefines(hw, "SAFEBOOT_GAUGE_BQ27220"):
             out.append("%s must set SAFEBOOT_GAUGE_BQ27220: the board has no Vbat pin, so SafeBoot reads "
                        "the gauge or nothing" % name)
+        # #2730: without it, a low cell on USB keeps the radio asleep and dark.
+        if not (has_flag(body, "SAFEBOOT_CHARGER_BQ25896") or has_flag(hw, "SAFEBOOT_CHARGER_BQ25896")) \
+                or undefines(body, "SAFEBOOT_CHARGER_BQ25896") or undefines(hw, "SAFEBOOT_CHARGER_BQ25896"):
+            out.append("%s must set SAFEBOOT_CHARGER_BQ25896: without it SafeBoot holds a low cell asleep "
+                       "on USB, dark until the cell charges, or for good if it can't (#2730)" % name)
         # #2649: SafeBoot sleeps before board.begin(), so it must hold these off itself. The
         # modem (41) and the keyboard LED (42) come out of reset pulled up, and a SafeBoot
         # sleep with them left that way took power-on resets and left the board unpowered.
@@ -487,6 +492,18 @@ def _body_args(code, qualified):
     return m.group(1) if m else None
 
 
+def _charger_body(cpp, name):
+    """TDeckProBoard::<name>()'s body, plus refreshCharger()'s when it calls that (#2731).
+
+    The charger read moved into refreshCharger() so isExternalPowered() and
+    isChargeBlocked() share it; what the read must do is checked wherever it now lives.
+    """
+    body = _body(cpp, "TDeckProBoard::" + name)
+    if body is not None and re.search(r"\brefreshCharger\s*\(", body):
+        body += _body(cpp, "TDeckProBoard::refreshCharger") or ""
+    return body
+
+
 def charger_profile_failures(board, profile):
     """The charge profile (#2145): written at boot, restored when the charger drops it.
 
@@ -500,7 +517,7 @@ def charger_profile_failures(board, profile):
     if begin is None or not re.search(r"\bapplyChargerProfile\s*\(", begin):
         out.append("TDeckProBoard::begin() must write the charge profile (applyChargerProfile): "
                    "without it the charger runs its own 2048 mA defaults")
-    ext = _body(cpp, "TDeckProBoard::isExternalPowered")
+    ext = _charger_body(cpp, "isExternalPowered")
     if ext is None or not (re.search(r"\bchargerProfileMismatch\s*\(", ext)
                            and re.search(r"\bapplyChargerProfile\s*\(", ext)):
         out.append("TDeckProBoard::isExternalPowered() must restore the charge profile "
@@ -554,12 +571,21 @@ def battery_failures(board_h, board, gauge_wire, main, root_ini):
         if not re.search(sig + r"\s*(?:override|final)(?:\s+(?:override|final))?\s*;", h):
             out.append("TDeckProBoard.h must override %s(): without it the battery reads from a pin "
                        "this board doesn't wire" % name)
-        body = _body(cpp, "TDeckProBoard::" + name)
+        body = _charger_body(cpp, name)
         if body is None:
             out.append("TDeckProBoard.cpp must define TDeckProBoard::%s()" % name)
         elif not re.search(r"\b%s\s*\(" % source, body):
             out.append("TDeckProBoard::%s() must read %s (%s): anything else is a guess at the "
                        "battery" % (name, what, source))
+    # #2731: a charger with power that won't charge is noticed on every build, from the
+    # same read, and the UI can ask. Without the override the base class answers false.
+    if not re.search(r"bool\s+isChargeBlocked\s*\(\s*\)\s*(?:override|final)(?:\s+(?:override|final))?\s*;", h):
+        out.append("TDeckProBoard.h must override isChargeBlocked(): without it a charger that has "
+                   "power but won't charge goes unreported (#2731)")
+    blocked = _charger_body(cpp, "isChargeBlocked")
+    if blocked is None or not re.search(r"\bchargeBlockFeed\s*\(", blocked):
+        out.append("TDeckProBoard::isChargeBlocked() must feed the charge-block detector from the "
+                   "charger read (chargeBlockFeed) (#2731)")
     if not re.search(r"_gauge_bus\s*[({]\s*Wire\s*[)}]", h):
         out.append("TDeckProBoard.h must build the fuel gauge on the board's Wire (_gauge_bus(Wire)): "
                    "it shares SDA 13 / SCL 14 with the charger, touch and the keyboard")
@@ -1024,6 +1050,23 @@ def test_negative_external_power_not_from_the_charger_is_caught():
                                 "_ext = true;"))
 
 
+def test_negative_the_charge_block_override_dropped_is_caught():
+    _batt_fails_with("must override isChargeBlocked()", board_h=_sub(
+        BOARD_H.read_text(), "  bool isChargeBlocked() override;\n", ""))
+
+
+def test_negative_the_charge_block_detector_not_fed_is_caught():
+    cpp = BOARD.read_text()
+    _batt_fails_with("must feed the charge-block detector", board=_sub(
+        cpp, "chargeBlockFeed(_chg_block, ok,", "ChargeBlockEvent::None; (void)(_chg_block, ok,"))
+
+
+def test_negative_the_charger_read_dropped_from_the_shared_refresh_is_caught():
+    cpp = BOARD.read_text()
+    _batt_fails_with("isExternalPowered() must read the charger", board=_sub(
+        cpp, "  refreshCharger();\n  return _ext;", "  return _ext;"))
+
+
 def test_negative_a_brace_initialized_second_bus_started_is_caught():
     cpp = BOARD.read_text() + "\nTwoWire s_bus2{1};\nvoid startBus2() {\n  s_bus2.begin(13, 14);\n}\n"
     got = failures(*_real()[:2], cpp, _real()[3])
@@ -1168,6 +1211,19 @@ def test_negative_the_cutoff_undefined_in_an_env_is_caught():
 def test_negative_safeboot_without_the_gauge_is_caught():
     _lvp_fails_with("must set SAFEBOOT_GAUGE_BQ27220", _sub(
         _real()[0], "  -D SAFEBOOT_GAUGE_BQ27220=1   ; no Vbat divider: SafeBoot reads the BQ27220 (#2564)\n", ""))
+
+
+_CHARGER_LINE = ("  -D SAFEBOOT_CHARGER_BQ25896=1 ; on external power SafeBoot boots a low cell instead of "
+                 "holding it asleep (#2730)\n")
+
+
+def test_negative_safeboot_without_the_charger_check_is_caught():
+    _lvp_fails_with("must set SAFEBOOT_CHARGER_BQ25896", _sub(_real()[0], _CHARGER_LINE, ""))
+
+
+def test_negative_safeboot_charger_check_undefined_is_caught():
+    _lvp_fails_with("must set SAFEBOOT_CHARGER_BQ25896", _sub(
+        _real()[0], "  -D OFFBAND_GUI=1\n", "  -D OFFBAND_GUI=1\n  -U SAFEBOOT_CHARGER_BQ25896\n"))
 
 
 _HOLD_LINE = "  -D SAFEBOOT_HOLD_OFF_PINS=PIN_MODEM_EN,PIN_KEYBOARD_LED,PIN_DISPLAY_FRONTLIGHT,P_LORA_EN\n"

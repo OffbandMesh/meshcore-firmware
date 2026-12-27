@@ -225,6 +225,16 @@ TEST(Home, BatteryCell) {
   EXPECT_STREQ(b, "3.61 V · 10m up");
 }
 
+// #2731: the words first, since the card's line is cut at its end.
+TEST(Home, BatteryCellWhenChargingIsBlocked) {
+  char b[48];
+  batteryBlockedSub(3382, b, sizeof b);
+  EXPECT_STREQ(b, "Not charging · 3.38 V");
+  char small[13];
+  batteryBlockedSub(3382, small, sizeof small);
+  EXPECT_STREQ(small, "Not charging");   // a short buffer keeps the words, never a cut volts
+}
+
 TEST(Home, AirtimeCell) {
   char b[16];
   formatAirtime(12, b, sizeof b);

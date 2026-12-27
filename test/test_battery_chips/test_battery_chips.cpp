@@ -224,6 +224,96 @@ TEST(ReadDue, SurvivesMillisWrap) {
   EXPECT_FALSE(readDue(true, 0xFFFFF000u, 0xFFFFFF00u, 5000));
   EXPECT_TRUE(readDue(true, 0xFFFFF000u, 0x00000400u, 5000));   // 5120 ms on, across the wrap
 }
+// --- #2731: a charger with power that won't charge --------------------------
+
+namespace {
+constexpr uint8_t kChgEn = 0x10;                  // REG03 bit 4
+constexpr uint8_t kHiz = 0x80;                    // REG00 bit 7
+constexpr uint8_t kPg = 0x04;                     // REG0B bit 2
+uint8_t status(uint8_t chrg, bool pg) { return uint8_t((2 << 5) | (chrg << 3) | (pg ? kPg : 0)); }
+}  // namespace
+
+TEST(ChargeBlock, TheBenchReadingIsIdleWithPower) {
+  // 2026-12-27, the loose ground: REG00 0x52, REG03 0x16, REG0B 0x46.
+  EXPECT_TRUE(chargerIdleWithPower(0x52, 0x16, 0x46));
+}
+
+TEST(ChargeBlock, ChargingOrDoneIsNotIdle) {
+  EXPECT_FALSE(chargerIdleWithPower(0x52, kChgEn, status(1, true)));   // pre-charge
+  EXPECT_FALSE(chargerIdleWithPower(0x52, kChgEn, status(2, true)));   // fast charge
+  EXPECT_FALSE(chargerIdleWithPower(0x52, kChgEn, status(3, true)));   // done
+}
+
+TEST(ChargeBlock, NoPowerDisabledOrHighImpedanceIsNotAFault) {
+  EXPECT_FALSE(chargerIdleWithPower(0x52, kChgEn, status(0, false)));        // on battery
+  EXPECT_FALSE(chargerIdleWithPower(0x52, 0x00, status(0, true)));           // charging off
+  EXPECT_FALSE(chargerIdleWithPower(0x52 | kHiz, kChgEn, status(0, true)));  // input cut
+}
+
+TEST(ChargeBlock, ItMustHoldForTheSustainTime) {
+  ChargeBlockState s;
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 1000, 60000), ChargeBlockEvent::None);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 60999, 60000), ChargeBlockEvent::None);
+  EXPECT_FALSE(s.blocked);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 61000, 60000), ChargeBlockEvent::Started);
+  EXPECT_TRUE(s.blocked);
+  // Once started, it doesn't start again.
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 200000, 60000), ChargeBlockEvent::None);
+  EXPECT_TRUE(s.blocked);
+}
+
+TEST(ChargeBlock, APlugInsStartUpNeverTripsIt) {
+  // A few idle reads while the charger detects the input, then it charges.
+  ChargeBlockState s;
+  chargeBlockFeed(s, true, true, 0);
+  chargeBlockFeed(s, true, true, 5000);
+  EXPECT_EQ(chargeBlockFeed(s, true, false, 10000), ChargeBlockEvent::None);
+  EXPECT_FALSE(s.idle);
+  // A later idle run starts its own clock.
+  chargeBlockFeed(s, true, true, 50000);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 100000), ChargeBlockEvent::None);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 110000), ChargeBlockEvent::Started);
+}
+
+TEST(ChargeBlock, AGoodReadThatIsntIdleClearsItAtOnce) {
+  ChargeBlockState s;
+  chargeBlockFeed(s, true, true, 0, 1000);
+  ASSERT_EQ(chargeBlockFeed(s, true, true, 1000, 1000), ChargeBlockEvent::Started);
+  EXPECT_EQ(chargeBlockFeed(s, true, false, 1005, 1000), ChargeBlockEvent::Cleared);
+  EXPECT_FALSE(s.blocked);
+  EXPECT_EQ(chargeBlockFeed(s, true, false, 1010, 1000), ChargeBlockEvent::None);   // cleared once
+}
+
+TEST(ChargeBlock, AFailedReadChangesNothing) {
+  ChargeBlockState s;
+  chargeBlockFeed(s, true, true, 0, 1000);
+  // Failed reads neither start it nor restart the clock...
+  EXPECT_EQ(chargeBlockFeed(s, false, false, 2000, 1000), ChargeBlockEvent::None);
+  EXPECT_FALSE(s.blocked);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 2001, 1000), ChargeBlockEvent::Started);
+  // ...nor clear it.
+  EXPECT_EQ(chargeBlockFeed(s, false, false, 3000, 1000), ChargeBlockEvent::None);
+  EXPECT_TRUE(s.blocked);
+}
+
+TEST(ChargeBlock, MillisWrapIsHarmless) {
+  ChargeBlockState s;
+  chargeBlockFeed(s, true, true, 0xFFFFF000u, 60000);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 0xFFFFF000u + 59999u, 60000), ChargeBlockEvent::None);
+  EXPECT_EQ(chargeBlockFeed(s, true, true, 0xFFFFF000u + 60000u, 60000), ChargeBlockEvent::Started);
+}
+
+TEST(ChargeBlock, FaultAndTsForTheLog) {
+  EXPECT_STREQ(chargerChrgFaultName(0x00), "normal");
+  EXPECT_STREQ(chargerChrgFaultName(0x30), "safety-timer");
+  EXPECT_STREQ(chargerNtcName(0x00), "normal");
+  EXPECT_STREQ(chargerNtcName(0x05), "cold");
+  EXPECT_STREQ(chargerNtcName(0x06), "hot");
+  EXPECT_STREQ(chargerNtcName(0x01), "unknown");
+  EXPECT_EQ(chargerTsPermille(0x00), 210);   // 21.0%, the bottom of the range
+  EXPECT_EQ(chargerTsPermille(0x7f), 801);   // 80.1%: the bench reading, pinned at the top
+  EXPECT_EQ(chargerTsPermille(0xff), 801);   // bit 7 isn't part of the reading
+}
 
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);

@@ -238,6 +238,12 @@ void batterySub(uint16_t millivolts, uint32_t uptime_secs, char* out, size_t n) 
   put(out, n, "%s · %s up", v, up);
 }
 
+void batteryBlockedSub(uint16_t millivolts, char* out, size_t n) {
+  char v[offband::kVoltsTextLen];
+  offband::formatVolts(millivolts, v, sizeof v);
+  put(out, n, "Not charging · %s", v);   // one line, cut at the end: the words come first
+}
+
 void formatAirtime(uint16_t permille, char* out, size_t n) {
   put(out, n, "%u.%u%%", unsigned(permille / 10), unsigned(permille % 10));
 }

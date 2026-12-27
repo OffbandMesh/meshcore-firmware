@@ -96,6 +96,8 @@ void gpsNextTry(offband::GpsActivity act, uint32_t wait_s, char* out, size_t n);
 void gpsSub(uint8_t sats, bool clock_synced, char* out, size_t n);      // "9 sats · clock synced"
 void formatUptime(uint32_t secs, char* out, size_t n);                  // "42m", "5h 12m", "3d 4h"
 void batterySub(uint16_t millivolts, uint32_t uptime_secs, char* out, size_t n);  // "4.02 V · 3d 4h up"
+// #2731: in its place while the charger has power but won't charge (board.isChargeBlocked()).
+void batteryBlockedSub(uint16_t millivolts, char* out, size_t n);  // "Not charging · 3.38 V"
 void formatAirtime(uint16_t permille, char* out, size_t n);             // "1.2%"
 // The names of threads with unread messages, newest first: two, then "+N".
 // "Newest" here and in the lists below is arrival order on this device, not

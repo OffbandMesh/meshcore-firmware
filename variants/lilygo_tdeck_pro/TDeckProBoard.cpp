@@ -94,7 +94,43 @@ uint8_t TDeckProBoard::applyChargerProfile(uint8_t* regs, const char* why) {
 // the profile: if the charger has dropped any of it (a reset of the chip puts
 // its defaults back), it is written again here. Enforcing what the registers
 // hold, rather than guessing when they were lost, covers every cause.
+// #2731: the same read feeds the charge-block detector, so a charger that has power
+// but won't charge is noticed on every build, logged once when it starts and once
+// when it clears.
 bool TDeckProBoard::isExternalPowered() {
+  refreshCharger();
+  return _ext;
+}
+
+bool TDeckProBoard::isChargeBlocked() {
+  refreshCharger();
+  return _chg_block.blocked;
+}
+
+void TDeckProBoard::logChargeBlock(bool started, uint8_t reg0b) {
+  using namespace offband::power;
+  if (!started) {
+    mesh_log_line(MLOG_BOOT, "[batt] charging no longer blocked: pg=%d chrg=%s reg0b=0x%02x\n",
+                  int(chargerPowerGood(reg0b)), chargerChrgName((reg0b >> 3) & 0x03), unsigned(reg0b));
+    return;
+  }
+  // REG0C latches, so it is read twice: the first read is what latched, the second
+  // what holds now. REG0C..REG10 in one transfer each time.
+  uint8_t a[kChargerRegTs - kChargerRegFault + 1] = {};
+  uint8_t b[sizeof a] = {};
+  const bool ok = chargerRead(kChargerRegFault, a, sizeof a) && chargerRead(kChargerRegFault, b, sizeof b);
+  const uint8_t ts = b[kChargerRegTs - kChargerRegFault];
+  const uint16_t ts_pm = chargerTsPermille(ts);
+  mesh_log_line(MLOG_BOOT,
+                "[batt] NOT CHARGING: external power and charging enabled, but the charger has been idle "
+                "for %lu s. reg0b=0x%02x fault=0x%02x/0x%02x chrg_fault=%s ntc=%s bat_fault=%d ts=0x%02x "
+                "(%u.%u%% of REGN)%s\n",
+                (unsigned long)(kChargeBlockSustainMs / 1000), unsigned(reg0b), unsigned(a[0]), unsigned(b[0]),
+                chargerChrgFaultName(b[0]), chargerNtcName(b[0]), int((b[0] >> 3) & 1), unsigned(ts),
+                unsigned(ts_pm / 10), unsigned(ts_pm % 10), ok ? "" : " (fault/TS read FAILED)");
+}
+
+void TDeckProBoard::refreshCharger() {
   using namespace offband::power;
   const uint32_t now = millis();
   if (readDue(_ext_have, _ext_at, now, kBattReadMs)) {
@@ -112,10 +148,21 @@ bool TDeckProBoard::isExternalPowered() {
         _chg_failed_at = now;
       }
     }
+    // #2731: a failed read leaves the detector as it was, but once the charger has
+    // stopped answering for long enough to read as "on battery", a warning that rests
+    // on its old answers is dropped too, and the log says why.
+    const ChargeBlockEvent ev =
+        chargeBlockFeed(_chg_block, ok, ok && chargerIdleWithPower(r[0x00], r[0x03], r[kChargerRegStatus]), now);
+    if (ev != ChargeBlockEvent::None) {
+      logChargeBlock(ev == ChargeBlockEvent::Started, r[kChargerRegStatus]);
+    } else if (!ok && _ext_fails >= kChargerStaleReads && (_chg_block.blocked || _chg_block.idle)) {
+      if (_chg_block.blocked)
+        mesh_log_line(MLOG_BOOT, "[batt] charging-blocked warning dropped: the charger stopped answering\n");
+      _chg_block = ChargeBlockState();
+    }
     _ext_have = true;
     _ext_at = now;
   }
-  return _ext;
 }
 
 void TDeckProBoard::begin() {

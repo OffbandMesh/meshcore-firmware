@@ -66,6 +66,8 @@ public:
   uint16_t getBattMilliVolts() override;
   int getBattPercent() override;
   bool isExternalPowered() override;
+  // #2731: from the same charger read, on every build.
+  bool isChargeBlocked() override;
 
 private:
   // On the board Wire (SDA 13, SCL 14), shared with touch and the keyboard,
@@ -86,7 +88,10 @@ private:
   bool _chg_failed = false;
   uint32_t _chg_failed_at = 0;
   uint32_t _chg_writes = 0;
+  offband::power::ChargeBlockState _chg_block;   // #2731
 
   void refreshGauge();
+  void refreshCharger();
+  void logChargeBlock(bool started, uint8_t reg0b);
   uint8_t applyChargerProfile(uint8_t* regs, const char* why);
 };
