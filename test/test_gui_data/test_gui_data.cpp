@@ -570,6 +570,34 @@ TEST(Prefs, NegativeStickyKeysTurnedOffStayOffAcrossASave) {
   EXPECT_EQ(b.sticky_keys, 1);
 }
 
+// Hold a key for its symbol (#1740): on by default and on an older file, kept
+// off once chosen, and its own key, apart from sticky keys.
+TEST(Prefs, HoldSymbolsDefaultOnAndAnOlderFileLoadsItOn) {
+  GuiPrefs p;
+  EXPECT_EQ(p.hold_symbols, 1);
+  RoundTripStream s;
+  s.setText("{theme:2,sticky:0}");   // sticky keys off, from before this key existed
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.hold_symbols, 1);
+  EXPECT_EQ(b.sticky_keys, 0);
+}
+
+TEST(Prefs, NegativeHoldSymbolsOffStaysOffAndLeavesStickyKeysAlone) {
+  GuiPrefs p;
+  p.hold_symbols = 0;
+  RoundTripStream s;
+  ASSERT_TRUE(p.saveSerial(s));
+  s.rewind();
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.hold_symbols, 0);
+  EXPECT_EQ(b.sticky_keys, 1);
+  b.hold_symbols = 7;
+  b.sanitize();
+  EXPECT_EQ(b.hold_symbols, 1);
+}
+
 TEST(Prefs, MissingKeysKeepDefaults) {
   RoundTripStream s;
   s.setText("{theme:2}");  // ConfigSerializer keys are unquoted

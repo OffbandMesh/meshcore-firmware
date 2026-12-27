@@ -580,6 +580,19 @@ void UITask::pollKeys(uint32_t now) {
       bool repeat = false, tapped_shift = false;
       const uint8_t b = s_keyboard.read(&repeat, &tapped_shift);
       if (!b) break;
+  #ifdef TDECK_KEYBOARD
+      // A held key's symbol (#1740) swaps the letter its press typed, and only
+      // in the field that letter went into. Anywhere else it's nothing: the
+      // letter already acted, and a second key would act twice.
+      if (const uint8_t was = s_keyboard.replaces()) {
+        if (_screen != ScreenState::Off && !_boot.open() && _shell.replaceTyped(char(was), char(b))) {
+          lvglNoteKey();
+          _last_input = now;
+          _next_screen = 0;
+        }
+        continue;
+      }
+  #endif
       const KeyKind k = classifyKey(b);
       if (k == KeyKind::None) continue;
       lvglNoteKey();   // the refresh that shows it waits the short gap (#2164)
@@ -602,13 +615,20 @@ void UITask::pollKeys(uint32_t now) {
   #ifdef TDECK_KEYBOARD
     // Epic Q (#1740): a fallback to key mode happens inside a read, so it's
     // noticed and logged here, once. The compose marks follow the latches.
+    // Logged again once at 15 s: the boot line is written before USB serial is
+    // up, so a capture opened after boot never sees it.
     const uint8_t mode = uint8_t(s_keyboard.mode());
-    if (mode != _kb_mode_seen) {
-      _kb_mode_seen = mode;
+    const bool relog = !_kb_mode_relogged && now >= 15000;
+    if (mode != _kb_mode_seen || relog) {
+      if (relog) _kb_mode_relogged = true;
       static const char* const kModeName[] = {"key", "raw", "key (no raw mode in this keyboard)"};
-      mesh_log_line(MLOG_BOOT, "[gui] keyboard mode %s, sticky keys %s\n", kModeName[mode < 3 ? mode : 0],
-                    _prefs && _prefs->gui.sticky_keys ? "on" : "off");
-      _shell.keyboardModeChanged();   // Display › Keyboard's row, if it's open
+      mesh_log_line(MLOG_BOOT, "[gui] keyboard mode %s, sticky keys %s, hold for symbols %s\n",
+                    kModeName[mode < 3 ? mode : 0], _prefs && _prefs->gui.sticky_keys ? "on" : "off",
+                    _prefs && _prefs->gui.hold_symbols ? "on" : "off");
+      if (mode != _kb_mode_seen) {
+        _kb_mode_seen = mode;
+        _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
+      }
     }
     const uint8_t latch = latchedMods();
     if (latch != _kb_latch_seen) {
@@ -1340,19 +1360,25 @@ void UITask::prefsChanged() {
 // does nothing when the mode already matches.
 void UITask::applyStickyKeys() {
 #ifdef TDECK_KEYBOARD
-  if (_prefs) s_keyboard.setSticky(_prefs->gui.sticky_keys != 0);
+  if (_prefs) s_keyboard.configure(_prefs->gui.sticky_keys != 0, _prefs->gui.hold_symbols != 0);
 #endif
 }
 
-ShellModel::StickyKeys UITask::stickyKeys() {
+// One raw-mode setting's row state: the setting, unless the keyboard can't.
+ShellModel::StickyKeys UITask::rawKeyFeature(uint8_t setting) {
 #ifdef TDECK_KEYBOARD
   if (!_kb_ok || !_prefs) return StickyKeys::Absent;
-  if (!_prefs->gui.sticky_keys) return StickyKeys::Off;
+  if (!setting) return StickyKeys::Off;
   return s_keyboard.mode() == TDeckKeyboard::Mode::NoRaw ? StickyKeys::Refused : StickyKeys::On;
 #else
-  return StickyKeys::Absent;   // only the T-Deck's keyboard reports its modifiers
+  (void)setting;
+  return StickyKeys::Absent;   // only the T-Deck's keyboard reports its matrix
 #endif
 }
+
+ShellModel::StickyKeys UITask::stickyKeys() { return rawKeyFeature(_prefs ? _prefs->gui.sticky_keys : 0); }
+
+ShellModel::StickyKeys UITask::holdSymbols() { return rawKeyFeature(_prefs ? _prefs->gui.hold_symbols : 0); }
 
 uint8_t UITask::latchedMods() {
 #ifdef TDECK_KEYBOARD

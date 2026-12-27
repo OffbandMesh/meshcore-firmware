@@ -135,6 +135,7 @@ public:
   uint16_t deleteAllPaths() override;
   int channelSlots(offband::gui::ChannelSlot* out, int max) override;
   StickyKeys stickyKeys() override;   // Epic Q (#1740)
+  StickyKeys holdSymbols() override;
   uint8_t latchedMods() override;
   bool conferenceSwitch() override;   // Epic Y (#2632)
   void setConferenceSwitch(bool on, offband::gui::ConferenceResult* out) override;
@@ -207,7 +208,9 @@ private:
   // so a change is logged once and the compose marks redraw only on a change.
   uint8_t _kb_mode_seen = 0xFF;
   uint8_t _kb_latch_seen = 0;
+  bool _kb_mode_relogged = false;
   void applyStickyKeys();
+  StickyKeys rawKeyFeature(uint8_t setting);
   uint8_t _track_carry[4] = {};     // trackball pulses short of a step, per direction
   bool _always_on = false;
   bool _pocket_locked = false;  // USR long hold: off, and only USR wakes it

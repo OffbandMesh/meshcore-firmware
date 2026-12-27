@@ -2034,7 +2034,31 @@ void GuiShell::refreshText() {
 // The keyboard applies its own Shift, so a typed key goes in as it came and
 // the on-screen keys' shift is left alone. A keyboard that reports its Shift
 // also gets sentence-start capitals (#2167).
+ComposeBuffer* GuiShell::keyField() {
+  const bool search_typing = _searching && _tab == Tab::Nodes && (_search_kb || _search_wheel);
+  if (!(_set_text || _login || search_typing || _composing || chanTyping())) return nullptr;
+  return chanTyping() ? &_chan_buf : _set_text ? &_set_buf : _login ? &_login_pw : _searching ? &_query : &_draft;
+}
+
+bool GuiShell::replaceTyped(char was, char now) {
+  if (_locked || _sheet != Sheet::None) return false;
+  ComposeBuffer* buf = keyField();
+  if (!buf || buf != _kb_typed_buf || buf->edits() != _kb_typed_edits || !buf->length()) return false;
+  const char last = buf->text()[buf->length() - 1];
+  // sentenceCase() may have made the letter a capital on its way in.
+  const char lower = (last >= 'A' && last <= 'Z') ? char(last - 'A' + 'a') : last;
+  const char was_lower = (was >= 'A' && was <= 'Z') ? char(was - 'A' + 'a') : was;
+  if (lower != was_lower) return false;
+  if (chanTyping() && !chanAccepts(now)) return false;   // keep the letter: the field won't take the symbol
+  buf->backspace();
+  if (!buf->insert(&now, 1)) buf->insert(&last, 1);   // can't happen one-for-one, but never lose the letter
+  _kb_typed_buf = nullptr;   // one swap per letter
+  refreshText();
+  return true;
+}
+
 bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
+  _kb_typed_buf = nullptr;   // any key ends the last letter's chance of a swap
   if (_locked || _sheet != Sheet::None) return false;
   // In an open conversation, 1-4 start a reply with that canned text in the
   // draft; Enter sends it, or it can be edited first (owner, 2026-10-21).
@@ -2046,9 +2070,9 @@ bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
     insertText(cannedFor(canned));
     return true;
   }
-  const bool search_typing = _searching && _tab == Tab::Nodes && (_search_kb || _search_wheel);
-  if (!(_set_text || _login || search_typing || _composing || chanTyping())) return false;
-  ComposeBuffer& buf = chanTyping() ? _chan_buf : _set_text ? _set_buf : _login ? _login_pw : _searching ? _query : _draft;
+  ComposeBuffer* field_buf = keyField();
+  if (!field_buf) return false;
+  ComposeBuffer& buf = *field_buf;
   // Only the message draft keeps an empty field's Backspace (#2166).
   const FieldKind field = &buf == &_draft ? FieldKind::Message : FieldKind::Other;
   if (!fieldTakesKey(k, field, buf.length() == 0)) return false;   // empty, not a message: Back
@@ -2068,6 +2092,8 @@ bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
       if (_kb_sentence_caps && !plainField()) ch = sentenceCase(ch, tapped_shift, buf.text(), buf.length());
       if (chanTyping() && !chanAccepts(ch)) return true;   // spent: not a key this field takes
       if (!buf.insert(&ch, 1)) return true;   // full: the key is spent, nothing changes
+      _kb_typed_buf = &buf;
+      _kb_typed_edits = buf.edits();
       break;
     default:
       return false;

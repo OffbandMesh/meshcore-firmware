@@ -17,9 +17,9 @@
 // current sketch has it; one that doesn't answers in key mode, and the
 // driver (hw/TDeckInput) falls back to key mode and says so in the log.
 //
-// Nothing here is used unless the Sticky keys setting is on (Display ›
-// Keyboard, on by default, owner 2026-12-27). With it off the keyboard stays
-// in key mode and types as it always has.
+// Nothing here is used unless Sticky keys or Hold for symbols is on (Display
+// › Keyboard, both on by default, owner 2026-12-27). With both off the
+// keyboard stays in key mode and types as it always has.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -106,7 +106,9 @@ enum class Latch : uint8_t { Off, Once, Locked };
 class StickyMod {
 public:
   void press();
-  void release();
+  // `latch` false (Sticky keys off, hold-for-symbol on): a tap latches
+  // nothing, and the modifier works only while held, as key mode's does.
+  void release(bool latch = true);
   // A key typed while this modifier applied: a hold is now "used", so its
   // release latches nothing, and a Once latch clears.
   void consume();
@@ -131,17 +133,28 @@ uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod&
 constexpr uint32_t kTDeckRepeatDelayMs = 500;
 constexpr uint32_t kTDeckRepeatEveryMs = 100;
 
+// Hold a key for its symbol (#1740, owner 2026-12-27): a key with a symbol on
+// its cap, held this long on its own, swaps the letter it typed for that
+// symbol. The letter goes out on the press as before, so typing gains no
+// delay; the swap is an output with `replaces` set, and the GUI makes it only
+// if that letter is still the last thing in the field. 400 ms is a phone's
+// long-press; a typed key is down for about 100.
+constexpr uint32_t kTDeckHoldSymbolMs = 400;
+
 // One output for the GUI. `byte` is what classifyKey() takes: printable
 // ASCII, 0x0D for Enter, 0x08 for Backspace; 0 with `backlight` set for
 // Alt+B, which key mode handled inside the keyboard and raw mode leaves to
 // us. `tapped_shift` says a Once-latched Shift, with no Shift key held,
 // applied (sentenceCase(), #2167). A Locked Shift is not a tap: it means
-// capitals, including at a sentence start.
+// capitals, including at a sentence start. `replaces`, when nonzero, is the
+// character this one stands in for: a held key's symbol replacing the letter
+// its press typed.
 struct TDeckKeyOut {
   uint8_t byte;
   bool repeat;
   bool tapped_shift;
   bool backlight;
+  uint8_t replaces;
 };
 
 // The keyboard's state across raw reads.
@@ -157,8 +170,20 @@ public:
   uint8_t update(const uint8_t* buf, size_t len, uint32_t now, TDeckKeyOut* out, uint8_t cap);
   // A held Backspace's next repeat, when due. At most one per call.
   bool repeat(uint32_t now, TDeckKeyOut* out);
+  // A held key's symbol, once it has been down kTDeckHoldSymbolMs on its own.
+  // At most once per press. Only the key typed last can be swapped: any other
+  // key pressed or let go of in the meantime cancels it, except a modifier
+  // let go of. Call it after folding in the latest read, so a key let go of
+  // in that read is seen first.
+  bool hold(uint32_t now, TDeckKeyOut* out);
   // Forgets everything held or latched (a failed read run, or raw mode left).
+  // The two settings below are kept.
   void reset();
+
+  // The Display › Keyboard settings raw mode serves. Sticky off: modifiers
+  // work only while held. Hold off: holding a key types nothing more.
+  void setSticky(bool on);
+  void setHoldSymbols(bool on);
 
   const StickyMod& shift() const { return _shift; }
   const StickyMod& sym() const { return _sym; }
@@ -174,6 +199,12 @@ private:
   StickyMod _shift, _sym, _alt;
   bool _bsp_held = false;
   uint32_t _bsp_next = 0;
+  bool _sticky = true, _hold_on = true;
+  // The key whose hold can still swap its letter: armed by its press, spent
+  // by the swap, cancelled by its release or any other key's change.
+  bool _hold_armed = false;
+  uint8_t _hold_typed = 0, _hold_sym = 0;
+  uint32_t _hold_at = 0;
 };
 
 }  // namespace gui

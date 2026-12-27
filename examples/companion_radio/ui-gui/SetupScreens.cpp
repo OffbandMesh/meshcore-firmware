@@ -26,7 +26,7 @@ enum MsgRow : uint8_t { mOn, mDm, mCh, mDefault, mNode, mAlert, mClear, mJump };
 // Sounds (#2616, mockup 2): the buzzer switch, then one row per kSoundEvents entry.
 constexpr uint8_t kSoundBuzzer = 0;
 constexpr uint8_t kSoundTune0 = 1;
-enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff, dSticky };
+enum DisplayRow : uint8_t { dTheme, dLook, dClock, dZone, dRotation, dBright, dDim, dOff, dSticky, dHoldSym };
 // E-paper shows one theme whatever is stored (kEinkTheme), so a Theme row
 // there would change nothing: it isn't drawn, and Display opens on the row
 // after it, so Enter has a row to act on (#2258).
@@ -561,6 +561,11 @@ void GuiShell::buildDisplayPage(lv_obj_t* content) {
     setRow(body, dSticky, "Sticky Shift, Sym and Alt", "Tap once for the next key, twice to lock",
            refused ? "Not supported by this keyboard" : nullptr, kTog, sticky != ShellModel::StickyKeys::Off, refused,
            false);
+    const ShellModel::StickyKeys hold = _model->holdSymbols();
+    const bool hold_refused = hold == ShellModel::StickyKeys::Refused;
+    setRow(body, dHoldSym, "Hold a key for its symbol", "Hold a letter to type the symbol above it",
+           hold_refused ? "Not supported by this keyboard" : nullptr, kTog, hold != ShellModel::StickyKeys::Off,
+           hold_refused, false);
   }
 }
 
@@ -1237,6 +1242,7 @@ void GuiShell::setRowPressed(uint8_t id) {
       case dDim:
       case dOff: openSetSheet(SetSheet::Pick, id); break;
       case dSticky: setFlag(g.sticky_keys); break;   // prefsChanged() applies it to the keyboard
+      case dHoldSym: setFlag(g.hold_symbols); break;
       default: break;
     }
     return;
