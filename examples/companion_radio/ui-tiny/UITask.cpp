@@ -1,6 +1,7 @@
 #include "UITask.h"
 #include "helpers/diagnostics/CrashLog.h"   // #1075: the [shutdown] line
 #include "helpers/ui/OffbandSplash.h"
+#include "helpers/ui/VoltsText.h"   // #2669: the one on-screen battery voltage form
 #include <helpers/TxtDataHelpers.h>
 #include "../MyMesh.h"
 #include "target.h"
@@ -152,7 +153,13 @@ public:
       display.setCursor(0, 10);
       display.print(tmp);
 
-      sprintf(tmp, "BATT: %.2fV", _task->getCachedBattMV() / 1000.0f);
+      // #2669: "BATT: 4.02 V". 12 characters at the 6 px font fill the 72 px row exactly,
+      // and any reading under 10 V stays inside it.
+      {
+        char volts[offband::kVoltsTextLen];
+        offband::formatVolts(_task->getCachedBattMV(), volts, sizeof(volts));
+        snprintf(tmp, sizeof(tmp), "BATT: %s", volts);
+      }
       display.setCursor(0, 19);
       display.print(tmp);
 
@@ -313,7 +320,8 @@ public:
             break;
           case LPP_VOLTAGE:
             r.readVoltage(v);
-            strcpy(name, "voltage"); sprintf(buf, "%6.2f", v);
+            strcpy(name, "voltage");
+            offband::formatVoltsF(v, buf, sizeof(buf));   // #2669: "4.02 V", the one on-screen form
             break;
           case LPP_CURRENT:
             r.readCurrent(v);

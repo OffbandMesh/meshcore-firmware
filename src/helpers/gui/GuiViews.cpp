@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../TimeZones.h"
+#include "../ui/VoltsText.h"
 #include "InputMap.h"
 #include "KeyInput.h"
 #include "SignalLevel.h"
@@ -232,8 +233,9 @@ void formatUptime(uint32_t secs, char* out, size_t n) {
 void batterySub(uint16_t millivolts, uint32_t uptime_secs, char* out, size_t n) {
   char up[16];
   formatUptime(uptime_secs, up, sizeof up);
-  const unsigned cv = (unsigned(millivolts) + 5) / 10;   // hundredths of a volt
-  put(out, n, "%u.%02u V · %s up", cv / 100, cv % 100, up);
+  char v[offband::kVoltsTextLen];
+  offband::formatVolts(millivolts, v, sizeof v);   // #2669: the one on-screen form
+  put(out, n, "%s · %s up", v, up);
 }
 
 void formatAirtime(uint16_t permille, char* out, size_t n) {

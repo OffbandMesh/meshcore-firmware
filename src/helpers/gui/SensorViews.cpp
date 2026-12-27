@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../ui/VoltsText.h"
+
 namespace offband {
 namespace gui {
 
@@ -131,7 +133,15 @@ void readingText(const SensorReading& r, const char* sensor, bool fahrenheit, ch
     case kLppPercentage: snprintf(value, vn, "%.0f", r.value); u = "%"; break;
     case kLppPressure: snprintf(value, vn, "%.1f", r.value); u = "hPa"; break;
     case kLppAltitude: snprintf(value, vn, "%.0f", r.value); u = "m"; break;
-    case kLppVoltage: snprintf(value, vn, "%.2f", r.value); u = "V"; break;
+    case kLppVoltage: {
+      // #2669: the one on-screen form, "12.31 V", split at its space into value and unit.
+      char t[kVoltsTextLen];
+      const size_t k = formatVoltsF(r.value, t, sizeof t);
+      if (k >= 2) t[k - 2] = '\0';
+      snprintf(value, vn, "%s", t);
+      u = "V";
+      break;
+    }
     case kLppCurrent: snprintf(value, vn, "%.3f", r.value); u = "A"; break;
     case kLppPower: snprintf(value, vn, "%.0f", r.value); u = "W"; break;
     case kLppLuminosity: snprintf(value, vn, "%.0f", r.value); u = "lux"; break;

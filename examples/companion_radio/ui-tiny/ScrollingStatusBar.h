@@ -1,6 +1,7 @@
 #pragma once
 
 #include <helpers/ui/DisplayDriver.h>
+#include <helpers/ui/VoltsText.h>   // #2669: the one on-screen battery voltage form
 
 
 #ifndef STATUS_BAR_SCROLL_MS
@@ -68,11 +69,12 @@ public:
     _last_gps_on = gps_on;
     _last_ble_on = ble_on;
 
-    float volts = batt_millivolts / 1000.0f;
+    char volts[offband::kVoltsTextLen];
+    offband::formatVolts(batt_millivolts, volts, sizeof(volts));   // #2669: "4.02 V"
 
     snprintf(_status, sizeof(_status),
       "%s" STATUS_BAR_SEPARATOR
-      "%.2fV" STATUS_BAR_SEPARATOR
+      "%s" STATUS_BAR_SEPARATOR
       "BUZ:%s" STATUS_BAR_SEPARATOR
       "GPS:%s" STATUS_BAR_SEPARATOR
       "BLE:%s"

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../TimeZones.h"
+#include "../ui/VoltsText.h"
 #include "GuiViews.h"
 #include "NodeViews.h"   // thousands
 
@@ -199,8 +200,7 @@ void voltsText(uint32_t mv, char* out, size_t n) {
     textf(out, n, "—");
     return;
   }
-  const uint32_t c = (mv + 5) / 10;   // hundredths
-  textf(out, n, "%lu.%02lu V", (unsigned long)(c / 100), (unsigned long)(c % 100));
+  offband::formatVolts(mv, out, n);   // #2669: the one on-screen form
 }
 
 void mahText(uint32_t mah, char* out, size_t n) {

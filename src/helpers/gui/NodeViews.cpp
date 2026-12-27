@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "GuiViews.h"
+#include "../ui/VoltsText.h"
 
 // E3 and E4 replace the remaining stubs (E1, #1530).
 
@@ -229,8 +230,7 @@ size_t statusCells(const uint8_t* body, size_t len, uint32_t rtt_ms, Cell* out, 
   const uint32_t relayed = le32(s + 24) + le32(s + 28);
 
   char v[6][16];
-  const unsigned cv = (unsigned(mv) + 5) / 10;
-  textf(v[0], sizeof v[0], "%u.%02u V", cv / 100, cv % 100);
+  offband::formatVolts(mv, v[0], sizeof v[0]);   // #2669: the one on-screen form
   formatUptime(up, v[1], sizeof v[1]);
   const uint32_t permille = up ? uint32_t((uint64_t(air) * 1000 + up / 2) / up) : 0;
   textf(v[2], sizeof v[2], "%lu.%lu%%", (unsigned long)(permille / 10), (unsigned long)(permille % 10));
