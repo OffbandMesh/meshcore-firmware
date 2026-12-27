@@ -190,6 +190,15 @@ def validate(devmap, release_envs: list[str], platforms: dict | None = None,
                 errors.append(
                     f"{label} resolves to more than one SoftDevice ({', '.join(sorted(found))}): "
                     "its envs do not share a board family, so one erase image cannot serve them")
+            else:
+                # The page accepts a bare asset filename and nothing else. Checked here so
+                # a rename of ERASE_ASSET_STEM that the page cannot parse fails the build
+                # rather than shipping a catalog whose erase button silently does nothing.
+                asset = erase_asset(sorted(found)[0])
+                if not re.fullmatch(r"[\w.+-]+\.zip", asset):
+                    errors.append(
+                        f"{label} erase asset {asset!r} is not a bare .zip filename: the "
+                        "flasher page matches ^[\\w.+-]+\\.zip$, with no path, tag or URL")
 
     for env in release_envs:
         if env not in owner:
@@ -222,31 +231,23 @@ PARTIAL_ERASE_NOTE = (
 )
 
 
-def erase_entry(softdevice: str, partial_roles: list[str], note: str | None) -> dict:
-    """One nRF52 device's erase images (#2692).
+def erase_asset(softdevice: str) -> str:
+    """One nRF52 device's erase image: the asset FILE NAME only (#2692).
 
-    EXACT asset names, not patterns: these two files are published under fixed names by
-    release.yml's erase-images job and shared by every board on that SoftDevice. Kept in
-    one function so the shape the flasher page reads changes in one place.
+    The shape the flasher page reads, confirmed by the page's author: a plain string
+    matching ^[\\w.+-]+\\.zip$ -- no path, no tag, no URL, and no .uf2. The page offers
+    the matching .uf2 in its Download menu by name, so listing it here would be a second
+    source of truth for one filename. release.yml's erase-images job publishes both.
 
-    `partial_roles` are the roles of THIS device whose data store is on an external flash
-    chip, so the erase image does not reach it -- derived from the build flags, and
-    per-role because the same board is partial as a companion and complete as a repeater.
-    Given to the page as a list so it can warn only for the role the user actually picked,
-    instead of warning about every build of the board or about none."""
-    entry: dict = {
-        "softdevice": softdevice,
-        "assets": {
-            "flash": f"{ERASE_ASSET_STEM}{softdevice}.zip",      # serial DFU
-            "download": f"{ERASE_ASSET_STEM}{softdevice}.uf2",   # drag-and-drop
-        },
-    }
-    if partial_roles:
-        entry["partialRoles"] = sorted(partial_roles)
-        entry["note"] = note or PARTIAL_ERASE_NOTE
-    elif note:
-        entry["note"] = note
-    return entry
+    An EXACT name rather than the anchored regex the firmware entries carry: an erase
+    image is not built from an env, has no version-sha, and is shared by every board on
+    that SoftDevice, so a pattern would be fiction.
+
+    The page finds the file in the newest offband-v* release that carries it, so the
+    images need not be re-attached to every release, and it HIDES the erase button while
+    no release carries the name at all -- which is why naming an image here before it is
+    published advertises nothing."""
+    return f"{ERASE_ASSET_STEM}{softdevice}.zip"
 
 
 def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None,
@@ -291,11 +292,22 @@ def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None
             # answers; validate() has already rejected a device whose envs disagree.
             found = {softdevices.get(env) for env in dev["envs"]} - {None}
             if found:
+                entry["erase"] = erase_asset(sorted(found)[0])
+                # Which of THIS device's roles the image does not fully erase, because
+                # their data store is on an external chip (derived; see
+                # env_external_flash). A sibling key, not part of `erase`, which the
+                # page's contract fixes as a bare filename -- the page may ignore this,
+                # and the honest page wording is being handled with its author. Emitted
+                # so the fact lives in the catalog rather than only in a conversation.
                 partial = sorted(
                     role for env, role in dev["envs"].items()
                     if (external_flash or {}).get(env)
                 )
-                entry["erase"] = erase_entry(sorted(found)[0], partial, dev.get("eraseNote"))
+                if partial:
+                    entry["erasePartialRoles"] = partial
+                    entry["eraseNote"] = dev.get("eraseNote") or PARTIAL_ERASE_NOTE
+                elif dev.get("eraseNote"):
+                    entry["eraseNote"] = dev["eraseNote"]
         catalog["device"].append(entry)
     return catalog
 
@@ -317,8 +329,12 @@ def map_assets(catalog: dict, names: list[str]) -> list[tuple[str, list[tuple[st
     # 1 -- this tool calling its own release invalid.
     exact: dict[str, list[tuple[str, str, str]]] = {}
     for d in catalog["device"]:
-        for ftype, name in d.get("erase", {}).get("assets", {}).items():
-            exact.setdefault(name, []).append((d["id"], "erase", ftype))
+        if d.get("erase"):
+            exact.setdefault(d["erase"], []).append((d["id"], "erase", "flash"))
+            # The page derives the .uf2 from the same name, and release.yml publishes it,
+            # so --map must recognise it even though the catalog does not list it.
+            uf2 = re.sub(r"\.zip$", ".uf2", d["erase"])
+            exact.setdefault(uf2, []).append((d["id"], "erase", "download"))
     # The licence notice ships beside them and belongs to no device.
     exact.setdefault(ERASE_LICENSE_ASSET, [("-", "erase", "license")])
     return [(n, exact.get(n, []) + [(d, r, t) for d, r, t, rx in compiled if rx.search(n)])

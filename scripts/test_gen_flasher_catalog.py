@@ -202,19 +202,20 @@ def main():
            "every nrf52 device has an erase entry")
     expect(all("erase" not in d for d in fresh["device"] if d["type"] == "esp32"),
            "no esp32 device has an erase entry")
-    expect(all(d["erase"]["softdevice"] in ("v6", "v7") for d in nrf),
+    expect(all(d["erase"].endswith((".zip",)) and
+               any(f"_{sd}." in d["erase"] for sd in ("v6", "v7")) for d in nrf),
            "every erase entry names a SoftDevice the release builds")
     # LITERAL names, not built from gen.ERASE_ASSET_STEM: release.yml hardcodes
     # FLASH_ERASE_nrf52_softdevice_${sd}, so a typo in the constant must fail here rather
     # than be reproduced on both sides of a comparison that then agrees with itself.
-    expected_assets = {
-        "v6": {"flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-               "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"},
-        "v7": {"flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-               "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"},
-    }
-    expect(all(d["erase"]["assets"] == expected_assets[d["erase"]["softdevice"]] for d in nrf),
-           "erase assets are the exact filenames release.yml publishes")
+    expect(set(d["erase"] for d in nrf) == {"FLASH_ERASE_nrf52_softdevice_v6.zip",
+                                            "FLASH_ERASE_nrf52_softdevice_v7.zip"},
+           "erase names are the exact filenames release.yml publishes")
+    # The page's contract: a bare filename, no path, tag or URL, and no .uf2 (it derives
+    # that itself). A nested object or a URL here silently breaks the erase button.
+    expect(all(isinstance(d["erase"], str) and re.fullmatch(r"[\w.+-]+\.zip", d["erase"])
+               for d in nrf),
+           "every erase value is a bare .zip filename the page can parse")
     # And the workflow really does publish those names -- read it rather than trust it.
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     expect("FLASH_ERASE_nrf52_softdevice_${sd}" in workflow,
@@ -238,18 +239,22 @@ def main():
     ext = gen.env_external_flash(ROOT, envs)
     expect(any(ext.values()) and not all(ext.values()),
            "some but not all released envs keep data on external flash")
-    partial = {d["id"]: d["erase"].get("partialRoles") for d in nrf if "partialRoles" in d["erase"]}
+    partial = {d["id"]: d["erasePartialRoles"] for d in nrf if "erasePartialRoles" in d}
     expect(bool(partial), "at least one device reports partially-erased roles")
     expect(all("repeater" not in roles for roles in partial.values()),
            "a repeater build is erased completely, so it is never listed as partial")
-    expect(all("note" in d["erase"] for d in nrf if "partialRoles" in d["erase"]),
+    expect(all("eraseNote" in d for d in nrf if "erasePartialRoles" in d),
            "a device with partial roles always carries the sentence explaining it")
-    expect(all(d["erase"]["partialRoles"] == sorted(d["erase"]["partialRoles"])
-               for d in nrf if "partialRoles" in d["erase"]),
-           "partialRoles is sorted, so the catalog is byte-stable")
-    expect(all(set(d["erase"]["partialRoles"]) <= {fw["role"] for fw in d["firmware"]}
-               for d in nrf if "partialRoles" in d["erase"]),
-           "partialRoles names only roles the device actually offers")
+    expect(all(d["erasePartialRoles"] == sorted(d["erasePartialRoles"])
+               for d in nrf if "erasePartialRoles" in d),
+           "erasePartialRoles is sorted, so the catalog is byte-stable")
+    expect(all(set(d["erasePartialRoles"]) <= {fw["role"] for fw in d["firmware"]}
+               for d in nrf if "erasePartialRoles" in d),
+           "erasePartialRoles names only roles the device actually offers")
+    # A partially-erased board still gets its image: omitting it would deny the board
+    # recovery entirely, which is worse than an incomplete erase it is told about.
+    expect(all(d.get("erase") for d in nrf if "erasePartialRoles" in d),
+           "a partially-erased board still carries an erase image")
     # Negative: a device whose board declares no SoftDevice must FAIL, not quietly ship
     # without a recovery path. Drop every board file by pointing at an empty tree.
     empty = Path(tempfile.mkdtemp(prefix="flasher-noboards-"))

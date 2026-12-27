@@ -324,13 +324,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "heltec_rcc6",
@@ -503,13 +497,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "heltec_t114",
@@ -566,13 +554,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "heltec_v2",
@@ -1153,18 +1135,12 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    },
-    "partialRoles": [
-     "companionBle",
-     "companionUsb"
-    ],
-    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
    "id": "meshsmith_photon_c6",
@@ -1277,18 +1253,12 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v7",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
-    },
-    "partialRoles": [
-     "companionBle",
-     "companionUsb"
-    ],
-    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
    "id": "okimesh_solar",
@@ -1321,13 +1291,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "rak_3401",
@@ -1396,13 +1360,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "rak_4631",
@@ -1471,13 +1429,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "rak_wismesh_tag",
@@ -1546,13 +1498,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   },
   {
    "id": "sensecap_solar",
@@ -1609,13 +1555,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v7",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
   },
   {
    "id": "t1000e",
@@ -1672,13 +1612,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v7",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
   },
   {
    "id": "wio_tracker_l1",
@@ -1735,18 +1669,12 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v7",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
-    },
-    "partialRoles": [
-     "companionBle",
-     "companionUsb"
-    ],
-    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
    "id": "xiao_c3",
@@ -2039,18 +1967,12 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v7",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
-    },
-    "partialRoles": [
-     "companionBle",
-     "companionUsb"
-    ],
-    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
    "id": "qcc_badge",
@@ -2083,13 +2005,7 @@
      }
     }
    ],
-   "erase": {
-    "softdevice": "v6",
-    "assets": {
-     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
-     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
-    }
-   }
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
   }
  ]
 }
