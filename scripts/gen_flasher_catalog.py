@@ -55,6 +55,13 @@ FILE_SUFFIXES = {
     "esp32": (("flash-wipe", r"-merged\.bin"), ("flash-update", r"\.bin")),
     "nrf52": (("flash", r"\.zip"), ("download", r"\.uf2")),
 }
+
+# nRF52 erase images (#2692). One per SoftDevice MAJOR version, shared by every board
+# whose bootloader carries it -- so these are EXACT asset names, not the per-env
+# regexes above: an erase image is not built from an env and has no version-sha in its
+# name. release.yml's erase-images job publishes exactly these files.
+SOFTDEVICE_MAJORS = ("6", "7")
+ERASE_ASSET_STEM = "FLASH_ERASE_nrf52_softdevice_"
 ROLE_FIELDS = ("title", "subTitle", "icon", "tooltip")
 
 
@@ -78,11 +85,16 @@ def load_yaml(path: Path) -> dict:
 
 # ─── Validation ────────────────────────────────────────────────────────────────
 
-def validate(devmap, release_envs: list[str], platforms: dict | None = None) -> list[str]:
+def validate(devmap, release_envs: list[str], platforms: dict | None = None,
+             softdevices: dict[str, str | None] | None = None) -> list[str]:
     """Every reason the device map can't produce a correct catalog. Empty means good.
 
     `platforms` maps env -> "esp32" / "nrf52" as PlatformIO resolves it; when given,
-    each device's `type` must match every one of its envs."""
+    each device's `type` must match every one of its envs.
+
+    `softdevices` maps env -> "v6"/"v7"; when given, every nRF52 device must resolve to
+    exactly one SoftDevice, so no released nRF52 board can reach the flasher without an
+    erase image or a recorded reason (#2692)."""
     errors: list[str] = []
     if not isinstance(devmap, dict):
         return ["the device map must be a mapping with roles, makers and devices"]
@@ -157,6 +169,27 @@ def validate(devmap, release_envs: list[str], platforms: dict | None = None) -> 
                 elif actual != mcu:
                     errors.append(f"{label} is type {mcu!r} but env {env!r} builds for {actual!r}")
 
+        note = dev.get("eraseNote")
+        if note is not None and (not isinstance(note, str) or not note.strip()):
+            errors.append(f"{label} has an empty `eraseNote`; write the reason or remove the key")
+        if note is not None and mcu != "nrf52":
+            errors.append(f"{label} is type {mcu!r}; `eraseNote` is only for nrf52 devices")
+        if softdevices is not None and mcu == "nrf52":
+            # #2692 acceptance criterion: a released nRF52 board gets an erase image, or
+            # this fails and names the board. A board whose JSON declares no SoftDevice
+            # would otherwise just silently have no erase entry, which is the quiet
+            # no-recovery-path the whole task exists to remove.
+            found = {softdevices.get(env) for env in envs} - {None}
+            if not found:
+                errors.append(
+                    f"{label} is nrf52 but no env resolves to a SoftDevice version: check that "
+                    f"its board JSON declares build.softdevice.sd_version with a major in "
+                    f"{', '.join(SOFTDEVICE_MAJORS)} (#2692)")
+            elif len(found) > 1:
+                errors.append(
+                    f"{label} resolves to more than one SoftDevice ({', '.join(sorted(found))}): "
+                    "its envs do not share a board family, so one erase image cannot serve them")
+
     for env in release_envs:
         if env not in owner:
             errors.append(f"released env {env!r} has no device entry: add it to a device in "
@@ -176,8 +209,34 @@ def file_patterns(env: str, mcu: str) -> dict[str, str]:
     return {ftype: stem + suffix + "$" for ftype, suffix in FILE_SUFFIXES[mcu]}
 
 
-def build_catalog(devmap: dict) -> dict:
-    """The frontend catalog. Call only on a map that validate() passed."""
+def erase_entry(softdevice: str, note: str | None) -> dict:
+    """One nRF52 device's erase images (#2692).
+
+    EXACT asset names, not patterns: these two files are published under fixed names by
+    release.yml's erase-images job and shared by every board on that SoftDevice. Kept in
+    one function so the shape the flasher page reads changes in one place."""
+    entry: dict = {
+        "softdevice": softdevice,
+        "assets": {
+            "flash": f"{ERASE_ASSET_STEM}{softdevice}.zip",      # serial DFU
+            "download": f"{ERASE_ASSET_STEM}{softdevice}.uf2",   # drag-and-drop
+        },
+    }
+    if note:
+        # Why this board is not FULLY erased by the image above -- a board that keeps
+        # data on an external QSPI chip needs a second image Offband does not publish
+        # (#2692 item 2). Said out loud in the catalog so the page can say it too,
+        # rather than a user being told "erase" and finding their data still there.
+        entry["note"] = note
+    return entry
+
+
+def build_catalog(devmap: dict, softdevices: dict[str, str | None] | None = None) -> dict:
+    """The frontend catalog. Call only on a map that validate() passed.
+
+    `softdevices` maps env -> "v6"/"v7" (env_softdevices); when given, each nRF52 device
+    gains an `erase` entry. Omitted, no device gets one -- so a caller that cannot read
+    the board files produces a catalog without erase rather than a wrong one."""
     roles = devmap["roles"]
     role_order = list(roles)
     catalog = {
@@ -201,13 +260,20 @@ def build_catalog(devmap: dict) -> dict:
                 "env": env,
                 "github": {"type": SOURCE_TYPE, "files": file_patterns(env, dev["type"])},
             })
-        catalog["device"].append({
+        entry = {
             "id": dev["id"],
             "maker": dev["maker"],
             "name": dev["name"],
             "type": dev["type"],
             "firmware": firmware,
-        })
+        }
+        if softdevices is not None and dev["type"] == "nrf52":
+            # Every env of one device resolves to the same board family, so any of them
+            # answers; validate() has already rejected a device whose envs disagree.
+            found = {softdevices.get(env) for env in dev["envs"]} - {None}
+            if found:
+                entry["erase"] = erase_entry(sorted(found)[0], dev.get("eraseNote"))
+        catalog["device"].append(entry)
     return catalog
 
 
@@ -233,8 +299,8 @@ def asset_env(name: str) -> str | None:
 
 # ─── PlatformIO platforms (for the type check) ─────────────────────────────────
 
-def env_platforms(root: Path) -> dict[str, str]:
-    """env -> esp32 / nrf52 / other, resolving `extends` through every .ini in the repo."""
+def ini_sections(root: Path) -> dict[str, dict]:
+    """Every PlatformIO section in the repo, first definition winning."""
     sections: dict[str, dict] = {}
     for ini in [root / "platformio.ini", *sorted(root.glob("variants/*/platformio.ini"))]:
         cp = configparser.RawConfigParser(strict=False, interpolation=None)
@@ -244,6 +310,57 @@ def env_platforms(root: Path) -> dict[str, str]:
             continue
         for s in cp.sections():
             sections.setdefault(s, dict(cp.items(s)))
+    return sections
+
+
+def inherited(sections: dict[str, dict], sec: str, key: str, seen: tuple = ()) -> str | None:
+    """The first `key` found at `sec` or up its `extends` chain."""
+    d = sections.get(sec)
+    if d is None or sec in seen:
+        return None
+    if d.get(key):
+        return d[key].split(";")[0].strip()
+    for parent in re.split(r"[,\s]+", d.get("extends", "").strip()):
+        if parent:
+            got = inherited(sections, parent, key, seen + (sec,))
+            if got:
+                return got
+    return None
+
+
+def env_softdevices(root: Path, envs: list[str]) -> dict[str, str | None]:
+    """env -> "v6" / "v7" for an nRF52 env, from its board file (#2692).
+
+    Derived, never hand-kept. Each board JSON declares build.softdevice.sd_version, so
+    the erase image a board needs follows from the tree: resolve the env's `board =`
+    through its `extends` chain, then read that board's SoftDevice. The upstream
+    flasher matches erase images by board NAME, which is why its table had holes --
+    this does not guess. None means the board file or its sd_version is missing."""
+    sections = ini_sections(root)
+    out: dict[str, str | None] = {}
+    for env in envs:
+        board = inherited(sections, f"env:{env}", "board")
+        sd = None
+        if board:
+            path = root / "boards" / f"{board}.json"
+            if path.exists():
+                try:
+                    declared = json.loads(path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    declared = {}
+                version = declared.get("build", {}).get("softdevice", {}).get("sd_version", "")
+                # s140 6.1.1 -> v6. The erase images are per MAJOR version; upstream
+                # builds exactly two, one against each SoftDevice header set.
+                major = str(version).split(".")[0]
+                if major in SOFTDEVICE_MAJORS:
+                    sd = f"v{major}"
+        out[env] = sd
+    return out
+
+
+def env_platforms(root: Path) -> dict[str, str]:
+    """env -> esp32 / nrf52 / other, resolving `extends` through every .ini in the repo."""
+    sections = ini_sections(root)
 
     def family(sec: str, seen: tuple = ()) -> str | None:
         d = sections.get(sec)
@@ -284,13 +401,14 @@ def main(argv=None) -> int:
         print(f"gen_flasher_catalog: can't read the inputs: {e}", file=sys.stderr)
         return 2
 
-    errors = validate(devmap, release_envs, env_platforms(root))
+    softdevices = env_softdevices(root, release_envs)
+    errors = validate(devmap, release_envs, env_platforms(root), softdevices)
     if errors:
         print("gen_flasher_catalog: the device map and the release set disagree:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         return 1
-    text = render(build_catalog(devmap))
+    text = render(build_catalog(devmap, softdevices))
     catalog_path = root / ".github" / "flasher-config.json"
 
     if args.map:

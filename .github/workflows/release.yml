@@ -77,9 +77,105 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # nRF52 erase images, so the web flasher can RECOVER an nRF52 board and not only
+  # update it (#2692; flasher Epic OffbandMesh/offband-site#94, recovery task #113).
+  #
+  # An ESP32 board is recovered by flashing its `-merged.bin` with a full erase. An
+  # nRF52 board has no equivalent: serial DFU writes an application, it does not
+  # format the filesystem, so a board whose LittleFS mount fails (#2063 -- the case
+  # this exists for) can be updated from the browser but not repaired.
+  #
+  # These two images are a small application whose whole job is to format the
+  # internal flash. They are built from meshcore-dev/nRF52-Flash-Format, MIT, PINNED
+  # to a commit -- never a branch, because a moving ref would change what a recovery
+  # image does without any commit here. The LICENSE is copied next to the images so
+  # the attribution ships with them.
+  #
+  # One image per SoftDevice version, not per board: an erase image is chosen by the
+  # board's bootloader, so 14 nRF52 devices share two files. Which board takes which
+  # is in .github/flasher-devices.yml, derived from each board JSON's
+  # build.softdevice.sd_version rather than guessed from board names.
+  #
+  # TO BUMP: change ERASE_SOURCE_REF to the new full 40-character commit, and say in
+  # the commit message what changed upstream. Do not switch it to a tag or a branch.
+  erase-images:
+    runs-on: ubuntu-latest
+    env:
+      # meshcore-dev/nRF52-Flash-Format @ 2025-09-15, "Merge pull request #1 from
+      # oltaco/extrafs-format". Upstream's own platformio.ini pulls
+      # oltaco/CustomLFS @ 0.2.1 at build time -- a tag, which is upstream's choice,
+      # so that link in the chain is not pinned by commit the way this one is.
+      ERASE_SOURCE_REF: 03eb1d81a8312a2d5b8a950f2e3d6a89963f76d2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-build-environment
+
+      - name: Check out the erase-image source at the pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: meshcore-dev/nRF52-Flash-Format
+          ref: ${{ env.ERASE_SOURCE_REF }}
+          path: vendor/nrf52-flash-format
+
+      - name: Confirm the checkout is the pinned commit
+        working-directory: vendor/nrf52-flash-format
+        run: |
+          # actions/checkout resolves `ref` itself, so this cannot normally differ.
+          # It is here because everything else in this job trusts that the bytes
+          # being built are the reviewed ones, and that claim is worth one command.
+          got="$(git rev-parse HEAD)"
+          if [ "$got" != "$ERASE_SOURCE_REF" ]; then
+            echo "::error::erase source is $got, expected $ERASE_SOURCE_REF" >&2
+            exit 1
+          fi
+          echo "erase source pinned at $got"
+          test -f LICENSE || { echo "::error::upstream LICENSE is missing" >&2; exit 1; }
+
+      - name: Build the erase images
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for sd in v6 v7; do
+            env_name="FLASH_ERASE_nrf52_softdevice_${sd}"
+            echo "::group::$env_name"
+            pio run -d vendor/nrf52-flash-format -e "$env_name"
+            built="vendor/nrf52-flash-format/.pio/build/$env_name"
+            # The DFU package the flasher sends over serial. The nordicnrf52 platform
+            # writes it during the build; a missing one means the recipe changed.
+            test -f "$built/firmware.zip" || {
+              echo "::error::$env_name produced no firmware.zip" >&2; exit 1; }
+            cp "$built/firmware.zip" "out/${env_name}.zip"
+            # And the drag-and-drop image, converted the same way build.sh does it for
+            # our own nRF52 envs, with this repo's uf2conv and the nRF52840 family id.
+            python3 bin/uf2conv/uf2conv.py "$built/firmware.hex" \
+              -c -o "out/${env_name}.uf2" -f 0xADA52840
+            test -s "out/${env_name}.uf2" || {
+              echo "::error::$env_name produced an empty .uf2" >&2; exit 1; }
+            echo "::endgroup::"
+          done
+          # Ship the MIT notice with the images (upstream is a separate project).
+          cp vendor/nrf52-flash-format/LICENSE out/FLASH_ERASE_nrf52_LICENSE.txt
+          ls -l out/
+
+      - name: Upload erase images
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-nrf52-erase-images
+          # error, not warn: these assets are named by the flasher catalog, so a
+          # silent miss would leave every nRF52 board offering an erase that 404s.
+          # The release job's needs: below then blocks the publish.
+          if-no-files-found: error
+          path: out/*
+          retention-days: 14
+
   # A release never waits on documentation (#2044): guides publish when they are written.
   release:
-    needs: [list, build]
+    # erase-images is a release gate for the same reason the build matrix is: the
+    # flasher catalog points every nRF52 board at these filenames, so a release that
+    # published without them would advertise a recovery path that 404s. Complete or
+    # not at all (#1016).
+    needs: [list, build, erase-images]
     # Publish only on tag pushes (not on dispatch test runs).
     #
     # NO PARTIAL RELEASES -- owner ruling 2026-08-28 (#1016). always() used to be
