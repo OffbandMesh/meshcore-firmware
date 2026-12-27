@@ -74,6 +74,10 @@ def scratch_repo():
     for ini in ROOT.glob("variants/*/platformio.ini"):
         (d / "variants" / ini.parent.name).mkdir(parents=True, exist_ok=True)
         shutil.copy(ini, d / "variants" / ini.parent.name / "platformio.ini")
+    # The board JSONs are an input too since #2692: the erase entry is derived from each
+    # board's build.softdevice.sd_version, so a scratch repo without them makes every
+    # nrf52 device fail validation and every CLI test here fail with it.
+    shutil.copytree(ROOT / "boards", d / "boards")
     return d
 
 
@@ -182,10 +186,44 @@ def main():
     print("the committed device map, against the real release set and PlatformIO")
     real = gen.load_yaml(ROOT / ".github" / "flasher-devices.yml")
     envs = gen.parse_release_envs((ROOT / ".github" / "release-envs.txt").read_text(encoding="utf-8"))
-    errs = gen.validate(real, envs, gen.env_platforms(ROOT))
+    sds = gen.env_softdevices(ROOT, envs)
+    errs = gen.validate(real, envs, gen.env_platforms(ROOT), sds)
     expect(errs == [], "committed map validates" + ("" if not errs else ": " + "; ".join(errs[:3])))
     committed = (ROOT / ".github" / "flasher-config.json").read_text(encoding="utf-8")
-    expect(gen.render(gen.build_catalog(real)) == committed, "committed catalog equals a fresh generation")
+    expect(gen.render(gen.build_catalog(real, sds)) == committed,
+           "committed catalog equals a fresh generation")
+
+    # #2692: every released nRF52 board reaches the flasher with an erase image, and no
+    # ESP32 board claims one (it is recovered by its -merged.bin with a full erase).
+    fresh = gen.build_catalog(real, sds)
+    nrf = [d for d in fresh["device"] if d["type"] == "nrf52"]
+    expect(bool(nrf) and all("erase" in d for d in nrf),
+           "every nrf52 device has an erase entry")
+    expect(all("erase" not in d for d in fresh["device"] if d["type"] == "esp32"),
+           "no esp32 device has an erase entry")
+    expect(all(d["erase"]["softdevice"] in ("v6", "v7") for d in nrf),
+           "every erase entry names a SoftDevice the release builds")
+    expect(all(d["erase"]["assets"]["flash"] == f"{gen.ERASE_ASSET_STEM}{d['erase']['softdevice']}.zip"
+               and d["erase"]["assets"]["download"].endswith(".uf2") for d in nrf),
+           "erase assets are the exact filenames release.yml publishes")
+    # Negative: a device whose board declares no SoftDevice must FAIL, not quietly ship
+    # without a recovery path. Drop every board file by pointing at an empty tree.
+    empty = Path(tempfile.mkdtemp(prefix="flasher-noboards-"))
+    try:
+        shutil.copy(ROOT / "platformio.ini", empty / "platformio.ini")
+        for ini in ROOT.glob("variants/*/platformio.ini"):
+            (empty / "variants" / ini.parent.name).mkdir(parents=True, exist_ok=True)
+            shutil.copy(ini, empty / "variants" / ini.parent.name / "platformio.ini")
+        blind = gen.env_softdevices(empty, envs)
+        expect(set(blind.values()) == {None}, "no board files means no SoftDevice resolves")
+        errs = gen.validate(real, envs, gen.env_platforms(ROOT), blind)
+        expect(has(errs, "no env resolves to a SoftDevice version"),
+               "an nrf52 device with no resolvable SoftDevice fails validation")
+        # And build_catalog called without softdevices omits erase rather than guessing.
+        expect(all("erase" not in d for d in gen.build_catalog(real)["device"]),
+               "build_catalog without softdevices emits no erase entry")
+    finally:
+        shutil.rmtree(empty, ignore_errors=True)
 
     print("--check: passes on the committed tree, fails on each B3 condition")
     d = scratch_repo()

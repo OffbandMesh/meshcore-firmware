@@ -323,7 +323,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "heltec_rcc6",
@@ -495,7 +502,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "heltec_t114",
@@ -551,7 +565,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "heltec_v2",
@@ -1131,7 +1152,15 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    },
+    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+   }
   },
   {
    "id": "meshsmith_photon_c6",
@@ -1243,7 +1272,15 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v7",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
+    },
+    "note": "Erases the internal flash only. This board may also store data on a separate flash chip, which Offband has no erase image for, so some stored data can survive."
+   }
   },
   {
    "id": "okimesh_solar",
@@ -1275,7 +1312,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "rak_3401",
@@ -1343,7 +1387,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "rak_4631",
@@ -1411,7 +1462,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "rak_wismesh_tag",
@@ -1479,7 +1537,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   },
   {
    "id": "sensecap_solar",
@@ -1535,7 +1600,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v7",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
+    }
+   }
   },
   {
    "id": "t1000e",
@@ -1591,7 +1663,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v7",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
+    }
+   }
   },
   {
    "id": "wio_tracker_l1",
@@ -1647,7 +1726,15 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v7",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
+    },
+    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+   }
   },
   {
    "id": "xiao_c3",
@@ -1939,7 +2026,15 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v7",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
+    },
+    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+   }
   },
   {
    "id": "qcc_badge",
@@ -1971,7 +2066,14 @@
       }
      }
     }
-   ]
+   ],
+   "erase": {
+    "softdevice": "v6",
+    "assets": {
+     "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+     "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    }
+   }
   }
  ]
 }
