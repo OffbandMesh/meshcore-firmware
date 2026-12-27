@@ -69,6 +69,8 @@ Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR
 | **A3 · Count probe** (`offband-site/scripts/count_probe.py`): through the preview URL, it fetches one untouched asset from an old pre-release N times (full GET), then HEAD, ranged and aborted GETs on separate untouched assets, each with an untouched control. It reads each asset's count at +15 and +30 minutes. The output is a table and a pass/fail line per request type. | 3 |
 | **A4 · Epic verification:** run the probe and record the finding on this Epic and on [#2367](https://github.com/OffbandMesh/meshcore-firmware/issues/2367): counts per N fetches, cache status on every response, and the fetch count spent on each asset. | 1 |
 
+**Changed after A1 shipped (owner approval, 2026-12-26, offband-site [#115](https://github.com/OffbandMesh/offband-site/issues/115)): downloads now go through GitHub's API with a read-only token.** The pass-through looks the release up by tag and asks `api.github.com/.../releases/assets/<id>` for the file, using a read-only token. The token never goes to the asset host. The reason is offband-site [#105](https://github.com/OffbandMesh/offband-site/issues/105): over 20 interleaved downloads per path, the tokenless `github.com/.../releases/download/` URL in A1 was refused with 429 ten times and counted only twice, while the token path served and counted all 20 with matching SHA-256. The tag and asset patterns, the no-store handling and the same-origin URL are unchanged. [`OUTCOMES.md`](OUTCOMES.md) records what the count means on this path.
+
 ### Epic B ([#2574](https://github.com/OffbandMesh/meshcore-firmware/issues/2574)): the device map, generated and checked
 
 | Task | Pts |
