@@ -127,6 +127,8 @@ TEST(Display, ThemeNamesAndAccents) {
   EXPECT_STREQ(themeName(1), "Steel");
   EXPECT_STREQ(themeName(2), "Mono HC");
   EXPECT_STREQ(themeName(3), "Accent");
+  EXPECT_STREQ(themeName(4), "Tinted");   // Epic Look (#2623)
+  EXPECT_STREQ(themeName(5), "Offband");
   EXPECT_STREQ(themeName(9), "Offband");
   ASSERT_EQ(kAccentCount, 8u);
   EXPECT_EQ(kAccents[0], 0xF2C14Eu);   // the default accent first
