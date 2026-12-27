@@ -177,4 +177,15 @@ inline bool safeBootShouldProceed(uint16_t mv, int stable, int needed, uint16_t 
   return !woke_from_safeboot && !last_reset_unclean;
 }
 
+// #2730: a boot refused for a low cell goes ahead when the board's charger reports
+// external power. On external power the charger runs the system rail from the input,
+// so a low cell is no brownout risk, and a radio held asleep on USB stays dark until
+// the charger alone lifts the cell to the wake line, or for good when the cell isn't
+// charging at all. A forced cooldown (an unclean reset after a hold) still sleeps,
+// and a charger that didn't answer is not external power.
+inline bool safeBootBootsToCharge(bool refused, bool force_cooldown, bool charger_read_ok,
+                                  bool power_good) {
+  return refused && !force_cooldown && charger_read_ok && power_good;
+}
+
 }  // namespace offband

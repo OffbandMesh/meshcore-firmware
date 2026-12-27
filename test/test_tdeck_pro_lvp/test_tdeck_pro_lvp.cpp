@@ -220,6 +220,31 @@ Gate gate(Gauge& g, bool woke = false, bool unclean = false, bool cooldown = fal
 
 }  // namespace
 
+// #2730: a refusal on external power boots so the app can charge the cell.
+TEST(TDeckProGate, ALowCellOnExternalPowerBootsToCharge) {
+  Gauge g(3382);   // the 2026-12-27 unit, on USB
+  ASSERT_EQ(gate(g), Gate::Sleep);
+  EXPECT_TRUE(safeBootBootsToCharge(true, false, true, true));
+}
+
+TEST(TDeckProGate, ALowCellOnBatteryStillSleeps) {
+  EXPECT_FALSE(safeBootBootsToCharge(true, false, true, false));
+}
+
+TEST(TDeckProGate, AChargerThatDoesNotAnswerIsNotExternalPower) {
+  EXPECT_FALSE(safeBootBootsToCharge(true, false, false, true));
+  EXPECT_FALSE(safeBootBootsToCharge(true, false, false, false));
+}
+
+TEST(TDeckProGate, AForcedCooldownStillSleepsOnExternalPower) {
+  // An unclean reset after a hold gets its cooldown, plugged in or not.
+  EXPECT_FALSE(safeBootBootsToCharge(true, true, true, true));
+}
+
+TEST(TDeckProGate, ABootThatWasntRefusedNeedsNoOverride) {
+  EXPECT_FALSE(safeBootBootsToCharge(false, false, true, true));
+}
+
 TEST(TDeckProGate, AGaugeThatDoesNotAnswerContinuesTheBoot) {
   Gauge g(3300);
   g.answers = false;

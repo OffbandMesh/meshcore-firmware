@@ -37,6 +37,10 @@
   #include "helpers/power/Bq27220.h"       // #2564: the cell voltage from the fuel gauge
   #include "helpers/power/Bq27220Wire.h"
 #endif
+#if defined(SAFEBOOT_CHARGER_BQ25896)
+  #include <Wire.h>
+  #include "helpers/power/BatteryChips.h"  // the charger's power-good bit
+#endif
 // #1691: SOS before a refusing board goes dark.
 //
 // UNCONDITIONAL, and it must stay that way (#2060). This include used to sit behind
@@ -419,6 +423,27 @@ uint16_t readGaugeMillivoltsEarly()
     const uint16_t mv = offband::power::gaugeBootMillivolts(gauge, bus, offband::power::kGaugeBootInitWaitMs);
     Wire.end();
     return mv;
+}
+#endif
+
+#if defined(SAFEBOOT_CHARGER_BQ25896)
+// #2730: the BQ25896's status byte, REG0B, whose bit 2 is power-good: USB or another
+// input is supplying the board. Returns false when the charger didn't answer. Same
+// bus as the gauge, ended afterwards for the same reason.
+bool chargerStatusEarly(uint8_t* reg0b)
+{
+    *reg0b = 0;
+    if (!Wire.begin(SAFEBOOT_GAUGE_SDA, SAFEBOOT_GAUGE_SCL))
+        return false;
+    bool ok = false;
+    Wire.beginTransmission(offband::power::kChargerAddr);
+    Wire.write(offband::power::kChargerRegStatus);
+    if (Wire.endTransmission(false) == 0 && Wire.requestFrom(int(offband::power::kChargerAddr), 1) == 1) {
+        *reg0b = (uint8_t)Wire.read();
+        ok = true;
+    }
+    Wire.end();
+    return ok;
 }
 #endif
 
@@ -1238,9 +1263,25 @@ void SafeBoot::checkAndMaybeSleep()
     //   - Vbat above wake threshold (stable) and no forced cooldown -> proceed
     //   - Otherwise (between sleep & wake, or forced cooldown)      -> sleep
     //   (#2564: the matrix is offband::safeBootShouldProceed(), host-tested.)
-    const bool proceed = offband::safeBootShouldProceed(
+    bool proceed = offband::safeBootShouldProceed(
         mv, stable, DEFAULT_SAFE_BOOT_STABLE_SAMPLES, DEFAULT_SAFE_BOOT_WAKE_MV,
         DEFAULT_SAFE_BOOT_SLEEP_MV, forceCooldown, g_wokeFromSafeBoot, g_lastResetUnclean);
+#if defined(SAFEBOOT_CHARGER_BQ25896)
+    // #2730: on external power, boot (see safeBootBootsToCharge()). The charger is
+    // read only when the boot would otherwise be refused.
+    if (!proceed && !forceCooldown) {
+        uint8_t reg0b = 0;
+        const bool chg_ok = chargerStatusEarly(&reg0b);
+        if (offband::safeBootBootsToCharge(true, forceCooldown, chg_ok, offband::power::chargerPowerGood(reg0b))) {
+            mesh_log_print(MLOG_BOOT, "[SafeBoot] Vbat=%u mV is low, but the charger reports external power: booting\r\n",
+                           (unsigned)mv);
+            proceed = true;
+        } else {
+            mesh_log_print(MLOG_BOOT, "[SafeBoot] charger %s (reg0b=0x%02x): no external power, the low-cell hold stands\r\n",
+                           chg_ok ? "read" : "did NOT answer", (unsigned)reg0b);
+        }
+    }
+#endif
 
     if (proceed) {
         // #2310: read the reason the hold started with before the state is cleared.
