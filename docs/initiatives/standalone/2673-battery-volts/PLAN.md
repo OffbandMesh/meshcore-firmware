@@ -86,7 +86,7 @@ Two more findings:
 |---|---|
 | `constexpr size_t kVoltsTextLen` | A buffer size that holds the widest reading, `4294967.30 V`, and its terminator. |
 | `size_t formatVolts(uint32_t mv, char* out, size_t n)` | Writes `N.NN V`. Rounds half up to the nearest 10 mV in integer math, so there is no overflow at `UINT32_MAX`. Returns the text's length. |
-| `size_t formatVoltsF(float volts, char* out, size_t n)` | For LPP sensor rows, which arrive as float volts. Rounds to the nearest millivolt, then calls `formatVolts`. A value it can't read as a voltage (NaN, negative, or above the `uint32_t` millivolt range) draws `-.-- V`. |
+| `size_t formatVoltsF(float volts, char* out, size_t n)` | For LPP sensor rows, which arrive as float volts. Rounds once, straight to hundredths, in single precision. Rounding to millivolts first would round twice and turn 0.0049 V into `0.01 V`, and `double` would pull software emulation into the nRF52, whose FPU is single-precision. A value it can't read as a voltage (NaN, negative, or above `kMaxFloatVolts` = 167,772 V, where a float stops resolving hundredths) draws `-.-- V`. |
 
 The callers:
 - **Rows 1–3** replace their own integer math with the call. Their text does not change.
@@ -133,7 +133,7 @@ The only shared files are `test_qcc_selftest` and the badge guide. #1793, if it 
 |---|---|---|
 | `formatVolts`, `formatVoltsF` | `out` is null or `n` is 0 | **stop:** writes nothing and returns 0 |
 | `formatVolts`, `formatVoltsF` | The buffer is shorter than the text | **stop:** truncates and keeps the terminator, never overruns. Every caller sizes its buffer at least `kVoltsTextLen`, and a test pins that the widest reading fits |
-| `formatVoltsF` | The float is NaN, negative or out of range | **stop:** draws `-.-- V`, never a made-up number. It can't be reached from the LPP decoders, because the LPP voltage is unsigned 0.01 V in 16 bits |
+| `formatVoltsF` | The float is NaN, negative, or above `kMaxFloatVolts` | **stop:** draws `-.-- V`, never a made-up number. It can't be reached from the LPP decoders, because the LPP voltage is unsigned 0.01 V in 16 bits, which tops out at 655.35 V |
 | Callers | The board reports 0 mV | Unchanged from today. GUI Settings `—`, the SafeBoot line `no reading`, elsewhere `0.00 V`. This plan adds no new branch here |
 
 ## 7. Verification
