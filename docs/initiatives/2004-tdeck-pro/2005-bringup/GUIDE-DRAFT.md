@@ -204,6 +204,11 @@ side-port log stays dark until the GPS is turned on again.
   take. If the charger ever loses those settings, the radio puts them back within
   5 seconds.
   <!-- DRAFT: values are the plan's recommendation for §9 choice 3, pending the owner's ruling. -->
+- **If it's plugged in but not charging, the home screen says so.** The Battery card reads
+  **Not charging** and the battery's voltage when the charger has had power for a minute
+  and still isn't charging the battery. Check the battery's connector first: a loose wire
+  there does exactly this. It goes back to normal as soon as charging starts or you unplug
+  it. The diagnostic log has a `[batt] NOT CHARGING` line with the charger's own status.
 
 ### 8. Know what happens when the battery runs low
 
@@ -214,7 +219,10 @@ side-port log stays dark until the GPS is turned on again.
 - **To turn it back on, charge it.** While it's off, it checks the battery every few
   minutes, up to every 10 minutes. Once the battery reaches 3.7 V it starts on its own, so
   leave it charging. Pressing **RST** makes it check straight away.
-- **If you press RST while the battery is too low, it shows the same screen.** Below 3.4 V
+- **On USB it starts even with a low battery,** and charges it while it runs, so you
+  don't wait for 3.7 V. The one exception: right after an unexpected reset it waits one
+  check, a couple of minutes, before starting.
+- **If you press RST on battery while it's too low, it shows the same screen.** Below 3.4 V
   it goes straight back to sleep without turning anything on. Between 3.4 and 3.7 V a
   press of RST starts it, but it soon shuts down again until it's charged.
   <!-- DRAFT: 3.4 V / 3.7 V are the plan's recommendation for §9 choice 5, pending the owner's
@@ -223,7 +231,7 @@ side-port log stays dark until the GPS is turned on again.
 
 ## Not yet supported
 
-Charging status, the motion sensor, the light sensor, the SD
+A charging indicator, the motion sensor, the light sensor, the SD
 card, 4G and audio are not used by this image. Each is planned as its own
 feature. Touch works only on units with the CST3530 touch chip; V1.1 also shipped with a
 CST328, which this image does not drive.
@@ -244,8 +252,8 @@ CST328, which this image does not drive.
 - **The side-port log stops.** Check the GPS setting: the side-port log is dark whenever
   the GPS is off, and between Power save tries (step 6). The USB log carries on.
 - **It won't start and the screen doesn't change.** The battery may be too low to start
-  (step 8). Leave it on USB for an hour and press RST. The diagnostic log says
-  `[SafeBoot]` with the voltage it read.
+  (step 8). Plug it into USB and press RST: on USB it starts. The diagnostic
+  log says `[SafeBoot]` with the voltage it read, and whether the charger saw USB power.
 - **The battery shows — · 0%.** The fuel gauge didn't answer. The diagnostic log has a
   `[batt] gauge capacity` line at start-up, which then ends in `bus-error`; report it with
   that log.

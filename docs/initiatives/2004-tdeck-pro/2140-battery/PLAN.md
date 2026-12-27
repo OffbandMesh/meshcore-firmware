@@ -121,6 +121,17 @@ One policy, per the standing directive: the runtime cutoff decides when to stop,
 | **D2 · `OUTCOMES.md`** beside this plan: plain summary first, then what was delivered, the evidence, and what's left. | 2 |
 | **D3 · Push, PR, merge.** | 1 |
 
+### Epic E: CHARGING ([#2729](https://github.com/OffbandMesh/meshcore-firmware/issues/2729))
+
+**Added 2026-12-27 by the owner ("File and build it"), from a second T-Deck Pro.** On USB it never charged and nothing said so: the charger read power-good, charging enabled and "not charging" for minutes, with 0 mA into the cell and the temperature-sense reading pinned at the top of its range. A loose ground in the battery's 3-pin connector, found by hand. Its cell was also at 3,382 mV, under the 3,700 mV wake line, so SafeBoot held it asleep and dark on USB. The charger can charge a held board by itself (D1 saw a hold end on its own once charged, #2648), but with the cell not charging, that hold would never have ended, and the board had nothing on screen to say why.
+
+| Task | Points |
+|---|---|
+| **E1 · SafeBoot boots on external power ([#2730](https://github.com/OffbandMesh/meshcore-firmware/issues/2730)):** when SafeBoot would refuse a boot for a low cell, it reads the charger's REG0B on the board bus (begin, read, end, as the gauge read does). Power-good means external power, so it boots: the charger runs the system rail from the input, so a low cell is no brownout risk, and the radio is usable at once instead of dark until 3.7 V. With E2, a cell that isn't charging is then reported instead of held in silence. A forced cooldown still sleeps; a charger that doesn't answer is not external power. Pure decision `safeBootBootsToCharge()`, host-tested. The env test checks `SAFEBOOT_CHARGER_BQ25896` is set. | 2 |
+| **E2 · Say when it can't charge ([#2731](https://github.com/OffbandMesh/meshcore-firmware/issues/2731)):** the board's charger read, every 5 s on every build, feeds a pure detector: power-good, charging enabled, not high-impedance, and "not charging", held for 60 s. It logs once when that starts (REG0B, REG0C read twice since it latches, REG10 as raw and percent) and once when it clears. `MainBoard::isChargeBlocked()`, default false; the ui-gui Battery card reads "Not charging · 3.38 V" while it holds. Host tests for the detector and the text; the env test checks the board overrides the query and feeds the detector. | 3 |
+| **E3 · Epic verification ([#2732](https://github.com/OffbandMesh/meshcore-firmware/issues/2732)):** `ci-green`; on the owner's go, a bench check of each on a T-Deck Pro on the rig. | 2 |
+| **E4 · Push, PR, merge ([#2733](https://github.com/OffbandMesh/meshcore-firmware/issues/2733)).** | 1 |
+
 ## 4. Order and dependencies
 
 P → A → B → C → D.
