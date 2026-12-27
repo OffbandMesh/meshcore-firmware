@@ -249,6 +249,16 @@ public:
     (void)on;
     if (out) *out = offband::gui::ConferenceResult{};
   }
+  // Display › Keyboard (Epic Q #1740). Absent: no keyboard that can do sticky
+  // keys answered, and the section is hidden. Off / On: the setting. Refused:
+  // it's on, but the keyboard's firmware has no raw mode, so typing is as
+  // before and the row says so. The defaults are a board without one.
+  enum class StickyKeys : uint8_t { Absent, Off, On, Refused };
+  virtual StickyKeys stickyKeys() { return StickyKeys::Absent; }
+  // The modifiers waiting for the next key, for the compose foot line: bit
+  // 0 Shift, 1 Sym, 2 Alt latched for one key; bits 4, 5, 6 the same locked.
+  // A held modifier is not shown: the finger on it says it already.
+  virtual uint8_t latchedMods() { return 0; }
   virtual ~ShellModel() {}
 };
 
@@ -294,6 +304,15 @@ public:
   // sentence start is a capital, in the fields the on-screen keyboard
   // capitalizes (#2167).
   void setKeyboardSentenceCaps(bool on) { _kb_sentence_caps = on; }
+  // Sticky keys (Epic Q #1740, mockup 3): the modifiers waiting for the next
+  // key, at the right of Compose's key hint (ShellModel::latchedMods bits).
+  // Redraws only the marks, and only when they change.
+  void setLatchedMods(uint8_t bits);
+  // The keyboard changed mode (it fell back to key mode, say): redraws
+  // Display › Keyboard if that page is open with no sheet over it.
+  void keyboardModeChanged() {
+    if (_tab == Tab::Setup && _set_page == SetPage::Display && _ss == SetSheet::None) rebuild();
+  }
   // A physical keyboard is present (the T-Deck): text fields drop the
   // on-screen keys and take the room, and Compose shows a one-line key hint
   // instead (owner, 2026-10-21: mockup 2). Rebuilds an open text field.
@@ -634,6 +653,9 @@ private:
   // into suggestions; a hardware keyboard's Enter takes the first.
   lv_obj_t* _chips = nullptr;       // the chip row: canned replies, or suggestions
   lv_obj_t* _hint_send = nullptr;   // the key hint's "send"; "mention" while suggestions show
+  lv_obj_t* _hint_mods = nullptr;   // the key hint's latched-modifier marks (Epic Q #1740)
+  uint8_t _latched = 0;             // what they show
+  void drawLatchedMods();
   char _mention[offband::gui::kMentionShown][offband::gui::kMentionNameLen] = {};
   size_t _nmention = 0;             // suggestions shown; 0: the canned replies are
   size_t _mention_at = 0;           // the open "@"'s offset in the draft

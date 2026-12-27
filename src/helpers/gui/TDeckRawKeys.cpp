@@ -41,7 +41,78 @@ bool tdeckRawValid(const uint8_t* buf, size_t len) {
 }
 
 bool tdeckRawLooksLikeKeyMode(const uint8_t* buf, size_t len) {
-  return buf && len >= 1 && buf[0] >= 'a' && buf[0] <= 'z';
+  if (!buf || len < 1) return false;
+  const uint8_t b = buf[0];
+  return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z');
+}
+
+namespace {
+
+// A character key mode sends that no single key's matrix bit matches: two or
+// more bits, printable, or Enter.
+bool multiBitKeyModeChar(uint8_t b) {
+  const bool two_bits = (b & (b - 1)) != 0;
+  return two_bits && ((b >= 0x21 && b <= 0x7E) || b == 0x0D);
+}
+
+}  // namespace
+
+RawVerdict tdeckRawVerdict(const uint8_t* buf, size_t len, RawProbe* probe) {
+  RawProbe spare;
+  RawProbe& p = probe ? *probe : spare;
+  if (!buf || len != kTDeckRawLen) return RawVerdict::Ignore;   // a failed read teaches nothing
+  if (tdeckRawLooksLikeKeyMode(buf, len)) {
+    p.bad_reads = 0;
+    p.last_idle = true;
+    return RawVerdict::KeyMode;
+  }
+  if (!tdeckRawValid(buf, len)) {
+    // A character and four 0xFF fillers is key mode's reply exactly: say so at
+    // once, so the character isn't lost to the count below.
+    bool filler = buf[0] != 0 && !(buf[0] & 0x80);
+    for (size_t i = 1; i < len && filler; i++) filler = buf[i] == 0xFF;
+    if (filler || ++p.bad_reads >= kTDeckBadReadsForKeyMode) {
+      p.bad_reads = 0;
+      p.last_idle = true;
+      return RawVerdict::KeyMode;
+    }
+    return RawVerdict::Ignore;
+  }
+  p.bad_reads = 0;
+  bool rest_zero = true, all_equal = true;
+  for (size_t i = 1; i < len; i++) {
+    if (buf[i]) rest_zero = false;
+    if (buf[i] != buf[0]) all_equal = false;
+  }
+  const bool fresh = p.last_idle;
+  p.last_idle = buf[0] == 0 && rest_zero;
+  if (buf[0] && all_equal) {   // the key-mode byte, repeated
+    p.last_idle = true;
+    return RawVerdict::KeyMode;
+  }
+  if (fresh && rest_zero && multiBitKeyModeChar(buf[0])) {   // the key-mode byte, then zeros
+    p.last_idle = true;
+    return RawVerdict::KeyMode;
+  }
+  if (!rest_zero) p.confirmed = true;
+  return RawVerdict::Matrix;
+}
+
+uint8_t tdeckKeyModeChar(const uint8_t* buf, size_t len) {
+  if (!buf || len < 1) return 0;
+  const uint8_t b = buf[0];
+  // 0x00 is key mode's idle byte; bit 7 set is no character at all.
+  return (b & 0x80) ? 0 : b;
+}
+
+uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod& alt) {
+  const StickyMod* const mods[3] = {&shift, &sym, &alt};
+  uint8_t bits = 0;
+  for (uint8_t i = 0; i < 3; i++) {
+    if (mods[i]->latch() == Latch::Once) bits |= uint8_t(1u << i);
+    if (mods[i]->latch() == Latch::Locked) bits |= uint8_t(1u << (i + kModLockedShift));
+  }
+  return bits;
 }
 
 void StickyMod::press() {
@@ -69,8 +140,11 @@ bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
   TDeckKeyOut o{0, false, false, false};
   switch (cap.kind) {
     case TKey::Char:
-      if (_alt_held && cap.plain == 'b') {   // Alt+B: the keys' backlight, as key mode did it
+      if (_alt.active() && cap.plain == 'b') {   // Alt+B: the keys' backlight, as key mode did it
         o.backlight = true;
+        // Spends a held or Once Alt like any key would, and only Alt: a
+        // Shift or Sym latch waits for a key that types.
+        _alt.consume();
         if (out) *out = o;
         return true;
       }
@@ -101,6 +175,7 @@ bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
   // latch never lingers past the next character.
   _shift.consume();
   _sym.consume();
+  _alt.consume();   // Alt has no meaning on a key that types: a latch is spent, as Shift's is on a digit
   if (out) *out = o;
   return true;
 }
@@ -108,7 +183,10 @@ bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
 uint8_t TDeckRawKeys::update(const uint8_t* buf, size_t len, uint32_t now, TDeckKeyOut* out, uint8_t cap) {
   if (!tdeckRawValid(buf, len)) return 0;
   uint8_t n = 0;
-  // Pass 0: modifier presses. Pass 1: other presses. Pass 2: releases.
+  // Pass 0: releases. Pass 1: modifier presses. Pass 2: other presses.
+  // Releases go first so a modifier let go in the same poll as the next key
+  // is pressed no longer applies to it (rollover); a modifier pressed with a
+  // key in one poll still does.
   for (uint8_t pass = 0; pass < 3; pass++) {
     for (uint8_t col = 0; col < kTDeckKeyCols; col++) {
       const uint8_t changed = uint8_t(buf[col] ^ _prev[col]);
@@ -119,18 +197,12 @@ uint8_t TDeckRawKeys::update(const uint8_t* buf, size_t len, uint32_t now, TDeck
         const bool pressed = buf[col] & bit;
         const TKeyCap k = tdeckKeyAt(row, col);
         const bool mod = isModifier(k.kind);
-        if (pass == 0 && !(pressed && mod)) continue;
-        if (pass == 1 && !(pressed && !mod)) continue;
-        if (pass == 2 && pressed) continue;
+        if (pass == 0 && pressed) continue;
+        if (pass == 1 && !(pressed && mod)) continue;
+        if (pass == 2 && !(pressed && !mod)) continue;
         if (mod) {
-          StickyMod* m = k.kind == TKey::Shift ? &_shift : k.kind == TKey::Sym ? &_sym : nullptr;
-          if (m) {
-            pressed ? m->press() : m->release();
-          } else if (pressed) {
-            _alt_held++;
-          } else if (_alt_held) {
-            _alt_held--;
-          }
+          StickyMod& m = k.kind == TKey::Shift ? _shift : k.kind == TKey::Sym ? _sym : _alt;
+          pressed ? m.press() : m.release();
           continue;
         }
         if (!pressed) {

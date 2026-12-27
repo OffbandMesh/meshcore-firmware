@@ -8,29 +8,68 @@
 
 #include <Wire.h>
 
+#include "../TDeckRawKeys.h"
+
 // The keyboard: an ESP32-C3 on the board I2C bus, polled. It needs the
 // peripheral power rail (GPIO10), which the board turns on at boot.
+//
+// Two modes (Epic Q #1740). Key mode, LilyGo's default: the keyboard applies
+// Shift and Sym itself and sends one finished character per read, so
+// modifiers must be held. Raw mode, for Sticky keys: each read is the
+// 5-byte key matrix, and TDeckRawKeys owns the layout, sticky Shift / Sym /
+// Alt, Backspace repeat and Alt+B. Raw mode came to LilyGo's keyboard
+// firmware in June 2025, and an older keyboard ignores the command and keeps
+// answering in key mode. The driver spots that answer, asks once more (the
+// keyboard may have rebooted), and then settles in key mode for this boot:
+// mode() says NoRaw, and the GUI logs it. A key typed in the reply that
+// gave key mode away is still delivered.
 class TDeckKeyboard {
 public:
+  enum class Mode : uint8_t { Key, Raw, NoRaw };
+
   explicit TDeckKeyboard(TwoWire& wire = Wire) : _wire(wire) {}
   bool begin();
   bool present() const { return _present; }
+  // Sticky keys on (raw mode) or off (key mode). Takes effect at once, and
+  // again after a late begin().
+  void setSticky(bool on);
+  Mode mode() const { return _mode; }
   // The next key byte, or 0 when none is waiting or the read failed.
-  uint8_t read();
-  // The same, in the T-Deck Pro keyboard's shape (Tca8418Keyboard.h): this
-  // keyboard never repeats a key, and sends only the final character, so it
-  // can't say whether Shift applied.
-  uint8_t read(bool* repeat, bool* tapped_shift = nullptr) {
-    if (repeat) *repeat = false;
-    if (tapped_shift) *tapped_shift = false;
-    return read();
-  }
+  uint8_t read() { return read(nullptr, nullptr); }
+  // The same, in the T-Deck Pro keyboard's shape (Tca8418Keyboard.h). In key
+  // mode this keyboard never repeats a key and sends only the final
+  // character, so `repeat` and `tapped_shift` stay false; in raw mode both
+  // are real.
+  uint8_t read(bool* repeat, bool* tapped_shift = nullptr);
   // The keys' backlight, 0 (off) to 255. False if the keyboard didn't take it.
+  // In raw mode Alt+B toggles it here, as the keyboard does in key mode.
   bool setBacklight(uint8_t duty);
+  // The modifiers as raw mode holds them, for the compose line; all Off in
+  // key mode.
+  const offband::gui::StickyMod& shift() const { return _keys.shift(); }
+  const offband::gui::StickyMod& sym() const { return _keys.sym(); }
+  const offband::gui::StickyMod& alt() const { return _keys.alt(); }
 
 private:
+  bool command(uint8_t cmd);
+  void enterRaw();
+  uint8_t readKeyMode();
+  uint8_t readRaw(bool* repeat, bool* tapped_shift);
+  // A raw read gave key mode away: ask again or settle in key mode. Returns
+  // the key-mode character, for read() to deliver.
+  uint8_t keyModeAnswer(uint8_t byte);
+
   TwoWire& _wire;
   bool _present = false;
+  bool _want_raw = false;
+  Mode _mode = Mode::Key;
+  uint8_t _raw_asks = 0;     // raw-mode commands sent this boot
+  offband::gui::RawProbe _probe;   // what raw reads have shown (tdeckRawVerdict)
+  offband::gui::TDeckRawKeys _keys;
+  offband::gui::TDeckKeyOut _q[offband::gui::TDeckRawKeys::kMaxOut];
+  uint8_t _qn = 0, _qi = 0;
+  uint8_t _bl_duty = 0;      // what the GUI asked for
+  bool _bl_user_off = false; // Alt+B turned it off (raw mode only)
 };
 
 // The trackball: four direction lines, each pulsing as the ball rolls.

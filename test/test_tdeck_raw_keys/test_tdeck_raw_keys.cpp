@@ -54,6 +54,18 @@ public:
     else typed += char(o.byte);
   }
 
+  // Two changes landing in one 10 ms poll.
+  void roll(Pos release, Pos press) {
+    bits[release.col] &= uint8_t(~(1u << release.row));
+    bits[press.col] |= uint8_t(1u << press.row);
+    send();
+  }
+  void chord(Pos a, Pos b) {
+    bits[a.col] |= uint8_t(1u << a.row);
+    bits[b.col] |= uint8_t(1u << b.row);
+    send();
+  }
+
   TDeckRawKeys keys;
   uint8_t bits[kTDeckRawLen] = {};
 
@@ -129,6 +141,136 @@ TEST(TDeckRawRead, KeyModeReplyIsRecognizedForTheDiagLog) {
   EXPECT_FALSE(tdeckRawValid(key_mode_q, 5));
   const uint8_t matrix_q[5] = {0x01, 0, 0, 0, 0};
   EXPECT_FALSE(tdeckRawLooksLikeKeyMode(matrix_q, 5));
+  // A message's first letter is usually a capital, typed with Shift held.
+  const uint8_t key_mode_cap_h[5] = {'H', 0, 0, 0, 0};
+  EXPECT_TRUE(tdeckRawLooksLikeKeyMode(key_mode_cap_h, 5));
+}
+
+TEST(TDeckRawRead, NegativeOrdinaryChordsInColumnZeroAreNotKeyMode) {
+  // Sym+Q, Space+Q (a fast "q "), Shift+A (Shift is in another column), idle.
+  const uint8_t reads[][5] = {{0x05, 0, 0, 0, 0}, {0x21, 0, 0, 0, 0}, {0x08, 0, 0x08, 0, 0}, {0, 0, 0, 0, 0}};
+  for (const auto& r : reads) EXPECT_FALSE(tdeckRawLooksLikeKeyMode(r, 5));
+  EXPECT_FALSE(tdeckRawLooksLikeKeyMode(nullptr, 5));
+  EXPECT_FALSE(tdeckRawLooksLikeKeyMode(reads[0], 0));
+}
+
+TEST(TDeckRawVerdict, AMatrixReadIsMatrixAndClearsTheBadRun) {
+  RawProbe p;
+  p.bad_reads = 2;
+  const uint8_t q[5] = {0x01, 0, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(q, 5, &p), RawVerdict::Matrix);
+  EXPECT_EQ(p.bad_reads, 0);
+  const uint8_t idle[5] = {};
+  EXPECT_EQ(tdeckRawVerdict(idle, 5, &p), RawVerdict::Matrix);
+}
+
+TEST(TDeckRawVerdict, ALetterIsKeyModeAtOnce) {
+  RawProbe p;
+  const uint8_t key_mode_h[5] = {'h', 0, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(key_mode_h, 5, &p), RawVerdict::KeyMode);
+  EXPECT_EQ(tdeckKeyModeChar(key_mode_h, 5), 'h');
+}
+
+TEST(TDeckRawVerdict, ThreeBadReadsInARowAreKeyModeAndTwoAreNot) {
+  RawProbe p;
+  const uint8_t filler[5] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF};   // key mode's idle byte and 0xFF filler
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::Ignore);
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::Ignore);
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::KeyMode);
+  EXPECT_EQ(p.bad_reads, 0);
+  EXPECT_EQ(tdeckKeyModeChar(filler, 5), 0);   // nothing was typed
+}
+
+TEST(TDeckRawVerdict, NegativeAGoodReadBetweenBadOnesRestartsTheCount) {
+  RawProbe p;
+  const uint8_t filler[5] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF};
+  const uint8_t idle[5] = {};
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::Ignore);
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::Ignore);
+  EXPECT_EQ(tdeckRawVerdict(idle, 5, &p), RawVerdict::Matrix);
+  EXPECT_EQ(tdeckRawVerdict(filler, 5, &p), RawVerdict::Ignore);
+}
+
+TEST(TDeckRawVerdict, NegativeAShortReadTeachesNothing) {
+  RawProbe p;
+  p.bad_reads = 1;
+  const uint8_t key_mode_h[5] = {'h', 0, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(key_mode_h, 1, &p), RawVerdict::Ignore);
+  EXPECT_EQ(tdeckRawVerdict(nullptr, 5, &p), RawVerdict::Ignore);
+  EXPECT_EQ(p.bad_reads, 1);   // a failed read neither counts as bad nor clears the run
+}
+
+// The three fillers key mode's four unsent bytes might come back as.
+TEST(TDeckRawVerdict, ADigitWithFFFillerIsKeyModeAtOnceAndKeepsTheDigit) {
+  RawProbe p;
+  const uint8_t one[5] = {'1', 0xFF, 0xFF, 0xFF, 0xFF};
+  EXPECT_EQ(tdeckRawVerdict(one, 5, &p), RawVerdict::KeyMode);
+  EXPECT_EQ(tdeckKeyModeChar(one, 5), '1');
+}
+
+TEST(TDeckRawVerdict, TheByteRepeatedIsKeyMode) {
+  RawProbe p;
+  const uint8_t space[5] = {0x20, 0x20, 0x20, 0x20, 0x20};   // as a matrix: Space, Z, C, N, M at once
+  EXPECT_EQ(tdeckRawVerdict(space, 5, &p), RawVerdict::KeyMode);
+  EXPECT_EQ(tdeckKeyModeChar(space, 5), ' ');
+}
+
+TEST(TDeckRawVerdict, EnterOrADigitWithZeroFillerAfterIdleIsKeyMode) {
+  for (const uint8_t c : {uint8_t(0x0D), uint8_t('1'), uint8_t('?')}) {
+    RawProbe p;
+    const uint8_t idle[5] = {};
+    const uint8_t key[5] = {c, 0, 0, 0, 0};
+    EXPECT_EQ(tdeckRawVerdict(idle, 5, &p), RawVerdict::Matrix);
+    EXPECT_EQ(tdeckRawVerdict(key, 5, &p), RawVerdict::KeyMode) << int(c);
+  }
+}
+
+TEST(TDeckRawVerdict, NegativeAColumnZeroKeyAddedToAHeldOneIsAMatrix) {
+  // Space held, then Q: 0x21 is '!' in key mode, but it grew out of a held key.
+  RawProbe p;
+  const uint8_t space[5] = {0x20, 0, 0, 0, 0};
+  const uint8_t space_q[5] = {0x21, 0, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(space, 5, &p), RawVerdict::Matrix);
+  EXPECT_EQ(tdeckRawVerdict(space_q, 5, &p), RawVerdict::Matrix);
+}
+
+TEST(TDeckRawVerdict, NegativeSingleKeysAndModifierChordsAfterIdleAreAMatrix) {
+  // One key each (Q, A, Space, Mic), and Sym+A / Alt+Q: none is a key-mode character.
+  for (const uint8_t c : {uint8_t(0x01), uint8_t(0x08), uint8_t(0x20), uint8_t(0x40), uint8_t(0x0C), uint8_t(0x11)}) {
+    RawProbe p;
+    const uint8_t key[5] = {c, 0, 0, 0, 0};
+    EXPECT_EQ(tdeckRawVerdict(key, 5, &p), RawVerdict::Matrix) << int(c);
+  }
+}
+
+TEST(TDeckRawVerdict, AKeyBeyondColumnZeroConfirmsRawMode) {
+  RawProbe p;
+  const uint8_t only_col0[5] = {0x01, 0, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(only_col0, 5, &p), RawVerdict::Matrix);
+  EXPECT_FALSE(p.confirmed);   // key mode with zero filler could look like this
+  const uint8_t e[5] = {0, 0x01, 0, 0, 0};
+  EXPECT_EQ(tdeckRawVerdict(e, 5, &p), RawVerdict::Matrix);
+  EXPECT_TRUE(p.confirmed);
+}
+
+// --- rollover ---
+
+TEST(TDeckRawKeys, AModifierLetGoInTheSamePollAsTheNextKeyNoLongerAppliesToIt) {
+  Kb kb;
+  kb.down(kSym);
+  kb.tap(kE);          // Sym+E: 2
+  kb.roll(kSym, kA);   // Sym up and A down in one poll
+  kb.up(kA);
+  EXPECT_EQ(kb.typed, "2a");
+}
+
+TEST(TDeckRawKeys, AModifierPressedInTheSamePollAsAKeyStillAppliesToIt) {
+  Kb kb;
+  kb.chord(kSym, kA);   // both down in one poll: *
+  kb.up(kA);
+  kb.up(kSym);          // used while held: latches nothing
+  kb.tap(kQ);
+  EXPECT_EQ(kb.typed, "*q");
 }
 
 TEST(TDeckRawRead, AHeldKeyTypesOnceNotOnEveryRead) {
@@ -257,6 +399,70 @@ TEST(TDeckRawKeys, AltBTogglesTheBacklightAndTypesNothing) {
   EXPECT_EQ(kb.typed, "");
   kb.tap(kQ);
   EXPECT_EQ(kb.typed, "Q");
+}
+
+TEST(TDeckRawKeys, TappedAltThenBTogglesTheBacklightWithNoTwoKeysHeld) {
+  Kb kb;
+  kb.tap(kAlt);
+  EXPECT_EQ(kb.keys.alt().latch(), Latch::Once);
+  kb.tap(kB);
+  EXPECT_EQ(kb.backlight, 1);
+  EXPECT_EQ(kb.typed, "");
+  EXPECT_EQ(kb.keys.alt().latch(), Latch::Off);   // spent: the next B types
+  kb.tap(kB);
+  EXPECT_EQ(kb.typed, "b");
+  EXPECT_EQ(kb.backlight, 1);
+}
+
+TEST(TDeckRawKeys, NegativeATappedAltIsSpentByALetterThatTypesPlain) {
+  Kb kb;
+  kb.tap(kAlt);
+  kb.tap(kQ);   // Alt means nothing on Q: it types q, and the latch doesn't wait for a B
+  kb.tap(kB);
+  EXPECT_EQ(kb.typed, "qb");
+  EXPECT_EQ(kb.backlight, 0);
+}
+
+TEST(TDeckRawKeys, LockedAltTogglesTheBacklightOnEveryB) {
+  Kb kb;
+  kb.tap(kAlt);
+  kb.tap(kAlt);
+  EXPECT_EQ(kb.keys.alt().latch(), Latch::Locked);
+  kb.tap(kB);
+  kb.tap(kB);
+  EXPECT_EQ(kb.backlight, 2);
+  kb.tap(kAlt);
+  EXPECT_EQ(kb.keys.alt().latch(), Latch::Off);
+}
+
+TEST(TDeckRawKeys, NegativeAHeldAltThatToggledLatchesNothingOnRelease) {
+  Kb kb;
+  kb.down(kAlt);
+  kb.tap(kB);
+  kb.up(kAlt);
+  EXPECT_EQ(kb.keys.alt().latch(), Latch::Off);
+  kb.tap(kB);
+  EXPECT_EQ(kb.typed, "b");
+}
+
+TEST(TDeckLatchBits, OnceAndLockedEachHaveTheirBit) {
+  Kb kb;
+  kb.tap(kLShift);   // Shift once
+  kb.tap(kSym);
+  kb.tap(kSym);      // Sym locked
+  EXPECT_EQ(latchBits(kb.keys.shift(), kb.keys.sym(), kb.keys.alt()), uint8_t(kModShift | (kModSym << kModLockedShift)));
+  kb.tap(kAlt);
+  EXPECT_EQ(latchBits(kb.keys.shift(), kb.keys.sym(), kb.keys.alt()),
+            uint8_t(kModShift | kModAlt | (kModSym << kModLockedShift)));
+}
+
+TEST(TDeckLatchBits, NegativeAHeldModifierWithNoLatchShowsNothing) {
+  Kb kb;
+  kb.down(kLShift);
+  EXPECT_EQ(latchBits(kb.keys.shift(), kb.keys.sym(), kb.keys.alt()), 0);
+  kb.tap(kQ);
+  kb.up(kLShift);
+  EXPECT_EQ(latchBits(kb.keys.shift(), kb.keys.sym(), kb.keys.alt()), 0);
 }
 
 TEST(TDeckRawKeys, NegativeBWithoutAltTypesB) {

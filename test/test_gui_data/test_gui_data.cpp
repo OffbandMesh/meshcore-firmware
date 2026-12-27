@@ -544,6 +544,32 @@ TEST(Prefs, AnOlderFileLoadsTheConferenceSwitchOff) {
   EXPECT_EQ(p.qcc, 0);
 }
 
+// Epic Q (#1740): sticky Shift, Sym and Alt. On on a new radio and on an
+// older file (owner, 2026-12-27); off is kept once chosen; 0 or 1.
+TEST(Prefs, StickyKeysDefaultOnAndAnOlderFileLoadsThemOn) {
+  GuiPrefs p;
+  EXPECT_EQ(p.sticky_keys, 1);
+  RoundTripStream s;
+  s.setText("{theme:2,qcc:1}");   // a file from before the key existed
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.sticky_keys, 1);
+}
+
+TEST(Prefs, NegativeStickyKeysTurnedOffStayOffAcrossASave) {
+  GuiPrefs p;
+  p.sticky_keys = 0;
+  RoundTripStream s;
+  ASSERT_TRUE(p.saveSerial(s));
+  s.rewind();
+  GuiPrefs b;
+  ASSERT_TRUE(b.loadSerial(s));
+  EXPECT_EQ(b.sticky_keys, 0);   // the default must not win over a saved Off
+  b.sticky_keys = 5;
+  b.sanitize();
+  EXPECT_EQ(b.sticky_keys, 1);
+}
+
 TEST(Prefs, MissingKeysKeepDefaults) {
   RoundTripStream s;
   s.setText("{theme:2}");  // ConfigSerializer keys are unquoted
