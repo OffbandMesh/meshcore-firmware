@@ -356,6 +356,80 @@ TEST(PendingSenders, RejectsBadArguments) {
   EXPECT_EQ(p.count(), 0u);
 }
 
+// ---- Holding turned off for a board: HeldIntros<0> (#2557) --------------------------
+//
+// Owner decision 2026-12-27: off on the Heltec V2 companions, where the 7,808-byte queue
+// does not fit dram0_0_seg. The behavior that matters is that "off" REFUSES rather than
+// silently swallowing, so the caller still revokes and the sender is told.
+
+TEST(IntroHoldOff, RefusesEveryIntroductionSoTheSenderIsTold) {
+  HeldIntros<0, 2> q;
+  Key a = keyOf(1);
+  // Positive: a perfectly valid introduction is refused with the reason the caller's
+  // existing RefusedFull arm turns into a revoked receipt (reason Full).
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x11111111u, kPath, 2, 2, 1000), HoldResult::RefusedFull);
+  // Not Held, not Invalid, and above all not silently dropped.
+  EXPECT_NE(q.hold(a.b, dec(101, "hi"), 0x11111112u, kPath, 2, 2, 1001), HoldResult::Held);
+  EXPECT_EQ(q.count(), 0u);
+  EXPECT_EQ(q.countFrom(a.b), 0u);
+}
+
+TEST(IntroHoldOff, RefusalIsStableAndNeverReportsAReplacedSender) {
+  HeldIntros<0, 2> q;
+  Key a = keyOf(1), b = keyOf(2);
+  HeldIntro replaced;
+  memset(&replaced, 0xEE, sizeof(replaced));
+  // Nothing was ever queued, so there is no older sender to revoke: `replaced` must be
+  // left untouched. A caller that revoked a zeroed or garbage entry would send a revoke
+  // to a bogus key.
+  EXPECT_EQ(q.hold(a.b, dec(100, "one"), 0x1u, kPath, 2, 2, 1000, &replaced), HoldResult::RefusedFull);
+  EXPECT_EQ(q.hold(b.b, dec(101, "two"), 0x2u, kPath, 2, 2, 1001, &replaced), HoldResult::RefusedFull);
+  EXPECT_EQ(replaced.pub_key[0], 0xEE) << "hold() must not write *replaced when nothing was queued";
+  EXPECT_NE(q.hold(a.b, dec(102, "three"), 0x3u, kPath, 2, 2, 1002), HoldResult::HeldReplaced);
+}
+
+TEST(IntroHoldOff, StillRejectsBadArgumentsRatherThanMaskingThemAsRefused) {
+  HeldIntros<0, 2> q;
+  Key a = keyOf(1);
+  char too_long[kMaxHeldText + 2];
+  memset(too_long, 'x', sizeof(too_long));
+  too_long[sizeof(too_long) - 1] = '\0';
+  // Negative: a caller bug must still surface as Invalid. If "off" answered RefusedFull to
+  // everything, a malformed introduction would be revoked as though it were well-formed
+  // and the bug would never show up.
+  EXPECT_EQ(q.hold(nullptr, dec(100, "hi"), 0x1u, kPath, 2, 2, 1000), HoldResult::Invalid);
+  EXPECT_EQ(q.hold(a.b, dec(100, too_long), 0x1u, kPath, 2, 2, 1000), HoldResult::Invalid);
+  EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x1u, kPath, 2, MAX_PATH_SIZE + 1, 1000), HoldResult::Invalid);
+}
+
+TEST(IntroHoldOff, EveryDrainingOperationIsANoOpAndRevokesNobody) {
+  HeldIntros<0, 2> q;
+  Key a = keyOf(1);
+  int revoked = 0, delivered = 0, senders = 0;
+  // None of these may invoke their callback: each callback is what sends a receipt, so a
+  // spurious call would put a revoke or a delivery on the air for a message that never was.
+  EXPECT_EQ(q.release(a.b, [&](const HeldIntro&) { delivered++; }), 0u);
+  EXPECT_EQ(q.drop(a.b, [&](const HeldIntro&) { revoked++; }), 0u);
+  EXPECT_EQ(q.dropAll([&](const HeldIntro&) { revoked++; }), 0u);
+  EXPECT_EQ(q.expire(100000, kDefaultHoldSecs, [&](const HeldIntro&) { revoked++; }), 0u);
+  EXPECT_EQ(q.forEachSender([&](const uint8_t*) { senders++; }), 0u);
+  EXPECT_EQ(revoked, 0);
+  EXPECT_EQ(delivered, 0);
+  EXPECT_EQ(senders, 0);
+  q.clear();   // must not crash on an empty specialization
+  EXPECT_EQ(q.count(), 0u);
+}
+
+TEST(IntroHoldOff, CostsNoStaticRam) {
+  // The whole point of the specialization. A `_slots[N ? N : 1]` dummy would make this
+  // 244 bytes and quietly give back 244 bytes less than the board needs.
+  EXPECT_LT(sizeof(HeldIntros<0, 2>), sizeof(HeldIntro))
+      << "HeldIntros<0> must not carry a slot";
+  EXPECT_LE(sizeof(HeldIntros<0, 2>), 4u);
+  // And the on state is still the size the measurement on #2557 was taken against.
+  EXPECT_EQ(sizeof(HeldIntros<32, 2>), 32u * sizeof(HeldIntro));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

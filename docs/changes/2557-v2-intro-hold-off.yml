@@ -1,0 +1,18 @@
+schema_version: 1
+issue: 2557
+impact: updated
+guides:
+  - docs/user/guides/companion-dm-introductions.md
+reason: >-
+  The Heltec LoRa32 V2 companion images no longer accept held DM introductions
+  (owner decision, 2026-12-27). The held-introduction queue is 7,808 bytes of
+  static RAM and the original ESP32's DRAM segment is the tightest in the fleet,
+  so the V2 companion stopped linking the day the queue landed; the board could
+  never have carried it. Sending is unaffected -- a V2 still introduces itself.
+  An introduction sent TO a V2 is refused over the receipt that already exists
+  for a full queue, so the sender is told it was not accepted rather than left
+  waiting, and no stock or other-fork sender sees anything new. The guide's
+  "Applies to" section said the feature works on any supported board, which this
+  makes untrue, so it now names the V2 as the one exception and says what a sender
+  should do instead. The wire protocol, the client and every other board are
+  unchanged, and the feature has never been in a release.

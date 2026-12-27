@@ -20,9 +20,17 @@ and a Keymind Cascade radio can introduce themselves to each other.
 
 ## Applies to
 
-Companion firmware, the `companion_radio` images, on any supported board. Repeater,
-room-server and sensor images neither send nor accept introductions, and your radio
-only ever introduces itself to a contact that is a person, never to a repeater or room.
+Companion firmware, the `companion_radio` images. Repeater, room-server and sensor images
+neither send nor accept introductions, and your radio only ever introduces itself to a
+contact that is a person, never to a repeater or room.
+
+**One exception — the Heltec LoRa32 V2 cannot accept introductions.** It can still send
+them, so you can introduce yourself from a V2 as normal. But a V2 has less memory than any
+other board Offband supports, and holding introductions needs more of it than that board
+has to give. If you message someone on a V2 who doesn't have you as a contact, your radio
+reports the introduction as not accepted and you'll need to reach them another way, so
+they can add you the ordinary way first. Every other supported board accepts
+introductions.
 
 A recipient running stock MeshCore firmware ignores the introduction. Your message
 itself is an ordinary direct message, so a stock recipient that already has you as a

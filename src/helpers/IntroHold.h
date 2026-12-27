@@ -31,6 +31,14 @@
 // is nRF52 too, so one size for every board. A full queue replaces its oldest entry
 // (hold() below), so the size decides how long a message can wait, never whether a new
 // one is accepted.
+//
+// 0 turns holding OFF for a board, through the HeldIntros<0> specialization below: the
+// member costs nothing and every introduction is refused with the ordinary RefusedFull
+// path, so the sender still gets a revoked receipt (reason Full) and is never left
+// guessing. Only the RECEIVING side is off; such a board still sends introductions.
+//
+// Off on the Heltec V2 companions by owner decision (#2557, 2026-12-27) -- see
+// variants/heltec_v2/platformio.ini for why that board and not the family.
 #ifndef OFFBAND_INTRO_HELD
 #define OFFBAND_INTRO_HELD 32
 #endif
@@ -112,7 +120,7 @@ public:
 
 template <size_t N = OFFBAND_INTRO_HELD, size_t PerSender = OFFBAND_INTRO_PER_SENDER>
 class HeldIntros {
-  static_assert(N >= 1, "at least one held introduction");
+  static_assert(N >= 1, "at least one held introduction; use HeldIntros<0> to turn it off");
   static_assert(PerSender >= 1 && PerSender <= N, "per-sender cap must fit the queue");
   HeldIntros(const HeldIntros&) = delete;
   HeldIntros& operator=(const HeldIntros&) = delete;
@@ -263,6 +271,59 @@ public:
     }
     return n;
   }
+};
+
+// ---- Holding turned off for a board: HeldIntros<0> (#2557) --------------------------
+//
+// A board that cannot afford the queue's static RAM gets this instead, by building with
+// -D OFFBAND_INTRO_HELD=0. It stores nothing and costs nothing.
+//
+// hold() returns RefusedFull, which is NOT a silent drop: the caller's existing
+// RefusedFull arm sends a revoked receipt with reason Full (MyMesh.cpp, on the ANON_REQ
+// path), exactly as a board whose queue is genuinely full already does. So the sender
+// learns its introduction was not accepted, over a wire response that already existed --
+// no new sub-code, no client change, and a stock or Keymind sender sees nothing it has
+// not already had to handle. The user is told to add the sender the ordinary way.
+//
+// This is a deliberate full specialization of the public surface rather than a run of
+// `if (N == 0)` branches through the primary template. Two reasons. It is provably zero
+// bytes, where a `_slots[N ? N : 1]` dummy would still cost one 244-byte entry. And a
+// method added to the primary template later fails to compile at its call site here,
+// loudly, instead of quietly operating on a slot that is never read.
+template <size_t PerSender>
+class HeldIntros<0, PerSender> {
+  HeldIntros(const HeldIntros&) = delete;
+  HeldIntros& operator=(const HeldIntros&) = delete;
+
+public:
+  HeldIntros() = default;
+
+  void clear() {}
+  size_t count() const { return 0; }
+  size_t countFrom(const uint8_t*) const { return 0; }
+
+  // `replaced` is ignored: nothing was ever queued, so there is no older sender to revoke.
+  // RefusedFull makes the caller revoke THIS sender, which is the whole behavior.
+  HoldResult hold(const uint8_t* key, const Decoded& d, uint32_t, const uint8_t*, uint8_t,
+                  uint8_t path_bytes, uint32_t, HeldIntro* = nullptr) {
+    // Keep the primary template's argument validation, so a caller bug still reports
+    // Invalid here rather than being masked by the refusal.
+    if (key == nullptr || d.text_len > kMaxHeldText || path_bytes > MAX_PATH_SIZE) {
+      return HoldResult::Invalid;
+    }
+    return HoldResult::RefusedFull;
+  }
+
+  template <typename F>
+  size_t forEachSender(F&&) const { return 0; }
+  template <typename F>
+  size_t release(const uint8_t*, F&&) { return 0; }
+  template <typename F>
+  size_t drop(const uint8_t*, F&&) { return 0; }
+  template <typename F>
+  size_t dropAll(F&&) { return 0; }
+  template <typename F>
+  size_t expire(uint32_t, uint32_t, F&&) { return 0; }
 };
 
 // ---- Verified pending senders (#2327 section 3b, K6, K9, E2) ------------------------
