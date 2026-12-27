@@ -1159,7 +1159,11 @@
      "flash": "FLASH_ERASE_nrf52_softdevice_v6.zip",
      "download": "FLASH_ERASE_nrf52_softdevice_v6.uf2"
     },
-    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+    "partialRoles": [
+     "companionBle",
+     "companionUsb"
+    ],
+    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
    }
   },
   {
@@ -1279,7 +1283,11 @@
      "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
      "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
     },
-    "note": "Erases the internal flash only. This board may also store data on a separate flash chip, which Offband has no erase image for, so some stored data can survive."
+    "partialRoles": [
+     "companionBle",
+     "companionUsb"
+    ],
+    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
    }
   },
   {
@@ -1733,7 +1741,11 @@
      "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
      "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
     },
-    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+    "partialRoles": [
+     "companionBle",
+     "companionUsb"
+    ],
+    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
    }
   },
   {
@@ -2033,7 +2045,11 @@
      "flash": "FLASH_ERASE_nrf52_softdevice_v7.zip",
      "download": "FLASH_ERASE_nrf52_softdevice_v7.uf2"
     },
-    "note": "Erases the internal flash only. This board also stores data on a separate flash chip, which Offband has no erase image for, so some stored data survives."
+    "partialRoles": [
+     "companionBle",
+     "companionUsb"
+    ],
+    "note": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
    }
   },
   {
