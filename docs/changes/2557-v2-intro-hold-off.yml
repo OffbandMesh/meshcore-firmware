@@ -9,9 +9,9 @@ reason: >-
   static RAM and the original ESP32's DRAM segment is the tightest in the fleet,
   so the V2 companion stopped linking the day the queue landed; the board could
   never have carried it. Sending is unaffected -- a V2 still introduces itself.
-  An introduction sent TO a V2 is refused over the receipt that already exists
-  for a full queue, so the sender is told it was not accepted rather than left
-  waiting, and no stock or other-fork sender sees anything new. The guide's
+  A V2 declines to accept one: it ignores a stranger's introduction exactly as a
+  node whose owner switched introductions off already does, so nothing new goes
+  on the wire and no stock or other-fork sender sees anything new. The guide's
   "Applies to" section said the feature works on any supported board, which this
   makes untrue, so it now names the V2 as the one exception and says what a sender
   should do instead. The wire protocol, the client and every other board are
