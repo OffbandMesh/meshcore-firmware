@@ -300,6 +300,13 @@ TEST(GuiLook, CardsGetTheirOwnCorner) {
   EXPECT_EQ(c.radius, 0);
 }
 
+// Owner 2026-12-25, "move home to 6 cells as separate cards", and choice 1
+// (Settings as a tile grid): Modern only; Classic keeps the grid and the list.
+TEST(GuiLook, OnlyModernLaysOutCards) {
+  EXPECT_TRUE(lookTokens(Look::Modern).cards);
+  EXPECT_FALSE(lookTokens(Look::Classic).cards);
+}
+
 // ------------------------------------------------------------------ input map
 
 // The USR button keeps stock MeshCore's 1.2 s long press (ui-new

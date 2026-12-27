@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "helpers/gui/GuiIcons.h"
+#include "helpers/gui/LookMap.h"
 
 using namespace offband::gui;
 
@@ -16,16 +17,21 @@ int alphaAt(const IconBitmap& b, int x, int y) { return b.px[(y * b.w + x) * kIc
 
 }  // namespace
 
-TEST(GuiIcons, EveryIconHasEverySize) {
+TEST(GuiIcons, EveryIconHasEverySizeAndStyle) {
   EXPECT_EQ(int(IconCount), 17);
   for (int id = 0; id < IconCount; id++) {
-    for (int s = 0; s < IconSizeCount; s++) {
-      const IconBitmap* b = iconBitmap(IconId(id), IconSize(s));
-      ASSERT_NE(b, nullptr) << "icon " << id << " size " << s;
-      EXPECT_EQ(b->w, kIconPx[s]) << "icon " << id;
-      EXPECT_EQ(b->h, kIconPx[s]) << "icon " << id;
-      EXPECT_NE(b->px, nullptr) << "icon " << id;
+    for (int st = 0; st < IconStyleCount; st++) {
+      for (int s = 0; s < IconSizeCount; s++) {
+        const IconBitmap* b = iconBitmap(IconId(id), IconSize(s), IconStyle(st));
+        ASSERT_NE(b, nullptr) << "icon " << id << " size " << s << " style " << st;
+        EXPECT_EQ(b->w, kIconPx[s]) << "icon " << id;
+        EXPECT_EQ(b->h, kIconPx[s]) << "icon " << id;
+        EXPECT_NE(b->px, nullptr) << "icon " << id;
+      }
     }
+    // The default is the plain set.
+    EXPECT_EQ(iconBitmap(IconId(id), IconSmall), iconBitmap(IconId(id), IconSmall, IconPlain));
+    EXPECT_NE(iconBitmap(IconId(id), IconSmall, IconPlain)->px, iconBitmap(IconId(id), IconSmall, IconOnFill)->px);
   }
   EXPECT_EQ(kIconPx[IconSmall], 16);
   EXPECT_EQ(kIconPx[IconLarge], 24);
@@ -54,7 +60,36 @@ TEST(GuiIcons, EveryIconIsAShapeOnTransparency) {
   }
 }
 
+// Option C: around every outlined icon there's a white edge. A ring pixel is
+// opaque white (each channel at full RGB565 scale) with clear background
+// within 2 px: at 24 px the ring has a soft outer pixel, so solid white never
+// touches the clear background directly. A ring grown from the icon's own
+// half-transparent edge had no opaque white pixel at all; this caught it.
+TEST(GuiIcons, OnFillIconsAreRingedInWhite) {
+  for (int id = 0; id < IconCount; id++) {
+    for (int s = 0; s < IconSizeCount; s++) {
+      const IconBitmap& b = *iconBitmap(IconId(id), IconSize(s), IconOnFill);
+      int white_edge = 0, n = b.w * b.h;
+      for (int i = 0; i < n; i++) {
+        const uint8_t* p = b.px + i * kIconBytesPerPx;
+        const bool white = p[0] == 0xFF && p[1] == 0xFF;
+        if (!white || p[2] < 200) continue;
+        const int x = i % b.w, y = i / b.w;
+        auto clear = [&](int xx, int yy) {
+          return xx < 0 || yy < 0 || xx >= b.w || yy >= b.h || b.px[(yy * b.w + xx) * kIconBytesPerPx + 2] < 64;
+        };
+        bool near_clear = false;
+        for (int r = 1; r <= 2 && !near_clear; r++)
+          near_clear = clear(x - r, y) || clear(x + r, y) || clear(x, y - r) || clear(x, y + r);
+        if (near_clear) white_edge++;
+      }
+      EXPECT_GT(white_edge, b.w) << "icon " << id << " size " << s << ": no white outline";
+    }
+  }
+}
+
 TEST(GuiIcons, OutOfRangeIsNull) {
+  EXPECT_EQ(iconBitmap(IconPerson, IconSmall, IconStyleCount), nullptr);
   EXPECT_EQ(iconBitmap(IconNone, IconSmall), nullptr);
   EXPECT_EQ(iconBitmap(IconCount, IconSmall), nullptr);
   EXPECT_EQ(iconBitmap(IconPerson, IconSizeCount), nullptr);
@@ -84,6 +119,46 @@ TEST(GuiIcons, GlyphLookupAcceptsOnlyTheEmojiAndItsPresentationSelector) {
   EXPECT_EQ(iconForGlyph("A"), IconNone);
   EXPECT_EQ(iconForGlyph(""), IconNone);
   EXPECT_EQ(iconForGlyph(nullptr), IconNone);
+}
+
+// ------------------------------------------------- Look-2 (#2655): LookMap
+
+// The Settings list keeps the emoji it has drawn since Epic G, now by id, so
+// the one-color path (Mono HC, e-paper) draws exactly what it drew before.
+TEST(LookMap, SettingsPagesKeepTheirEmoji) {
+  const char* const kEpicG[] = {"👤", "📡", "📈", "🌡", "💾", "🛡", "👥", "🔔", "🖥", "📶", "🔋", "⚡", "🔧", "🧪", "📋"};
+  ASSERT_EQ(sizeof(kEpicG) / sizeof(kEpicG[0]), size_t(kSetupPageCount));
+  for (int i = 0; i < kSetupPageCount; i++) EXPECT_STREQ(iconGlyph(kSetupPageIcon[i]), kEpicG[i]) << "page " << i;
+}
+
+TEST(LookMap, NodeTypesKeepTheirEmoji) {
+  const char* const kEpicD[] = {"👤", "📡", "👥", "🌡"};   // Screens.cpp kindGlyph
+  for (int i = 0; i < NodeTypeCount; i++) EXPECT_STREQ(iconGlyph(kNodeTypeIcon[i]), kEpicD[i]) << "type " << i;
+}
+
+// The plan's mapping (PLAN.md, Epic Look design), so a reshuffle is a
+// deliberate edit here and not an accident.
+TEST(LookMap, CategoriesAsPlanned) {
+  const TileCat kHome[] = {TileRadio, TileMesh, TileMessages, TileLocation, TilePower, TileRadio};
+  for (int i = 0; i < kHomeCellCount; i++) EXPECT_EQ(kHomeCellCat[i], kHome[i]) << "cell " << i;
+  EXPECT_EQ(kHomeSensorsCat, TileHardware);
+  EXPECT_EQ(kSetupPageCat[0], TileLocation);    // Node
+  EXPECT_EQ(kSetupPageCat[1], TileRadio);       // Radio
+  EXPECT_EQ(kSetupPageCat[8], TileAppearance);  // Display
+  EXPECT_EQ(kSetupPageCat[10], TilePower);      // Power
+  EXPECT_EQ(kSetupPageCat[14], TileSystem);     // About device
+}
+
+TEST(LookMap, EveryEntryIsInRange) {
+  for (int i = 0; i < kHomeCellCount; i++) {
+    EXPECT_LT(kHomeCellCat[i], TileCatCount);
+    EXPECT_LT(kHomeCellIcon[i], IconCount);
+  }
+  for (int i = 0; i < kSetupPageCount; i++) {
+    EXPECT_LT(kSetupPageCat[i], TileCatCount);
+    EXPECT_LT(kSetupPageIcon[i], IconCount);
+  }
+  for (int i = 0; i < NodeTypeCount; i++) EXPECT_LT(kNodeTypeIcon[i], IconCount);
 }
 
 int main(int argc, char** argv) {

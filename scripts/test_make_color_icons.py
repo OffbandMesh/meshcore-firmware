@@ -101,6 +101,29 @@ class Resample(unittest.TestCase):
                 self.assertAlmostEqual(sum(f for _, f in ws), 1.0, places=9)
 
 
+class Outline(unittest.TestCase):
+    """The white-outlined set for filled tiles (owner 2026-12-26, option C)."""
+
+    def rows(self, w, h, px):
+        return [bytearray(b"".join(bytes(p) for p in px[y * w:(y + 1) * w])) for y in range(h)]
+
+    def dot(self):
+        # An 8x8 source: opaque red in the middle 4x4, clear around it.
+        return self.rows(8, 8, [(255, 0, 0, 255) if 2 <= x < 6 and 2 <= y < 6 else (0, 0, 0, 0)
+                                for y in range(8) for x in range(8)])
+
+    def test_the_art_keeps_its_color_and_a_solid_white_ring_surrounds_it(self):
+        out = mci.outlined(8, 8, self.dot(), 12, 8, 2.0)
+        self.assertEqual(out[6 * 12 + 6], (255, 0, 0, 255))   # inside the art: untouched red
+        self.assertEqual(out[6 * 12 + 3], (255, 255, 255, 255))   # 1 px outside its left edge: solid white
+        self.assertEqual(out[0], (0, 0, 0, 0))   # far corner: clear
+
+    def test_an_icon_with_nothing_solid_is_refused_not_written_without_a_ring(self):
+        faint = self.rows(8, 8, [(255, 0, 0, 10)] * 64)
+        with self.assertRaises(ValueError):
+            mci.outlined(8, 8, faint, 12, 8, 2.0)
+
+
 class Pack(unittest.TestCase):
     def test_rgb565_high_byte_first_then_alpha(self):
         self.assertEqual(mci.pack_rgb565a8_swapped([(255, 0, 0, 255)]), b"\xF8\x00\xFF")

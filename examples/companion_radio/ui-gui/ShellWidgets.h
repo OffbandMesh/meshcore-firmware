@@ -8,6 +8,8 @@
 #include <string.h>
 
 #include <MeshLog.h>
+#include <helpers/gui/GuiIcons.h>
+#include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/LabelWrap.h>
 #include <helpers/gui/hw/GuiFonts.h>
@@ -71,6 +73,50 @@ inline lv_obj_t* label(lv_obj_t* parent, FontRole role, uint32_t rgb, const char
   lv_obj_set_style_text_color(l, c(rgb), 0);
   lv_label_set_text(l, text);
   return l;
+}
+
+// Epic Look (#2623): a color icon as an LVGL image. One descriptor per icon
+// and size, filled on first use and kept (a function-local static in an
+// inline function is one object program-wide). The pixels stay in flash.
+static_assert(LV_COLOR_DEPTH == 16 && LV_COLOR_16_SWAP == 1,
+              "GuiIconData.cpp is packed for 16-bit swapped color; regenerate for another lv_conf");
+inline const lv_img_dsc_t* lvIcon(offband::gui::IconId id, offband::gui::IconSize size,
+                                  offband::gui::IconStyle style = offband::gui::IconPlain) {
+  using namespace offband::gui;
+  static lv_img_dsc_t d[IconCount][IconStyleCount][IconSizeCount];
+  const IconBitmap* b = iconBitmap(id, size, style);
+  if (!b) return nullptr;
+  lv_img_dsc_t& x = d[id][style][size];
+  if (!x.data) {
+    x.header.always_zero = 0;
+    x.header.w = b->w;
+    x.header.h = b->h;
+    x.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+    x.data_size = uint32_t(b->w) * b->h * kIconBytesPerPx;
+    x.data = b->px;
+  }
+  return &x;
+}
+
+// The icon `id` as the theme draws it: a color image where the theme has
+// colorIcons (every theme but Mono HC, and never on e-paper), otherwise the
+// same emoji as a one-color glyph in `role` and `ink`, as before Epic Look.
+// The image is sized to `size`; the glyph to its font. `on_fill`: it sits on
+// a tile the theme fills with a category color, so in a theme that fills
+// tiles (Tinted) it takes the white-outlined set (option C).
+inline lv_obj_t* iconView(lv_obj_t* parent, const offband::gui::ThemeTokens& t, offband::gui::IconId id,
+                          offband::gui::IconSize size, FontRole role, uint32_t ink, bool on_fill = false) {
+  using offband::gui::IconOnFill;
+  using offband::gui::IconPlain;
+  const lv_img_dsc_t* img =
+      (t.colorIcons && !kEinkPanel) ? lvIcon(id, size, on_fill && t.filledTiles ? IconOnFill : IconPlain) : nullptr;
+  if (img) {
+    lv_obj_t* im = lv_img_create(parent);
+    lv_img_set_src(im, img);
+    return im;
+  }
+  const char* g = offband::gui::iconGlyph(id);
+  return label(parent, role, ink, g ? g : "");
 }
 
 // Text from the mesh, with emoji-steering characters dropped (displayText).

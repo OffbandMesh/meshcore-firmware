@@ -20,6 +20,11 @@ namespace gui {
 enum IconSize : uint8_t { IconSmall, IconLarge, IconSizeCount };
 constexpr uint8_t kIconPx[IconSizeCount] = {16, 24};   // edge length, px
 
+// IconOnFill: the icon inset a little with a white outline, for tiles filled
+// with a category color, where a plain icon can vanish (Noto's person blue is
+// 1.1:1 on some Tinted fills). Owner 2026-12-26, option C.
+enum IconStyle : uint8_t { IconPlain, IconOnFill, IconStyleCount };
+
 // Per pixel: RGB565 high byte, low byte (LV_COLOR_16_SWAP 1), then alpha.
 constexpr uint8_t kIconBytesPerPx = 3;
 
@@ -28,8 +33,8 @@ struct IconBitmap {
   const uint8_t* px;   // w * h * kIconBytesPerPx bytes
 };
 
-// nullptr for IconNone or any id past the set.
-const IconBitmap* iconBitmap(IconId id, IconSize size);
+// nullptr for IconNone or any id, size or style past the set.
+const IconBitmap* iconBitmap(IconId id, IconSize size, IconStyle style = IconPlain);
 
 // The emoji as UTF-8, for the one-color path. nullptr past the set.
 const char* iconGlyph(IconId id);
@@ -39,7 +44,7 @@ const char* iconGlyph(IconId id);
 IconId iconForGlyph(const char* utf8);
 
 // Generated tables (GuiIconData.cpp).
-extern const IconBitmap kIconBitmaps[IconCount][IconSizeCount];
+extern const IconBitmap kIconBitmaps[IconCount][IconStyleCount][IconSizeCount];
 extern const char* const kIconGlyphUtf8[IconCount];
 
 }  // namespace gui
