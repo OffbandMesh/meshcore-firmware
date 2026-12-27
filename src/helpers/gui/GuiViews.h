@@ -162,6 +162,35 @@ void incomingMeta(uint8_t hops, char* out, size_t n);
 // "{from} · {time} · {meta}", skipping empty parts.
 void metaLine(const char* from, const char* time, const char* meta, char* out, size_t n);
 
+// ------------------------------------------- Chat and DMs (Epic Z, #2633)
+
+// Which tab lists a thread (owner, 2026-12-25 and 2026-12-27): Chat holds
+// channels only; DMs holds direct messages and room servers.
+enum class ThreadList : uint8_t { Chat, Dms };
+bool threadListed(ThreadKind kind, ThreadList list);
+// chatOrder(), keeping only the threads `list` shows. Returns the count.
+size_t listOrder(const MsgStore& store, ThreadList list, uint16_t* out, size_t max);
+// Unread messages in the threads `list` shows: the tab's badge, before DMs
+// adds its waiting requests.
+uint32_t listUnread(const MsgStore& store, ThreadList list);
+
+// How long your own DM may wait for someone to accept it before it reads as
+// not accepted, the same bound as the client's.
+constexpr uint32_t kIntroWaitSecs = 24UL * 60UL * 60UL;
+// The line under your own DM when it went to someone who doesn't know this
+// radio: the Offband client's texts, word for word. Waiting, until
+// kIntroWaitSecs after it was sent; NotAccepted, by the reason in `echoes`
+// (an unknown reason reads as none). nullptr for any other message.
+// *refused is set true for a not-accepted line, false for waiting.
+const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused);
+
+// The on-screen banner (Epic Z): what a newly arrived message raises.
+// A DM and a room message always do; a channel message does when its mode
+// is All, or Mentions and it mentions this node (owner choice 4, B). A
+// request raises its own, from notifyIntro.
+enum class Banner : uint8_t { None, Direct, Room, Channel, Request };
+Banner bannerFor(ThreadKind kind, NotifyMode mode, bool mentions_self);
+
 // ------------------------------------------------- channel notifications
 
 // Whether a channel message sounds the alert under the channel's mode (spec

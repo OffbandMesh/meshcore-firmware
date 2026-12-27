@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -463,6 +464,135 @@ TEST(IntroHoldOff, DefaultPerSenderInstantiates) {
   Key a = keyOf(7);
   EXPECT_EQ(q.count(), 0u);
   EXPECT_EQ(q.hold(a.b, dec(100, "hi"), 0x1u, kPath, 2, 2, 1000), HoldResult::RefusedFull);
+}
+
+// ---- Epic Z (#2633), Z0 (#2722): requests on the recipient's own screen ----------------
+
+TEST(IntroRequests, NameFallbackIsIntroAndTheKeysFirstThreeBytes) {
+  const uint8_t key[PUB_KEY_SIZE] = {0x3F, 0xA9, 0x1C, 0x07};
+  char out[kMaxNameLen + 1];
+  introRequestName(out, sizeof out, key);
+  EXPECT_STREQ(out, "intro-3FA91C");
+  char small[7];
+  introRequestName(small, sizeof small, key);
+  EXPECT_STREQ(small, "intro-");
+}
+
+TEST(IntroRequests, ListsEachHeldSenderOnceWithNameAndCount) {
+  HeldIntros<8, 4> q;
+  PendingSenders<8> p;
+  Key a = keyOf(10), b = keyOf(40);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);   // b's pending entry is gone
+  ASSERT_EQ(q.hold(a.b, dec(100, "one"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(b.b, dec(110, "hey"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(a.b, dec(120, "two"), 3, nullptr, 0, 0, 1), HoldResult::Held);
+
+  IntroRequest r[4];
+  ASSERT_EQ(introRequests(q, p, r, 4), 2u);
+  EXPECT_EQ(memcmp(r[0].pub_key, a.b, PUB_KEY_SIZE), 0);
+  EXPECT_STREQ(r[0].name, "Wren");
+  EXPECT_EQ(r[0].held, 2);
+  EXPECT_EQ(memcmp(r[1].pub_key, b.b, PUB_KEY_SIZE), 0);
+  char want[kMaxNameLen + 1];
+  introRequestName(want, sizeof want, b.b);
+  EXPECT_STREQ(r[1].name, want);
+  EXPECT_EQ(r[1].held, 1);
+}
+
+TEST(IntroRequests, APendingSenderWithNothingHeldIsNotARequest) {
+  HeldIntros<4, 2> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  IntroRequest r[2];
+  EXPECT_EQ(introRequests(q, p, r, 2), 0u);
+}
+
+TEST(IntroRequests, AFullLengthNameIsKeptWhole) {
+  HeldIntros<4, 2> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10);
+  const char* longest = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcde";   // 31 bytes
+  ASSERT_EQ(strlen(longest), kMaxNameLen);
+  ASSERT_EQ(p.note(a.b, longest, kMaxNameLen, 1), NoteResult::New);
+  ASSERT_EQ(q.hold(a.b, dec(100, "x"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  IntroRequest r[1];
+  ASSERT_EQ(introRequests(q, p, r, 1), 1u);
+  EXPECT_STREQ(r[0].name, longest);
+}
+
+TEST(IntroRequests, StopsAtMax) {
+  HeldIntros<8, 2> q;
+  PendingSenders<8> p;
+  for (uint8_t s = 0; s < 3; s++) {
+    Key k = keyOf(uint8_t(10 + 40 * s));
+    ASSERT_EQ(q.hold(k.b, dec(100 + s, "x"), s + 1u, nullptr, 0, 0, 1), HoldResult::Held);
+  }
+  IntroRequest r[2];
+  EXPECT_EQ(introRequests(q, p, r, 2), 2u);
+  EXPECT_EQ(introRequests(q, p, r, 0), 0u);
+}
+
+TEST(IntroRequests, NoneWhenHoldingIsCompiledOut) {
+  HeldIntros<0> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  IntroRequest r[2];
+  EXPECT_EQ(introRequests(q, p, r, 2), 0u);
+}
+
+TEST(IntroRequests, DeclineDropsEveryHeldMessageAndForgetsTheSender) {
+  HeldIntros<8, 4> q;
+  PendingSenders<8> p;
+  Key a = keyOf(10), b = keyOf(40);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  ASSERT_EQ(q.hold(a.b, dec(100, "one"), 0xA1u, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(b.b, dec(110, "hey"), 0xB1u, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(a.b, dec(120, "two"), 0xA2u, nullptr, 0, 0, 1), HoldResult::Held);
+
+  std::vector<uint32_t> revoked;
+  EXPECT_EQ(declineSender(q, p, a.b, [&](const HeldIntro& h) { revoked.push_back(h.ack); }), 2u);
+  ASSERT_EQ(revoked.size(), 2u);
+  EXPECT_NE(std::find(revoked.begin(), revoked.end(), 0xA1u), revoked.end());
+  EXPECT_NE(std::find(revoked.begin(), revoked.end(), 0xA2u), revoked.end());
+  EXPECT_EQ(q.countFrom(a.b), 0u);
+  EXPECT_EQ(p.get(a.b), nullptr);
+  EXPECT_EQ(q.countFrom(b.b), 1u);   // someone else's request is untouched
+}
+
+TEST(IntroRequests, DecliningAPendingOnlySenderStillForgetsThem) {
+  // The client's 0x22 always forgets the sender, held or not; the shared body keeps that.
+  HeldIntros<4, 2> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  int calls = 0;
+  EXPECT_EQ(declineSender(q, p, a.b, [&](const HeldIntro&) { calls++; }), 0u);
+  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(p.get(a.b), nullptr);
+}
+
+TEST(IntroRequests, DecliningAStrangerChangesNothing) {
+  HeldIntros<4, 2> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10), z = keyOf(90);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  ASSERT_EQ(q.hold(a.b, dec(100, "one"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  int calls = 0;
+  EXPECT_EQ(declineSender(q, p, z.b, [&](const HeldIntro&) { calls++; }), 0u);
+  EXPECT_EQ(calls, 0);
+  EXPECT_NE(p.get(a.b), nullptr);
+  EXPECT_EQ(q.countFrom(a.b), 1u);
+}
+
+TEST(IntroRequests, DeclineAtZeroSlotsForgetsThePendingEntry) {
+  HeldIntros<0> q;
+  PendingSenders<4> p;
+  Key a = keyOf(10);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);
+  EXPECT_EQ(declineSender(q, p, a.b, [](const HeldIntro&) {}), 0u);
+  EXPECT_EQ(p.get(a.b), nullptr);
 }
 
 int main(int argc, char** argv) {

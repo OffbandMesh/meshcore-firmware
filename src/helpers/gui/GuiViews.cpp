@@ -432,6 +432,42 @@ void deliveryMeta(const MsgRecord& m, bool channel, uint8_t attempt, uint8_t max
   }
 }
 
+// Epic Z (#2633) Z0 stubs: the tests in test_gui_tabs pin what these return.
+// Z3 and Z4 implement them.
+bool threadListed(ThreadKind kind, ThreadList list) {
+  (void)kind;
+  (void)list;
+  return false;
+}
+
+size_t listOrder(const MsgStore& store, ThreadList list, uint16_t* out, size_t max) {
+  (void)store;
+  (void)list;
+  (void)out;
+  (void)max;
+  return 0;
+}
+
+uint32_t listUnread(const MsgStore& store, ThreadList list) {
+  (void)store;
+  (void)list;
+  return 0;
+}
+
+const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused) {
+  (void)m;
+  (void)now;
+  if (refused) *refused = false;
+  return nullptr;
+}
+
+Banner bannerFor(ThreadKind kind, NotifyMode mode, bool mentions_self) {
+  (void)kind;
+  (void)mode;
+  (void)mentions_self;
+  return Banner::None;
+}
+
 void incomingMeta(uint8_t hops, char* out, size_t n) {
   if (hops == 0 || hops == 0xFF) put(out, n, "direct");
   else put(out, n, "%u hop%s", unsigned(hops), hops == 1 ? "" : "s");

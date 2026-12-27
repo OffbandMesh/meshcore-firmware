@@ -34,7 +34,12 @@ constexpr size_t kThreadNameLen = 32;
 constexpr uint16_t kMsgStoreVersion = 2;
 
 enum class ThreadKind : uint8_t { Empty = 0, Channel, Direct, Room };
-enum class Delivery : uint8_t { None = 0, Sending, Delivered, Failed };
+// Waiting and NotAccepted (Epic Z, #2633) are a DM to someone who doesn't
+// know this radio yet: their radio holds it for them to accept, or said no.
+// Appended, so every stored value keeps its meaning. A NotAccepted DM keeps
+// the reason its radio gave (intro_dm::RevokeReason, 1-5; 0: none) in
+// MsgRecord::echoes, which only a channel send uses otherwise.
+enum class Delivery : uint8_t { None = 0, Sending, Delivered, Failed, Waiting, NotAccepted };
 
 // One message. Fixed size so the ring can be written record by record.
 struct MsgRecord {

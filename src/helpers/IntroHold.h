@@ -509,5 +509,49 @@ public:
   }
 };
 
+// ---- Requests, for the recipient's own screen (Epic Z, #2633) ---------------------------
+//
+// The on-device GUI shows the same requests the client's 0x23 sweep lists: each distinct
+// sender with at least one message held, under the name they signed, or `intro-XXYYZZ`
+// when the pending entry that held the name is gone (the name MyMesh's introContactFor
+// gives the contact, and the client is sent).
+
+struct IntroRequest {
+  uint8_t pub_key[PUB_KEY_SIZE];
+  char name[kMaxNameLen + 1];   // NUL-terminated
+  uint8_t held;                 // messages waiting, capped at 255
+};
+
+// `intro-XXYYZZ` from the key's first three bytes, NUL-terminated, cut to `n`.
+inline void introRequestName(char* out, size_t n, const uint8_t* key) {
+  // Z0 stub (#2722): Z4 implements it.
+  (void)key;
+  if (n) out[0] = 0;
+}
+
+// Fill `out` with up to `max` requests, in the held queue's order. Returns how many.
+template <typename Held, typename Pending>
+size_t introRequests(const Held& held, const Pending& pending, IntroRequest* out, size_t max) {
+  // Z0 stub (#2722): Z4 implements it.
+  (void)held;
+  (void)pending;
+  (void)out;
+  (void)max;
+  return 0;
+}
+
+// Decline `key`: forget it as pending and drop everything held from it, handing each
+// dropped message to `revoke` (MyMesh sends the sender its Declined receipt). The one
+// body the client's 0x22 and the GUI's Decline both run. Returns how many were dropped.
+template <typename Held, typename Pending, typename F>
+size_t declineSender(Held& held, Pending& pending, const uint8_t* key, F&& revoke) {
+  // Z0 stub (#2722): Z4 implements it.
+  (void)held;
+  (void)pending;
+  (void)key;
+  (void)revoke;
+  return 0;
+}
+
 }  // namespace intro_dm
 }  // namespace offband
