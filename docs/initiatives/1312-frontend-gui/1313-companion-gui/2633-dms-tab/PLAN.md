@@ -85,7 +85,7 @@ What the client shows with an Offband radio and what the GUI shows stay in step:
 ### Message requests
 
 - **Model.** `ShellModel` gains a request list and two actions. `UITask` implements them over new `MyMesh` methods:
-  - `introRequestCount()` and `introRequestAt(i, out)`: name, key, held count. It is built from `HeldIntros::senderAt` and `countFrom`, joined with `PendingSenders` for the name. It returns empty when holding is compiled out.
+  - `introRequestCount()` and `introRequestAt(i, out)`: name, key, held count. A request is a distinct sender with at least one message held, the same set the client's 0x23 sweep lists. It is built from `HeldIntros::senderAt` and `countFrom`, with the name from `PendingSenders`, or `intro-XXYYZZ` when that entry is gone. It returns empty when holding is compiled out.
   - `acceptIntro(key)`: adds the contact the way the client's add does (`AddIntent::Introduction`), which runs `releaseHeldIntros`. It reuses the add path, not a copy of it.
   - `declineIntro(key)`: the body of today's 0x22 handler, moved into a method that the 0x22 handler and the GUI both call: `_pending_intros.forget`, `_held_intros.drop` with `revokeHeld(..., Declined)`. Then `_intro_inbound.changed(key)`.
 - **Delivery states.** `Delivery` gains `Waiting` and `NotAccepted`, appended so stored values keep their meaning. For a DM, the record's `echoes` byte (used only by channel sends) holds the not-accepted reason. `handleIntroReceipt` writes `Waiting` on held, and `NotAccepted` with the reason on revoke, in place of today's `Failed`. The texts live in one table next to the client's strings, with a test that pins all six.
@@ -131,10 +131,10 @@ What the client shows with an Offband radio and what the GUI shows stay in step:
 
 | Where | Can't tell what | Does |
 |---|---|---|
-| Request list (Z4) | A held sender has no pending entry, so no name | **stop** guessing a name: the row shows the 12-hex key in its place |
+| Request list (Z4) | A held sender has no pending entry, so no name | **stop** guessing a name: the row uses `intro-XXYYZZ` from the key (`MyMesh::introContactFor`), the same name the client is given in 0x23 |
 | Accept (Z4) | The contact table is full | **stop**: the request stays, and the row says the contact list is full. Nothing is dropped |
 | Receipt (Z4) | A revoke reason outside 1–5 | **stop**: shown as "not accepted" with no reason, as the client does |
-| Stored state (Z4) | An older firmware reads `Waiting` or `NotAccepted` after a downgrade | Checked in Z0 against the current draw code. If it would draw wrongly, the plan is amended before Z4 |
+| Stored state (Z4) | An older firmware reads `Waiting` or `NotAccepted` after a downgrade | Checked in Z0 [read]: today's `deliveryMeta` draws an unknown value as no status (`default: blank`), and the conversation view tests only for `Failed` and `Sending`. A downgraded radio shows those messages with no mark, which is harmless. No change needed |
 
 ## 7. Verification
 
