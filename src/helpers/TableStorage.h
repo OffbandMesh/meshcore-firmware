@@ -68,7 +68,10 @@ const char* tablePlaceName(TablePlace place);
 template <typename T, size_t N, bool kHeap = (OFFBAND_TABLES_IN_PSRAM != 0)>
 class TableStorage;
 
-// A member array, as before.
+// A member array, as before, with the same initialization: zeroed as part of a
+// static-storage object (every real use is a member of a global), but NOT
+// zeroed in a stack or new'd instance, where the heap form below is. Code
+// that needs zeroes in those places must not rely on this form.
 template <typename T, size_t N>
 class TableStorage<T, N, false> {
 public:

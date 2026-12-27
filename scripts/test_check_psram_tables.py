@@ -66,6 +66,12 @@ def main():
     expect(any("(none)" in x for x in f), "an env with no variant path that turns it on")
     n, f = run(env("b", ["-I variants/heltec_v3"]))
     expect(len(f) == 1 and "stale" in f[0], "a listed variant no env builds is a stale list")
+    for word in ("false", "off", "true"):
+        n, f = run(env("a", ["-I variants/tdeck", "-D OFFBAND_TABLES_IN_PSRAM=%s" % word]))
+        expect(any("not a number" in x for x in f),
+               "=%s is refused: the preprocessor reads an identifier as 0" % word)
+    n, f = run(env("a", ["-I ./variants/tdeck", "-D OFFBAND_TABLES_IN_PSRAM=1"]))
+    expect(f == [], "a ./variants/ include path names the same variant")
 
     print("the real list")
     expect(len(chk.ALLOWED) == 7 and all(chk.ALLOWED.values()),
