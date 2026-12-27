@@ -368,6 +368,10 @@ On 2026-12-24 the owner compared the GUI with another firmware's Home and Settin
 
 **Stops:** the mockups' yes (given), and the bench at Look-3. Merge: one PR, approved by the owner's merge token.
 
+### Epic Speaker: the T-Deck plays the tune engine through its speaker (#2720)
+
+Epic S left the color T-Deck silent: it has no buzzer, and its speaker sits behind an I2S amplifier that the buzzer code cannot drive. Epic Speaker makes "has sound" one switch rather than "has a buzzer pin", adds a tone generator proven against the buzzer library, and adds the T-Deck's I2S output behind the same buzzer class. It also adds "Speaker" wording and a volume control to Settings, designed first. It has its own plan of record and grant: [2720-tdeck-speaker/PLAN.md](2720-tdeck-speaker/PLAN.md). Sound files from the SD card and the T-Deck Pro (#2637) stay out.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time. Epic O (#1700) comes after Epic I's SD layer and Epic W (#1891). Its T-Deck Pro task also follows Feature #2674.
