@@ -240,6 +240,14 @@ jobs:
       - name: E-paper LVGL buffers come from PSRAM, colour ones from internal DMA RAM
         run: python scripts/check_lvgl_buffers.py
 
+      # #2672 (Epic Look #2623). The GUI's color icons are generated from the Noto
+      # PNGs in tools/gui/noto-emoji. This tests the converter (decode, scaling,
+      # pixel packing) and fails if GuiIconIds.h / GuiIconData.cpp no longer match
+      # what it generates, so a hand edit or a forgotten regeneration can't land.
+      # Plain Python, no packages. BLOCKS.
+      - name: Color icon converter tests, and generated icons up to date
+        run: python scripts/test_make_color_icons.py
+
       # #2613 (Epic #1765). The client's tune settings reach a board only through the
       # shared ToneEngine; a UI family with its own buzzer calls compiles, beeps, and
       # leaves the client hiding every tune control. ui-gui did that for a release.
