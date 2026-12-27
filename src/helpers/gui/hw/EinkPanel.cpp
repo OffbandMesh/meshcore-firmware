@@ -7,6 +7,10 @@
 #include <MeshLog.h>
 #include <SPI.h>
 
+#ifdef OFFBAND_BUS_BASELINE
+  #include <helpers/diagnostics/BusBaseline.h>
+#endif
+
 // The panel, the SX1262 and the micro-SD share one SPI bus, and a pin routes
 // to one SPI peripheral at a time. The radio uses this same SPIClass
 // (target.cpp): whichever begins it first, the other's begin() returns early.
@@ -50,6 +54,41 @@ void frontlightWrite(uint32_t duty) {
 // GDEQ031T10).
 #ifndef EINK_BUSY_TIMEOUT_MS
   #define EINK_BUSY_TIMEOUT_MS 10000UL
+#endif
+
+#ifdef OFFBAND_BUS_BASELINE
+// #2674 A1 (#2713): each refresh split into the panel's BUSY time and the rest,
+// which is data on the bus. GxEPD2 calls its busy callback over and over while
+// BUSY holds, so this hook stands in front of the GUI's own (LvglPort.cpp's
+// touch and keyboard reads) and times each call from entry to exit: a long
+// touch read is still BUSY. With no GUI hook it keeps GxEPD2's own pace, a
+// 1 ms delay between BUSY checks.
+offband::busbase::RefreshSplit s_split;
+void (*s_gui_busy_hook)(const void*) = nullptr;
+
+void baselineBusyHook(const void* arg) {
+  s_split.busyEnter(micros());
+  if (s_gui_busy_hook) {
+    s_gui_busy_hook(arg);
+  } else {
+    delay(1);
+  }
+  s_split.busyExit(micros());
+}
+
+void splitStart() {
+  offband::busbase::g_refresh_seq = offband::busbase::g_refresh_seq + 1;
+  offband::busbase::g_refreshing = true;
+  s_split.start(micros());
+}
+
+void splitEnd(const char* what) {
+  const uint32_t end = micros();
+  offband::busbase::g_refreshing = false;
+  mesh_log_line(MLOG_BOOT, "[bus] refresh %s total %lu busy %lu data %lu ms, %lu waits\n", what,
+                (unsigned long)(s_split.totalUs(end) / 1000), (unsigned long)(s_split.busyUs() / 1000),
+                (unsigned long)(s_split.dataUs(end) / 1000), (unsigned long)s_split.waits());
+}
 #endif
 
 void noteRefresh(const char* what, uint32_t ms) {
@@ -122,12 +161,21 @@ void GuiPanel::setInk(int16_t x, int16_t y, bool ink) { s_epd.drawPixel(x, y, in
 void GuiPanel::push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
   if (!_ready) return;
   const uint32_t t0 = millis();
+#ifdef OFFBAND_BUS_BASELINE
+  splitStart();
+#endif
   if (full) {
     s_epd.display(false);
+#ifdef OFFBAND_BUS_BASELINE
+    splitEnd("full");
+#endif
     noteRefresh("full refresh", millis() - t0);
   } else {
     // GxEPD2 widens the window to the controller's 8-pixel addressing.
     s_epd.displayWindow(uint16_t(x1), uint16_t(y1), uint16_t(x2 - x1 + 1), uint16_t(y2 - y1 + 1));
+#ifdef OFFBAND_BUS_BASELINE
+    splitEnd("partial");
+#endif
     noteRefresh("partial refresh", millis() - t0);
 #ifdef OFFBAND_EINK_TIMING
     // #2168: whether a smaller window refreshes faster on this panel. The
@@ -138,7 +186,14 @@ void GuiPanel::push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
   }
 }
 
-void GuiPanel::setBusyHook(void (*hook)(const void*)) { s_epd.epd2.setBusyCallback(hook); }
+void GuiPanel::setBusyHook(void (*hook)(const void*)) {
+#ifdef OFFBAND_BUS_BASELINE
+  s_gui_busy_hook = hook;
+  s_epd.epd2.setBusyCallback(baselineBusyHook);
+#else
+  s_epd.epd2.setBusyCallback(hook);
+#endif
+}
 
 void GuiPanel::setRotation(uint16_t rotation) {
   // GxEPD2 counts quarter turns. 180 isn't offered (GuiLayout.h).

@@ -40,6 +40,10 @@ protected:
 
   void idle();
   void startRecv();
+#ifdef OFFBAND_BUS_BASELINE
+  void busNoteRead();      // #2674 A1: a read's wait since its interrupt
+  void busStatsWindow();   // #2674 A1: the chip's counts against the firmware's
+#endif
   float packetScoreInt(float snr, int sf, int packet_len);
   virtual bool isReceivingPacket() =0;
   virtual void doResetAGC();
