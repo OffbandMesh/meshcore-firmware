@@ -8,6 +8,10 @@
 #include "helpers/diagnostics/CrashLog.h"   // #1075: the [shutdown] line
 #include "helpers/diagnostics/ResetTrace.h"   // #2263
 #include "helpers/ui/OffbandSplash.h"
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+  #include <SafeBoot.h>                      // #2648: the cutoff hands off to SafeBoot's sleep
+  #include <helpers/SafeBootEinkScreen.h>   // and leaves SafeBoot's words on the screen
+#endif
 #include <helpers/ui/KeyNav.h>
 #include <helpers/ui/ScreenName.h>   // #973: null-first screen labels for the trace
 #include <helpers/ui/VoltsText.h>    // #2669: the one on-screen battery voltage form
@@ -1880,6 +1884,30 @@ void UITask::loop() {
                   (unsigned long)offband::lowBattHeldMs(_low_batt, now_ms), fire ? 1 : 0);
 
     if (fire) {
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+      // #2648: the same words SafeBoot leaves (SafeBootEinkScreen.h), which an e-paper keeps
+      // while the board is dark, then SafeBoot's sleep, which starts it again once charged.
+      if (_display != NULL) {
+        char volts[12];
+        offband::safeBootScreenVolts(volts, sizeof volts, raw_mv);
+        offband::SafeBootScreenLine lines[8];
+        const size_t n = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
+        _display->startFrame();
+        _display->setColor(UIColor::warning_txt);
+        for (size_t i = 0; i < n; i++) {
+          // Large where it fits this display's width, else the small font.
+          const bool big = lines[i].size >= 3 && (int)strlen(lines[i].text) * 12 <= _display->width();
+          _display->setTextSize(big ? 2 : 1);
+          _display->drawTextCentered(_display->width() / 2,
+                                     lines[i].y * _display->height() / offband::kSafeBootScreenH, lines[i].text);
+        }
+        _display->endFrame();
+        if (_display->isEink() == false) { delay(3000); }
+      }
+      mesh_log_line(MLOG_BOOT, "[ui] low battery %u mV: restarting into SafeBoot's sleep\r\n", (unsigned)raw_mv);
+      offband::crashLogShutdown("low-battery", raw_mv);
+      SafeBoot::restartIntoSleep();
+#endif
       if (_display != NULL) {
         _display->startFrame();
         _display->setTextSize(2);

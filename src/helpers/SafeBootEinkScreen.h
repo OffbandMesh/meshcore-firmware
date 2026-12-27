@@ -34,22 +34,27 @@ struct SafeBootScreenLine {
     int16_t y;      // top of the line
 };
 
-// "3931 mV". Always terminated; returns buf.
-inline const char* safeBootScreenMv(char* buf, size_t n, uint16_t mv)
+// "3.93 V": volts to two places, rounded to the nearest 10 mV, as the GUI's Home tab shows
+// the battery (owner, 2026-12-26: one unit on every screen). Always terminated; returns buf.
+inline const char* safeBootScreenVolts(char* buf, size_t n, uint16_t mv)
 {
     if (buf == nullptr || n == 0) return buf;
-    snprintf(buf, n, "%u mV", (unsigned)mv);
+    const unsigned cv = ((unsigned)mv + 5u) / 10u;   // hundredths of a volt
+    snprintf(buf, n, "%u.%02u V", cv / 100u, cv % 100u);
     return buf;
 }
 
-// The screen, top to bottom. mv_text is the reading from safeBootScreenMv(). Returns how
-// many lines it wrote, at most max. The wording is the owner's to approve (#2648).
-inline size_t safeBootScreenLines(const char* mv_text, SafeBootScreenLine* out, size_t max)
+// The screen, top to bottom. It serves both ways the board goes dark on a low cell: the
+// running cutoff, and SafeBoot refusing a boot. Both end in SafeBoot's sleep, which starts
+// the board again once the cell is charged, so the last line is true for both. volts_text
+// is from safeBootScreenVolts(). Returns how many lines it wrote, at most max. The wording
+// is the owner's to approve (#2648).
+inline size_t safeBootScreenLines(const char* volts_text, SafeBootScreenLine* out, size_t max)
 {
     const SafeBootScreenLine lines[] = {
         {"Battery low", 3, 50},
-        {mv_text, 3, 100},
-        {"Too low to start.", 2, 170},
+        {volts_text, 3, 100},
+        {"Off to protect it.", 2, 170},
         {"Plug in to charge.", 2, 200},
         {"It starts by itself", 2, 250},
         {"when charged.", 2, 275},

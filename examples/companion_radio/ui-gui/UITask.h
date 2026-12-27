@@ -181,6 +181,9 @@ private:
   bool gpsEnabled() const;
   uint8_t battPercent() const;
   void lowBatteryShutdown(uint16_t mv);   // doesn't return
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+  uint32_t paintLowBatteryScreen(uint16_t mv);   // #2648
+#endif
   void savePending();                     // idle-saved prefs and passwords, now
   offband::gui::BootFacts bootFacts();    // what setup left behind (G6)
 

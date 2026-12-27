@@ -37,6 +37,10 @@
 #include <helpers/power/BatteryCapacity.h>   // #2312
 #include <helpers/ui/OffbandSplash.h>   // offbandShortVersion
 #include <helpers/ui/ScreenOff.h>
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+  #include <SafeBoot.h>                      // #2648: the cutoff hands off to SafeBoot's sleep
+  #include <helpers/SafeBootEinkScreen.h>   // and leaves SafeBoot's words on the glass
+#endif
 
 #include "../MyMesh.h"
 #include "ShellWidgets.h"
@@ -1496,12 +1500,61 @@ BootFacts UITask::bootFacts() {
 
 // ------------------------------- Connectivity, Power, Debug, About (G5)
 
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+// #2648: the board chooses when to stop, so it has time to say why. E-paper keeps the
+// frame with no power, so this screen stays up while the board is dark: the battery is
+// low, the reading, and that charging starts it again. The words and layout are
+// SafeBoot's own (SafeBootEinkScreen.h), so both ways a low cell darkens the board read
+// the same. Returns how long the glass took, 0 when nothing reached it.
+uint32_t UITask::paintLowBatteryScreen(uint16_t mv) {
+  if (!_gui_ok) return 0;
+  applyScreen(ScreenState::On);
+  lv_obj_t* m = lv_obj_create(lv_layer_top());
+  if (!m) return 0;
+  lv_obj_remove_style_all(m);
+  lv_obj_set_size(m, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(m, lv_color_white(), 0);
+  char volts[12];
+  offband::safeBootScreenVolts(volts, sizeof volts, mv);
+  offband::SafeBootScreenLine lines[8];
+  const size_t n = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
+  const lv_coord_t h = lv_disp_get_ver_res(nullptr);
+  for (size_t i = 0; i < n; i++) {
+    lv_obj_t* l = shell::label(m, lines[i].size >= 3 ? FontRole::Title : FontRole::Body, 0x000000, lines[i].text);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, lv_coord_t(lines[i].y * h / offband::kSafeBootScreenH));
+  }
+#ifdef GUI_PANEL_EINK
+  return lvglPaintBeforeSleep();   // one full refresh, now, not when the pacer gets to it
+#else
+  lv_refr_now(nullptr);   // a TFT goes dark with the board: keep the words up a moment
+  delay(3000);
+  return 0;
+#endif
+}
+#endif
+
 // The older screens' words (ui-new), lit for 3 s, then the board powers off.
+// #2648: with OFFBAND_CUTOFF_TO_SAFEBOOT, a screen that says how to recover, then
+// SafeBoot's sleep, which starts the board again once the cell is charged.
 void UITask::lowBatteryShutdown(uint16_t mv) {
   mesh_log_line(MLOG_BOOT, "[gui] low battery %u mV: shutting down\n", unsigned(mv));
   offband::crashLogShutdown("low-battery", mv);
   savePending();
   the_mesh.flushPending();   // contacts and messages, as a reboot does
+#if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
+  // The old path's 3 s message never reached the e-paper: lv_refr_now() fills the frame
+  // buffer, and nothing pushed it to the glass before the power-off (D1, #2568).
+  const uint32_t glass_ms = paintLowBatteryScreen(mv);
+  mesh_log_line(MLOG_BOOT, "[gui] low-battery screen on the glass: %lu ms\n", (unsigned long)glass_ms);
+#ifdef PIN_BUZZER
+  _buzzer.shutdown();
+  const uint32_t t_tune = millis();   // fail-safe: never held up by the tune
+  while (_buzzer.isPlaying() && millis() - t_tune < 2500) _buzzer.loop();
+#endif
+  if (_display) static_cast<GuiPanel*>(_display)->turnOff();   // not applyScreen(): that paints the lock
+  SafeBoot::restartIntoSleep();
+#else
   if (_gui_ok) {   // the words are best effort; the power-off isn't
     applyScreen(ScreenState::On);
     lv_obj_t* m = lv_obj_create(lv_layer_top());
@@ -1523,6 +1576,7 @@ void UITask::lowBatteryShutdown(uint16_t mv) {
   while (_buzzer.isPlaying() && millis() - t0 < 2500) _buzzer.loop();
 #endif
   board.powerOff();
+#endif  // OFFBAND_CUTOFF_TO_SAFEBOOT
 }
 
 void UITask::deviceInfo(DeviceInfo* d) {

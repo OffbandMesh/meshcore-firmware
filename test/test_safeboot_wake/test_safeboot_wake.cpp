@@ -241,21 +241,26 @@ TEST(SafeBootEinkScreen, AGoodReadingRefusedForACooldownSaysNothing) {
   EXPECT_FALSE(safeBootShouldPaintScreen(0, 4200, 4050));
 }
 
-TEST(SafeBootEinkScreen, TheReadingIsShownInMillivolts) {
+TEST(SafeBootEinkScreen, TheReadingIsShownInVoltsAsTheHomeTabShowsIt) {
   char buf[12];
-  EXPECT_STREQ(safeBootScreenMv(buf, sizeof buf, 3931), "3931 mV");
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3931), "3.93 V");
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3935), "3.94 V");   // rounds half up
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3934), "3.93 V");
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3995), "4.00 V");   // carries into the volt
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 4005), "4.01 V");
+  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 0), "0.00 V");
   char tiny[4];
-  EXPECT_STREQ(safeBootScreenMv(tiny, sizeof tiny, 3931), "393");
-  EXPECT_EQ(safeBootScreenMv(nullptr, 8, 3931), nullptr);
+  EXPECT_STREQ(safeBootScreenVolts(tiny, sizeof tiny, 3931), "3.9");
+  EXPECT_EQ(safeBootScreenVolts(nullptr, 8, 3931), nullptr);
 }
 
 TEST(SafeBootEinkScreen, EveryLineFitsThePanelAndNoneOverlap) {
-  char mv[12];
-  safeBootScreenMv(mv, sizeof mv, 65535);   // the widest reading there can be
+  char volts[12];
+  safeBootScreenVolts(volts, sizeof volts, 65535);   // the widest reading there can be
   SafeBootScreenLine lines[8];
-  const size_t n = safeBootScreenLines(mv, lines, 8);
+  const size_t n = safeBootScreenLines(volts, lines, 8);
   ASSERT_GE(n, 3u);
-  EXPECT_STREQ(lines[1].text, "65535 mV");
+  EXPECT_STREQ(lines[1].text, "65.54 V");
   int16_t prev_bottom = 0;
   for (size_t i = 0; i < n; i++) {
     EXPECT_LE(safeBootLineWidth(lines[i]), kSafeBootScreenW) << lines[i].text;
@@ -266,8 +271,8 @@ TEST(SafeBootEinkScreen, EveryLineFitsThePanelAndNoneOverlap) {
 }
 
 TEST(SafeBootEinkScreen, LinesAreCenteredAndAWideOneStartsAtTheEdge) {
-  const SafeBootScreenLine l = {"3931 mV", 3, 0};   // 7 glyphs * 18 px = 126
-  EXPECT_EQ(safeBootLineX(l), (240 - 126) / 2);
+  const SafeBootScreenLine l = {"3.93 V", 3, 0};   // 6 glyphs * 18 px = 108
+  EXPECT_EQ(safeBootLineX(l), (240 - 108) / 2);
   const SafeBootScreenLine wide = {"0123456789012345678901", 2, 0};   // 264 px
   EXPECT_EQ(safeBootLineX(wide), 0);
 }

@@ -83,12 +83,13 @@ int heldResetReason();
 /** #2310: how many SafeBoot sleeps the hold behind heldResetReason() took; 0 when none. */
 uint16_t heldSleeps();
 
-#if defined(NRF52_PLATFORM)
+#if defined(NRF52_PLATFORM) || defined(ESP32)
 /**
  * #1626: restart, and have the next boot count as a wake from SafeBoot's own
  * sleep. It then proceeds only at or above the wake threshold. Below that it
  * sleeps, rather than booting again on a cell that bounced back at rest.
- * Does not return.
+ * Does not return. #2648: ESP32 too, for a running cutoff that hands off to
+ * SafeBoot instead of a sleep with no wake (OFFBAND_CUTOFF_TO_SAFEBOOT).
  */
 [[noreturn]] void restartIntoSleep();
 #endif
