@@ -74,7 +74,10 @@ def variant_of(flags):
         elif t.startswith("-I") and len(t) > 2:
             path = t[2:]
         if path:
-            parts = path.replace("\\", "/").strip("/").split("/")
+            path = path.replace("\\", "/")
+            while path.startswith("./"):
+                path = path[2:]
+            parts = path.strip("/").split("/")
             if len(parts) >= 2 and parts[0] == "variants":
                 return parts[1]
     return None
@@ -119,8 +122,15 @@ def evaluate(config, allowed=None):
         flags = tokens(opts.get("build_flags"))
         variant = variant_of(flags)
         value = flag_value(flags)
-        on = value not in (None, "0")
         checked += 1
+        # Only a plain integer means what it looks like. The preprocessor reads
+        # `false` (and any other identifier) as 0, so =false or =off would look
+        # on here and be off in the build.
+        if value is not None and not value.lstrip("+-").isdigit():
+            findings.append(
+                "%s: %s=%s is not a number; use 1 or 0." % (name, FLAG, value))
+            continue
+        on = value is not None and int(value) != 0
         if variant in allowed:
             seen_variants.add(variant)
             if not on:
