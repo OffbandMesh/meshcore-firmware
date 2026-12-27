@@ -34,12 +34,26 @@ def test_the_button_line_goes_through_mesh_log_print():
         "the [SafeBoot] button line is missing or bypasses MeshLog"
 
 
+def test_the_esp32_button_line_goes_through_mesh_log_print():
+    # #2647: the ESP32 sleep says what the button read and whether its wake is armed.
+    assert re.search(r"mesh_log_print\(\s*MLOG_BOOT\s*,\s*\"\[SafeBoot\] button GPIO%d: level=%d", SRC), \
+        "the ESP32 [SafeBoot] button line is missing or bypasses MeshLog"
+
+
 def test_negative_a_button_line_on_serial_is_caught():
-    bad = SRC.replace('mesh_log_print(MLOG_BOOT,\n                       "[SafeBoot] button',
-                      'Serial.printf(\n                       "[SafeBoot] button')
+    bad = SRC.replace('mesh_log_print(MLOG_BOOT,\n                       "[SafeBoot] button P',
+                      'Serial.printf(\n                       "[SafeBoot] button P')
     assert bad != SRC, "fixture no longer matches SafeBoot.cpp's text"
     assert re.search(r"Serial\.print(f|ln)?\s*\(\s*\"\[SafeBoot\]", bad)
-    assert not re.search(r"mesh_log_print\(\s*MLOG_BOOT\s*,\s*\"\[SafeBoot\] button", bad)
+    assert not re.search(r"mesh_log_print\(\s*MLOG_BOOT\s*,\s*\"\[SafeBoot\] button P", bad)
+
+
+def test_negative_an_esp32_button_line_on_serial_is_caught():
+    bad = SRC.replace('mesh_log_print(MLOG_BOOT, "[SafeBoot] button GPIO',
+                      'Serial.printf("[SafeBoot] button GPIO')
+    assert bad != SRC, "fixture no longer matches SafeBoot.cpp's text"
+    assert re.search(r"Serial\.print(f|ln)?\s*\(\s*\"\[SafeBoot\]", bad)
+    assert not re.search(r"mesh_log_print\(\s*MLOG_BOOT\s*,\s*\"\[SafeBoot\] button GPIO", bad)
 
 
 def test_low_battery_path_drains_the_mirror_before_sleeping():
