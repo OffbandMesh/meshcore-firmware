@@ -8,6 +8,7 @@
 #include <string.h>
 #include <helpers/ui/KeyNav.h>   // #1590: backsOut(), so a screen cannot swallow an exit
 #include <helpers/ChannelNotify.h>   // #606: the per-channel notify cycle and its labels
+#include <helpers/ui/VoltsText.h>   // #2669: the one on-screen battery voltage form
 #include "BadgeUi.h"
 #include "UITask.h"
 #include "target.h"
@@ -1520,18 +1521,20 @@ void BatteryScreen::summary(UITask* task, char* out, size_t n) {
 int BatteryScreen::render(DisplayDriver& d) {
   const Face& kBody = uiNavBody();
   const int kListRows = uiListRows(kBody);
-  char buf[24], part[16];
+  char buf[24], part[16], volts[offband::kVoltsTextLen];
   summary(_task, part, sizeof(part));
   bar(d, kBody, 0, " Battery", part);
 
-  const uint16_t now_mv = _task->smoothedBattMilliVolts();
-  snprintf(buf, sizeof(buf), " reading %u mV", (unsigned)now_mv);
+  // #2669: volts, the one on-screen form ("3.93 V"); the log keeps millivolts.
+  offband::formatVolts(_task->smoothedBattMilliVolts(), volts, sizeof(volts));
+  snprintf(buf, sizeof(buf), " reading %s", volts);
   line(d, kBody, 1, buf);
 
   // Where 100% is, and how the badge came by it. The preference is 0 until something is
   // learned or pinned, which is what tells "default" from the other two.
   const NodePrefs* prefs = the_mesh.getNodePrefs();
-  snprintf(buf, sizeof(buf), " 100%% at %u mV", (unsigned)_task->battFullMilliVolts());
+  offband::formatVolts(_task->battFullMilliVolts(), volts, sizeof(volts));
+  snprintf(buf, sizeof(buf), " 100%% at %s", volts);
   line(d, kBody, 2, buf);
   snprintf(buf, sizeof(buf), " %s",
            offband::fullPointSourceName(prefs->batt_full_mv, _task->battFullIsUserSet()));

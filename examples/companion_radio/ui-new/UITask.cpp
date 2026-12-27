@@ -10,6 +10,7 @@
 #include "helpers/ui/OffbandSplash.h"
 #include <helpers/ui/KeyNav.h>
 #include <helpers/ui/ScreenName.h>   // #973: null-first screen labels for the trace
+#include <helpers/ui/VoltsText.h>    // #2669: the one on-screen battery voltage form
 #include <helpers/TxtDataHelpers.h>
 #include "../MyMesh.h"
 #include "target.h"
@@ -541,7 +542,8 @@ public:
             break;
           case LPP_VOLTAGE:
             r.readVoltage(v);
-            strcpy(name, "voltage"); sprintf(buf, "%6.2f", v);
+            strcpy(name, "voltage");
+            offband::formatVoltsF(v, buf, sizeof(buf));   // #2669: "4.02 V", the one on-screen form
             break;
           case LPP_CURRENT:
             r.readCurrent(v);

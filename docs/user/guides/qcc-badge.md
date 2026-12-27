@@ -239,7 +239,8 @@ From the client you can also:
 ### 10. Battery
 
 **Settings**, then **Battery**, shows the battery voltage and the voltage the badge
-treats as 100%.
+treats as 100%. Both are in volts, to two decimal places, for example `reading 3.93 V`
+and `100% at 4.15 V`.
 
 - The badge learns its own 100% point after a full charge.
 - **Set 100% here** sets it now, if the badge has been fully charged.

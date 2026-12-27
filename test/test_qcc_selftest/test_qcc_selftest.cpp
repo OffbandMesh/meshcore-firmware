@@ -2,10 +2,15 @@
 #include <string.h>
 #include "../../variants/qcc_badge/QccSelfTest.h"
 
-TEST(QccSelfTest, ShowsSafeBootsReadingInMilliVolts) {
+TEST(QccSelfTest, ShowsSafeBootsReadingInVolts) {
+  // #2669: the one on-screen form, rounded to the nearest 10 mV.
   char buf[32];
   qcc::formatSafeBootLine(buf, sizeof buf, 4172);
-  EXPECT_STREQ("SafeBoot: 4172 mV", buf);
+  EXPECT_STREQ("SafeBoot: 4.17 V", buf);
+  qcc::formatSafeBootLine(buf, sizeof buf, 4175);
+  EXPECT_STREQ("SafeBoot: 4.18 V", buf);
+  qcc::formatSafeBootLine(buf, sizeof buf, 1);
+  EXPECT_STREQ("SafeBoot: 0.00 V", buf);   // a reading, not "no reading": only 0 means none
 }
 
 TEST(QccSelfTest, ZeroMeansSafeBootHadNoReading) {

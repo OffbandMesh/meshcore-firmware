@@ -1,0 +1,26 @@
+schema_version: 1
+issue: 2669
+impact: updated
+guides:
+  - docs/user/guides/qcc-badge.md
+reason: >-
+  Every screen that draws a battery voltage now draws it as volts with two
+  decimals, a space, then V (for example 4.02 V), from one shared formatter.
+  The badge's Settings > Battery screen read "reading 3931 mV" and
+  "100% at 4150 mV"; it now reads "reading 3.93 V" and "100% at 4.15 V", and
+  the badge guide's Battery section says so with those examples. The badge diag
+  self-test's SafeBoot line moves from mV to volts too, but that screen is in
+  the diag build only and no published guide describes it.
+  On the T-Echo Card the Home line goes from "BATT: 4.02V" to "BATT: 4.02 V",
+  and the status bar gains the same space. The sensors page on the 128x64 OLED
+  builds and on the T-Echo Card used to show a bare "4.02" with no unit; it now
+  shows "4.02 V". No published guide shows any of those screens' battery text,
+  so there is nothing to correct there.
+  The T-Deck and Heltec V4 GUI already drew "4.02 V" on Home, in Settings >
+  Power and on the repeater status sheet, and those texts are unchanged. Its
+  sensor list's voltage rows now round in whole numbers rather than through a
+  float, so a reading that falls exactly on a half-hundredth no longer comes
+  out one hundredth low there.
+  Unchanged: battery percentages and bar icons, every log line, CLI replies,
+  telemetry, stats JSON and the companion protocol's battery field, which all
+  stay in millivolts. Nothing on the wire changes.
