@@ -108,7 +108,8 @@ Anyone is able to build anything they like on top of MeshCore without paying any
 **A:** Everything you need for MeshCore is available at:
 
 - Main Website: [https://meshcore.io](https://meshcore.io)
-- Firmware Flasher: [https://flasher.meshcore.io](https://flasher.meshcore.io)
+- Offband Firmware Flasher: [https://offband.org/flash/](https://offband.org/flash/)
+- Stock MeshCore Firmware Flasher (stock builds, and a fallback for flashing a file you already have): [https://flasher.meshcore.io](https://flasher.meshcore.io)
 - MeshCore Firmware on GitHub: [https://github.com/meshcore-dev/MeshCore](https://github.com/meshcore-dev/MeshCore)
 - MeshCore Companion Web App: [https://app.meshcore.nz](https://app.meshcore.nz)
 - MeshCore Map: [https://map.meshcore.io](https://map.meshcore.io)
@@ -119,7 +120,7 @@ You need LoRa hardware devices to run MeshCore firmware as clients or server (re
 #### 1.2.1. Hardware
 MeshCore is available on a variety of 433MHz, 868MHz and 915MHz LoRa devices. For example, Lilygo T-Deck, T-Pager, RAK Wireless WisBlock RAK4631 devices (e.g. 19003, 19007, 19026), Heltec V3, Xiao S3 WIO, Xiao C3, Heltec T114, Station G2, Nano G2 Ultra, Seeed Studio T1000-E. More devices are being added regularly.
 
-For an up-to-date list of supported devices, please go to <https://flasher.meshcore.io>
+For an up-to-date list of the boards Offband ships, go to <https://offband.org/flash/>. Stock MeshCore's list is at <https://flasher.meshcore.io>.
 
 To use MeshCore without using a phone as the client interface, you can run MeshCore on a LilyGo T-Deck, T-Deck Plus, T-Pager, T-Watch, or T-Display Pro. MeshCore Ultra firmware running on these devices is a complete off-grid secure communication solution.
 
@@ -232,7 +233,7 @@ Repeater or room server can be administered with one of the options below:
 
 ![image](https://github.com/user-attachments/assets/2a9d9894-e34d-4dbe-b57c-fc3c250a2d34)
 
-- Connect the server device using a USB cable to a computer running Chrome on <https://flasher.meshcore.io>, then use the `console` feature to connect to the device
+- Connect the server device using a USB cable to a computer running Chrome on <https://offband.org/flash/>, then use the `Console` feature to connect to the device
 
 - Use a MeshCore smartphone client to remotely administer servers via LoRa.
 
@@ -354,7 +355,7 @@ You should move to send 2-byte or 3-byte channel and direct messages when the va
 5. Hear USB connection sound
 6. Release trackball
 7. T-Deck in DFU mode now
-8. At this point you can begin flashing using <https://flasher.meshcore.io>
+8. At this point you can begin flashing using <https://offband.org/flash/>
 
 ### 4.3. Q: Why is my T-Deck Plus not getting any satellite lock?
 **A:** For T-Deck Plus, the GPS baud rate should be set to **38400**. Also, some T-Deck Plus devices were found to have the GPS module installed upside down, with the GPS antenna facing down instead of up. If your T-Deck Plus still doesn't get any satellite lock after setting the baud rate to 38400, you might need to open the device to check the GPS orientation.
@@ -589,18 +590,16 @@ Below are the instructions to flash firmware onto a supported LoRa device using 
 
 For ESP-based devices (e.g. Heltec V3) you need:
 
-1. Download the firmware file from <https://flasher.meshcore.io>.
-    - Go to the website in a browser and find the section that has the firmware you need.
-    - Click the Download button, right-click on the file you need, for example:
-        - `Heltec_V3_companion_radio_ble-v1.7.1-165fb33.bin`
+1. Download the firmware file from <https://offband.org/flash/>.
+    - Go to the website in a browser and pick your board, its role and the release you need.
+    - Click the Download button, then find the file you need in its list, for example:
+        - `Heltec_v3_companion_radio_ble-v1.7.1-ca8bbf4.bin`
             - Non-merged bin keeps the existing Bluetooth pairing database.
-        - `Heltec_v3_companion_radio_usb-v1.7.1-165fb33-merged.bin`
+        - `Heltec_v3_companion_radio_ble-v1.7.1-ca8bbf4-merged.bin`
             - Merged bin overwrites everything including the bootloader and existing Bluetooth pairing database, but keeps configurations.
-    - Right-click on the file name and copy the link. Here is an example: `https://flasher.meshcore.io/releases/download/companion-v1.7.1/Heltec_v3_companion_radio_ble-v1.7.1-165fb33.bin`
+    - Right-click on the file name and copy the link. Here is an example: `https://offband.org/flash/releases/download/offband-v1.7.1/Heltec_v3_companion_radio_ble-v1.7.1-ca8bbf4.bin`
     - Run:
-        - `wget https://flasher.meshcore.io/releases/download/companion-v1.7.1/Heltec_v3_companion_radio_ble-v1.7.1-165fb33.bin` to download the firmware file for your device type or the version you need: USB, BLE, Repeater, Room Server, merged bin or non-merged bin.
-        - If the above wget command only downloads a very small file (10K bytes instead of more than 100K byte), use this command instead:
-            - `wget --user-agent="Mozilla/5.0" --content-disposition "https://flasher.meshcore.io/releases/download/companion-v1.7.1/Heltec_v3_companion_radio_usb-v1.7.1-165fb33.bin"`
+        - `wget https://offband.org/flash/releases/download/offband-v1.7.1/Heltec_v3_companion_radio_ble-v1.7.1-ca8bbf4.bin` to download the firmware file for your device type or the version you need: USB, BLE, Repeater, Room Server, merged bin or non-merged bin.
 2. Confirm the `ttyXXXX` device path on your Raspberry Pi.
     - Go to the `/dev` directory and run the `ls` command to find your device path.
     - It is usually `/dev/ttyUSB0` for ESP devices.
@@ -616,21 +615,21 @@ For ESP-based devices (e.g. Heltec V3) you need:
 
 For nRF devices (e.g. RAK, Heltec T114) you need the following:
 
-1. Download the firmware file from <https://flasher.meshcore.io>.
-    - Go to the website in a browser and find the section that has the firmware you need.
+1. Download the firmware file from <https://offband.org/flash/>.
+    - Go to the website in a browser and pick your board, its role and the release you need.
     - You need the ZIP version for the adafruit flash tool below.
-    - Click the Download button, right-click on the ZIP file, for example:
-        - `RAK_4631_companion_radio_ble-v1.7.1-165fb33.zip`
-    - Right-click on the file name and copy the link. Here is an example: `https://flasher.meshcore.io/releases/download/companion-v1.7.1/RAK_4631_companion_radio_ble-v1.7.1-165fb33.zip`
+    - Click the Download button, then find the ZIP file in its list, for example:
+        - `RAK_4631_companion_radio_ble-v1.7.1-ca8bbf4.zip`
+    - Right-click on the file name and copy the link. Here is an example: `https://offband.org/flash/releases/download/offband-v1.7.1/RAK_4631_companion_radio_ble-v1.7.1-ca8bbf4.zip`
     - Run:
-        - `wget https://flasher.meshcore.io/releases/download/companion-v1.7.1/RAK_4631_companion_radio_ble-v1.7.1-165fb33.zip` to download the firmware file for your device type or the version you need: USB, BLE, Repeater, Room Server, ZIP file only.
+        - `wget https://offband.org/flash/releases/download/offband-v1.7.1/RAK_4631_companion_radio_ble-v1.7.1-ca8bbf4.zip` to download the firmware file for your device type or the version you need: USB, BLE, Repeater, Room Server, ZIP file only.
 2. Confirm the `ttyXXXX` device path on your Raspberry Pi.
     - Go to the `/dev` directory and run the `ls` command to find your device path.
     - It is usually `/dev/ttyACM0` for nRF devices.
 3. Install adafruit-nrfutil.
     - `pip install adafruit-nrfutil --break-system-packages`
 4. Flash the nRF device.
-    - `adafruit-nrfutil --verbose dfu serial --package RAK_4631_companion_radio_usb-v1.7.1-165fb33.zip -p /dev/ttyACM0 -b 115200 --singlebank --touch 1200`
+    - `adafruit-nrfutil --verbose dfu serial --package RAK_4631_companion_radio_ble-v1.7.1-ca8bbf4.zip -p /dev/ttyACM0 -b 115200 --singlebank --touch 1200`
 
 
 To manage a repeater or room server connected to a Pi over USB serial using shell commands, you need to install `picocom`. To install `picocom`, run the following command:
@@ -700,7 +699,7 @@ You can get the epoch time on <https://www.epochconverter.com> and use it to set
     - For Heltec T114, click the reset button **TWICE** (the bottom button)
     - For Xiao nRF52, click the reset button once. If that doesn't work, quickly double-click the reset button twice. If that doesn't work, disconnect the board from your PC and reconnect again ([seeed studio wiki](https://wiki.seeedstudio.com/XIAO_BLE/#access-the-swd-pins-for-debugging-and-reflashing-bootloader))
 2. A new folder will appear on your computer's desktop
-3. Download the `flash_erase*.uf2` file for your device on <https://flasher.meshcore.io>
+3. Download the `flash_erase*.uf2` file for your device on <https://flasher.meshcore.io> (the Offband flasher does not offer erase images yet, so this whole procedure stays on that site)
     - RAK WisBlock and Heltec T114: `Flash_erase-nRF32_softdevice_v6.uf2`
     - Seeed Studio Xiao nRF52 WIO: `Flash_erase-nRF52_softdevice_v7.uf2`
 4. drag and drop the uf2 file for your device to the root of the new folder
@@ -709,7 +708,7 @@ You can get the epoch time on <https://www.epochconverter.com> and use it to set
 7. In the console, press enter. Your flash should now be erased
 8. You may now flash the latest MeshCore firmware onto your device
 
-Separately, starting in firmware version 1.7.0, there is a CLI Rescue mode. If your device has a user button (e.g. some RAK, T114), you can activate the rescue mode by holding down the user button of the device within 8 seconds of boot. Then you can use the 'Console' on <https://flasher.meshcore.io>
+Separately, starting in firmware version 1.7.0, there is a CLI Rescue mode. If your device has a user button (e.g. some RAK, T114), you can activate the rescue mode by holding down the user button of the device within 8 seconds of boot. Then you can use the 'Console' on <https://offband.org/flash/>
 
 ### 6.8. Q: WebFlasher fails on Linux with failed to open
 **A:** If the usb port doesn't have the right ownership for this task, the process fails with the following error:
@@ -728,7 +727,7 @@ Allow the browser user on it:
 **A:** The steps below work on both Android and iOS as nRF has made both apps' user interface the same on both platforms:
 
 1. Download nRF's DFU app from iOS App Store or Android's Play Store, you can find the app by searching for `nrf dfu`, the app's full name is `nRF Device Firmware Update`
-2. On <https://flasher.meshcore.io>, download the **ZIP** version of the firmware for your nRF device (e.g. RAK or Heltec T114 or Seeed Studio's Xiao)
+2. On <https://offband.org/flash/>, download the **ZIP** version of the firmware for your nRF device (e.g. RAK or Heltec T114 or Seeed Studio's Xiao)
 3. From the MeshCore app, log in remotely to the repeater you want to update with admin privileges
 4. Go to the Command Line tab, type `start ota` and hit enter.
 5. You should see `OK` to confirm the repeater device is now in OTA mode
@@ -757,7 +756,7 @@ After this bootloader is flashed onto the device, you can trigger an over-the-ai
 ### 7.2. Q: How to update ESP32-based devices over the air?
 **A:** For ESP32-based devices (e.g. Heltec V3):
 
-1. On <https://flasher.meshcore.io>, download the **non-merged** version of the firmware for your ESP32 device (e.g. `Heltec_v3_repeater-v1.6.2-4449fd3.bin`, no `"merged"` in the file name).
+1. On <https://offband.org/flash/>, download the **non-merged** version of the firmware for your ESP32 device (e.g. `Heltec_v3_repeater-v1.7.1-ca8bbf4.bin`, no `"merged"` in the file name).
 2. From the MeshCore app, log in remotely to the repeater you want to update with admin privileges.
 3. Go to the Command Line tab, type `start ota` and hit enter.
 4. You should see `OK` to confirm the repeater device is now in OTA mode.
