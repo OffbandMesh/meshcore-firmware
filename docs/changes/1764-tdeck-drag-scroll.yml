@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 1764
+impact: none
+reason: >-
+  On the Offband GUI's touch screens, a finger drag now scrolls six lists
+  that tapping already worked on but dragging did not: Chats, Nodes, the
+  Nodes search, the compose draft, the Setup list and the Radio page. This
+  makes them behave the way a user already expects, and the way the
+  conversation view already did. No published page describes dragging or
+  scrolling these lists (docs/user has no mention of either), and nothing a
+  user sets or sends changes, so there is nothing to rewrite. The per-drag
+  log line is compiled into diagnostic builds only, for whoever reads a
+  capture.
