@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2698
+impact: none
+reason: >-
+  Epic A of Feature #2674 adds a bench instrument and a CI rule, nothing a user
+  sees. OFFBAND_BUS_BASELINE is set only in the T-Deck Pro GUI diag env, a
+  bring-up image that is in no release, and only adds [bus] lines to the
+  diagnostic log: each e-paper refresh split into panel wait and data, each
+  received packet's wait for the loop, and the radio's own receive count against
+  the firmware's reads. scripts/check_tdeck_pro_shared_bus.py and its tests pin
+  the shared-bus rule for Epics B and C and change no firmware. The user-facing
+  change, the micro-SD card on the T-Deck Pro, gets its guide in Epic C (C1).
