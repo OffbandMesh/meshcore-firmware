@@ -616,15 +616,16 @@ void UITask::pollKeys(uint32_t now) {
     // Epic Q (#1740): a fallback to key mode happens inside a read, so it's
     // noticed and logged here, once. The compose marks follow the latches.
     // Logged again once at 15 s: the boot line is written before USB serial is
-    // up, so a capture opened after boot never sees it.
+    // up, so a capture opened after boot never sees it. mesh_console_line, not
+    // mesh_log_line: a radio with capture saved off must still show it.
     const uint8_t mode = uint8_t(s_keyboard.mode());
     const bool relog = !_kb_mode_relogged && now >= 15000;
     if (mode != _kb_mode_seen || relog) {
       if (relog) _kb_mode_relogged = true;
       static const char* const kModeName[] = {"key", "raw", "key (no raw mode in this keyboard)"};
-      mesh_log_line(MLOG_BOOT, "[gui] keyboard mode %s, sticky keys %s, hold for symbols %s\n",
-                    kModeName[mode < 3 ? mode : 0], _prefs && _prefs->gui.sticky_keys ? "on" : "off",
-                    _prefs && _prefs->gui.hold_symbols ? "on" : "off");
+      mesh_console_line(MLOG_BOOT, "[gui] keyboard mode %s, sticky keys %s, hold for symbols %s\n",
+                        kModeName[mode < 3 ? mode : 0], _prefs && _prefs->gui.sticky_keys ? "on" : "off",
+                        _prefs && _prefs->gui.hold_symbols ? "on" : "off");
       if (mode != _kb_mode_seen) {
         _kb_mode_seen = mode;
         _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
