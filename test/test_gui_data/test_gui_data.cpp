@@ -15,6 +15,7 @@
 #include "helpers/gui/GuiMetrics.h"
 #include "helpers/gui/GuiPrefs.h"
 #include "helpers/gui/GuiReplies.h"
+#include "helpers/gui/GuiTheme.h"
 #include "helpers/sensors/NmeaGsa.h"
 
 using namespace offband::gui;
@@ -343,11 +344,25 @@ TEST(Prefs, NewChannelTakesTheDefault) {
   EXPECT_EQ(p.channelMode(200), NotifyMode::All);   // out of range reads as All
 }
 
+// Epic Look (#2623): Tinted is id 4. A saved Tinted must survive a load, and
+// every id before it keeps its meaning. (An older firmware reading 4 clamps
+// it to Offband, which is the fallback we want after a downgrade.)
+TEST(Prefs, SanitizeKeepsEveryThemeIncludingTinted) {
+  for (uint8_t id = 0; id < kThemeCount; id++) {
+    GuiPrefs p;
+    p.theme = id;
+    p.sanitize();
+    EXPECT_EQ(p.theme, id) << "theme " << int(id);
+  }
+  EXPECT_EQ(kThemeCount, 5);
+  EXPECT_EQ(uint8_t(ThemeId::Tinted), 4);
+}
+
 TEST(Prefs, SanitizePullsValuesIntoRange) {
   GuiPrefs p;
   p.notify_default = 7;
   p.channel_notify[5] = 9;
-  p.theme = 4;
+  p.theme = 5;   // past Tinted (4), the last theme (#2623)
   p.accent = 0xFF123456;
   p.look = 2;
   p.brightness = 0;

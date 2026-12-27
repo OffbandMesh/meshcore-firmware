@@ -171,8 +171,87 @@ TEST(GuiTheme, AccentIsOffbandWithThePickedSignalColor) {
   EXPECT_FALSE(a.flat);
 }
 
+// ------------------------------------------------- Epic Look (#2623): Tinted
+
+// Tinted is appended, so every saved id keeps its meaning.
+TEST(GuiTheme, TintedComesAfterEveryExistingTheme) {
+  EXPECT_EQ(uint8_t(ThemeId::Offband), 0);
+  EXPECT_EQ(uint8_t(ThemeId::Steel), 1);
+  EXPECT_EQ(uint8_t(ThemeId::MonoHC), 2);
+  EXPECT_EQ(uint8_t(ThemeId::Accent), 3);
+  EXPECT_EQ(uint8_t(ThemeId::Tinted), 4);
+  EXPECT_EQ(kThemeCount, 5);
+}
+
+// The owner-approved mockups (2623-modern-look/epic-look-mockups.html).
+TEST(GuiTheme, TintedMatchesTheApprovedMockups) {
+  ThemeTokens t = themeTokens(ThemeId::Tinted, kSomeAccent);
+  EXPECT_EQ(t.bg, 0x10182Eu);
+  EXPECT_EQ(t.bg2, 0x162140u);
+  EXPECT_EQ(t.bg3, 0x1D2A4Fu);
+  EXPECT_EQ(t.line, 0x2E3D66u);
+  EXPECT_EQ(t.line2, 0x22305Au);
+  EXPECT_EQ(t.ink, 0xF2F5FFu);
+  EXPECT_EQ(t.ink2, 0xC9D3F0u);
+  EXPECT_EQ(t.dim, 0x8E9BC4u);
+  EXPECT_EQ(t.sig, 0x7CC4FFu);
+  EXPECT_EQ(t.sigInk, 0x10182Eu);
+  EXPECT_EQ(t.wash, 0x1F7CC4FFu);  // rgba(124,196,255,.12)
+  EXPECT_EQ(t.warn, 0xFFA552u);
+  EXPECT_EQ(t.ok, 0x7BEFA8u);
+  EXPECT_EQ(t.bad, 0xFF7A6Eu);
+  EXPECT_FALSE(t.flat);
+  EXPECT_TRUE(t.filledTiles);
+  EXPECT_EQ(t.tileInk, 0xFFFFFFu);
+  const uint32_t kFills[TileCatCount] = {0x2458D3, 0x0B7A6C, 0x6D3FD6, 0xA8570C,
+                                         0x8C3B4A, 0x2F7D32, 0xA3368F, 0x4A5568};
+  for (int i = 0; i < TileCatCount; i++) EXPECT_EQ(t.tile[i], kFills[i]) << "category " << i;
+  // Choice 4, mockup 14: a type tile is its category's fill at about 45%.
+  EXPECT_EQ(t.typeTile[NodeCompanion], t.tile[TileRadio]);
+  EXPECT_EQ(t.typeTile[NodeRepeater], t.tile[TileMessages]);
+  EXPECT_EQ(t.typeTile[NodeRoom], t.tile[TileLocation]);
+  EXPECT_EQ(t.typeTile[NodeSensor], t.tile[TileAppearance]);
+  EXPECT_EQ(t.typeTileOpa, 115);  // round(0.45 * 255)
+  // The bright type colors stay: names, the map and glyphs draw with them.
+  for (int i = 0; i < NodeTypeCount; i++)
+    EXPECT_EQ(t.nodeType[i], themeTokens(ThemeId::Offband, 0).nodeType[i]) << "type " << i;
+}
+
+// A filled tile's text is white on its fill, so each fill must clear WCAG AA
+// (4.5:1) against it. The bar is AA, not the 7:1 the theme ink meets: a tile
+// carries its icon and title as well as its color.
+TEST(GuiTheme, EveryFilledTileMeetsAaAgainstItsInk) {
+  for (uint8_t id = 0; id < kThemeCount; id++) {
+    ThemeTokens t = themeTokens(ThemeId(id), kSomeAccent);
+    if (!t.filledTiles) continue;
+    for (int i = 0; i < TileCatCount; i++)
+      EXPECT_GE(contrast(t.tile[i], t.tileInk), 4.5) << "theme " << int(id) << " category " << i;
+  }
+}
+
+// The four themes that existed before Epic Look draw their tiles as today:
+// no fills, and a type tile is the bright type color at 14% (36/255).
+TEST(GuiTheme, ExistingThemesKeepTodaysTiles) {
+  for (ThemeId id : {ThemeId::Offband, ThemeId::Steel, ThemeId::MonoHC, ThemeId::Accent}) {
+    ThemeTokens t = themeTokens(id, kSomeAccent);
+    EXPECT_FALSE(t.filledTiles) << "theme " << int(id);
+    EXPECT_EQ(t.tileInk, t.ink) << "theme " << int(id);
+    for (int i = 0; i < TileCatCount; i++) EXPECT_EQ(t.tile[i], t.bg2) << "theme " << int(id);
+    for (int i = 0; i < NodeTypeCount; i++) EXPECT_EQ(t.typeTile[i], t.nodeType[i]) << "theme " << int(id);
+    EXPECT_EQ(t.typeTileOpa, 36) << "theme " << int(id);
+  }
+}
+
+// Owner, 2026-12-26: color icons everywhere except Mono HC, the sunlight theme.
+TEST(GuiTheme, ColorIconsInEveryThemeButMonoHc) {
+  for (uint8_t id = 0; id < kThemeCount; id++) {
+    ThemeTokens t = themeTokens(ThemeId(id), kSomeAccent);
+    EXPECT_EQ(t.colorIcons, ThemeId(id) != ThemeId::MonoHC) << "theme " << int(id);
+  }
+}
+
 TEST(GuiTheme, OnlyAccentUsesTheAccentArgument) {
-  for (ThemeId id : {ThemeId::Offband, ThemeId::Steel, ThemeId::MonoHC}) {
+  for (ThemeId id : {ThemeId::Offband, ThemeId::Steel, ThemeId::MonoHC, ThemeId::Tinted}) {
     ThemeTokens x = themeTokens(id, 0x112233);
     ThemeTokens y = themeTokens(id, 0xAABBCC);
     EXPECT_EQ(x.sig, y.sig) << "theme " << int(id);
@@ -184,7 +263,7 @@ TEST(GuiTheme, OnlyAccentUsesTheAccentArgument) {
 // panels are read outdoors, and Mono HC exists for sunlight. Every design
 // theme clears it, so a token edit that drops below it is the regression.
 TEST(GuiTheme, InkIsReadableOnEveryBackground) {
-  for (ThemeId id : {ThemeId::Offband, ThemeId::Steel, ThemeId::MonoHC, ThemeId::Accent}) {
+  for (ThemeId id : {ThemeId::Offband, ThemeId::Steel, ThemeId::MonoHC, ThemeId::Accent, ThemeId::Tinted}) {
     ThemeTokens t = themeTokens(id, kSomeAccent);
     EXPECT_GE(contrast(t.ink, t.bg), 7.0) << "theme " << int(id);
     EXPECT_GE(contrast(t.ink, t.bg3), 7.0) << "theme " << int(id);
@@ -208,6 +287,17 @@ TEST(GuiLook, ClassicIsSquareWithOutlinedOwnMessages) {
   EXPECT_EQ(c.bubble_tail, 0);
   EXPECT_FALSE(c.pill_chips);
   EXPECT_TRUE(c.own_msg_outline);
+}
+
+// Epic Look (#2623), owner "yes on 10px": cards get a larger corner than rows,
+// fields and buttons, which keep 6. Classic stays square throughout.
+TEST(GuiLook, CardsGetTheirOwnCorner) {
+  LookTokens m = lookTokens(Look::Modern);
+  EXPECT_EQ(m.card_radius, 10);
+  EXPECT_EQ(m.radius, 6);
+  LookTokens c = lookTokens(Look::Classic);
+  EXPECT_EQ(c.card_radius, 0);
+  EXPECT_EQ(c.radius, 0);
 }
 
 // ------------------------------------------------------------------ input map

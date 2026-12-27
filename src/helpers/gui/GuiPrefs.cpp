@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "GuiTheme.h"
+
 // The board's natural orientation (Epic J #1434): 0 on the Heltecs' portrait
 // panels; a landscape board's env sets 90 so a fresh radio starts in class B.
 #ifndef GUI_DEFAULT_ROTATION
@@ -56,7 +58,7 @@ void GuiPrefs::sanitize() {
     if (!validMode(m)) m = uint8_t(NotifyMode::All);
   }
   for (auto& c : canned) c[kCannedLen - 1] = '\0';
-  if (theme > 3) theme = 0;
+  if (theme >= kThemeCount) theme = 0;   // unknown id: Offband (Tinted is 4, #2623)
   accent &= 0xFFFFFF;
   if (look > 1) look = 0;
   if (brightness < 10) brightness = 10;

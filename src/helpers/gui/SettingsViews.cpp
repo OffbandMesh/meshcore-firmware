@@ -5,6 +5,7 @@
 
 #include "../TimeZones.h"
 #include "../ui/VoltsText.h"
+#include "GuiTheme.h"
 #include "GuiViews.h"
 #include "NodeViews.h"   // thousands
 
@@ -279,8 +280,9 @@ const char* resetName(uint32_t code) {
 }
 
 const char* themeName(uint8_t theme) {
-  static const char* const kNames[] = {"Offband", "Steel", "Mono HC", "Accent"};
-  return theme < 4 ? kNames[theme] : kNames[0];
+  static const char* const kNames[] = {"Offband", "Steel", "Mono HC", "Accent", "Tinted"};
+  static_assert(sizeof(kNames) / sizeof(kNames[0]) == kThemeCount, "one name per theme");
+  return theme < kThemeCount ? kNames[theme] : kNames[0];
 }
 
 int choiceIndex(const uint32_t* choices, size_t n, uint32_t v) {
