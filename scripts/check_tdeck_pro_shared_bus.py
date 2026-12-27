@@ -47,19 +47,48 @@ CARD_CS = "48"   # LilyGo's V1.1 schematic (#2015); TDECK_PRO_SD_CS in [LilyGo_T
 
 # Arduino-ESP32's own SPIClass instances, which a source can begin without declaring.
 ARDUINO_SPI_NAMES = ("SPI", "SPI1", "SPI2", "SPI3")
-GUI_BRANCH = r"#if\s+defined\(\s*OFFBAND_GUI\s*\)[^\n]*"
+# The opening line of a GUI branch: `#ifdef OFFBAND_GUI`, `#if defined(OFFBAND_GUI)`,
+# `#if OFFBAND_GUI`, each possibly `&& ...`. Not `#ifndef` and not `!defined(...)`.
+GUI_OPEN = re.compile(r"^\s*#\s*(?:ifdef\s+OFFBAND_GUI\b|if\s+(?:defined\s*\(\s*OFFBAND_GUI\s*\)|OFFBAND_GUI\b))")
+PP_OPEN = re.compile(r"^\s*#\s*if(?:n?def)?\b")
+PP_MID = re.compile(r"^\s*#\s*(?:elif|else)\b")
+PP_CLOSE = re.compile(r"^\s*#\s*endif\b")
+
+
+def gui_branches(code):
+    """The body of every OFFBAND_GUI branch, up to its own #elif, #else or #endif.
+
+    Nesting is counted, so an #if ... #endif inside the branch stays in it.
+    """
+    lines = code.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        if not GUI_OPEN.match(line):
+            continue
+        depth, body = 0, []
+        for inner in lines[i + 1:]:
+            if PP_OPEN.match(inner):
+                depth += 1
+            elif PP_CLOSE.match(inner):
+                if depth == 0:
+                    break
+                depth -= 1
+            elif PP_MID.match(inner) and depth == 0:
+                break
+            body.append(inner)
+        out.append("\n".join(body))
+    return out
 
 
 def gui_radio_branch(target):
     """The OFFBAND_GUI branch of target.cpp that builds the radio's Module, or None.
 
     radio_init() has its own OFFBAND_GUI branch; only the one constructing a Module
-    counts here. The branch runs to the next #elif, #else or #endif.
+    counts here.
     """
-    code = strip_comments(target, "//")
-    for m in re.finditer(GUI_BRANCH + r"\n(.*?)^\s*#(?:elif|else|endif)", code, re.S | re.M):
-        if "Module(" in m.group(1):
-            return m.group(1)
+    for body in gui_branches(strip_comments(target, "//")):
+        if "Module(" in body:
+            return body
     return None
 
 
@@ -102,8 +131,10 @@ def radio_failures(target):
             out.append("the GUI radio must use EspSharedSpiHal on SPI2_HOST, the card's bus")
         if not re.search(r"new\s+Module\(\s*&\w+", branch):
             out.append("the GUI radio's Module must be built on the shared-bus HAL")
-    code = strip_comments(target, "//")
-    if not re.search(GUI_BRANCH + r"\n\s*return\s+radio\.std_init\(\s*nullptr\s*\)", code):
+    branches = gui_branches(strip_comments(target, "//"))
+    std_init = r"\bradio\.std_init\(\s*([^)]*?)\s*\)"
+    calls = [arg for body in branches for arg in re.findall(std_init, body)]
+    if "nullptr" not in calls or any(arg != "nullptr" for arg in calls):
         out.append("radio_init must call std_init(nullptr) in the GUI build: std_init(&spi) "
                    "begins an Arduino SPIClass")
     return out

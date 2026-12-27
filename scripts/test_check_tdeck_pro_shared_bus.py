@@ -129,6 +129,27 @@ def test_an_unbegun_spiclass_for_the_hal_is_allowed():
     assert chk.spi_begins(GOOD_TARGET) == []
 
 
+def test_ifdef_and_an_extra_condition_are_gui_branches():
+    target = GOOD_TARGET.replace("#if defined(OFFBAND_GUI)\n  // The panel", "#ifdef OFFBAND_GUI\n  // The panel") \
+                        .replace("bool radio_init() {\n#if defined(OFFBAND_GUI)",
+                                 "bool radio_init() {\n#if defined(OFFBAND_GUI) && defined(P_LORA_SCLK)")
+    assert chk.failures(**dict(_good(), target=target)) == []
+
+
+def test_a_statement_before_the_gui_std_init_passes():
+    # Gemini review 2026-12-27: the first version wanted `return` on the very next line.
+    target = GOOD_TARGET.replace("  return radio.std_init(nullptr);",
+                                 "  MESH_DEBUG_PRINTLN(\"radio on SPI2\");\n  return radio.std_init(nullptr);")
+    assert chk.failures(**dict(_good(), target=target)) == []
+
+
+def test_a_nested_block_stays_inside_the_gui_branch():
+    target = GOOD_TARGET.replace("  #include <helpers/radiolib/EspSharedSpiHal.h>",
+                                 "  #ifdef OFFBAND_BUS_BASELINE\n  #define X 1\n  #endif\n"
+                                 "  #include <helpers/radiolib/EspSharedSpiHal.h>")
+    assert chk.failures(**dict(_good(), target=target)) == []
+
+
 def test_comments_do_not_count():
     panel = GOOD_PANEL.replace("#include <MeshLog.h>",
                                "#include <MeshLog.h>\n// was: #include <GxEPD2_BW.h> and SPI1.begin(36, 47, 33, 34);")
@@ -184,6 +205,27 @@ def test_negative_the_module_off_the_hal_is_caught():
 def test_negative_radio_init_beginning_arduino_spi_is_caught():
     target = GOOD_TARGET.replace("return radio.std_init(nullptr);", "return radio.std_init(&SPI1);")
     _fails_with("std_init(nullptr)", target=target)
+
+
+def test_negative_a_second_gui_std_init_on_arduino_spi_is_caught():
+    target = GOOD_TARGET.replace("  return radio.std_init(nullptr);",
+                                 "  if (!radio.std_init(nullptr)) return radio.std_init(&SPI1);\n  return true;")
+    _fails_with("std_init(nullptr)", target=target)
+
+
+def test_negative_a_not_gui_branch_is_not_taken_for_the_gui():
+    # `#if !defined(OFFBAND_GUI)` builds the Arduino radio; it must not read as the GUI branch.
+    target = GOOD_TARGET.replace("#if defined(OFFBAND_GUI)\n  // The panel", "#if !defined(OFFBAND_GUI)\n  // The panel")
+    _fails_with("no OFFBAND_GUI radio branch", target=target)
+
+
+def test_negative_a_begin_after_a_nested_block_is_caught():
+    # Gemini review 2026-12-27: a branch cut at the inner #endif would miss this.
+    target = GOOD_TARGET.replace("  RADIO_CLASS radio = new Module(&s_radio_hal",
+                                 "  #ifdef OFFBAND_BUS_BASELINE\n  #define X 1\n  #endif\n"
+                                 "  static bool s_b = (s_unbegun_spi.begin(36, 47, 33), true);\n"
+                                 "  RADIO_CLASS radio = new Module(&s_radio_hal")
+    _fails_with("GUI radio branch begins the Arduino SPIClass s_unbegun_spi", target=target)
 
 
 # --- rule 3: no Arduino SPIClass begun --------------------------------------
