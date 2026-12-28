@@ -56,6 +56,23 @@ public:
     void end() override;
     bool isReady() override;
     offband::LinkState linkState() override { return _link; }
+
+    // #20: adopt a new set of credentials. Returns TRUE when any of the six
+    // differs from what this object already holds.
+    //
+    // The caller uses that return to tear the link down, which is the whole
+    // point: nothing else makes `set telemetry.mqtt.host` take effect on a node
+    // that is already connected. Without it the operator re-points the broker,
+    // gets OK, and the node keeps publishing to the old one until it happens to
+    // reconnect -- or forever, in persistent mode.
+    //
+    // Over-long input is TRUNCATED here, not refused: this is the last line
+    // before the radio and it cannot report to an operator. Every caller is
+    // expected to have validated first (offband::assignCredential refuses), and
+    // the sizes match NodePrefs exactly, so truncation means a caller bug.
+    bool setCredentials(const char* ssid, const char* password,
+                        const char* mqtt_host, uint16_t mqtt_port,
+                        const char* mqtt_user, const char* mqtt_pass);
     bool publish(const char* topic, const char* payload, bool retain) override;
     void loop() override;
 
@@ -102,13 +119,25 @@ private:
     MessageCallback _user_cb = nullptr;
     void* _user_cb_data = nullptr;
 
-    const char* _ssid;
-    const char* _password;
-    const char* _mqtt_host;
+    // #20: the transport OWNS its credentials rather than pointing at the
+    // caller's buffers.
+    //
+    // It used to hold `const char*` into NodePrefs, which the mesh-admin CLI
+    // rewrites in place. That is genuinely reentrant: _mqtt.loop() dispatches a
+    // broker message through pubsubTrampoline into RemoteCommandHandler, whose
+    // `cli` action calls handleCommand -> handleSetCmd, so a remote
+    // `set telemetry.mqtt.host ...` rewrites the very buffer this object is
+    // reading, from inside this object's own loop() call. Copies make that
+    // harmless and make a credential change detectable (see setCredentials).
+    //
+    // Sizes mirror NodePrefs and are asserted against the caller's values.
+    char _ssid[33];
+    char _password[65];     // 63-char passphrase or 64-hex PSK, + NUL
+    char _mqtt_host[64];
     uint16_t _mqtt_port;
-    const char* _mqtt_user;
-    const char* _mqtt_pass;
-    const char* _client_id;
+    char _mqtt_user[33];
+    char _mqtt_pass[65];
+    const char* _client_id; // compile-time constant; not operator-settable
 
     WiFiClient _wifi_client;
     PubSubClient _mqtt;

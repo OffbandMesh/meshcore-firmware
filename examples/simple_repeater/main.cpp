@@ -306,13 +306,28 @@ static void remoteCommandMessageCallback(const char* topic,
 static void wifi_telemetry_remote_command_setup();
 
 static void wifi_telemetry_setup() {
+    // #20: credentials come from /prefs.json, not from build flags, so a
+    // released image carries nobody's WiFi or broker credentials. They are set
+    // at runtime with `set telemetry.wifi.ssid|wifi.pass|mqtt.host|mqtt.port|
+    // mqtt.user|mqtt.pass`, over the mesh admin CLI or USB.
+    //
+    // WifiMqttTransport keeps the `const char*` it is given rather than copying
+    // (WifiMqttTransport.h:105-111). Pointing it at the NodePrefs buffers is
+    // deliberate and is what makes provisioning take effect WITHOUT a reboot:
+    // the next connect attempt reads whatever the buffers hold. NodePrefs is a
+    // long-lived global owned by the_mesh, so the pointers never dangle, and a
+    // CLI write completes inside one loop() pass -- the transport cannot
+    // observe a half-written buffer on this cooperatively scheduled path.
+    NodePrefs* tp = the_mesh.getNodePrefs();
     g_tel_transport = new WifiMqttTransport(
-        WIFI_TELEMETRY_WIFI_SSID,
-        WIFI_TELEMETRY_WIFI_PASS,
-        WIFI_TELEMETRY_MQTT_HOST,
-        (uint16_t)WIFI_TELEMETRY_MQTT_PORT,
-        WIFI_TELEMETRY_MQTT_USER,
-        WIFI_TELEMETRY_MQTT_PASS,
+        tp->tel_wifi_ssid,
+        tp->tel_wifi_pass,
+        tp->tel_mqtt_host,
+        // Seed only; wifi_telemetry_provisioned() pushes the live value every
+        // cycle, because this one is by value and would otherwise stay frozen.
+        tp->tel_mqtt_port ? tp->tel_mqtt_port : 1883,
+        tp->tel_mqtt_user,
+        tp->tel_mqtt_pass,
         WIFI_TELEMETRY_NODE_ID
     );
     g_telemetry.begin(
@@ -467,7 +482,63 @@ static void wifi_telemetry_fill_neighbors(TelemetryNeighbors& n) {
 }
 #endif // MAX_NEIGHBOURS
 
+// #20: put the link away and reset EVERY piece of state that assumes it is up.
+//
+// One helper rather than an end() call at each site, because the first cut of
+// the provisioning gate called end() directly in the poll path and left two
+// things stale: g_remote_cmd_subscribed, so a re-provisioned node never
+// re-subscribed to its command topic, and g_cmd_poll_next_ms, so the poll fired
+// in a tight loop the moment credentials came back. Both found by review.
+static void wifi_telemetry_drop_link() {
+    if (g_tel_transport == nullptr) return;
+    g_tel_transport->end();
+    g_pub_phase = TelPhase::Idle;
+    g_pub_second_sample_at = 0;
+    g_poll_phase = TelPhase::Idle;
+    g_remote_cmd_subscribed = false;   // re-subscribe on the next connect
+    g_cmd_poll_next_ms = millis()
+        + ((g_tel_persistent_until_ms != 0)
+               ? WIFI_CMD_POLL_PERSISTENT_INTERVAL_MS
+               : g_cmd_poll_burst_interval_ms);
+}
+
+// #20: is this node provisioned, and are the transport's credentials in
+// step with prefs?
+//
+// EVERY path that brings the WiFi link up calls this first -- the publish cycle
+// and the HTTP command poll both. The guard originally lived inside the publish
+// function only, which left the poll in wifi_telemetry_loop() free to call
+// begin() with an SSID of "" on a released image, counting a failure a cycle
+// forever. A gate that one of two callers honors is not a gate.
+//
+// Checked every cycle rather than once at boot, so `set telemetry.*` brings
+// publishing up with no reboot and clearing the SSID takes it back down.
+// Not counted as a failure: not configured is not broken.
+static bool wifi_telemetry_provisioned() {
+    const NodePrefs* tp = the_mesh.getNodePrefs();
+    if (tp->tel_wifi_ssid[0] == '\0' || tp->tel_mqtt_host[0] == '\0') return false;
+    if (g_tel_transport != nullptr) {
+        // Push all six into the transport's own copies. A change tears the link
+        // down so the next cycle reconnects with them: an already-connected
+        // node would otherwise keep publishing to the OLD broker after
+        // `set telemetry.mqtt.host`, indefinitely in persistent mode.
+        const bool changed = g_tel_transport->setCredentials(
+            tp->tel_wifi_ssid, tp->tel_wifi_pass, tp->tel_mqtt_host,
+            tp->tel_mqtt_port ? tp->tel_mqtt_port : 1883,
+            tp->tel_mqtt_user, tp->tel_mqtt_pass);
+        if (changed) wifi_telemetry_drop_link();
+    }
+    return true;
+}
+
 static void wifi_telemetry_collect_and_publish() {
+    // PHASE 0 -- see wifi_telemetry_provisioned().
+    if (!wifi_telemetry_provisioned()) {
+        // Credentials were cleared mid-cycle; put the link away completely.
+        if (g_pub_phase != TelPhase::Idle) wifi_telemetry_drop_link();
+        return;
+    }
+
     // PHASE 1 -- start a cycle. Counted once, here, and nowhere else.
     if (g_pub_phase == TelPhase::Idle) {
         g_tel_wifi_attempts++;
@@ -713,6 +784,11 @@ static void wifi_telemetry_loop() {
     //   poll, and tear down (unless a dispatched cmd just promoted us to
     //   persistent — re-check g_tel_persistent_until_ms before teardown).
     //   Interval = g_cmd_poll_burst_interval_ms (CLI-tunable, default = telemetry interval).
+    // #20: the same provisioning gate the publish cycle uses. Without it an
+    // unprovisioned released image joins nothing, repeatedly.
+    if (!wifi_telemetry_provisioned()) {
+        if (g_poll_phase != TelPhase::Idle) wifi_telemetry_drop_link();
+    } else
     if ((g_poll_phase != TelPhase::Idle
          || (int32_t)(millis() - g_cmd_poll_next_ms) >= 0)
         && g_tel_transport != nullptr) {

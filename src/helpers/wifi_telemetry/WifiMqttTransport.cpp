@@ -86,14 +86,14 @@ WifiMqttTransport::WifiMqttTransport(const char* ssid,
                                        const char* mqtt_user,
                                        const char* mqtt_pass,
                                        const char* client_id)
-    : _ssid(ssid),
-      _password(password),
-      _mqtt_host(mqtt_host),
-      _mqtt_port(mqtt_port),
-      _mqtt_user(mqtt_user),
-      _mqtt_pass(mqtt_pass),
+    : _mqtt_port(0),
       _client_id(client_id),
       _mqtt(_wifi_client) {
+    // #20: copy, never alias. See the member declarations for why.
+    _ssid[0] = _password[0] = _mqtt_host[0] = '\0';
+    _mqtt_user[0] = _mqtt_pass[0] = '\0';
+    setCredentials(ssid, password, mqtt_host, mqtt_port, mqtt_user, mqtt_pass);
+
     _mqtt.setBufferSize(WIFI_TELEMETRY_PAYLOAD_MAX + WIFI_TELEMETRY_TOPIC_MAX + 32);
 
     // Register singleton + PubSubClient callback trampoline (per issue #86).
@@ -104,6 +104,37 @@ WifiMqttTransport::WifiMqttTransport(const char* ssid,
     }
     _instance = this;
     _mqtt.setCallback(&WifiMqttTransport::pubsubTrampoline);
+}
+
+// #20: adopt credentials, reporting whether anything actually changed.
+bool WifiMqttTransport::setCredentials(const char* ssid, const char* password,
+                                       const char* mqtt_host, uint16_t mqtt_port,
+                                       const char* mqtt_user, const char* mqtt_pass) {
+    // Copy one field, reporting change. Truncation is a caller bug (see header);
+    // it is still bounded here so a bad caller cannot overrun.
+    auto adopt = [](char* dest, size_t dest_size, const char* src) -> bool {
+        if (src == nullptr) src = "";
+        if (strncmp(dest, src, dest_size - 1) == 0 && strlen(src) < dest_size) {
+            return false;
+        }
+        strncpy(dest, src, dest_size - 1);
+        dest[dest_size - 1] = '\0';
+        return true;
+    };
+
+    bool changed = false;
+    // Deliberately NOT short-circuiting: every field must be adopted even when
+    // an earlier one already reported a change.
+    changed |= adopt(_ssid,      sizeof(_ssid),      ssid);
+    changed |= adopt(_password,  sizeof(_password),  password);
+    changed |= adopt(_mqtt_host, sizeof(_mqtt_host), mqtt_host);
+    changed |= adopt(_mqtt_user, sizeof(_mqtt_user), mqtt_user);
+    changed |= adopt(_mqtt_pass, sizeof(_mqtt_pass), mqtt_pass);
+    if (mqtt_port != _mqtt_port) {
+        _mqtt_port = mqtt_port;
+        changed = true;
+    }
+    return changed;
 }
 
 // #913: advance the bring-up by ONE step and return. Never waits.

@@ -1044,6 +1044,71 @@ region save
 
 ---
 
+### Telemetry (When WiFi telemetry support is compiled in)
+
+The telemetry repeater publishes battery, uptime, queue, noise and neighbor
+stats to an MQTT broker in Home Assistant Discovery format. Its WiFi and broker
+credentials are **runtime settings**, so the released image carries none and the
+same image works on anybody's network.
+
+Publishing stays off until **both** `telemetry.wifi.ssid` and
+`telemetry.mqtt.host` are set. Settings persist in `/prefs.json` and survive an
+OTA update. No reboot is needed: the next publish cycle picks up a change, and
+clearing the SSID (`set telemetry.wifi.ssid` with no value after it) turns
+publishing back off. Pass no argument to clear a field — a literal `""` is
+refused rather than stored, because it would otherwise become a two-character
+value that reads as "set" in every reply.
+
+#### Set the WiFi network to publish over
+**Usage:**
+- `set telemetry.wifi.ssid <ssid>`
+- `set telemetry.wifi.pass <passphrase>`
+
+**Parameters:**
+- `ssid`: WiFi network name, up to 32 characters
+- `passphrase`: WiFi passphrase, up to 63 characters — or a 64-character raw hex PSK
+
+**Note:** A value longer than the limit is **refused**, not shortened. A
+shortened SSID or passphrase would look valid and simply fail to connect.
+
+**Moving to an open network:** clear the passphrase as well
+(`set telemetry.wifi.pass` with no value). Changing the SSID alone leaves the
+old passphrase in place, and a stored passphrase makes association to an open
+AP fail with no useful error. Changing the SSID never clears the passphrase on
+its own, so that correcting a typo in the network name does not silently
+discard a working credential.
+
+---
+
+#### Set the MQTT broker
+**Usage:**
+- `set telemetry.mqtt.host <host>`
+- `set telemetry.mqtt.port <port>`
+- `set telemetry.mqtt.user <user>`
+- `set telemetry.mqtt.pass <password>`
+
+**Parameters:**
+- `host`: Broker hostname or IP address, up to 63 characters
+- `port`: 1-65535. Defaults to 1883 when unset
+- `user`, `password`: Optional. Leave unset for an anonymous broker
+
+---
+
+#### View the telemetry settings
+**Usage:**
+- `get telemetry.wifi.ssid`
+- `get telemetry.wifi.pass`
+- `get telemetry.mqtt.host`
+- `get telemetry.mqtt.port`
+- `get telemetry.mqtt.user`
+- `get telemetry.mqtt.pass`
+
+**Note:** The two passwords are **write-only**. `get` reports `(set)` or
+`(unset)` and never returns the value, because this CLI is reachable over the
+mesh and a reply carrying a passphrase would be transmitted over the air.
+
+---
+
 ### Bridge (When bridge support is compiled in)
 
 #### View the compiled bridge type

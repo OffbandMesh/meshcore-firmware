@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "CommonCLI.h"
 #include "prefs/PrefsLayout.h"   // #627 legacy-layout detection
+#include "TelemetryCredential.h"   // #20: the refuse-don't-truncate rule
 #if defined(ESP32)
   #include <Preferences.h>   // #627: cw_boot marker probe
 #endif
@@ -222,6 +223,53 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #else
   _prefs->syslog_port = 514;
 #endif
+  // #20: telemetry credentials start EMPTY. They are runtime state (`set
+  // telemetry.*`), not build state, which is what makes a telemetry image
+  // releasable -- a public build defines none of the macros below, so it ships
+  // with no SSID and no broker and publishes nothing until provisioned.
+  //
+  // The optional seeds are kept for a maintainer's own unit, which can still
+  // define them in the per-host platformio.local.ini exactly as #1410 does for
+  // device identity. They are NOT set in any tracked env, and must not be.
+  //
+  // static_assert, not strncpy: a seed that does not fit is a BUILD error. The
+  // earlier strncpy here truncated silently, which broke the module's own
+  // refuse-never-truncate rule at the one place the operator cannot see the
+  // result -- and a 64-hex-digit WPA2 PSK is exactly the value that would have
+  // been cut (it needs all 65 bytes).
+  #ifdef WIFI_TELEMETRY_WIFI_SSID
+  static_assert(sizeof(WIFI_TELEMETRY_WIFI_SSID) <= 33,
+                "WIFI_TELEMETRY_WIFI_SSID does not fit NodePrefs::tel_wifi_ssid");
+  offband::assignCredential(_prefs->tel_wifi_ssid, sizeof(_prefs->tel_wifi_ssid),
+                            WIFI_TELEMETRY_WIFI_SSID);
+  #endif
+  #ifdef WIFI_TELEMETRY_WIFI_PASS
+  static_assert(sizeof(WIFI_TELEMETRY_WIFI_PASS) <= 65,
+                "WIFI_TELEMETRY_WIFI_PASS does not fit NodePrefs::tel_wifi_pass");
+  offband::assignCredential(_prefs->tel_wifi_pass, sizeof(_prefs->tel_wifi_pass),
+                            WIFI_TELEMETRY_WIFI_PASS);
+  #endif
+  #ifdef WIFI_TELEMETRY_MQTT_HOST
+  static_assert(sizeof(WIFI_TELEMETRY_MQTT_HOST) <= 64,
+                "WIFI_TELEMETRY_MQTT_HOST does not fit NodePrefs::tel_mqtt_host");
+  offband::assignCredential(_prefs->tel_mqtt_host, sizeof(_prefs->tel_mqtt_host),
+                            WIFI_TELEMETRY_MQTT_HOST);
+  #endif
+  #ifdef WIFI_TELEMETRY_MQTT_PORT
+  _prefs->tel_mqtt_port = WIFI_TELEMETRY_MQTT_PORT;
+  #endif
+  #ifdef WIFI_TELEMETRY_MQTT_USER
+  static_assert(sizeof(WIFI_TELEMETRY_MQTT_USER) <= 33,
+                "WIFI_TELEMETRY_MQTT_USER does not fit NodePrefs::tel_mqtt_user");
+  offband::assignCredential(_prefs->tel_mqtt_user, sizeof(_prefs->tel_mqtt_user),
+                            WIFI_TELEMETRY_MQTT_USER);
+  #endif
+  #ifdef WIFI_TELEMETRY_MQTT_PASS
+  static_assert(sizeof(WIFI_TELEMETRY_MQTT_PASS) <= 65,
+                "WIFI_TELEMETRY_MQTT_PASS does not fit NodePrefs::tel_mqtt_pass");
+  offband::assignCredential(_prefs->tel_mqtt_pass, sizeof(_prefs->tel_mqtt_pass),
+                            WIFI_TELEMETRY_MQTT_PASS);
+  #endif
   if (fs->exists("/prefs.json")) {
 #if defined(RP2040_PLATFORM)
     File file = fs->open("/prefs.json", "r");
@@ -1256,8 +1304,70 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     }
 }
 
+#if defined(ENABLE_WIFI_TELEMETRY)
+// #20: assign one telemetry credential field. Returns true when `dest` was
+// written, so the caller persists only on a real change.
+//
+// REFUSES anything too long rather than truncating. A cut SSID or passphrase
+// still looks like a valid value and simply fails to associate, so the operator
+// debugs antennas and signal while the real fault is a silently shortened
+// string. Same reasoning as `set syslog.host` (#1194), which refuses for the
+// same reason -- a truncated hostname sends to the wrong place.
+//
+// An EMPTY value clears the field. That is deliberate and is how telemetry is
+// turned off again: the call site treats an empty SSID as "do not bring WiFi
+// up", so a bare `set telemetry.wifi.ssid` -- NO argument at all -- disables
+// publishing without a reflash. A literal `set telemetry.wifi.ssid ""` is
+// REFUSED, because nothing here strips quotes and it would otherwise store the
+// two quote characters as the SSID.
+static bool setTelemetryStr(char* dest, size_t dest_size, const char* value,
+                            const char* what, const char* key, char* reply,
+                            bool is_wifi_pass = false) {
+  // The rule itself lives in TelemetryCredential.h so it is host-testable;
+  // this wrapper only binds it to the CLI's fixed 160-byte reply contract
+  // (see handleCommand).
+  const offband::CredResult r =
+      is_wifi_pass ? offband::assignWifiPass(dest, dest_size, value)
+                   : offband::assignCredential(dest, dest_size, value);
+  switch (r) {
+    case offband::CredResult::Ok:
+      strcpy(reply, "OK");
+      return true;
+    case offband::CredResult::QuotedEmpty:
+      offband::credQuotedEmptyMessage(reply, 160, key);
+      return false;
+    case offband::CredResult::NotHexPsk:
+      offband::credNotHexPskMessage(reply, 160);
+      return false;
+    case offband::CredResult::TooLong:
+    default:
+      offband::credTooLongMessage(reply, 160, what, dest_size);
+      return false;
+  }
+}
+
+// #20: match `telemetry.<key>` with EITHER a value after it or nothing at all,
+// and return the value (possibly empty). Returns nullptr when `config` is a
+// different command.
+//
+// Matching the bare key matters: `set telemetry.wifi.ssid` with no argument is
+// how a field is cleared, and a handler that required a trailing space would
+// make clearing reachable only by typing an invisible character. That is also
+// why a literal `""` is refused rather than stored -- see assignCredential.
+static const char* telSetValue(const char* config, const char* key) {
+  const size_t n = strlen(key);
+  if (strncmp(config, key, n) != 0) return nullptr;
+  if (config[n] == '\0') return &config[n];        // bare key: clear
+  if (config[n] == ' ')  return &config[n + 1];    // key + value
+  return nullptr;                                  // a longer, different key
+}
+#endif
+
 void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* reply) {
   const char* config = &command[4];
+#if defined(ENABLE_WIFI_TELEMETRY)
+  const char* tv = nullptr;   // #20: telSetValue's result, declared for the chain
+#endif
   if (memcmp(config, "dutycycle ", 10) == 0) {
     float dc = atof(&config[10]);
     if (dc < 1 || dc > 100) {
@@ -1461,6 +1571,56 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       strcpy(reply, "Error, port 1-65535");
     }
+#if defined(ENABLE_WIFI_TELEMETRY)
+  // #20: telemetry credentials at runtime, so a released image carries none.
+  // A value too long is REFUSED, never truncated: a cut SSID or passphrase
+  // fails to associate while the reply says OK, and the operator then debugs
+  // the radio instead of the typo. Same rule as `set syslog.host` (#1194).
+  } else if ((tv = telSetValue(config, "telemetry.wifi.ssid")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_wifi_ssid, sizeof(_prefs->tel_wifi_ssid),
+                        tv, "SSID", "telemetry.wifi.ssid", reply)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.wifi.pass")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_wifi_pass, sizeof(_prefs->tel_wifi_pass),
+                        tv, "passphrase", "telemetry.wifi.pass", reply,
+                        /*is_wifi_pass=*/true)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.mqtt.host")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_mqtt_host, sizeof(_prefs->tel_mqtt_host),
+                        tv, "host", "telemetry.mqtt.host", reply)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.mqtt.user")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_mqtt_user, sizeof(_prefs->tel_mqtt_user),
+                        tv, "user", "telemetry.mqtt.user", reply)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.mqtt.pass")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_mqtt_pass, sizeof(_prefs->tel_mqtt_pass),
+                        tv, "password", "telemetry.mqtt.pass", reply)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.mqtt.port")) != nullptr) {
+    // A bare `set telemetry.mqtt.port` clears it back to "unset", which makes
+    // the call site fall through to 1883 -- the same clear-by-empty shape as
+    // the five strings, rather than a second convention to remember.
+    if (tv[0] == '\0') {
+      _prefs->tel_mqtt_port = 0;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      int p = atoi(tv);
+      if (p > 0 && p <= 65535) {
+        _prefs->tel_mqtt_port = (uint16_t)p;
+        savePrefs();
+        strcpy(reply, "OK");
+      } else {
+        strcpy(reply, "Error, port 1-65535");
+      }
+    }
+#endif
   } else if (memcmp(config, "flood.max ", 10) == 0) {
     uint8_t m = atoi(&config[10]);
     if (m <= 64) {
@@ -1715,6 +1875,24 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     sprintf(reply, "> %s", _prefs->syslog_host);       // #566 (empty = forward off)
   } else if (isKey(config, "syslog.port")) {
     sprintf(reply, "> %d", (uint32_t)_prefs->syslog_port); // #566
+#if defined(ENABLE_WIFI_TELEMETRY)
+  // #20: the two secrets are WRITE-ONLY, reported as (set)/(unset) and never
+  // echoed -- the same rule ConfigSchema already applies to a broker password.
+  // This CLI is reachable over the mesh by any authenticated admin, so a GET
+  // that returned the WiFi passphrase would put it on the air.
+  } else if (isKey(config, "telemetry.wifi.ssid")) {
+    sprintf(reply, "> %s", _prefs->tel_wifi_ssid);
+  } else if (isKey(config, "telemetry.wifi.pass")) {
+    sprintf(reply, "> %s", _prefs->tel_wifi_pass[0] ? "(set)" : "(unset)");
+  } else if (isKey(config, "telemetry.mqtt.host")) {
+    sprintf(reply, "> %s", _prefs->tel_mqtt_host);
+  } else if (isKey(config, "telemetry.mqtt.port")) {
+    sprintf(reply, "> %d", (uint32_t)_prefs->tel_mqtt_port);
+  } else if (isKey(config, "telemetry.mqtt.user")) {
+    sprintf(reply, "> %s", _prefs->tel_mqtt_user);
+  } else if (isKey(config, "telemetry.mqtt.pass")) {
+    sprintf(reply, "> %s", _prefs->tel_mqtt_pass[0] ? "(set)" : "(unset)");
+#endif
   } else if (isKey(config, "owner.info")) {
     auto start = reply;
     *reply++ = '>';

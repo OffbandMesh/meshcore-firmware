@@ -103,6 +103,40 @@ public:
   // flood_retry: one retry when no downstream echo is heard (#2249).
   uint8_t  flood_quiet = 1;
   uint8_t  flood_retry = 1;
+  // #20: WiFi + MQTT telemetry credentials, runtime-settable via `set
+  // telemetry.*`, so a released image carries nobody's credentials. Before this
+  // the only way to configure the telemetry repeater was to compile them in from
+  // the per-host platformio.local.ini, which is why heltec_v4_repeater_telemetry
+  // could never be released (#14's community release set).
+  //
+  // UNCONDITIONAL, and that is the point. The fields were briefly guarded by
+  // ENABLE_WIFI_TELEMETRY to save .bss on builds that cannot use them. That is
+  // a silent data-loss bug: savePrefs() rewrites /prefs.json from whatever
+  // structure() declares and preserves nothing it does not know about
+  // (ConfigSerializer::saveSerial), so flashing a plain or _diag repeater onto
+  // a provisioned unit and changing ANY setting would erase all six
+  // credentials -- on a mast-mounted node that is a site visit.
+  //
+  // The cost is 262 bytes of struct (33+65+64+2+33+65), plus any alignment
+  // padding, on CommonCLI roles (repeater, sensor, room server) -- that figure
+  // is the sum of the fields below, not a measured delta. Measured absolutes
+  // after the change: heltec_v4_repeater 85,036 B RAM, Heltec_v3_repeater
+  // 84,920 B. It is NOT charged to the companion role, which has its own
+  // NodePrefs in examples/companion_radio/NodePrefs.h -- so the thin DRAM
+  // margin #2557 measured on the Heltec V2 BLE *companion* is not affected by
+  // this struct at all.
+  //
+  // Only the CLI surface is guarded: a build without the telemetry module
+  // stores and round-trips these keys but does not offer `set telemetry.*`.
+  char     tel_wifi_ssid[33];   // IEEE 802.11 SSID: 32 octets + NUL
+  // 65, not 64: WPA2 accepts EITHER an 8..63-character passphrase OR a
+  // 64-hex-digit raw PSK, and ESP32's WiFi.begin() takes both. A 64-byte buffer
+  // silently made every raw PSK one character too long (owner ruling, #20).
+  char     tel_wifi_pass[65];   // WPA2: 63-char passphrase or 64-hex PSK, + NUL
+  char     tel_mqtt_host[64];
+  uint16_t tel_mqtt_port = 0;   // 0 = unset; the call site applies the default
+  char     tel_mqtt_user[33];
+  char     tel_mqtt_pass[65];   // 64 + NUL
 
 private:
   class RadioPrefs : public ConfigSerializer {
@@ -232,6 +266,26 @@ private:
   };
   LogPrefs log;
 
+  // #20: the `telemetry` group in /prefs.json. Declared on EVERY CommonCLI
+  // build, including ones with no telemetry module, so that a non-telemetry
+  // image loads these keys and writes them back untouched instead of dropping
+  // them the next time any setting is saved.
+  class TelemetryPrefs : public ConfigSerializer {
+    NodePrefs* _parent;
+  protected:
+    void structure() override {
+      def("wifi_ssid", _parent->tel_wifi_ssid, sizeof(_parent->tel_wifi_ssid));
+      def("wifi_pass", _parent->tel_wifi_pass, sizeof(_parent->tel_wifi_pass));
+      def("mqtt_host", _parent->tel_mqtt_host, sizeof(_parent->tel_mqtt_host));
+      def("mqtt_port", _parent->tel_mqtt_port);
+      def("mqtt_user", _parent->tel_mqtt_user, sizeof(_parent->tel_mqtt_user));
+      def("mqtt_pass", _parent->tel_mqtt_pass, sizeof(_parent->tel_mqtt_pass));
+    }
+  public:
+    TelemetryPrefs(NodePrefs* parent) : _parent(parent) { }
+  };
+  TelemetryPrefs telemetry;
+
 protected:
   void structure() override {
     def("name", node_name, sizeof(node_name));
@@ -250,16 +304,25 @@ protected:
     def("power", power);
     def("ui", ui);      // Offband #542
     def("log", log);    // Offband #562/#566
+    def("telemetry", telemetry);   // Offband #20
   }
 
 public:
-  NodePrefs() : ConfigSerializer(), radio(this), bridge(this), gps(this), power(this), repeat(this), room(this), ui(this), log(this) {  // order MUST match declaration order (-Wreorder)
+  NodePrefs() : ConfigSerializer(), radio(this), bridge(this), gps(this), power(this), repeat(this), room(this), ui(this), log(this), telemetry(this) {  // order MUST match declaration order (-Wreorder)
     node_name[0] = 0;
     password[0] = 0;
     guest_password[0] = 0;
     bridge_secret[0] = 0;
     owner_info[0] = 0;
     syslog_host[0] = 0;
+    // #20: empty is the only safe default -- an unprovisioned telemetry node
+    // must not join a network or reach a broker, so publishing stays off until
+    // the operator sets these. The call site treats an empty SSID as "off".
+    tel_wifi_ssid[0] = 0;
+    tel_wifi_pass[0] = 0;
+    tel_mqtt_host[0] = 0;
+    tel_mqtt_user[0] = 0;
+    tel_mqtt_pass[0] = 0;
   }
 };
 
