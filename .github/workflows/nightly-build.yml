@@ -69,10 +69,13 @@ on:
       - '.github/workflows/nightly-build.yml'
       - 'scripts/nightly_envs.py'
       - 'scripts/test_nightly_envs.py'
+      - 'scripts/nightly_diff.py'
+      - 'scripts/test_nightly_diff.py'
 
 permissions:
   contents: read
   issues: write   # `collect` maintains the triage issue
+  actions: read   # #2736: list prior runs and download the previous survey artifact
 
 concurrency:
   # Never two nightlies at once; a queued one waits rather than doubling the
@@ -112,6 +115,13 @@ jobs:
         # either drops envs silently or exceeds GitHub's 256-job cap and fails
         # wholesale -- so it is tested BEFORE it is used, in the same run.
         run: python scripts/test_nightly_envs.py
+
+      - name: State-diff positive and negative tests
+        # Tested before the run that uses it, same reasoning as above. The case that
+        # matters most is the cold start: with no predecessor the diff must report
+        # nothing, because ~100 envs legitimately fail today and opening with a
+        # hundred false regressions would teach the owner to ignore the alert. (#2736)
+        run: python scripts/test_nightly_diff.py
 
       - name: Plan the chunked matrix
         id: plan
@@ -298,6 +308,80 @@ jobs:
           path: nightly-results.json
           retention-days: 90
 
+      - name: Fetch the previous run's survey
+        # The predecessor for the state diff (#2736). No state file is committed and
+        # no history store is added: every run already uploads `nightly-results`, and
+        # the artifacts are retained 90 days, so the previous run IS the store. The
+        # owner deferred a result-history mechanism on 2026-12-27; this deliberately
+        # stays inside what Epic A already produces.
+        #
+        # Same branch only. A dispatched run from a feature branch compared against a
+        # firmware-base run would report every difference between the branches as a
+        # health transition.
+        #
+        # Never fatal: || true throughout, and an absent file is the documented
+        # first-run path in nightly_diff.py. Finding no predecessor must leave the
+        # survey itself untouched.
+        id: prev
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THIS_RUN: ${{ github.run_id }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          mkdir -p previous
+          candidates=$(gh api -X GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-build.yml/runs" \
+            -f branch="$BRANCH" -f status=completed -F per_page=30 \
+            --jq '.workflow_runs[]
+                  | select((.id|tostring) != env.THIS_RUN)
+                  | select(.event == "schedule" or .event == "workflow_dispatch")
+                  | .id' 2>/dev/null || true)
+          found=""
+          # Bounded: an expired or artifact-less run is skipped, but we do not walk
+          # the whole 90-day history looking for one.
+          for id in $(echo "$candidates" | head -10); do
+            [ -n "$id" ] || continue
+            if gh run download "$id" -n nightly-results -D previous 2>/dev/null; then
+              if [ -s previous/nightly-results.json ]; then
+                found="$id"
+                break
+              fi
+            fi
+          done
+          if [ -n "$found" ]; then
+            echo "previous run: $found"
+          else
+            echo "no predecessor found; the first-run path will be taken"
+          fi
+          echo "run_id=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Diff this survey against the previous one
+        # always(): same reason as the triage step below -- the aggregate step exits
+        # non-zero whenever any env failed, which is the normal case here.
+        id: diff
+        if: always() && github.event_name != 'pull_request'
+        env:
+          # Read in the shell rather than interpolated into it: a ${{ }} expression
+          # expanded inside a run block is a shell-injection shape, and keeping the
+          # branch in bash also makes the no-predecessor case readable.
+          PREV_RUN: ${{ steps.prev.outputs.run_id }}
+        run: |
+          set -uo pipefail
+          args=""
+          if [ -n "$PREV_RUN" ] && [ -s previous/nightly-results.json ]; then
+            args="--previous previous/nightly-results.json"
+          else
+            echo "no predecessor: taking the first-run path"
+          fi
+          python scripts/nightly_diff.py \
+            --current nightly-results.json \
+            $args \
+            --comment-out nightly-comment.md \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --github-output "$GITHUB_OUTPUT"
+
       - name: Maintain the triage issue
         # Scheduled and dispatched runs only. A PR smoke test must not rewrite the
         # fleet-wide report with a three-env sample.
@@ -323,16 +407,38 @@ jobs:
               labels: label, state: 'open', per_page: 1,
             });
             const title = 'Nightly wide build — current failing envs';
+            let number;
             if (found.data.length) {
+              number = found.data[0].number;
               await github.rest.issues.update({
                 owner: context.repo.owner, repo: context.repo.repo,
-                issue_number: found.data[0].number, body, title,
+                issue_number: number, body, title,
               });
-              core.info(`updated #${found.data[0].number}`);
+              core.info(`updated #${number}`);
             } else {
               const made = await github.rest.issues.create({
                 owner: context.repo.owner, repo: context.repo.repo,
                 title, body, labels: [label],
               });
-              core.info(`created #${made.data.number}`);
+              number = made.data.number;
+              core.info(`created #${number}`);
+            }
+
+            // The notification (#2736). The body rewrite above is the full survey and
+            // notifies nobody -- GitHub does not generate notifications for issue body
+            // edits. A COMMENT does, which is the entire mechanism here.
+            //
+            // Posted only when an env changed health state. nightly_diff.py writes the
+            // file only in that case, so a quiet night leaves no comment: an alert that
+            // fires every night is the same as no alert, which is the failure this
+            // fixes. Do not "simplify" this into commenting unconditionally.
+            if (fs.existsSync('nightly-comment.md')) {
+              const commentBody = fs.readFileSync('nightly-comment.md', 'utf8');
+              const posted = await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: number, body: commentBody,
+              });
+              core.notice(`state change reported: ${posted.data.html_url}`);
+            } else {
+              core.info('no env changed health state; no comment posted');
             }
