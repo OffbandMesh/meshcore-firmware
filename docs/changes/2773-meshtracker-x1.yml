@@ -1,0 +1,22 @@
+schema_version: 1
+issue: 2773
+impact: none
+reason: >-
+  Epic A of plan #2739 brings up a new board, the Seeed SenseCAP MeshTracker X1,
+  with Bluetooth and USB companion, repeater and room-server images and
+  diagnostic twins of both companions. No release carries these images and no
+  published guide covers this board, so no public guide changes. The board is
+  written up as an unpublished draft guide,
+  docs/initiatives/standalone/2739-meshtracker-x1/GUIDE-DRAFT.md, and catalogued
+  as the planned feature meshtracker-x1.
+  The shared code it touches changes no other board's behavior or guide.
+  SafeBoot's nRF52 battery conversion moved into src/helpers/SafeBootVbat.h
+  unchanged, so every reading is the same number as before. The low-battery
+  handoff (src/helpers/LowBattHandoff.h) now also runs from the ui-orig UI task
+  and the room server, and accepts the user button as its wake, but it is
+  opt-in: only the X1 and the OKIMesh Solar node set it. The OKIMesh repeater
+  keeps its LPCOMP wake, and its companion runs ui-new, which never calls the
+  handoff, so neither changes. The new CI check,
+  scripts/check_safeboot_vbat_reference.py, changes no firmware; the 22 nRF52
+  variants it lists as reading the battery about 17% low are bug #2783, which
+  changes no guide until it is fixed.
