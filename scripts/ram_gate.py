@@ -28,6 +28,21 @@ def memory_type(env):
         return ""
 
 
+def psram_boot_init(env):
+    """True when the sdkconfig.h this build compiles against turns on
+    CONFIG_SPIRAM_BOOT_INIT. False when it says otherwise or none is found, so the
+    check then falls back to the memory type alone."""
+    for inc in env.get("CPPPATH", []):
+        path = os.path.join(env.subst(str(inc)), "sdkconfig.h")
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    return core.sdkconfig_boot_init(fh.read())
+            except OSError:
+                return False
+    return False
+
+
 def ram_gate_action(source, target, env):
     name = env.subst("$PIOENV")
     defines = env.get("CPPDEFINES", [])
@@ -36,7 +51,8 @@ def ram_gate_action(source, target, env):
         hook_ok, hook_line = True, None
         if core.define_value(defines, "OFFBAND_TABLES_IN_PSRAM") == "1":
             # #2747: a quad-PSRAM build must carry the tables' add-to-heap step.
-            hook_ok, hook_line = core.check_psram_hook(defines, memory_type(env), elf)
+            hook_ok, hook_line = core.check_psram_hook(defines, memory_type(env), elf,
+                                                       psram_boot_init(env))
     except core.GateError as exc:
         print("ram-gate: FAIL  %s: %s" % (name, exc))
         env.Exit(1)

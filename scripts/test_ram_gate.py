@@ -62,7 +62,8 @@ def make_elf(sections, symbols=None):
     if symbols is not None:
         strings, entries = b"\0", b"\0" * 16  # symbol 0 is the null symbol
         for sym in symbols:
-            entries += struct.pack("<IIIBBH", len(strings), 0, 0, 0x12, 0, 1)  # global function
+            sym, shndx = sym if isinstance(sym, tuple) else (sym, 1)  # 0 = an undefined reference
+            entries += struct.pack("<IIIBBH", len(strings), 0, 0, 0x12, 0, shndx)  # global function
             strings += sym.encode("ascii") + b"\0"
         strings += b"\0" * ((-len(strings)) % 4)
         strtab_off = ehsize + len(blob)
@@ -197,6 +198,28 @@ def main():
                       ["OFFBAND_TABLES_IN_PSRAM"], [("OFFBAND_TABLES_IN_PSRAM", 1)]):
             expect(core.define_value(shape, "OFFBAND_TABLES_IN_PSRAM") == "1",
                    "the tables define reads 1 in the shape %r" % (shape,))
+        referenced = s.write("referenced.elf", make_elf(TODAY, ["loopTask", (core.PSRAM_HOOK, 0)]))
+        ok, line = core.check_psram_hook(tables, "qio_qspi", referenced)
+        expect(not ok, "a quad build that only refers to the step, without defining it, fails: %s" % line)
+        expect(core.symbol_names(make_elf(TODAY, ["a", ("b", 0)])) == {"a"}, "undefined references are not names")
+        ok, line = core.check_psram_hook(tables, "qio_qspi", unhooked, boot_init=True)
+        expect(ok and "BOOT_INIT" in line, "a quad build whose sdkconfig adds PSRAM at boot is skipped: %s" % line)
+        ok, _ = core.check_psram_hook(tables, "qio_qspi", unhooked, boot_init=False)
+        expect(not ok, "the same build without boot-init still fails")
+        for text, on in (("#define CONFIG_SPIRAM_BOOT_INIT 1\n", True),
+                         ("#define CONFIG_SPIRAM 1\n#define CONFIG_SPIRAM_BOOT_INIT_X 1\n", False),
+                         ("#define CONFIG_SPIRAM_BOOT_INIT 0\n", False),
+                         ("// #define CONFIG_SPIRAM_BOOT_INIT 1\n", False), ("", False), (None, False)):
+            expect(core.sdkconfig_boot_init(text) == on, "sdkconfig %r reads boot-init %s" % (text, on))
+        for shape in ({"OFFBAND_TABLES_IN_PSRAM": 1}, [{"OFFBAND_TABLES_IN_PSRAM": "1"}, "ESP32"],
+                      [{"OFFBAND_TABLES_IN_PSRAM": None}], "OFFBAND_TABLES_IN_PSRAM=1",
+                      [("OFFBAND_TABLES_IN_PSRAM", None)]):
+            expect(core.define_value(shape, "OFFBAND_TABLES_IN_PSRAM") == "1",
+                   "the tables define reads 1 in the shape %r" % (shape,))
+        expect(core.define_value([{"OTHER": 1}], "OFFBAND_TABLES_IN_PSRAM") is None, "an absent define reads None")
+        expect(core.is_gui({"OFFBAND_GUI": 1}) and core.is_gui([{"OFFBAND_GUI": None}]),
+               "OFFBAND_GUI is found in dict shapes")
+        expect(not core.is_gui({"OFFBAND_GUI_PERF": 1}), "OFFBAND_GUI_PERF alone is not a GUI build")
         for kind, quad in (("qio_qspi", True), ("QIO_QSPI", True), ("opi_opi", False), ("qio_opi", False),
                            ("", False), (None, False)):
             expect(core.is_quad_psram(kind) == quad, "memory type %r is %squad" % (kind, "" if quad else "not "))
