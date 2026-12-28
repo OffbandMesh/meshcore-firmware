@@ -16,6 +16,17 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
 
 ## [Unreleased]
 
+### Added
+
+- A factory-fresh companion now starts with four channels beyond Public — `#test`, `#echo`,
+  `#offband` and `#bot` — so a new radio can be checked and can find other people without
+  typing a channel name first. `#test` and `#echo` arrive silently, since they carry
+  automated traffic. Companion images only, and only where the channel list has room: an
+  image whose list holds 8 or fewer, an observer image, and every repeater, room-server,
+  sensor and terminal-chat image keep Public alone. A radio that already holds channels is
+  never touched, so an update adds, removes and reorders nothing
+  ([#2810](https://github.com/OffbandMesh/meshcore-firmware/issues/2810)).
+
 ## [2.0.0] - 2026-12-28
 
 > **XIAO ESP32-C3, XIAO ESP32-C6 and MeshSmith Photon C6 owners: this update needs one USB

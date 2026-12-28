@@ -102,6 +102,11 @@ static_assert(NOTIFY_SCOPE_SELF == 1, "NodePrefs defaults notify_scope to a lite
 #include "QccChannels.h"
 #endif
 
+// #2810: the default channel set every companion build with room ships. Unlike the badge
+// table above this is NOT variant-gated -- the scope rules are capacity and role, and they
+// live in the header beside the table.
+#include <helpers/DefaultChannels.h>
+
 #ifdef OFFBAND_OBSERVER
 // Strycher/LoRa#325: the observer config CLI must be reachable over
 // ANY connection type, not just the BLE _sys channel. cliPassthrough
@@ -2922,6 +2927,94 @@ void MyMesh::begin(bool has_display) {
       } else {
         // Out of slots, or a key that is not 16 or 32 bytes once decoded.
         MESH_DEBUG_PRINTLN("preflash channel rejected: %s", c.name);
+      }
+    }
+    if (added) saveChannels();
+  }
+#endif
+
+// #2810: the default channels every COMPANION radio with room ships holding, beyond Public.
+//
+// The two terms are the owner's rules of 2026-12-28, and they are the same two that
+// offband::defaultChannelsApply() carries, so the host test asserts on this condition
+// rather than on a copy of it:
+//   MAX_GROUP_CHANNELS > 8   -- strictly greater; a table of exactly 8 seeds nothing
+//   !OFFBAND_OBSERVER        -- an observer is built on the companion tree but is not a
+//                               companion node, so it seeds nothing either
+// Repeater, room server, sensor and terminal-chat builds never reach this translation unit.
+// The condition is written ONCE, here, and both the assert and the seeding block below use
+// it. Writing it twice is how the assert and the code it guards drift apart: an edit to one
+// copy leaves the other testing a rule the build no longer follows.
+#if defined(MAX_GROUP_CHANNELS) && MAX_GROUP_CHANNELS > 8 && !defined(OFFBAND_OBSERVER)
+  #define OFFBAND_SEEDS_DEFAULT_CHANNELS 1
+#endif
+
+// The assert is OUTSIDE the seeding block and checks BOTH directions, so it is compiled on
+// every build rather than only on the ones that seed. A one-way assert inside the block
+// would pass trivially on an excluded build -- it would not be compiled at all -- and would
+// still pass if defaultChannelsApply() were loosened, because the macro above would go on
+// being defined on the old rule. This way the two cannot disagree in either direction
+// without a build error: change kDefaultChannelMinTable to 16 and a 9-slot board stops
+// compiling until the condition above is changed to match.
+#if defined(MAX_GROUP_CHANNELS)
+  #if defined(OFFBAND_OBSERVER)
+    static constexpr bool kOffbandBuildIsObserver = true;
+  #else
+    static constexpr bool kOffbandBuildIsObserver = false;
+  #endif
+  #if defined(OFFBAND_SEEDS_DEFAULT_CHANNELS)
+    static constexpr bool kOffbandBuildSeedsDefaults = true;
+  #else
+    static constexpr bool kOffbandBuildSeedsDefaults = false;
+  #endif
+  static_assert(kOffbandBuildSeedsDefaults ==
+                    offband::defaultChannelsApply(MAX_GROUP_CHANNELS, kOffbandBuildIsObserver),
+                "#2810: the seeding condition and defaultChannelsApply() have drifted apart, "
+                "so test_default_channels no longer pins what this build actually does");
+#endif
+
+#ifdef OFFBAND_SEEDS_DEFAULT_CHANNELS
+  // FIRST BOOT ONLY, on the same flag and for the same reason as the preflash block above.
+  if (!had_stored_channels) {
+    bool added = false;
+    // Reused across the scan: one of these on the stack rather than a copy of the table.
+    // Zero-initialized so no iteration can ever read bytes left by the previous one, even
+    // though getChannel() returning true is what gates every read of it.
+    ChannelDetails ch = {};
+    for (int i = 0; i < offband::kDefaultChannelCount; i++) {
+      const auto& c = offband::kDefaultChannels[i];
+      // Derived from the name rather than decoded from the literal: the two are proven
+      // equal by test_default_channels, and the name is the source of record.
+      uint8_t key[offband::kDefaultChannelKeyLen] = {};
+      offband::hashtagChannelKey(c.name, key);
+
+      // Walk the live table. addChannel() does NOT deduplicate -- it appends -- so without
+      // this the badge, a companion build with a 40-slot table that carries #test, #echo and
+      // #offband in its own preflash table, would hold three of these twice. Reading the
+      // live table rather than a copy means a channel seeded earlier in THIS loop is already
+      // visible here, with no slot bookkeeping to get wrong.
+      bool held = false;
+      for (int s = 0; s < MAX_GROUP_CHANNELS && !held; s++) {
+        if (!getChannel(s, ch)) continue;
+        held = offband::slotIsChannel(ch.name, ch.channel.secret, key);
+      }
+      if (held) {
+        MESH_DEBUG_PRINTLN("default channel already held: %s", c.name);
+        continue;
+      }
+
+      ChannelDetails* seeded = addChannel(c.name, c.psk_base64);
+      if (seeded != NULL) {
+        // Only when the seed asks for one, so a channel left to inherit keeps the 0
+        // addChannel() already put there rather than being re-stamped with it (#1625).
+        if (c.tune != offband::kChannelTuneUnset) seeded->tune = c.tune;
+        added = true;
+      } else {
+        // Out of slots, or a key that is not 16 or 32 bytes once decoded. Cannot happen in
+        // any in-scope configuration -- the roomiest table this seeds into holds 40 and the
+        // most that can precede these four is Public plus the badge's seven -- so this is
+        // recorded rather than recovered from.
+        MESH_DEBUG_PRINTLN("default channel rejected: %s", c.name);
       }
     }
     if (added) saveChannels();

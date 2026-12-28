@@ -340,6 +340,31 @@ features:
         contains: ['"intro-%02X%02X%02X"', 'if (handleDmr1(contact, data, len)) return;', 'inputs.dm_intro = true;']
       - path: src/helpers/OffbandInfoPlan.h
         contains: ['constexpr uint8_t kPlanTagDmIntro         = 0x09;', 'out[n++] = InfoRecord{kPlanTagDmIntro, false, 0};']
+  - id: companion-default-channels
+    title: The channels your radio starts with
+    coverage: documented
+    guide: guides/companion-default-channels.md
+    roles: [companion]
+    boards: [heltec_v3, heltec_v4, rak4631]
+    availability: {channel: development, verified_releases: []}
+    verification: >-
+      The four keys are re-derived from their names against the real sha256, the set and
+      its order are pinned, the regional exclusions are asserted absent, and the
+      already-held check is covered both ways, in test_default_channels (20 cases, all
+      passing). The scope rules are a constexpr the test asserts on and a static_assert
+      ties the firmware's own #if to it, so the threshold cannot drift from
+      MAX_GROUP_CHANNELS > 8 silently. The badge overlap is covered against the real
+      preflash table: three of the four are recognised as held and only #bot is added.
+      Companion, badge, GUI, observer, small-table and repeater builds compile. NOT
+      verified on hardware: no radio has been flashed factory-fresh to observe the seeded
+      list, and nothing confirms a service answers on #bot. Not in any release.
+    evidence:
+      - path: src/helpers/DefaultChannels.h
+        contains: ['constexpr int kDefaultChannelMinTable = 9;', 'return !is_observer && table_size >= kDefaultChannelMinTable;', '{ "#offband", "zai/JZlzNvmZzoQ41CAapw==", kDefaultTuneInherit },', 'constexpr uint8_t kDefaultTuneSilent = encodeChannelTune(kTuneSilent);']
+      - path: examples/companion_radio/MyMesh.cpp
+        contains: ['#if defined(MAX_GROUP_CHANNELS) && MAX_GROUP_CHANNELS > 8 && !defined(OFFBAND_OBSERVER)', 'static_assert(offband::defaultChannelsApply(MAX_GROUP_CHANNELS, false),', 'if (offband::defaultChannelHeld(held, MAX_GROUP_CHANNELS, key)) {']
+      - path: test/test_default_channels/test_default_channels.cpp
+        contains: ['TEST(ScopeRules, TheBoundaryIsExactlyAtEight)', 'TEST(DefaultChannels, NoRegionalChannelIsInTheSet)', 'ASSERT_EQ(1u, would_seed.size()) << "a fresh badge must gain #bot and nothing else";']
   - id: repeater-flood-delivery
     title: Get more messages past a busy repeater
     coverage: documented

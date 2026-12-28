@@ -20,6 +20,7 @@ Use this manual to configure your radio and check whether a feature is working.
 - [Get more messages past a busy repeater](guides/repeater-flood-delivery.md).
 - [Let a companion relay other nodes' traffic](guides/companion-off-grid-repeat.md).
 - [Message someone who doesn't have you as a contact yet](guides/companion-dm-introductions.md).
+- [See the channels your radio starts with](guides/companion-default-channels.md).
 - [Use your QCC badge](guides/qcc-badge.md).
 - [Use your SenseCAP T1000-E](guides/t1000e.md).
 - [Use your MeshSmith Photon-1W](guides/photon-1w.md).
