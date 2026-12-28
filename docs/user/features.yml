@@ -222,6 +222,27 @@ features:
         contains: ['#define OFFBAND_HEARTBEAT_ON_MS 90', '#define OFFBAND_HEARTBEAT_OFF_MS 890']
       - path: src/helpers/GpsPowerMode.h
         contains: ['constexpr uint32_t kGpsIntervalMs = 3600000;', 'constexpr uint32_t kGpsMinPsIntervalS = 300;']
+  - id: photon-1w
+    title: Use your MeshSmith Photon-1W
+    coverage: documented
+    guide: guides/photon-1w.md
+    roles: [companion, repeater, room-server]
+    boards: [meshsmith_photon_esp32c6, meshsmith_photon_nrf52]
+    availability: {channel: development, verified_releases: []}
+    verification: The output at each raw drive was measured conducted on one ESP32-C6 Photon-1W (four canonical runs, docs/measurements/photon-1w-canonical-2026120{7,11}.jsonl), and scripts/check_tx_power_maps.py checks the shipped table against them in config-lint. The table being applied at start-up was seen in that unit's log after an over-the-air update of the change (tx 20 -> raw 10 (map)). The output at each tx setting with the table in place has NOT been measured, and no second unit has been measured. Connector pinout and the CN2/USB power note come from MeshSmith's published carrier netlist, not from a measurement. The nRF52840 version is unchanged by the table.
+    evidence:
+      - path: variants/meshsmith_photon_esp32c6/platformio.ini
+        contains: ['-D LORA_TX_POWER=20', '-D MAX_LORA_TX_POWER=22', '-D OFFBAND_TX_MAP_E22_900M30S', '-D ENV_SKIP_I2C_SENSOR_SCAN=1']
+      - path: src/helpers/radiolib/TxPowerMaps.h
+        contains: ['-5, -6, -4, -4, -1,  0,  0,  1,  1,  1,  2,  3,', '3,  5,  5,  7,  7,  6,  6,  9, 10, 10, 16,']
+      - path: src/helpers/radiolib/TxPowerMap.h
+        contains: ['if (idx < 0) idx = 0;', 'if (idx > (int)kEntries - 1) idx = (int)kEntries - 1;']
+      - path: src/helpers/radiolib/RadioLibWrappers.cpp
+        contains: ['const int8_t raw = offband::txmap::mapTxPower(dbm, OFFBAND_TX_POWER_MAP);']
+      - path: src/helpers/radiolib/CustomSX1262.h
+        contains: ['const int8_t boot_drive = offband::txmap::mapTxPower(LORA_TX_POWER, OFFBAND_TX_POWER_MAP);']
+      - path: examples/companion_radio/MyMesh.cpp
+        contains: ['if (dbm < -9 || dbm > MAX_LORA_TX_POWER) return CmdResult::BadArgs;']
   - id: repeater-neighbors
     title: Report the regions of a repeater and its neighbors to CoreScope
     coverage: documented

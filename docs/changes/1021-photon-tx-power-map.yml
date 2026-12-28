@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 1021
+impact: updated
+guides:
+  - docs/user/guides/photon-1w.md
+reason: >-
+  On the ESP32-C6 MeshSmith Photon-1W, tx 0 to 22 is now translated through a measured
+  table before it reaches the radio chip, so the whole range changes the output (+11.3 to
+  +29.3 dBm) instead of only the bottom of it. The same number now gives different output
+  than before (tx 20 drops from about +29.3 to +28.3 dBm, and 22 is the maximum), and the
+  companion now accepts 21 and 22 on this board. The new Photon-1W guide gives the table,
+  what an update changes, how to wire the board's power, and what is not measured. Every
+  other board, the nRF52840 Photon included, sends tx to the chip unchanged as before.
