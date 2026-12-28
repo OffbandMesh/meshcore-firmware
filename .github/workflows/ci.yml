@@ -163,6 +163,16 @@ jobs:
       - name: Env capability-claim self-test
         run: python scripts/test_env_capability_claims.py
 
+      # #2736. The nightly's state diff decides whether a newly-red board wakes
+      # anyone. Gated HERE rather than only in nightly-build.yml's own PR smoke run,
+      # because that run is deliberately not a required context and does not gate
+      # ci-green -- so a change that broke the diff could merge green. The cold-start
+      # case is the one to protect: with no predecessor artifact the diff must report
+      # NOTHING, since ~100 envs fail legitimately today and an opening alert naming
+      # all of them as regressions is an alert the owner learns to ignore.
+      - name: Nightly state-diff self-test
+        run: python scripts/test_nightly_diff.py
+
       # #1399. The golden CoreScope /neighbors report, which the native test
       # test_neighbors_json requires buildNeighborsJson to produce byte for byte,
       # parsed as JSON and read by CoreScope's handleNeighborsReport rules: only
