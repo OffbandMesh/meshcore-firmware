@@ -1,5 +1,6 @@
 #include "KissModem.h"
 #include <CayenneLPP.h>
+#include <helpers/TxPowerLimit.h>   // #2762
 
 KissModem::KissModem(Stream& serial, mesh::LocalIdentity& identity, mesh::RNG& rng,
                      mesh::Radio& radio, mesh::MainBoard& board, SensorManager& sensors)
@@ -600,8 +601,12 @@ void KissModem::handleSetTxPower(const uint8_t* data, uint16_t len) {
     return;
   }
 
-  _config.tx_power = data[0];
-  _setTxPowerCallback(data[0]);
+  // #2762: a request above the board's maximum is saved and applied at it, and
+  // answered OK (ruling 5 on #2592); GET_TX_POWER then reports what is in use.
+  // The wire byte stays unsigned dBm, so nothing reaches below the -9 floor.
+  const uint8_t power = (uint8_t)offband::limitTxPower(data[0], offband::kBoardTxPowerMax).value;
+  _config.tx_power = power;
+  _setTxPowerCallback(power);
   writeHardwareFrame(HW_RESP_OK, nullptr, 0);
 }
 
