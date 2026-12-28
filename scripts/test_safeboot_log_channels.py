@@ -23,9 +23,10 @@ def test_no_safeboot_line_prints_straight_to_serial():
 
 def test_both_battery_lines_go_through_mesh_log_print():
     # Two "below" lines since #1687: one names a sleep time, one does not, because an
-    # nRF52 in SYSTEM_OFF has no timer to name (#1690).
+    # nRF52 in SYSTEM_OFF has no timer to name (#1690). A third, "is low, but the charger
+    # reports external power", is the boot on USB (#2730).
     lines = re.findall(r"mesh_log_print\(\s*MLOG_BOOT\s*,\s*\"\[SafeBoot\] Vbat=%u mV (\w+)", SRC)
-    assert sorted(lines) == ["below", "below", "stable"], lines
+    assert sorted(lines) == ["below", "below", "is", "stable"], lines
 
 
 def test_the_button_line_goes_through_mesh_log_print():
