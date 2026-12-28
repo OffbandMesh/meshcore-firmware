@@ -214,7 +214,7 @@ private:
   uint8_t _track_carry[4] = {};     // trackball pulses short of a step, per direction
 #ifdef OFFBAND_GUI_PERF
   // Diag builds (#1727): one roll's edges and steps, logged once it stops.
-  uint32_t _tb_falls[4] = {}, _tb_rises[4] = {}, _tb_steps[4] = {};
+  uint32_t _tb_edges[4] = {}, _tb_rises[4] = {}, _tb_steps[4] = {};
   uint32_t _tb_first = 0, _tb_last = 0;
 #endif
   bool _always_on = false;
