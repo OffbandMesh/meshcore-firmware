@@ -4,9 +4,9 @@
 |---|---|
 | **Feature** | [#2140](https://github.com/OffbandMesh/meshcore-firmware/issues/2140) |
 | **Serves** | Initiative [#2004](https://github.com/OffbandMesh/meshcore-firmware/issues/2004), LilyGo T-Deck Pro e-paper (H693) device support. It builds on bring-up (Feature [#2005](https://github.com/OffbandMesh/meshcore-firmware/issues/2005)) and input (Feature [#2093](https://github.com/OffbandMesh/meshcore-firmware/issues/2093)). |
-| **Status** | For the owner's approval by merge. The §9 choices are open. |
+| **Status** | Epics A, B and C delivered; see [OUTCOMES.md](OUTCOMES.md). Amended 2026-12-28 for the order the owner set on 2026-12-20 (§3, §4, §5) and the rulings (§9). |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-11-13 |
+| **Last updated** | 2026-12-28 |
 
 ## At a glance
 
@@ -59,6 +59,8 @@ What's true today. Each Epic traces back to a row here. Tags: [verified] means o
 ## 3. Epics
 
 Tasks are 4 points or smaller. Each code-bearing Epic ends with a verification task and gets one PR. Gemini 2.5 Pro reviews each task before it closes.
+
+**Amended 2026-12-28: how B, C and D ran (owner, 2026-12-20).** Epics B, C and D were built back to back on one branch, `epic/2145-2147-tdeck-pro-charger-lvp`, with no bench stop between tasks. The bench checks placed inside B and C (B3, C2b and C6) moved into the one integrated run, D1, and B and C went to `firmware-base` in one PR, [#2690](https://github.com/OffbandMesh/meshcore-firmware/pull/2690), with D1's plan corrections. The B4 and C7 push rows were folded into D3. D2's record went up in its own PR. The tables below keep their original rows.
 
 ### Epic P: PLAN OF RECORD ([#2141](https://github.com/OffbandMesh/meshcore-firmware/issues/2141))
 
@@ -141,6 +143,7 @@ P → A → B → C → D.
 - **B before C:** C's bench checks run on the charger configuration that will ship, so a later profile can't change what they measured.
 - **C2a is the riskiest task.** It starts the board bus earlier than touch and the keyboard expect, so C2b benches it on its own before the rest of C.
 - **Files:** A and C both touch `TDeckProBoard.*` and `variants/lilygo_tdeck_pro/platformio.ini`, so they run in that order. C2a also touches `src/SafeBoot.cpp`, which every board builds, so C's PR runs the full matrix.
+- **Amended 2026-12-28, as run (owner, 2026-12-20):** P → A → (B and C back to back) → D1 → D2. A went up alone (PR #2554). B ran before C as planned, but with no bench stop between them, so C2b's separate early-bus check became part of D1.
 
 ## 5. Grants and authorization
 
@@ -153,6 +156,8 @@ P → A → B → C → D.
 | **Stops** | Listed in §6. | Each one means the next step would act on a wrong premise. |
 | **Flash** | None in the grant. Each device operation gets the owner's go naming the unit. | Owner directive 2026-11-04: one flash, one explicit go. |
 | **Chip writes** | None in the grant beyond what §9 choices 2 and 3 rule. | A charger or gauge write changes the hardware's behavior beyond the firmware image. |
+
+**Amended 2026-12-28: merges as used.** Three of the four: Epic A in PR [#2554](https://github.com/OffbandMesh/meshcore-firmware/pull/2554); Epics B and C together in PR [#2690](https://github.com/OffbandMesh/meshcore-firmware/pull/2690), per the 2026-12-20 order; D2's `OUTCOMES.md` in its own PR. The grant block below is left as merged.
 
 ```grant-terms
 {
@@ -199,15 +204,15 @@ No branch proceeds without its condition, so no fail-open grant is needed. `"fla
 
 ## 9. Your choices
 
-Open. Each needs a ruling before the task it names starts. Choices 2 and 3 are best made once A1 has read the chips; the rest can be ruled now.
+Each needed a ruling before the task it names started. Amended 2026-12-28: each row now records how it was settled and when. Choices 3 and 5 got no separate ruling; they shipped at the recommendation in PR #2690, which the owner merged ("Ship it as is", 2026-12-26).
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
 | 1 | Where the battery percent comes from (A3). | (a) The gauge's voltage into the GUI's existing curve and full-voltage learner, as every other Offband board does. (b) The gauge's own state of charge. | **(b), with the capacity ruling of 2026-12-12 ([#2144](https://github.com/OffbandMesh/meshcore-firmware/issues/2144)).** Once the gauge holds the fitted cell's capacity (choice 2), its state of charge is what the screens show, through `MainBoard::getBattPercent()`; a missing or unusable reading falls back to the voltage curve. Every other board returns -1 and keeps the curve. The companion protocol still carries mV. |
 | 2 | Whether to write the gauge's data memory (A2), e.g. the 1400 mAh design capacity LilyGo sets. | (a) Read-only. (b) Write it at boot when it differs, as LilyGo's library does. | **RULED 2026-12-12 (owner, [#2144](https://github.com/OffbandMesh/meshcore-firmware/issues/2144)): neither.** The capacity comes from a battery-capacity setting that defaults to the stock cell, since the cell can be swapped. Only Design Capacity and Full Charge Capacity are written, and only when the gauge's differs; nothing else, and no reset. A1 had shown the gauge holding 3000 mAh (`design=3000 fcc=2872 soc=48` at 4119 mV). |
-| 3 | The charger's configuration (Epic B). | (a) Leave it as it is. (b) LilyGo's profile from row 5. (c) Values you set. | Rule after A1, on its register dump. The question is whether the charger's present charge current and target suit this 1400 mAh cell. (a) runs the chip on its own settings. (b) and (c) hold only while the charger's watchdog is off or fed, so B1 handles that too. |
+| 3 | The charger's configuration (Epic B). | (a) Leave it as it is. (b) LilyGo's profile from row 5. (c) Values you set. | **SHIPPED at (b), 2026-12-26 (PR #2690); no separate ruling.** A1 found the chip set for a 2,048 mA fast charge on the 1,400 mAh cell with its watchdog on, and the gauge measured +2,243 mA at 45.5 °C ([#2144](https://github.com/OffbandMesh/meshcore-firmware/issues/2144)). B1 writes LilyGo's profile (512 mA fast charge, 1,000 mA input, 3,300 mV minimum system voltage, 4,208 mV target, watchdog off) and restores it if the chip drops it. Before A1: rule after A1, on its register dump. (a) runs the chip on its own settings. (b) and (c) hold only while the charger's watchdog is off or fed, so B1 handles that too. |
 | 4 | The power-off the cutoff uses (C3). | (a) Deep sleep with no wake, as every ESP32 board does today. (b) The charger's BATFET off, as LilyGo's power-off does, which disconnects the battery. | **RULED 2026-12-26 (owner, [#2648](https://github.com/OffbandMesh/meshcore-firmware/issues/2648)): neither. (c) SafeBoot's timed sleep.** The cutoff draws the low-battery screen and restarts into SafeBoot's sleep, which starts the board once the cell is charged. The owner's requirement: the screen says why the radio is off and how to recover it. He approved the screen's "It starts by itself when charged". (a) left the home screen up and needed RST, and that was found on the bench. |
-| 5 | The thresholds, as one set (C1, C2a). | The LCD T-Deck uses a SafeBoot sleep below 3400 mV and wake at 3700, and sets no runtime cutoff. The Heltec V4 companion envs, its TFT GUI env among them, cut off at 3400. | The same set: cutoff 3400, boot gate sleeps below 3400 and wakes at 3700. With the cutoff equal to the sleep threshold, there is no voltage at which one of them treats the cell as too low and the other doesn't. |
+| 5 | The thresholds, as one set (C1, C2a). | The LCD T-Deck uses a SafeBoot sleep below 3400 mV and wake at 3700, and sets no runtime cutoff. The Heltec V4 companion envs, its TFT GUI env among them, cut off at 3400. | **SHIPPED at the recommendation, 2026-12-26 (PR #2690); no separate ruling.** The same set: cutoff 3400, boot gate sleeps below 3400 and wakes at 3700. With the cutoff equal to the sleep threshold, there is no voltage at which one of them treats the cell as too low and the other doesn't. The 2026-11-28 run-down ([#2146](https://github.com/OffbandMesh/meshcore-firmware/issues/2146)) put about 50 minutes left at 3.4 V on the stock cell at idle. |
 | 6 | How the cutoff and the boot gate are bench-tested (C6). | (a) A real run-down of the cell, with the capture held. (b) A diag build with the thresholds set high, so a charged cell trips them. (c) Another test you design. | **RULED 2026-12-22 (owner, [#2568](https://github.com/OffbandMesh/meshcore-firmware/issues/2568)): (b), a high-threshold test.** A full run-down of the 5200 mAh cell takes weeks, so it is not done now. |
 
 ## 10. Carried-in work
