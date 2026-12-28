@@ -23,6 +23,7 @@ Use this manual to configure your radio and check whether a feature is working.
 - [Use your QCC badge](guides/qcc-badge.md).
 - [Use your SenseCAP T1000-E](guides/t1000e.md).
 - [Use your MeshSmith Photon-1W](guides/photon-1w.md).
+- [Use your Wio Tracker L1 Pro 1W](guides/wio-tracker-l1-1w.md).
 - [Download firmware](https://github.com/OffbandMesh/meshcore-firmware/releases).
 - [Report a problem](https://github.com/OffbandMesh/meshcore-firmware/issues/new/choose).
 

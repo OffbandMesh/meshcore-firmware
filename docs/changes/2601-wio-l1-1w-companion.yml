@@ -1,0 +1,23 @@
+schema_version: 1
+issue: 2601
+impact: updated
+guides:
+  - docs/user/guides/wio-tracker-l1-1w.md
+reason: >-
+  New board: the Seeed Wio Tracker L1 Pro 1W gets its own companion images,
+  Bluetooth and USB, and a new guide that names them, warns against installing a
+  regular Wio Tracker L1 image on it (that image never switches the radio on and
+  asks for the chip's full drive into a 1 W amplifier), gives its highest TX
+  setting, 22, and describes the diag builds' USB boot report. The guide is
+  linked from the manual's index.
+  Fleet-wide, a TX power request above a board's own maximum is now saved at
+  that maximum on every path: the command line's set tx, the companion app
+  command, the KISS modem's SetTxPower and the terminal chat's set tx. A request
+  below -9 is saved as -9. Before, the companion refused it and the other three
+  saved it unchecked. The repeater and room server command line answers
+  "OK - capped at N" when it limits a request, and plain "OK" otherwise; the
+  terminal chat answers "OK - capped at N, reboot to apply". The companion app
+  command answers success. The new guide documents this. No other published
+  guide shows a set tx reply, so nothing else changes.
+  The 1W's measured TX table (#2598) is not in this change; the guide gains its
+  table when it lands.
