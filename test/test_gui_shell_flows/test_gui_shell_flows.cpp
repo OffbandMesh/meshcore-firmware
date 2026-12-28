@@ -1589,6 +1589,57 @@ TEST_F(KeyHold, NegativeWithNoFieldOpenNothingChanges) {
   EXPECT_FALSE(shell->replaceTyped('q', '#'));
 }
 
+// Typing in an open conversation before tapping the message field (owner,
+// 2026-12-27): the first key opens the reply and goes into it.
+class TypeToReply : public Mention {
+protected:
+  int openThreadOnly(ThreadKind kind = ThreadKind::Channel) {
+    const uint8_t key[32] = {4, 4, 4};
+    const int t = model->msgs.thread(kind, key, kind == ThreadKind::Channel ? 16 : 32,
+                                     kind == ThreadKind::Channel ? "#hikers" : "Wren");
+    shell->showTab(Tab::Chat);
+    shell->openThread(t);
+    pump();
+    return t;
+  }
+};
+
+TEST_F(TypeToReply, ALetterInAChannelOpensTheReplyWithIt) {
+  openThreadOnly();
+  ASSERT_FALSE(shell->composing());
+  type("hi");
+  EXPECT_TRUE(shell->composing());
+  EXPECT_STREQ(shell->_draft.text(), "hi");
+}
+
+TEST_F(TypeToReply, ALetterInADirectMessageOpensTheReplyWithIt) {
+  openThreadOnly(ThreadKind::Direct);
+  type("ok");
+  EXPECT_TRUE(shell->composing());
+  EXPECT_STREQ(shell->_draft.text(), "ok");
+}
+
+TEST_F(TypeToReply, TheOpeningLetterGetsASentenceStartCapital) {
+  shell->setKeyboardSentenceCaps(true);
+  openThreadOnly();
+  type("hi. there");
+  EXPECT_STREQ(shell->_draft.text(), "Hi. There");
+}
+
+TEST_F(TypeToReply, NegativeEnterAndBackspaceDoNotOpenTheReply) {
+  openThreadOnly();
+  EXPECT_FALSE(shell->typeKey(KeyKind::Backspace, 0));
+  EXPECT_FALSE(shell->typeKey(KeyKind::Enter, 0));
+  EXPECT_FALSE(shell->composing());
+}
+
+TEST_F(TypeToReply, NegativeOnTheChatListALetterOpensNothing) {
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_FALSE(shell->typeKey(KeyKind::Char, 'h'));
+  EXPECT_FALSE(shell->composing());
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

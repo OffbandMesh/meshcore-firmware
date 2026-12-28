@@ -628,6 +628,10 @@ void UITask::pollKeys(uint32_t now) {
                         _prefs && _prefs->gui.hold_symbols ? "on" : "off");
       if (mode != _kb_mode_seen) {
         _kb_mode_seen = mode;
+        // In raw mode the keyboard reports its Shift as the T-Deck Pro's does,
+        // so it gets sentence-start capitals too (owner, 2026-12-27). Key mode
+        // can't tell a tapped Shift from none, so a capital couldn't be undone.
+        _shell.setKeyboardSentenceCaps(s_keyboard.mode() == TDeckKeyboard::Mode::Raw);
         _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
       }
     }
