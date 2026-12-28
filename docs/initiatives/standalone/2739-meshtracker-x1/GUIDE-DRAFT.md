@@ -24,9 +24,11 @@ What has been checked, and how:
 
 | Behavior | Checked |
 |---|---|
-| Start-up and battery reading | Not yet. Epic C checks the first boot's reading against the cell on one unit. |
-| Pairing, messages, frequency change | Not yet. Epic C. |
-| Repeater and room server | Not yet. Epic C. |
+| Start-up and battery reading | On one unit, on USB: the start-up check read 4,229 mV and started the radio, and it agreed with the running reading. |
+| Pairing and messages | On one unit: paired with PIN 123456, sent and received messages over the mesh, and reconnected after a restart without pairing again. |
+| Frequency change without a restart | Not on a radio. The fix is host-tested against a model of the radio chip. |
+| Repeater and room server | On one unit: each answered its USB console, sent an advert another radio received, and listened to the mesh. Switching to each and back kept the companion's pairing. |
+| USB companion | Built, not run on a radio. |
 | Low-battery sleep and wake | Not tested on a radio, and will not be on the bench unit: its case is sealed, so its cell can't be run down safely or measured. The rules are host-tested. |
 | GPS power save | Not on an X1. The same rules run on the T1000-E and the QCC badge. |
 
@@ -89,7 +91,7 @@ continuously.
 | What you see | What to check |
 |---|---|
 | It won't start, or stops, on a low battery | That is the low-battery protection below. Charge it over USB, then press the button. |
-| It won't pair | The PIN is 123456. Remove an old pairing for the radio from the phone and try again. |
+| It won't pair | The PIN is 123456. Remove any old pairing for the radio from the phone and try again. If the radio ran MeshCore before and someone set a PIN, it keeps that PIN through an install: use that PIN, or erase the radio and install again. |
 | A frequency change from the client did nothing | Fixed in this image (an earlier build ignored it until a restart). If it happens, a `_diag` build logs why: `[radio] LR2021 ... refused`. |
 
 ## Limits and recovery
