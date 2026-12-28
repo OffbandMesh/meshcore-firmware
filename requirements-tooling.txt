@@ -27,5 +27,5 @@
 Pillow==13.0.0
 paho-mqtt==2.2.0
 pyserial==3.5
-PyYAML==6.0.4
+PyYAML==6.0.5
 requests==2.34.2
