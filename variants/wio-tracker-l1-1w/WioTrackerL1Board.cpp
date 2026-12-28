@@ -8,6 +8,7 @@ void WioTrackerL1Board::begin() {
   btn_prev_state = HIGH;
 
   pinMode(PIN_VBAT_READ, INPUT); // VBAT ADC input
+  pinMode(EXT_CHRG_DETECT, INPUT_PULLUP);   // BQ25616 STAT, open drain, LOW = charging
   // Set all button pins to INPUT_PULLUP
   pinMode(PIN_BUTTON1, INPUT_PULLUP);
   pinMode(PIN_BUTTON2, INPUT_PULLUP);

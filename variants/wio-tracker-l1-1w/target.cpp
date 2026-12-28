@@ -27,16 +27,49 @@ EnvironmentSensorManager sensors = EnvironmentSensorManager();
   MomentaryButton back_btn(PIN_BACK_BTN, 1000, true, false, true);
 #endif
 
+#ifdef WIO_1W_DIAG
+#include <SafeBoot.h>
+
+static bool s_radio_ok = false;
+
+void wio1w_diag_report(const char* when) {
+  // EXT_CHRG_DETECT is the BQ25616 STAT line: LOW while charging.
+  const int stat = digitalRead(EXT_CHRG_DETECT);
+  Serial.printf("[1W] boot report (%s): LORA_PWR_EN=%d radio=%s safeboot_mv=%u batt_mv=%u charge=%s"
+                " drive requested=%d applied=%d ceiling=%d\n",
+                when, digitalRead(LORA_PWR_EN), s_radio_ok ? "OK" : "FAILED",
+                (unsigned)SafeBoot::bootBattMilliVolts(), (unsigned)board.getBattMilliVolts(),
+                stat == LOW ? "charging" : "not-charging",
+                (int)radio.lastRequestedDrive(), (int)radio.lastAppliedDrive(), (int)radio.ceiling());
+}
+
+void wio1w_diag_tick() {
+  static uint32_t next_ms = 15000;   // first repeat 15 s after boot, then every 10 min
+  const uint32_t now = millis();
+  if ((int32_t)(now - next_ms) >= 0) {
+    wio1w_diag_report(now < 60000 ? "15 s" : "periodic");
+    next_ms = now + 600000;
+  }
+}
+
+void WioTrackerL1Board::feedWatchdog() {
+  NRF52BoardDCDC::feedWatchdog();
+  wio1w_diag_tick();
+}
+#endif
+
 bool radio_init() {
   rtc_clock.begin(Wire);
 
   // Power the SX1262 and the 1 W amplifier before talking to the radio (#2734).
   digitalWrite(LORA_PWR_EN, HIGH);
   delay(10);   // regulator soft-start and SX1262 power-on reset
-  Serial.printf("[1W] LORA_PWR_EN=%d\n", digitalRead(LORA_PWR_EN));
 
   bool ok = radio.std_init(&SPI);
-  Serial.printf("[1W] radio init %s\n", ok ? "OK" : "FAILED");
+#ifdef WIO_1W_DIAG
+  s_radio_ok = ok;
+  wio1w_diag_report("radio init");
+#endif
   return ok;
 }
 
