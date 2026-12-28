@@ -539,11 +539,45 @@ OKIMesh_Solar_companion_radio_ble
 #
 # Boards are alphabetical. Roles per board are whatever built green, in the
 # order: companion BLE, companion USB, observer, repeater, room server, sensor.
+#
+# ---------------------------------------------------------------------------
+# HELD: twelve 4 MB ESP32 boards, 30 envs, marked "HELD, 4 MB table" below.
+#
+# The sweep picked them because they build green. config-lint then failed them:
+# they are 4 MB ESP32 boards still on their board-default partition table, which
+# #2295 requires to be offband_4MB.csv, and they lack -D OFFBAND_4MB_TABLE so a
+# unit could not tell it was on the old table after an OTA (#2297).
+#
+# Moving a board onto the shared table is a forced full-erase USB flash for
+# anyone already running it -- identity, contacts, channels, keys and settings
+# gone. This release already carries that warning for three boards (XIAO C3,
+# XIAO C6, Photon C6). Adding twelve more is an owner decision about a
+# destructive migration, not a list edit, and nobody has flashed these.
+#
+# So: a green build is NOT the same as ready to ship. It is the floor. Where
+# shipping a board would require erasing a user's node, the graduation stops and
+# asks. These ship once the table move is ruled on and done.
+#
+# Four of the twelve (Heltec_ct62, LilyGo_TLora_V2_1_1_6, Meshadventurer x2,
+# Tbeam x2) first failed as "flash size unknown" -- the check fails closed and
+# names the board rather than guessing. Their platform JSONs in
+# offband-55.03.311 read flash_size 4MB, so they are the same case, not a
+# separate one. Adding them to PLATFORM_BOARD_FLASH in check_4mb_partitions.py
+# is part of that follow-up, not a way around this hold.
+# ---------------------------------------------------------------------------
 
-# Ebyte_EoRa-S3
-Ebyte_EoRa-S3_companion_radio_ble
-Ebyte_EoRa-S3_companion_radio_usb
-Ebyte_EoRa-S3_room_server
+# Ebyte_EoRa-S3 -- HELD, and this one is not a prose deferral. All three envs
+# build green, so the graduation sweep picked them up, but the board is a 4 MB
+# ESP32 still on its board-default partition table: config-lint fails it against
+# offband_4MB.csv (#2295) and for lacking -D OFFBAND_4MB_TABLE (#2297). Moving it
+# onto the shared table is a forced full-erase USB flash for anyone already
+# running it, which is a fourth board on this release's erase warning and an
+# owner decision, not a list edit. A green build is not the same as ready to
+# ship when shipping it needs a destructive migration. Tracked separately; ships
+# once the table move is ruled on.
+#   Ebyte_EoRa-S3_companion_radio_ble
+#   Ebyte_EoRa-S3_companion_radio_usb
+#   Ebyte_EoRa-S3_room_server
 
 # GAT562_30S_Mesh_Kit
 GAT562_30S_Mesh_Kit_companion_radio_ble
@@ -565,8 +599,8 @@ GAT562_Mesh_Tracker_Pro_room_server
 GAT562_Mesh_Watch13_companion_radio_ble
 
 # Heltec_ct62
-Heltec_ct62_companion_radio_ble
-Heltec_ct62_companion_radio_usb
+#   Heltec_ct62_companion_radio_ble      -- HELD, 4 MB table (see the block below)
+#   Heltec_ct62_companion_radio_usb      -- HELD, 4 MB table
 
 # Heltec_E213
 Heltec_E213_companion_radio_ble
@@ -699,14 +733,14 @@ LilyGo_T-Echo_Card_repeater
 LilyGo_T-Echo_Card_room_server
 
 # LilyGo_T3S3_sx1262
-LilyGo_T3S3_sx1262_companion_radio_ble
-LilyGo_T3S3_sx1262_companion_radio_usb
-LilyGo_T3S3_sx1262_room_server
+#   LilyGo_T3S3_sx1262_companion_radio_ble   -- HELD, 4 MB table
+#   LilyGo_T3S3_sx1262_companion_radio_usb   -- HELD, 4 MB table
+#   LilyGo_T3S3_sx1262_room_server           -- HELD, 4 MB table
 
 # LilyGo_T3S3_sx1276
-LilyGo_T3S3_sx1276_companion_radio_ble
-LilyGo_T3S3_sx1276_companion_radio_usb
-LilyGo_T3S3_sx1276_room_server
+#   LilyGo_T3S3_sx1276_companion_radio_ble   -- HELD, 4 MB table
+#   LilyGo_T3S3_sx1276_companion_radio_usb   -- HELD, 4 MB table
+#   LilyGo_T3S3_sx1276_room_server           -- HELD, 4 MB table
 
 # LilyGo_T_Impulse_Plus
 LilyGo_T_Impulse_Plus_companion_radio_ble
@@ -719,12 +753,12 @@ LilyGo_TETH_Elite_sx1262_repeater
 LilyGo_TETH_Elite_sx1262_room_server
 
 # LilyGo_TLora_V2_1_1_6
-LilyGo_TLora_V2_1_1_6_companion_radio_usb
-LilyGo_TLora_V2_1_1_6_room_server
+#   LilyGo_TLora_V2_1_1_6_companion_radio_usb  -- HELD, 4 MB table
+#   LilyGo_TLora_V2_1_1_6_room_server          -- HELD, 4 MB table
 
 # M5Stack_Unit_C6L
-M5Stack_Unit_C6L_repeater
-M5Stack_Unit_C6L_room_server
+#   M5Stack_Unit_C6L_repeater     -- HELD, 4 MB table
+#   M5Stack_Unit_C6L_room_server  -- HELD, 4 MB table
 
 # Mesh_pocket
 Mesh_pocket_companion_radio_ble
@@ -733,14 +767,14 @@ Mesh_pocket_repeater
 Mesh_pocket_room_server
 
 # Meshadventurer_sx1262
-Meshadventurer_sx1262_companion_radio_usb
-Meshadventurer_sx1262_repeater
-Meshadventurer_sx1262_room_server
+#   Meshadventurer_sx1262_companion_radio_usb  -- HELD, 4 MB table
+#   Meshadventurer_sx1262_repeater             -- HELD, 4 MB table
+#   Meshadventurer_sx1262_room_server          -- HELD, 4 MB table
 
 # Meshadventurer_sx1268
-Meshadventurer_sx1268_companion_radio_usb
-Meshadventurer_sx1268_repeater
-Meshadventurer_sx1268_room_server
+#   Meshadventurer_sx1268_companion_radio_usb  -- HELD, 4 MB table
+#   Meshadventurer_sx1268_repeater             -- HELD, 4 MB table
+#   Meshadventurer_sx1268_room_server          -- HELD, 4 MB table
 
 # meshnology_w12
 meshnology_w12_companion_radio_ble
@@ -807,12 +841,12 @@ T_Beam_S3_Supreme_SX1262_repeater
 T_Beam_S3_Supreme_SX1262_room_server
 
 # Tbeam_SX1262
-Tbeam_SX1262_repeater
-Tbeam_SX1262_room_server
+#   Tbeam_SX1262_repeater     -- HELD, 4 MB table
+#   Tbeam_SX1262_room_server  -- HELD, 4 MB table
 
 # Tbeam_SX1276
-Tbeam_SX1276_repeater
-Tbeam_SX1276_room_server
+#   Tbeam_SX1276_repeater     -- HELD, 4 MB table
+#   Tbeam_SX1276_room_server  -- HELD, 4 MB table
 
 # ThinkNode_M1
 ThinkNode_M1_companion_radio_ble
@@ -821,9 +855,9 @@ ThinkNode_M1_repeater
 ThinkNode_M1_room_server
 
 # ThinkNode_M2
-ThinkNode_M2_companion_radio_ble
-ThinkNode_M2_companion_radio_usb
-ThinkNode_M2_room_server
+#   ThinkNode_M2_companion_radio_ble  -- HELD, 4 MB table
+#   ThinkNode_M2_companion_radio_usb  -- HELD, 4 MB table
+#   ThinkNode_M2_room_server          -- HELD, 4 MB table
 
 # ThinkNode_M3
 ThinkNode_M3_companion_radio_ble
@@ -832,8 +866,8 @@ ThinkNode_M3_repeater
 ThinkNode_M3_room_server
 
 # ThinkNode_M5
-ThinkNode_M5_companion_radio_ble
-ThinkNode_M5_companion_radio_usb
+#   ThinkNode_M5_companion_radio_ble  -- HELD, 4 MB table
+#   ThinkNode_M5_companion_radio_usb  -- HELD, 4 MB table
 
 # ThinkNode_M6
 ThinkNode_M6_companion_radio_ble
