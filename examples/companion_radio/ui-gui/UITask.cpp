@@ -663,7 +663,7 @@ void UITask::pollKeys(uint32_t now) {
     if (pulses || rises) {
       if (!_tb_first) _tb_first = now;
       _tb_last = now;
-      _tb_falls[d] += pulses;
+      _tb_falls[d] += pulses > rises ? pulses - rises : 0;   // pulses counts every edge
       _tb_rises[d] += rises;
       _tb_steps[d] += steps;
     }
@@ -674,8 +674,8 @@ void UITask::pollKeys(uint32_t now) {
   }
   #ifdef OFFBAND_GUI_PERF
   // One line per roll, 300 ms after its last edge, on the console so a radio
-  // with capture saved off still shows it: how many edges a notch makes is
-  // what sets TRACKBALL_PULSES_PER_STEP (#1727).
+  // with capture saved off still shows it: steps should equal falls plus
+  // rises, one per notch (#1727).
   if (_tb_first && now - _tb_last >= 300) {
     static const char* const kName[4] = {"up", "down", "left", "right"};
     for (uint8_t d = 0; d < 4; d++) {
