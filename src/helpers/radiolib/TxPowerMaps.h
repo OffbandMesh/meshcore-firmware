@@ -14,12 +14,10 @@
 // the table agreed by the owner, add a flag block below and add the flag to the
 // count. The table must give output that never goes backward across user 0..22.
 
-// One `+ defined(...)` term per flag: with a single table today this cannot
-// fire. The next table adds its term, e.g.
-//   #if (defined(OFFBAND_TX_MAP_E22_900M30S) + defined(OFFBAND_TX_MAP_WIO_L1_1W)) > 1
-// and brings the negative test for it. Also list the new table in
-// scripts/check_tx_power_maps.py's EVIDENCE, or config-lint fails it.
-#if (defined(OFFBAND_TX_MAP_E22_900M30S)) > 1
+// One `+ defined(...)` term per flag. A new table adds its term here, and lists
+// itself in scripts/check_tx_power_maps.py's EVIDENCE, or config-lint fails it.
+// scripts/check_tx_power_maps.py also proves this line fires on two flags.
+#if (defined(OFFBAND_TX_MAP_E22_900M30S) + defined(OFFBAND_TX_MAP_WIO_L1_1W)) > 1
   #error "TxPowerMaps.h: more than one TX power map flag is defined; a build carries one table at most"
 #endif
 
@@ -45,6 +43,31 @@ constexpr int8_t kE22_900M30S[kEntries] = {
 static_assert(isValidTable(kE22_900M30S), "kE22_900M30S has a drive the SX1262 rejects");
 }}
 #define OFFBAND_TX_POWER_MAP (offband::txmap::kE22_900M30S)
+#define OFFBAND_HAS_TX_POWER_MAP 1
+
+#elif defined(OFFBAND_TX_MAP_WIO_L1_1W)
+// Seeed Wio Tracker L1 Pro 1W (SX1262 + SKY66122 PA). Agreed by the owner
+// 2026-12-28, #2592 ruling 1, plan amendment 1 (#2760). Measured conducted
+// output on one tester's unit, 2026-12-27, from the sweep in
+// docs/measurements/2734-wio-l1pro-1w-sweep-20261227.jsonl. Each run there
+// measures a single drive; the dBm below is the median over every run of it.
+//
+//   user:  0    1    2    3    4    5    6    7    8    9   10   11
+//   dBm:  6.4  7.4  7.4 10.4 10.4 12.4 12.7 14.4 14.4 17.2 17.4 18.4
+//   user: 12   13   14   15   16   17   18   19   20   21   22
+//   dBm: 18.4 20.4 20.4 22.4 23.4 24.4 25.4 25.9 26.4 26.4 28.9
+//
+// Raw 4 reads +25.9 and raw 6 +25.4, both above raw 7 and 8, so they sit at
+// user 18 and 19 rather than in raw order. Raw 10 is the top: the board's
+// drive ceiling (WIO_1W_DRIVE_CEILING) still stops anything higher.
+namespace offband { namespace txmap {
+constexpr int8_t kWIO_L1_1W[kEntries] = {
+  -9, -7, -7, -6, -6, -4, -3, -1, -1,  0,  1,  2,
+   2,  3,  3,  5,  7,  8,  6,  4,  9,  9, 10,
+};
+static_assert(isValidTable(kWIO_L1_1W), "kWIO_L1_1W has a drive the SX1262 rejects");
+}}
+#define OFFBAND_TX_POWER_MAP (offband::txmap::kWIO_L1_1W)
 #define OFFBAND_HAS_TX_POWER_MAP 1
 
 #else

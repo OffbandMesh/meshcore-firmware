@@ -19,5 +19,6 @@ reason: >-
   terminal chat answers "OK - capped at N, reboot to apply". The companion app
   command answers success. The new guide documents this. No other published
   guide shows a set tx reply, so nothing else changes.
-  The 1W's measured TX table (#2598) is not in this change; the guide gains its
-  table when it lands.
+  The 1W's measured TX power table (#2598) translates each setting 0-22 to the
+  chip drive measured to give it, from +6.4 dBm at 0 to +28.9 dBm at 22; the
+  guide shows the setting-to-output table.
