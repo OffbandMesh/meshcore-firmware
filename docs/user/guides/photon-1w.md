@@ -5,8 +5,8 @@ feature: photon-1w
 
 # Use your MeshSmith Photon-1W
 
-The MeshSmith Photon-1W is a 1-watt MeshCore radio: a Seeed XIAO board (ESP32-C6 or
-nRF52840) on a carrier with an EBYTE E22-900M30S radio module, a GPS receiver and a
+The MeshSmith Photon-1W is a 1-watt MeshCore radio: a Seeed XIAO board (ESP32-C6,
+nRF52840 or ESP32-S3) on a carrier with an EBYTE E22-900M30S radio module, a GPS receiver and a
 battery fuel gauge. It is built to be a repeater on a mast or a roof, and it also runs
 as a companion or a room server.
 
@@ -20,9 +20,10 @@ yet.
 |---|---|
 | **Photon-1W, ESP32-C6** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_esp32c6_e22p_30dbm_*`) |
 | **Photon-1W, nRF52840** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_nrf52_e22p_30dbm_*`) |
+| **Photon-1W, ESP32-S3** | **No Offband image yet.** The XIAO ESP32-S3 fits the carrier, but its pins map to different chip GPIOs, so it needs its own image. The ESP32-C6 image does not run on it. |
 
-Both versions carry the same radio module, so both use the same transmit power table.
-It needs firmware newer than `offband-v1.7.1`.
+Every version carries the same radio module, so every Offband Photon-1W image uses the
+same transmit power table. It needs firmware newer than `offband-v1.7.1`.
 
 Choose the image for your Photon's XIAO board in the flasher: **MeshSmith Photon C6
 (E22P, 30 dBm)** or **MeshSmith Photon nRF52 (E22P, 30 dBm)**.
@@ -35,7 +36,7 @@ What has been checked, and how:
 | The transmit power table never gives less power for a higher setting | Checked automatically, on every firmware change, against those four runs. |
 | The table is applied at start-up and on a `tx` change | On one ESP32-C6 Photon-1W running as a repeater: its log reads `tx 20 -> raw 10 (map)` after start-up. On the nRF52840, built and checked against source only. |
 | The output at each `tx` setting with the table in place | **Not measured yet.** The numbers below are the measured output at the raw drive each setting selects. |
-| The nRF52840 version, and every other Photon-1W | **Not measured.** Every number on this page comes from one ESP32-C6 unit. The table belongs to the radio module, which both versions share, but yours may differ. |
+| The nRF52840 version, and every other Photon-1W | **Not measured.** Every number on this page comes from one ESP32-C6 unit. The table belongs to the radio module, which every version shares, but yours may differ. |
 
 ## Before you start
 
