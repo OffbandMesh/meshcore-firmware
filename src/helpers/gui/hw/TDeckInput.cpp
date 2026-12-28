@@ -145,35 +145,36 @@ bool TDeckKeyboard::setBacklight(uint8_t duty) {
 
 // One counter per direction, added to and taken atomically, so the loop
 // takes a count without masking interrupts.
+//
+// One notch of the ball flips its direction line once, so every edge is a
+// notch, rising or falling (#1727, measured on a T-Deck Plus 2026-12-28:
+// separate rolls alternated fall, rise, fall, rise, and falls equaled rises
+// in every direction). Counting falling edges alone, as before, dropped
+// every other notch.
 static volatile uint32_t s_pulses[TDeckTrackball::kDirs] = {};
 
 #ifdef OFFBAND_GUI_PERF
-// Diag builds (#1727): how many edges one notch of the ball makes is
-// unmeasured, so both edges are counted. A falling edge is a pulse, as
-// before, so steps are unchanged; rising edges are counted on the side.
+// Diag builds: rising edges are also counted on their own, so a roll's log
+// line can show falls and rises apart.
 static volatile uint32_t s_rises[TDeckTrackball::kDirs] = {};
 static int s_pins[TDeckTrackball::kDirs] = {-1, -1, -1, -1};
 static inline void IRAM_ATTR onEdge(uint8_t d) {
-  const bool low = s_pins[d] >= 0 && s_pins[d] < 32 && !((REG_READ(GPIO_IN_REG) >> s_pins[d]) & 1u);
-  __atomic_fetch_add(low ? &s_pulses[d] : &s_rises[d], 1u, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&s_pulses[d], 1u, __ATOMIC_RELAXED);
+  const bool high = s_pins[d] >= 0 && s_pins[d] < 32 && ((REG_READ(GPIO_IN_REG) >> s_pins[d]) & 1u);
+  if (high) __atomic_fetch_add(&s_rises[d], 1u, __ATOMIC_RELAXED);
 }
-static void IRAM_ATTR onUp() { onEdge(TDeckTrackball::Up); }
-static void IRAM_ATTR onDown() { onEdge(TDeckTrackball::Down); }
-static void IRAM_ATTR onLeft() { onEdge(TDeckTrackball::Left); }
-static void IRAM_ATTR onRight() { onEdge(TDeckTrackball::Right); }
-static constexpr int kEdgeMode = CHANGE;
 
 uint32_t TDeckTrackball::takeRises(Dir d) {
   if (d >= kDirs) return 0;
   return __atomic_exchange_n(&s_rises[d], 0u, __ATOMIC_RELAXED);
 }
 #else
-static void IRAM_ATTR onUp() { __atomic_fetch_add(&s_pulses[TDeckTrackball::Up], 1u, __ATOMIC_RELAXED); }
-static void IRAM_ATTR onDown() { __atomic_fetch_add(&s_pulses[TDeckTrackball::Down], 1u, __ATOMIC_RELAXED); }
-static void IRAM_ATTR onLeft() { __atomic_fetch_add(&s_pulses[TDeckTrackball::Left], 1u, __ATOMIC_RELAXED); }
-static void IRAM_ATTR onRight() { __atomic_fetch_add(&s_pulses[TDeckTrackball::Right], 1u, __ATOMIC_RELAXED); }
-static constexpr int kEdgeMode = FALLING;
+static inline void IRAM_ATTR onEdge(uint8_t d) { __atomic_fetch_add(&s_pulses[d], 1u, __ATOMIC_RELAXED); }
 #endif
+static void IRAM_ATTR onUp() { onEdge(TDeckTrackball::Up); }
+static void IRAM_ATTR onDown() { onEdge(TDeckTrackball::Down); }
+static void IRAM_ATTR onLeft() { onEdge(TDeckTrackball::Left); }
+static void IRAM_ATTR onRight() { onEdge(TDeckTrackball::Right); }
 
 void TDeckTrackball::begin(int up, int down, int left, int right) {
   const int pins[kDirs] = {up, down, left, right};
@@ -184,7 +185,7 @@ void TDeckTrackball::begin(int up, int down, int left, int right) {
     s_pins[i] = pins[i];
 #endif
     pinMode(pins[i], INPUT_PULLUP);
-    attachInterrupt(digitalPinToInterrupt(pins[i]), isr[i], kEdgeMode);
+    attachInterrupt(digitalPinToInterrupt(pins[i]), isr[i], CHANGE);
   }
 }
 

@@ -7,8 +7,9 @@
 // key as ASCII, or 0 when none is waiting. Shift and Sym are applied on the
 // keyboard itself; Alt is never sent (LilyGo's keyboard firmware, #1724).
 //
-// Each trackball direction is a line that pulses as the ball rolls. The
-// pulses are counted and turned into steps here.
+// Each trackball direction is a line that flips once per notch as the ball
+// rolls. Its edges, rising and falling, are counted as pulses and turned
+// into steps here (#1727).
 
 #include <stddef.h>
 #include <stdint.h>
