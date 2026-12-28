@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <condition_variable>
@@ -286,6 +287,54 @@ TEST_F(KissModemFixture, MaxPacketWorstCaseEscapingFitsQueuedFrame) {
 
   modem.onPacketReceived((int8_t)TEST_SNR, (int8_t)TEST_RSSI, packet.data(), packet.size());
   EXPECT_EQ(serial.writesSnapshot(), expected);
+}
+
+// #2762 (A10): HW_CMD_SET_TX_POWER saves at the board's maximum, owner ruling 5
+// on #2592. [env:native_kiss_modem] builds with MAX_LORA_TX_POWER=19, the
+// Station G2's. The wire byte is unsigned dBm, unchanged.
+static int g_tx_callback_value = -1;
+static void recordTxPower(uint8_t power) { g_tx_callback_value = power; }
+
+class KissTxPowerFixture : public KissModemFixture {
+protected:
+  KissTxPowerFixture() {
+    g_tx_callback_value = -1;
+    modem.setTxPowerCallback(recordTxPower);
+  }
+
+  // Sends a set, then a get; returns what the get reported.
+  int setThenGet(uint8_t dbm) {
+    serial.pushRx({KISS_FEND, KISS_CMD_SETHARDWARE, HW_CMD_SET_TX_POWER, dbm, KISS_FEND});
+    modem.loop();
+    serial.pushRx({KISS_FEND, KISS_CMD_SETHARDWARE, HW_CMD_GET_TX_POWER, KISS_FEND});
+    modem.loop();
+    const std::vector<uint8_t> out = serial.writesSnapshot();
+    const std::vector<uint8_t> ok = {KISS_FEND, KISS_CMD_SETHARDWARE, HW_RESP_OK, KISS_FEND};
+    EXPECT_TRUE(out.size() >= ok.size() && std::equal(ok.begin(), ok.end(), out.begin()))
+        << "the set must still answer OK";
+    // ...FEND SETHARDWARE HW_RESP(GET_TX_POWER) <value> FEND
+    return out.size() >= 2 ? out[out.size() - 2] : -1;
+  }
+};
+
+TEST_F(KissTxPowerFixture, InRangePassesThroughUnchanged) {
+  EXPECT_EQ(setThenGet(7), 7);
+  EXPECT_EQ(g_tx_callback_value, 7);
+}
+
+TEST_F(KissTxPowerFixture, AtTheMaximumPassesThroughUnchanged) {
+  EXPECT_EQ(setThenGet(19), 19);
+  EXPECT_EQ(g_tx_callback_value, 19);
+}
+
+TEST_F(KissTxPowerFixture, AboveTheMaximumSavesTheMaximum) {
+  EXPECT_EQ(setThenGet(22), 19);
+  EXPECT_EQ(g_tx_callback_value, 19) << "the radio must be given the maximum, not the request";
+}
+
+TEST_F(KissTxPowerFixture, TopOfTheByteSavesTheMaximum) {
+  EXPECT_EQ(setThenGet(255), 19);
+  EXPECT_EQ(g_tx_callback_value, 19);
 }
 
 int main(int argc, char** argv) {

@@ -12,6 +12,7 @@
 #endif
 
 #include <helpers/ArduinoHelpers.h>
+#include <helpers/TxPowerLimit.h>   // #2762
 #include <helpers/StaticPoolPacketManager.h>
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/IdentityStore.h>
@@ -493,9 +494,12 @@ public:
         savePrefs();
         Serial.println("  OK");
       } else if (memcmp(config, "tx ", 3) == 0) {
-        _prefs.tx_power_dbm = atoi(&config[3]);
+        // #2762: saved at the board's maximum (or -9) and reported.
+        const offband::TxPowerLimited tx = offband::limitTxPower(atol(&config[3]), offband::kBoardTxPowerMax);
+        _prefs.tx_power_dbm = tx.value;
         savePrefs();
-        Serial.println("  OK - reboot to apply");
+        if (tx.capped) Serial.printf("  OK - capped at %d, reboot to apply\n", (int)tx.value);
+        else Serial.println("  OK - reboot to apply");
       } else if (memcmp(config, "freq ", 5) == 0) {
         _prefs.freq = atof(&config[5]);
         savePrefs();
