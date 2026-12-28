@@ -1,7 +1,9 @@
 #pragma once
 
 #include "CustomLR2021.h"
+#include "LR2021Configure.h"
 #include "RadioLibWrappers.h"
+#include <MeshLog.h>
 
 #ifndef USE_LR2021
 #define USE_LR2021
@@ -15,13 +17,30 @@ class CustomLR2021Wrapper : public RadioLibWrapper {
 public:
   CustomLR2021Wrapper(CustomLR2021& radio, mesh::MainBoard& board) : RadioLibWrapper(radio, board) { }
 
+  // #2775: the LR2021 takes RF and modulation settings only in standby; from receive it
+  // rejects them (-706) and the old code ignored the result, so a frequency change from the
+  // app silently did nothing until a reboot. LR2021Configure.h puts it in standby first,
+  // reports every refused step, and the frequency is read back. Every failure is logged in
+  // every build, not only debug ones: a radio left on the wrong frequency is a silent failure.
   void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
-    ((CustomLR2021 *)_radio)->setFrequency(freq);
-    ((CustomLR2021 *)_radio)->setSpreadingFactor(sf);
-    ((CustomLR2021 *)_radio)->setBandwidth(bw);
-    ((CustomLR2021 *)_radio)->setCodingRate(cr);
+    auto r = (CustomLR2021 *)_radio;
+    offband::lr2021ApplyParams(*r, freq, bw, sf, cr, [](const char* step, int16_t status) {
+      mesh_log_line(MLOG_ERROR, "[radio] LR2021 %s refused (%d)\n", step, int(status));
+    }, RADIOLIB_ERR_NONE);
+    if (!offband::lr2021FrequencyTook(freq, r->getFreqMHz())) {
+      // Integer kHz: newlib-nano's printf, on the nRF52 builds, may print no floats at all.
+      mesh_log_line(MLOG_ERROR, "[radio] LR2021 frequency read back %lu kHz, asked %lu kHz\n",
+                    (unsigned long)(r->getFreqMHz() * 1000.0f + 0.5f), (unsigned long)(freq * 1000.0f + 0.5f));
+    }
     updatePreamble(sf);
-    applySideDetectorConfig();
+    int16_t status = applySideDetectorConfig();   // its idle() restarts receive next loop
+    if (status != RADIOLIB_ERR_NONE) {
+      mesh_log_line(MLOG_ERROR, "[radio] LR2021 side detectors refused (%d)\n", int(status));
+    }
+    // #2776: the in-flight deadlines for these settings. Pure in-memory setters.
+    PacketMillis pm = calcMaxPacketMillis(sf, bw, cr, preambleLengthForSF(sf));
+    r->setPreambleMillis(pm.preambleMillis);
+    r->setMaxPayloadMillis(pm.payloadMillis);
   }
 
   bool configSideDetectors(const uint8_t* sideDetSFs, uint8_t num, float bw) override {
