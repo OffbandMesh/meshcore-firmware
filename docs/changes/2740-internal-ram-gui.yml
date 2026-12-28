@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 2740
+impact: none
+reason: >-
+  Internal RAM on the ESP32-S3 GUI boards. On boards with quad PSRAM (the
+  Heltec V4-R2 and the T-Deck Pro), the contact table, its sort index and the
+  offline queue now reach PSRAM as #2665 intended; until now they fell back to
+  internal RAM there, which on the V4-R2 left Bluetooth unable to send (#2747).
+  Every GUI build also gets a build check that fails it when its fixed
+  internal-RAM use goes over a recorded ceiling (#2746), and the R8 GUI diag
+  build reports internal RAM per boot stage and per task. Nothing a user sees,
+  sets or sends changes, and no published page describes where these tables
+  live or how much internal RAM a build uses. Quad-PSRAM boards print one
+  expected "PSRAM could not be added to the heap!" line at boot, from the
+  framework's own second attempt.
