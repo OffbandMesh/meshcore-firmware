@@ -60,7 +60,7 @@ What's true today. Each Epic traces back to a row here. Tags: [verified] means o
 
 Tasks are 4 points or smaller. Each code-bearing Epic ends with a verification task and gets one PR. Gemini 2.5 Pro reviews each task before it closes.
 
-**Amended 2026-12-28: how B, C and D ran (owner, 2026-12-20).** Epics B, C and D were built back to back on one branch, `epic/2145-2147-tdeck-pro-charger-lvp`, with no bench stop between tasks. The bench checks placed inside B and C (B3, C2b and C6) moved into the one integrated run, D1, and B and C went to `firmware-base` in one PR, [#2690](https://github.com/OffbandMesh/meshcore-firmware/pull/2690), with D1's plan corrections. The B4 and C7 push rows were folded into D3. D2's record went up in its own PR. The tables below keep their original rows.
+**Amended 2026-12-28: how B, C and D ran (owner, 2026-12-20).** Epics B, C and D were built back to back on one branch, `epic/2145-2147-tdeck-pro-charger-lvp`, with no bench stop between tasks. The bench checks placed inside B and C (B3, C2b and C6) moved into the one integrated run, D1, and B and C went to `firmware-base` in one PR, [#2690](https://github.com/OffbandMesh/meshcore-firmware/pull/2690), with D1's plan corrections. The B4 and C7 push rows were folded into D3. D2's record went up in its own PR. The C2b and C6 stops in §6 were watched in D1 instead; neither fired. Separately, on 2026-12-12 the owner ruled that A2 uses LilyGo's BQ27220 library rather than our own reader ([#2144](https://github.com/OffbandMesh/meshcore-firmware/issues/2144)), so row 4's "our reader is our own" and the A2 row no longer describe what shipped. The tables below keep their original rows.
 
 ### Epic P: PLAN OF RECORD ([#2141](https://github.com/OffbandMesh/meshcore-firmware/issues/2141))
 
@@ -220,7 +220,7 @@ Each needed a ruling before the task it names started. Amended 2026-12-28: each 
 | Item | Goes to |
 |---|---|
 | The status bar shows 0% and an empty battery on a board that can't read one (row 2), on every GUI board without a battery reading | After A3 it no longer happens on the T-Deck Pro. Other boards are a separate GUI follow-up if any ship without a reading. |
-| The bench unit's 2026-11-12 run-down (row 8) | Recorded in `HARDWARE.local.md`. D1 runs the same situation again with the protection in place. |
+| The bench unit's 2026-11-12 run-down (row 8) | Recorded in `HARDWARE.local.md`. D1 runs the same situation again with the protection in place. **Amended 2026-12-28:** it didn't. Per §9 choice 6, D1 used high-threshold test images, so the cutoff and the hold ran on a charged cell, not a flat one. |
 
 ## 11. Review
 
