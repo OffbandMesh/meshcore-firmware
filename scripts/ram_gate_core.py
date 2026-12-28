@@ -72,10 +72,13 @@ def section_sizes(elf_bytes):
 
 
 SHT_SYMTAB = 2
+SHN_UNDEF = 0  # a symbol's section index when the image only refers to it
 
 
 def symbol_names(elf_bytes):
-    """Return the set of symbol names in the ELF's symbol table (.symtab)."""
+    """Return the set of names DEFINED in the ELF's symbol table (.symtab). An
+    undefined reference (st_shndx SHN_UNDEF) is not counted: a name the image only
+    refers to is not code the image carries."""
     data = bytes(elf_bytes or b"")
     section_sizes(data)  # the same header checks, so a bad file fails the same way
     shoff, = struct.unpack_from("<I", data, 0x20)
@@ -96,7 +99,9 @@ def symbol_names(elf_bytes):
         strings = data[str_off:str_off + str_size]
         names = set()
         for e in range(off, off + size - entsize + 1, entsize):
-            name_off, = struct.unpack_from("<I", data, e)
+            name_off, _, _, _, _, shndx = struct.unpack_from("<IIIBBH", data, e)
+            if shndx == SHN_UNDEF or name_off >= len(strings):
+                continue
             end = strings.find(b"\0", name_off)
             name = strings[name_off:end if end >= 0 else len(strings)].decode("ascii", "replace")
             if name:
@@ -110,17 +115,41 @@ def symbol_names(elf_bytes):
 PSRAM_HOOK = "offband_table_psram_hook"
 
 
-def define_value(cppdefines, wanted):
-    """The value of a -D define in any of SCons's CPPDEFINES shapes, or None."""
-    for d in cppdefines or []:
-        if isinstance(d, (list, tuple)):
-            name, value = (d[0] if d else ""), (str(d[1]) if len(d) > 1 else "1")
+def iter_defines(cppdefines):
+    """Yield (name, value) for every define in any of SCons's CPPDEFINES shapes:
+    a string, a dict, or a list of strings, (name, value) pairs and dicts. A
+    define given without a value has the value "1", as the compiler sees it."""
+    if not cppdefines:
+        return
+    items = [cppdefines] if isinstance(cppdefines, (str, dict)) else cppdefines
+    for d in items:
+        if isinstance(d, dict):
+            for name, value in d.items():
+                yield str(name), ("1" if value is None else str(value))
+        elif isinstance(d, (list, tuple)):
+            if d:
+                yield str(d[0]), (str(d[1]) if len(d) > 1 and d[1] is not None else "1")
         else:
             name, _, value = str(d).partition("=")
-            value = value or "1"
+            yield name, (value or "1")
+
+
+def define_value(cppdefines, wanted):
+    """The value of a -D define in any of SCons's CPPDEFINES shapes, or None."""
+    for name, value in iter_defines(cppdefines):
         if name == wanted:
             return value
     return None
+
+
+def sdkconfig_boot_init(text):
+    """True when an ESP-IDF sdkconfig.h turns on CONFIG_SPIRAM_BOOT_INIT, which
+    adds PSRAM to the heap before global constructors run."""
+    for line in str(text or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0] == "#define" and parts[1] == "CONFIG_SPIRAM_BOOT_INIT":
+            return parts[2] != "0"
+    return False
 
 
 def is_quad_psram(memory_type):
@@ -128,14 +157,18 @@ def is_quad_psram(memory_type):
     return str(memory_type or "").strip().lower().endswith("_qspi")
 
 
-def check_psram_hook(cppdefines, memory_type, elf_path):
+def check_psram_hook(cppdefines, memory_type, elf_path, boot_init=False):
     """Returns (ok, line). A build that puts its tables in PSRAM on a quad-PSRAM
-    board must carry PSRAM_HOOK; every other build is skipped with ok True.
+    board must carry PSRAM_HOOK; every other build is skipped with ok True. So is a
+    build whose sdkconfig adds PSRAM to the heap at boot (boot_init), because
+    TableStorage then compiles the step out and needs none.
     Raises GateError when it cannot read the ELF."""
     if define_value(cppdefines, "OFFBAND_TABLES_IN_PSRAM") != "1":
         return True, "skip  tables are not in PSRAM"
     if not is_quad_psram(memory_type):
         return True, "skip  memory type %s is not quad PSRAM" % (memory_type or "unknown")
+    if boot_init:
+        return True, "skip  sdkconfig adds PSRAM to the heap at boot (CONFIG_SPIRAM_BOOT_INIT)"
     try:
         with open(elf_path, "rb") as fh:
             names = symbol_names(fh.read())
@@ -196,14 +229,7 @@ def evaluate(used_bytes, max_bytes):
 
 def is_gui(cppdefines):
     """True when the build defines OFFBAND_GUI, in any of SCons's CPPDEFINES shapes."""
-    for d in cppdefines or []:
-        if isinstance(d, (list, tuple)):
-            name = d[0] if d else ""
-        else:
-            name = str(d).split("=", 1)[0]
-        if name == "OFFBAND_GUI":
-            return True
-    return False
+    return any(name == "OFFBAND_GUI" for name, _ in iter_defines(cppdefines))
 
 
 def check(env_name, cppdefines, elf_path, budget_path=BUDGET_FILE):
