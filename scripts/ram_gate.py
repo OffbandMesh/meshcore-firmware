@@ -1,6 +1,8 @@
 # Offband #2746 (#2740): PlatformIO post-build step. Fails a GUI build whose fixed
 # internal-RAM use is over its ceiling in scripts/ram_budget.json, and fails a GUI
-# build that has no ceiling. Every other build is skipped. The decision lives in
+# build that has no ceiling. Every other build is skipped. It also fails any build
+# that puts its tables in PSRAM on a quad-PSRAM board without TableStorage's
+# add-to-heap step (#2747), whether or not it is a GUI build. The decision lives in
 # scripts/ram_gate_core.py, which is host-tested by scripts/test_ram_gate.py.
 #
 # If it can't measure (no ELF, unreadable budget), it fails: a missing measurement
@@ -17,16 +19,32 @@ import ram_gate_core as core  # noqa: E402
 elf = env.subst("$BUILD_DIR/${PROGNAME}.elf")  # noqa: F821
 
 
+def memory_type(env):
+    """The board's Arduino memory type (qio_qspi, qio_opi, ...), with any
+    board_build.arduino.memory_type override applied. Empty when there is none."""
+    try:
+        return env.BoardConfig().get("build.arduino.memory_type", "")
+    except Exception:  # no board (native env): nothing to check
+        return ""
+
+
 def ram_gate_action(source, target, env):
     name = env.subst("$PIOENV")
+    defines = env.get("CPPDEFINES", [])
     try:
-        ok, line = core.check(name, env.get("CPPDEFINES", []), elf)
+        ok, line = core.check(name, defines, elf)
+        hook_ok, hook_line = True, None
+        if core.define_value(defines, "OFFBAND_TABLES_IN_PSRAM") == "1":
+            # #2747: a quad-PSRAM build must carry the tables' add-to-heap step.
+            hook_ok, hook_line = core.check_psram_hook(defines, memory_type(env), elf)
     except core.GateError as exc:
         print("ram-gate: FAIL  %s: %s" % (name, exc))
         env.Exit(1)
         return
     print("ram-gate: %s  [%s]" % (line, name))
-    if not ok:
+    if hook_line:
+        print("psram-hook: %s  [%s]" % (hook_line, name))
+    if not (ok and hook_ok):
         env.Exit(1)
 
 

@@ -71,6 +71,82 @@ def section_sizes(elf_bytes):
     return sizes
 
 
+SHT_SYMTAB = 2
+
+
+def symbol_names(elf_bytes):
+    """Return the set of symbol names in the ELF's symbol table (.symtab)."""
+    data = bytes(elf_bytes or b"")
+    section_sizes(data)  # the same header checks, so a bad file fails the same way
+    shoff, = struct.unpack_from("<I", data, 0x20)
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x2E)
+
+    def header(i):  # name, type, flags, addr, offset, size, link, info, align, entsize
+        return struct.unpack_from("<IIIIIIIIII", data, shoff + i * shentsize)
+
+    for i in range(shnum):
+        _, kind, _, _, off, size, link, _, _, entsize = header(i)
+        if kind != SHT_SYMTAB:
+            continue
+        if entsize < 16 or link >= shnum or off + size > len(data):
+            raise GateError("the ELF's symbol table is malformed")
+        _, _, _, _, str_off, str_size, _, _, _, _ = header(link)
+        if str_off + str_size > len(data):
+            raise GateError("the ELF's symbol-name table is truncated")
+        strings = data[str_off:str_off + str_size]
+        names = set()
+        for e in range(off, off + size - entsize + 1, entsize):
+            name_off, = struct.unpack_from("<I", data, e)
+            end = strings.find(b"\0", name_off)
+            name = strings[name_off:end if end >= 0 else len(strings)].decode("ascii", "replace")
+            if name:
+                names.add(name)
+        return names
+    raise GateError("the ELF has no symbol table: it was stripped")
+
+
+# #2747. On quad-PSRAM ESP32-S3 boards Arduino adds PSRAM to the heap only after
+# global constructors, so the tables need TableStorage's own add-to-heap step.
+PSRAM_HOOK = "offband_table_psram_hook"
+
+
+def define_value(cppdefines, wanted):
+    """The value of a -D define in any of SCons's CPPDEFINES shapes, or None."""
+    for d in cppdefines or []:
+        if isinstance(d, (list, tuple)):
+            name, value = (d[0] if d else ""), (str(d[1]) if len(d) > 1 else "1")
+        else:
+            name, _, value = str(d).partition("=")
+            value = value or "1"
+        if name == wanted:
+            return value
+    return None
+
+
+def is_quad_psram(memory_type):
+    """True for the Arduino memory types whose PSRAM is quad SPI, e.g. qio_qspi."""
+    return str(memory_type or "").strip().lower().endswith("_qspi")
+
+
+def check_psram_hook(cppdefines, memory_type, elf_path):
+    """Returns (ok, line). A build that puts its tables in PSRAM on a quad-PSRAM
+    board must carry PSRAM_HOOK; every other build is skipped with ok True.
+    Raises GateError when it cannot read the ELF."""
+    if define_value(cppdefines, "OFFBAND_TABLES_IN_PSRAM") != "1":
+        return True, "skip  tables are not in PSRAM"
+    if not is_quad_psram(memory_type):
+        return True, "skip  memory type %s is not quad PSRAM" % (memory_type or "unknown")
+    try:
+        with open(elf_path, "rb") as fh:
+            names = symbol_names(fh.read())
+    except OSError as exc:
+        raise GateError("could not read %s (%s)" % (elf_path, exc))
+    if PSRAM_HOOK in names:
+        return True, "OK    quad PSRAM (%s): the tables' add-to-heap step is built in" % memory_type
+    return False, ("FAIL  quad PSRAM (%s) with tables in PSRAM, but %s is not in the image: the "
+                   "tables will fall back to internal RAM (#2747)" % (memory_type, PSRAM_HOOK))
+
+
 def internal_bytes(sizes):
     """Fixed internal SRAM use: .iram0.*, .dram0.* (less the dummy) and .noinit."""
     counted = {n: s for n, s in sizes.items()
