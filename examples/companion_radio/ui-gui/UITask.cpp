@@ -652,12 +652,42 @@ void UITask::pollKeys(uint32_t now) {
     // drops the pulses, and USR or a key wakes it.
     if (_screen == ScreenState::Off) {
       _track_carry[d] = 0;
+  #ifdef OFFBAND_GUI_PERF
+      (void)s_trackball.takeRises(TDeckTrackball::Dir(d));   // dropped with the pulses
+  #endif
       continue;
     }
-    for (uint8_t n = trackballSteps(pulses, TRACKBALL_PULSES_PER_STEP, &_track_carry[d]); n; n--) {
+    const uint8_t steps = trackballSteps(pulses, TRACKBALL_PULSES_PER_STEP, &_track_carry[d]);
+  #ifdef OFFBAND_GUI_PERF
+    const uint32_t rises = s_trackball.takeRises(TDeckTrackball::Dir(d));
+    if (pulses || rises) {
+      if (!_tb_first) _tb_first = now;
+      _tb_last = now;
+      _tb_falls[d] += pulses;
+      _tb_rises[d] += rises;
+      _tb_steps[d] += steps;
+    }
+  #endif
+    for (uint8_t n = steps; n; n--) {
       handle(kTrack[d], now);
     }
   }
+  #ifdef OFFBAND_GUI_PERF
+  // One line per roll, 300 ms after its last edge, on the console so a radio
+  // with capture saved off still shows it: how many edges a notch makes is
+  // what sets TRACKBALL_PULSES_PER_STEP (#1727).
+  if (_tb_first && now - _tb_last >= 300) {
+    static const char* const kName[4] = {"up", "down", "left", "right"};
+    for (uint8_t d = 0; d < 4; d++) {
+      if (!_tb_falls[d] && !_tb_rises[d]) continue;
+      mesh_console_line(MLOG_BOOT, "[gui] trackball %s falls=%lu rises=%lu steps=%lu ms=%lu\n", kName[d],
+                        (unsigned long)_tb_falls[d], (unsigned long)_tb_rises[d], (unsigned long)_tb_steps[d],
+                        (unsigned long)(_tb_last - _tb_first));
+      _tb_falls[d] = _tb_rises[d] = _tb_steps[d] = 0;
+    }
+    _tb_first = 0;
+  }
+  #endif
 #endif
 }
 

@@ -85,4 +85,8 @@ public:
   void begin(int up, int down, int left, int right);
   // Pulses on `d` since the last take.
   uint32_t take(Dir d);
+#ifdef OFFBAND_GUI_PERF
+  // Diag builds (#1727): rising edges on `d` since the last take.
+  uint32_t takeRises(Dir d);
+#endif
 };
