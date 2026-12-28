@@ -34,6 +34,11 @@ public:
     return "Seeed Wio Tracker L1 Pro 1W";
   }
 
+#ifdef WIO_1W_DIAG
+  // Diag builds: the main loop feeds the watchdog on every pass, so the boot
+  // report's 15 s and periodic repeats ride on it (A3, #2599).
+  void feedWatchdog() override;
+#endif
   void powerOff() override {
     digitalWrite(LORA_PWR_EN, LOW);   // radio + 1 W amplifier regulator off (#2734)
     NRF52Board::powerOff();
