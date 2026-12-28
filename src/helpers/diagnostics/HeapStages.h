@@ -16,6 +16,11 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
+extern "C" int _heap_start;  // linker: where the internal heap begins
 
 namespace offband {
 
@@ -48,6 +53,43 @@ inline void heapStage(const char* name) {
                            (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM)};
 }
 
+// #2740: every task's stack, where it sits, and its cost. A heap-allocated
+// stack is one heap block, so its allocated size is what it really takes; a
+// static stack (the idle tasks) lives in .bss below _heap_start and is
+// already counted in the image, so it is only named. The TaskStatus_t array
+// is borrowed from PSRAM so the report does not take the RAM it measures.
+// DMA-capable free RAM is printed too: the SD driver's buffers need it.
+inline void heapTasksReport() {
+  mesh_log_line(MLOG_BOOT, "[heap] now int free=%u largest=%u dma free=%u largest=%u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+  const UBaseType_t cap = uxTaskGetNumberOfTasks() + 4;
+  TaskStatus_t* tasks = static_cast<TaskStatus_t*>(
+      heap_caps_malloc(cap * sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM));
+  if (!tasks) {
+    mesh_log_line(MLOG_BOOT, "[heap] task list: no PSRAM for the table\n");
+    return;
+  }
+  const UBaseType_t n = uxTaskGetSystemState(tasks, cap, nullptr);
+  uint32_t int_heap_stacks = 0;
+  for (UBaseType_t i = 0; i < n; i++) {
+    const TaskStatus_t& t = tasks[i];
+    void* base = t.pxStackBase;
+    const bool psram = esp_ptr_external_ram(base);
+    const bool int_heap = esp_ptr_internal(base) && uintptr_t(base) >= uintptr_t(&_heap_start);
+    const unsigned size = (psram || int_heap) ? unsigned(heap_caps_get_allocated_size(base)) : 0;
+    if (int_heap) int_heap_stacks += size;
+    mesh_log_line(MLOG_BOOT, "[heap] task %-16s stack=%u %s unused_min=%u prio=%u\n", t.pcTaskName, size,
+                  psram ? "psram" : (int_heap ? "int" : "static"),
+                  unsigned(t.usStackHighWaterMark * sizeof(StackType_t)), unsigned(t.uxCurrentPriority));
+  }
+  mesh_log_line(MLOG_BOOT, "[heap] tasks=%u stacks on the internal heap=%u\n", unsigned(n),
+                unsigned(int_heap_stacks));
+  heap_caps_free(tasks);
+}
+
 // Each row gives the internal RAM the stage took since the row before it.
 inline void heapStagesReport() {
   const int n = heapStageCount();
@@ -60,6 +102,7 @@ inline void heapStagesReport() {
                   (unsigned long)s.ms, (unsigned)s.int_free, (unsigned)s.int_largest, took,
                   (unsigned)s.psram_free, s.name);
   }
+  heapTasksReport();
 }
 
 }  // namespace offband
