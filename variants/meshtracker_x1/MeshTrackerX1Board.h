@@ -3,6 +3,16 @@
 #include <MeshCore.h>
 #include <Arduino.h>
 #include <helpers/NRF52Board.h>
+#include "X1Battery.h"
+
+// #2769: SafeBoot reads the battery with variant.h's ADC_MULTIPLIER and AREF_VOLTAGE at the
+// VBAT_AR_INTERNAL reference; the board reads through X1Battery.h. Same numbers, or the two
+// disagree at the cutoff, so hold them together here.
+static_assert(ADC_MULTIPLIER == x1::kDividerRatio, "variant.h ADC_MULTIPLIER must match X1Battery.h");
+static_assert(AREF_VOLTAGE == x1::kArefVolts, "variant.h AREF_VOLTAGE must match X1Battery.h");
+#if !defined(VBAT_AR_INTERNAL)
+  #error "the X1 reads at AR_INTERNAL_3_0; without VBAT_AR_INTERNAL SafeBoot reads at 3.6 V full scale, 17% low"
+#endif
 
 class MeshTrackerX1Board : public NRF52BoardDCDC {
 protected:
@@ -17,15 +27,15 @@ public:
    #ifdef PIN_BAT_ADC_EN
     digitalWrite(PIN_BAT_ADC_EN, HIGH);
    #endif
-    analogReference(AR_INTERNAL_3_0);
-    analogReadResolution(12);
+    analogReference(VBAT_AR_INTERNAL);   // AR_INTERNAL_3_0, the reference SafeBoot uses too
+    analogReadResolution(x1::kAdcBits);
     delay(10);
-    float volts = (analogRead(BATTERY_PIN) * ADC_MULTIPLIER * AREF_VOLTAGE) / 4096;
+    const uint32_t raw = analogRead(BATTERY_PIN);
 
     analogReference(AR_DEFAULT);  // put back to default
     analogReadResolution(10);
 
-    return volts * 1000;
+    return x1::battMilliVolts(raw);   // #2769: SafeBoot's own conversion
   #else
     return 0;
   #endif

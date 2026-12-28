@@ -22,6 +22,7 @@
 #include "helpers/SafeBootGps.h"    // #2032: the GPS goes off before a hold
 #include "helpers/SafeBootPowerHold.h"  // #2649: power enables held off through the sleep
 #include "helpers/SafeBootHold.h"   // #2310: the reset that started a hold survives it
+#include "helpers/SafeBootVbat.h"   // #2769: counts to millivolts, shared with boards that must agree
 #if defined(SAFEBOOT_SSD1306_I2C_ADDR)
   #include <Wire.h>
   #include "helpers/SafeBootDisplay.h"   // #1889: the panel sleeps before SafeBoot decides
@@ -521,7 +522,8 @@ uint16_t readVbatMillivoltsLight()
     analogSampleTime(3);
 #endif
     uint32_t raw = raw_sum / kSamples;
-    float vbat = ((float)SAFEBOOT_ADC_MULTIPLIER) * ((1000.0f * (float)SAFEBOOT_AREF_VOLTAGE) / (float)(1 << kBatteryResolutionBits)) * (float)raw;
+    float vbat = offband::safeBootNrf52Vbat((float)SAFEBOOT_ADC_MULTIPLIER, (float)SAFEBOOT_AREF_VOLTAGE,
+                                            kBatteryResolutionBits, raw);  // #2769: shared with boards
 #else
     float vbat = 0.0f;
 #endif
@@ -538,11 +540,7 @@ uint16_t readVbatMillivoltsLight()
     digitalWrite(SAFEBOOT_VBAT_ENABLE_PIN, !SAFEBOOT_VBAT_ENABLE_ACTIVE);
 #endif
 
-    if (vbat < 0.0f)
-        return 0;
-    if (vbat > 65535.0f)
-        return 65535;
-    return (uint16_t)vbat;
+    return offband::safeBootClampMv(vbat);
 #else
     return 0; // No SAFEBOOT_PIN_VBAT_READ -- caller should have skipped us
 #endif

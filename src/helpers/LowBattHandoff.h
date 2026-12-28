@@ -13,6 +13,13 @@
 // The decision is lowBattHandoffShouldFire(): the same debounced rule the UI cutoff uses,
 // plus SafeBoot's floor for what counts as a reading (#2118), so the two never disagree and
 // loop. test_low_batt_cutoff drives both. Opt-in per variant with OFFBAND_LOW_BATT_HANDOFF.
+//
+// #2769: callers are the repeater and room-server loops, and the ui-orig UI task, which has
+// no cutoff of its own. ui-new and ui-gui run their own and never call this, so a board that
+// sets the flag in a shared section (OKIMesh Solar) still has one cutoff per role. The wake may be
+// LPCOMP (a solar node wakes itself when the cell recovers) or the user button (a handheld,
+// like the MeshTracker X1, wakes when its owner presses it after charging). With neither,
+// SafeBoot falls back to a timed restart at milliamps, which is no place to park a flat cell.
 
 #if defined(OFFBAND_LOW_BATT_HANDOFF)
 
@@ -22,11 +29,11 @@
 #if !defined(NRF52_PLATFORM)
   #error "OFFBAND_LOW_BATT_HANDOFF needs SafeBoot's nRF52 battery wake"
 #endif
-#if !defined(BATTERY_LPCOMP_INPUT)
-  #error "OFFBAND_LOW_BATT_HANDOFF without BATTERY_LPCOMP_INPUT would never wake on a recovering cell"
+#if !defined(SAFEBOOT_PIN_VBAT_READ) && !defined(PIN_VBAT_READ)
+  #error "OFFBAND_LOW_BATT_HANDOFF restarts into SafeBoot, which this build compiles out: it would reboot into the same cutoff"
 #endif
-#if defined(DISPLAY_CLASS)
-  #error "OFFBAND_LOW_BATT_HANDOFF is for boards with no display; the UI task runs its own cutoff"
+#if !defined(BATTERY_LPCOMP_INPUT) && !defined(PIN_USER_BTN)
+  #error "OFFBAND_LOW_BATT_HANDOFF needs a wake source, BATTERY_LPCOMP_INPUT or PIN_USER_BTN, or the sleep never ends on a recovering cell"
 #endif
 
 #include <Arduino.h>
