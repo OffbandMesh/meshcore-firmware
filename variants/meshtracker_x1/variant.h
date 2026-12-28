@@ -33,6 +33,9 @@
 #define BATTERY_SENSE_RES       (12)
 
 #define AREF_VOLTAGE            (3.0)
+// #2769: the reference AREF_VOLTAGE describes. SafeBoot selects this before it reads the
+// battery; without it SafeBoot reads at AR_INTERNAL (3.6 V full scale) and comes out 17% low.
+#define VBAT_AR_INTERNAL        AR_INTERNAL_3_0
 
 ////////////////////////////////////////////////////////////////////////////////
 // Number of pins

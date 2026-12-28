@@ -1,6 +1,7 @@
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 #include <SafeBoot.h>
+#include <helpers/LowBattHandoff.h>   // #2769: the room server's running cutoff, as the repeater's
 
 #include "MyMesh.h"
 #include "helpers/diagnostics/CrashLogStandard.h"   // #472: uniform boot-survival CrashLog
@@ -151,6 +152,9 @@ void loop() {
   offband::crashLogStandardTick(millis());  // #472: deferred previous-boot re-dump for late serial connect
   board.feedWatchdog();                     // #1083: feed from the MAIN LOOP only -> a hung loop trips the WDT
   mesh::wdtTestHangTick();                  // bench-only (WDT_TEST_HANG_AFTER_MS); compiles to nothing otherwise
+#if defined(OFFBAND_LOW_BATT_HANDOFF)
+  offband::lowBattHandoffTick(board);       // #2769: the running cutoff, handing off to SafeBoot
+#endif
 
   int len = strlen(command);
   while (Serial.available() && len < sizeof(command)-1) {

@@ -754,6 +754,17 @@ jobs:
       - name: Every nRF52 SafeBoot variant can wake from its sleep
         run: python scripts/check_safeboot_wake_source.py
 
+      # #2769 (plan #2739). SafeBoot selects its SAADC reference with VBAT_AR_INTERNAL, or
+      # AR_INTERNAL (3.6 V) without it, and does its math with AREF_VOLTAGE. Nothing tied
+      # them together: a 3.0 V-math board at the 3.6 V reference reads every cell 17% low
+      # and sleeps a charged one at boot. Today's 22 mismatches are listed (#2783) so no new
+      # variant joins them; the list fails if an entry is fixed and left in. Both BLOCK.
+      - name: SafeBoot battery-reference guard self-test
+        run: python scripts/test_check_safeboot_vbat_reference.py
+
+      - name: Every nRF52 SafeBoot variant reads its battery at the reference its math assumes
+        run: python scripts/check_safeboot_vbat_reference.py
+
       # #1083 / #1159 / #1160 (epic #446). For fifteen months the ESP32 repeater
       # and companion never armed their task watchdog: startWatchdog()/feedWatchdog()
       # sat inside `#if defined(NRF52_PLATFORM)`. It compiled, it linked, and a

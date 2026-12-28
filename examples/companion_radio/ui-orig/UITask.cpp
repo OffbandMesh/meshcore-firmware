@@ -6,6 +6,10 @@
 #if defined(PIN_BUZZER) && defined(OFFBAND_UI_ORIG_TUNE_ENGINE)
   #include "../ToneEvents.h"
 #endif
+// #2769: this UI had no running cutoff, so a ui-orig companion on battery ran its cell flat.
+// The handoff is the shared one (repeater, room server): the debounced rule, then a restart
+// into SafeBoot's sleep, which decides when to start again.
+#include <helpers/LowBattHandoff.h>
 
 #define AUTO_OFF_MILLIS     15000   // 15 seconds
 #define BOOT_SCREEN_MILLIS   3000   // 3 seconds
@@ -477,6 +481,10 @@ void UITask::loop() {
     }
   #endif
   userLedHandler();
+
+#if defined(OFFBAND_LOW_BATT_HANDOFF)
+  offband::lowBattHandoffTick(*_board);  // #2769: the running cutoff, handing off to SafeBoot
+#endif
 
 #ifdef PIN_BUZZER
   if (buzzer.isPlaying())  buzzer.loop();
