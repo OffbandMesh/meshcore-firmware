@@ -32,7 +32,9 @@
 #if !defined(SAFEBOOT_PIN_VBAT_READ) && !defined(PIN_VBAT_READ)
   #error "OFFBAND_LOW_BATT_HANDOFF restarts into SafeBoot, which this build compiles out: it would reboot into the same cutoff"
 #endif
-#if !defined(BATTERY_LPCOMP_INPUT) && !defined(PIN_USER_BTN)
+// PIN_USER_BTN=-1 is SafeBoot's own spelling of "no button" (lilygo_t_impulse_plus), so a
+// defined-but-negative pin is no wake source either.
+#if !defined(BATTERY_LPCOMP_INPUT) && (!defined(PIN_USER_BTN) || (PIN_USER_BTN) < 0)
   #error "OFFBAND_LOW_BATT_HANDOFF needs a wake source, BATTERY_LPCOMP_INPUT or PIN_USER_BTN, or the sleep never ends on a recovering cell"
 #endif
 
