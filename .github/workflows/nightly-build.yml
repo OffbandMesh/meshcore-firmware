@@ -416,9 +416,14 @@ jobs:
               });
               core.info(`updated #${number}`);
             } else {
+              // Assigned on creation (#2736). A comment notifies participants and
+              // watchers, and this issue had neither -- so the alert's reach depended
+              // on a personal watch setting rather than on anything in the repo. The
+              // existing #2558 was assigned directly; this keeps that true if the
+              // issue is ever closed and the find-or-create path makes a new one.
               const made = await github.rest.issues.create({
                 owner: context.repo.owner, repo: context.repo.repo,
-                title, body, labels: [label],
+                title, body, labels: [label], assignees: ['Strycher'],
               });
               number = made.data.number;
               core.info(`created #${number}`);
