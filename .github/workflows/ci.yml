@@ -115,6 +115,15 @@ jobs:
       - name: PSRAM tables only on confirmed variants, and on all their envs
         run: python scripts/check_psram_tables.py
 
+      # #1021. Every shipped TX power map is checked against the canonical sweeps
+      # it was built from: no user step may read lower than the step below it in
+      # any measured run, and a table with no measurements may not ship. Both BLOCK.
+      - name: TX power map check self-test
+        run: python scripts/check_tx_power_maps.py --self-test
+
+      - name: TX power maps never go backward against their measurements
+        run: python scripts/check_tx_power_maps.py
+
       # #2288. Companions used to compile src/helpers/esp32/ through a wildcard,
       # which links the Wi-Fi and TCP/IP stack (ESPNOWRadio.cpp, SerialWifiInterface.cpp)
       # into BLE and USB companions that never start it: 67-80 KB per image, no error.
