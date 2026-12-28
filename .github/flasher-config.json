@@ -1677,6 +1677,44 @@
    "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
+   "id": "wio_tracker_l1_1w",
+   "maker": "seeed",
+   "name": "Seeed Studio Wio Tracker L1 Pro 1W",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "WioTrackerL1_1W_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^WioTrackerL1_1W_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^WioTrackerL1_1W_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "WioTrackerL1_1W_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^WioTrackerL1_1W_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^WioTrackerL1_1W_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
    "id": "xiao_c3",
    "maker": "seeed",
    "name": "Seeed Studio XIAO ESP32C3",

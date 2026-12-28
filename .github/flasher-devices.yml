@@ -364,6 +364,16 @@ devices:
       WioTrackerL1_repeater: repeater
       WioTrackerL1_room_server: roomServer
 
+  # #2600: its own device, never folded into the L1 above. An L1 image never powers
+  # this board's radio and asks for full chip drive into a 1 W amplifier.
+  - id: wio_tracker_l1_1w
+    name: Seeed Studio Wio Tracker L1 Pro 1W
+    maker: seeed
+    type: nrf52
+    envs:
+      WioTrackerL1_1W_companion_radio_ble: companionBle
+      WioTrackerL1_1W_companion_radio_usb: companionUsb
+
   - id: xiao_c3
     name: Seeed Studio XIAO ESP32C3
     maker: seeed
