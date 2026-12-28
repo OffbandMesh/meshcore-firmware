@@ -113,6 +113,16 @@ def symbol_names(elf_bytes):
 # #2747. On quad-PSRAM ESP32-S3 boards Arduino adds PSRAM to the heap only after
 # global constructors, so the tables need TableStorage's own add-to-heap step.
 PSRAM_HOOK = "offband_table_psram_hook"
+# offband::tableAlloc(size_t, TablePlace*), mangled. The "10" is its name's length,
+# so offband::tableAllocWith ("14tableAllocWith") never matches, and the prefix
+# stops before the parameter list, whose size_t letter differs by target.
+TABLE_ALLOC_PREFIX = "_ZN7offband10tableAllocE"
+
+
+def carries_tables(names):
+    """True when the image links TableStorage's allocator, so it has tables to place.
+    A repeater or room server that never builds a table has neither it nor the hook."""
+    return any(n.startswith(TABLE_ALLOC_PREFIX) for n in names)
 
 
 def iter_defines(cppdefines):
@@ -174,6 +184,8 @@ def check_psram_hook(cppdefines, memory_type, elf_path, boot_init=False):
             names = symbol_names(fh.read())
     except OSError as exc:
         raise GateError("could not read %s (%s)" % (elf_path, exc))
+    if not carries_tables(names):
+        return True, "skip  the image builds no tables (no offband::tableAlloc)"
     if PSRAM_HOOK in names:
         return True, "OK    quad PSRAM (%s): the tables' add-to-heap step is built in" % memory_type
     return False, ("FAIL  quad PSRAM (%s) with tables in PSRAM, but %s is not in the image: the "
