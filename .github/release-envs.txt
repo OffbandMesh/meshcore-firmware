@@ -564,6 +564,23 @@ OKIMesh_Solar_companion_radio_ble
 # offband-55.03.311 read flash_size 4MB, so they are the same case, not a
 # separate one. Adding them to PLATFORM_BOARD_FLASH in check_4mb_partitions.py
 # is part of that follow-up, not a way around this hold.
+#
+# HELD: four STM32 boards, 10 envs, marked "HELD, STM32" below -- RAK_3x72,
+# Tiny_Relay, wio-e5 and wio-e5-mini.
+#
+# They build green, but their platform resolves to platformio/ststm32, and the
+# web flasher's device map takes `type: esp32` or `type: nrf52` only. There is no
+# STM32 path in the flasher: ESP32 goes over WebSerial esptool and nRF52 over
+# UF2/DFU, and an STM32 needs neither. A device entry cannot be written for them
+# at all, and config-lint requires every released env to have one.
+#
+# Shipping them anyway would mean publishing images with no route to flash them
+# from our own tooling: the user would need STM32CubeProgrammer and instructions
+# this project does not write. Waiting is the better outcome.
+#
+# Giving the flasher an STM32 path is real work with its own design -- which
+# bootloader, which transport, what the page shows -- and is not part of a board
+# graduation. Tracked separately.
 # ---------------------------------------------------------------------------
 
 # Ebyte_EoRa-S3 -- HELD, and this one is not a prose deferral. All three envs
@@ -823,9 +840,9 @@ RAK_3112_room_server
 RAK_3112_sensor
 
 # RAK_3x72
-RAK_3x72_companion_radio_usb
-RAK_3x72_repeater
-RAK_3x72_sensor
+#   RAK_3x72_companion_radio_usb  -- HELD, STM32 (see the block below)
+#   RAK_3x72_repeater             -- HELD, STM32
+#   RAK_3x72_sensor               -- HELD, STM32
 
 # Station_G2
 Station_G2_companion_radio_ble
@@ -882,17 +899,17 @@ ThinkNode_M7_repeater
 ThinkNode_M7_room_server
 
 # Tiny_Relay
-Tiny_Relay_companion_radio_usb
-Tiny_Relay_repeater
-Tiny_Relay_sensor
+#   Tiny_Relay_companion_radio_usb  -- HELD, STM32
+#   Tiny_Relay_repeater             -- HELD, STM32
+#   Tiny_Relay_sensor               -- HELD, STM32
 
 # wio-e5
-wio-e5_companion_radio_usb
-wio-e5_repeater
+#   wio-e5_companion_radio_usb  -- HELD, STM32
+#   wio-e5_repeater             -- HELD, STM32
 
 # wio-e5-mini
-wio-e5-mini_repeater
-wio-e5-mini_sensor
+#   wio-e5-mini_repeater  -- HELD, STM32
+#   wio-e5-mini_sensor    -- HELD, STM32
 
 # wio_wm1110
 wio_wm1110_companion_radio_ble

@@ -92,6 +92,27 @@
   "seeed": {
    "name": "Seeed Studio"
   },
+  "elecrow": {
+   "name": "Elecrow"
+  },
+  "gat562": {
+   "name": "GAT562"
+  },
+  "ikoka": {
+   "name": "iKoka"
+  },
+  "keepteen": {
+   "name": "Keepteen"
+  },
+  "meshnology": {
+   "name": "Meshnology"
+  },
+  "minewsemi": {
+   "name": "Minewsemi"
+  },
+  "muziworks": {
+   "name": "MuziWorks"
+  },
   "other": {
    "name": "Other boards"
   }
@@ -124,6 +145,30 @@
       "files": {
        "flash-wipe": "^Heltec_E290_companion_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
        "flash-update": "^Heltec_E290_companion_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_E290_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E290_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E290_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_E290_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E290_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E290_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
       }
      }
     }
@@ -871,6 +916,26 @@
       "files": {
        "flash-wipe": "^heltec_v4_tft_companion_radio_ble_gui_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
        "flash-update": "^heltec_v4_tft_companion_radio_ble_gui_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "heltec_v4_expansionkit",
+   "maker": "heltec",
+   "name": "Heltec WiFi LoRa 32 V4 + Expansion Kit (OLED)",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "heltec_v4_expansionkit_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_v4_expansionkit_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_v4_expansionkit_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
       }
      }
     }
@@ -2132,6 +2197,2263 @@
     }
    ],
    "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "gat562_30s_mesh_kit",
+   "maker": "gat562",
+   "name": "GAT562 30S Mesh Kit",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "GAT562_30S_Mesh_Kit_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_30S_Mesh_Kit_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_30S_Mesh_Kit_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "GAT562_30S_Mesh_Kit_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_30S_Mesh_Kit_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_30S_Mesh_Kit_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "GAT562_30S_Mesh_Kit_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_30S_Mesh_Kit_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_30S_Mesh_Kit_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "GAT562_30S_Mesh_Kit_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_30S_Mesh_Kit_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_30S_Mesh_Kit_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "gat562_mesh_evb_pro",
+   "maker": "gat562",
+   "name": "GAT562 Mesh EVB Pro",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "GAT562_Mesh_EVB_Pro_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_EVB_Pro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_EVB_Pro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "GAT562_Mesh_EVB_Pro_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_EVB_Pro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_EVB_Pro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "gat562_mesh_tracker_pro",
+   "maker": "gat562",
+   "name": "GAT562 Mesh Tracker Pro",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "GAT562_Mesh_Tracker_Pro_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_Tracker_Pro_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_Tracker_Pro_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "GAT562_Mesh_Tracker_Pro_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_Tracker_Pro_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_Tracker_Pro_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "GAT562_Mesh_Tracker_Pro_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_Tracker_Pro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_Tracker_Pro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "GAT562_Mesh_Tracker_Pro_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_Tracker_Pro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_Tracker_Pro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "gat562_mesh_watch13",
+   "maker": "gat562",
+   "name": "GAT562 Mesh Watch13",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "GAT562_Mesh_Watch13_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^GAT562_Mesh_Watch13_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^GAT562_Mesh_Watch13_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "heltec_e213",
+   "maker": "heltec",
+   "name": "Heltec Vision Master E213",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_E213_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E213_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E213_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_E213_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E213_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E213_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_E213_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E213_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E213_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_E213_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_E213_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_E213_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "heltec_mesh_solar",
+   "maker": "heltec",
+   "name": "Heltec Mesh Solar",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_mesh_solar_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_mesh_solar_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_mesh_solar_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_mesh_solar_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_mesh_solar_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_mesh_solar_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "heltec_t1",
+   "maker": "heltec",
+   "name": "Heltec Mesh Node T1",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_t1_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_t1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_t1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_t1_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_t1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_t1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_t1_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_t1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_t1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_t1_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_t1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_t1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "heltec_tower_v2",
+   "maker": "heltec",
+   "name": "Heltec Mesh Tower V2",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_tower_v2_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_tower_v2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_tower_v2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_tower_v2_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_tower_v2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_tower_v2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_tower_v2_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_tower_v2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_tower_v2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_tower_v2_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Heltec_tower_v2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Heltec_tower_v2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "heltec_tracker_v2",
+   "maker": "heltec",
+   "name": "Heltec Wireless Tracker V2",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "heltec_tracker_v2_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_tracker_v2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_tracker_v2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "heltec_tracker_v2_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_tracker_v2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_tracker_v2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "heltec_tracker_v2_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_tracker_v2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_tracker_v2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "heltec_tracker_v2_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_tracker_v2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_tracker_v2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "heltec_tracker_v2_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^heltec_tracker_v2_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^heltec_tracker_v2_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "heltec_wireless_paper",
+   "maker": "heltec",
+   "name": "Heltec Wireless Paper",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_Wireless_Paper_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Paper_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Paper_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_Wireless_Paper_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Paper_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Paper_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_Wireless_Paper_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Paper_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Paper_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_Wireless_Paper_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Paper_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Paper_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "heltec_wireless_tracker",
+   "maker": "heltec",
+   "name": "Heltec Wireless Tracker",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_Wireless_Tracker_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Tracker_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Tracker_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_Wireless_Tracker_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Tracker_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Tracker_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_Wireless_Tracker_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Tracker_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Tracker_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_Wireless_Tracker_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_Wireless_Tracker_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_Wireless_Tracker_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "heltec_wsl3",
+   "maker": "heltec",
+   "name": "Heltec Wireless Stick Lite V3",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Heltec_WSL3_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_WSL3_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_WSL3_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Heltec_WSL3_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_WSL3_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_WSL3_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Heltec_WSL3_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_WSL3_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_WSL3_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Heltec_WSL3_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_WSL3_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_WSL3_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "Heltec_WSL3_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Heltec_WSL3_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Heltec_WSL3_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ikoka_handheld_nrf_e22_30dbm",
+   "maker": "ikoka",
+   "name": "iKoka Handheld (E22, 30 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_handheld_nrf_e22_30dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_handheld_nrf_e22_30dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
+  },
+  {
+   "id": "ikoka_handheld_nrf_e22_30dbm_096",
+   "maker": "ikoka",
+   "name": "iKoka Handheld (E22, 30 dBm, 0.96 inch)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_handheld_nrf_e22_30dbm_096_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_096_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_096_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_handheld_nrf_e22_30dbm_096_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_096_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_096_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
+  },
+  {
+   "id": "ikoka_handheld_nrf_e22_30dbm_096_rotated",
+   "maker": "ikoka",
+   "name": "iKoka Handheld (E22, 30 dBm, 0.96 inch, rotated)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
+  },
+  {
+   "id": "ikoka_nano_nrf_22dbm",
+   "maker": "ikoka",
+   "name": "iKoka Nano (22 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_nano_nrf_22dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_22dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_22dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_nano_nrf_22dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_22dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_22dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_nano_nrf_22dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_22dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_22dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_nano_nrf_22dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_22dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_22dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "ikoka_nano_nrf_30dbm",
+   "maker": "ikoka",
+   "name": "iKoka Nano (30 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_nano_nrf_30dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_30dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_30dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_nano_nrf_30dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_30dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_30dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_nano_nrf_30dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_nano_nrf_30dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "ikoka_nano_nrf_33dbm",
+   "maker": "ikoka",
+   "name": "iKoka Nano (33 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_nano_nrf_33dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_33dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_33dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_nano_nrf_33dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_33dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_33dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_nano_nrf_33dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_33dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_33dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_nano_nrf_33dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_nano_nrf_33dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_nano_nrf_33dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "ikoka_stick_nrf_22dbm",
+   "maker": "ikoka",
+   "name": "iKoka Stick (22 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_stick_nrf_22dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_22dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_22dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_stick_nrf_22dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_22dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_22dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_stick_nrf_22dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_22dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_22dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_stick_nrf_22dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_22dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_22dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "ikoka_stick_nrf_30dbm",
+   "maker": "ikoka",
+   "name": "iKoka Stick (30 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_stick_nrf_30dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_30dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_30dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_stick_nrf_30dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_30dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_30dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_stick_nrf_30dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_30dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_stick_nrf_30dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_30dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "ikoka_stick_nrf_33dbm",
+   "maker": "ikoka",
+   "name": "iKoka Stick (33 dBm)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ikoka_stick_nrf_33dbm_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_33dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_33dbm_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ikoka_stick_nrf_33dbm_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_33dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_33dbm_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ikoka_stick_nrf_33dbm_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_33dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_33dbm_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ikoka_stick_nrf_33dbm_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ikoka_stick_nrf_33dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ikoka_stick_nrf_33dbm_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "keepteenlt1",
+   "maker": "keepteen",
+   "name": "Keepteen LT1",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "KeepteenLT1_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^KeepteenLT1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^KeepteenLT1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "KeepteenLT1_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^KeepteenLT1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^KeepteenLT1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "KeepteenLT1_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^KeepteenLT1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^KeepteenLT1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "KeepteenLT1_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^KeepteenLT1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^KeepteenLT1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "lilygo_t_echo_lite",
+   "maker": "lilygo",
+   "name": "LilyGo T-Echo Lite",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_T-Echo-Lite_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo-Lite_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo-Lite_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "LilyGo_T-Echo-Lite_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo-Lite_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo-Lite_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "LilyGo_T-Echo-Lite_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo-Lite_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo-Lite_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "lilygo_t_echo_lite_non_shell",
+   "maker": "lilygo",
+   "name": "LilyGo T-Echo Lite (no shell)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_T-Echo-Lite_non_shell_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo-Lite_non_shell_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo-Lite_non_shell_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "LilyGo_T-Echo-Lite_non_shell_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo-Lite_non_shell_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo-Lite_non_shell_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "lilygo_t_echo_card",
+   "maker": "lilygo",
+   "name": "LilyGo T-Echo Card",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_T-Echo_Card_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo_Card_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_Card_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "LilyGo_T-Echo_Card_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo_Card_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_Card_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "LilyGo_T-Echo_Card_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo_Card_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_Card_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "LilyGo_T-Echo_Card_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T-Echo_Card_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T-Echo_Card_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "lilygo_t_impulse_plus",
+   "maker": "lilygo",
+   "name": "LilyGo T-Impulse Plus",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_T_Impulse_Plus_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T_Impulse_Plus_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T_Impulse_Plus_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "LilyGo_T_Impulse_Plus_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^LilyGo_T_Impulse_Plus_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^LilyGo_T_Impulse_Plus_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "lilygo_teth_elite_sx1262",
+   "maker": "lilygo",
+   "name": "LilyGo TETH Elite (SX1262)",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_TETH_Elite_sx1262_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TETH_Elite_sx1262_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TETH_Elite_sx1262_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "LilyGo_TETH_Elite_sx1262_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TETH_Elite_sx1262_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TETH_Elite_sx1262_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "LilyGo_TETH_Elite_sx1262_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TETH_Elite_sx1262_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TETH_Elite_sx1262_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "LilyGo_TETH_Elite_sx1262_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TETH_Elite_sx1262_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TETH_Elite_sx1262_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "mesh_pocket",
+   "maker": "other",
+   "name": "Mesh Pocket",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Mesh_pocket_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Mesh_pocket_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Mesh_pocket_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Mesh_pocket_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Mesh_pocket_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Mesh_pocket_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Mesh_pocket_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Mesh_pocket_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Mesh_pocket_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Mesh_pocket_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Mesh_pocket_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Mesh_pocket_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "meshnology_w12",
+   "maker": "meshnology",
+   "name": "Meshnology W12",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "meshnology_w12_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^meshnology_w12_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^meshnology_w12_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "meshnology_w12_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^meshnology_w12_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^meshnology_w12_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "meshnology_w12_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^meshnology_w12_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^meshnology_w12_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "meshnology_w12_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^meshnology_w12_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^meshnology_w12_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "meshnology_w12_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^meshnology_w12_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^meshnology_w12_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "meshtiny",
+   "maker": "other",
+   "name": "Meshtiny",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Meshtiny_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Meshtiny_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Meshtiny_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Meshtiny_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Meshtiny_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Meshtiny_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "minewsemi_me25ls01",
+   "maker": "minewsemi",
+   "name": "Minewsemi ME25LS01",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Minewsemi_me25ls01_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Minewsemi_me25ls01_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Minewsemi_me25ls01_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Minewsemi_me25ls01_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Minewsemi_me25ls01_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Minewsemi_me25ls01_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Minewsemi_me25ls01_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Minewsemi_me25ls01_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Minewsemi_me25ls01_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
+  },
+  {
+   "id": "nano_g2_ultra",
+   "maker": "other",
+   "name": "Nano G2 Ultra",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Nano_G2_Ultra_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Nano_G2_Ultra_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Nano_G2_Ultra_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Nano_G2_Ultra_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Nano_G2_Ultra_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Nano_G2_Ultra_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Nano_G2_Ultra_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Nano_G2_Ultra_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Nano_G2_Ultra_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Nano_G2_Ultra_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^Nano_G2_Ultra_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^Nano_G2_Ultra_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "promicro",
+   "maker": "other",
+   "name": "ProMicro (nRF52840)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ProMicro_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ProMicro_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ProMicro_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ProMicro_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ProMicro_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ProMicro_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ProMicro_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ProMicro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ProMicro_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ProMicro_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ProMicro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ProMicro_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "ProMicro_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ProMicro_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ProMicro_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "r1neo",
+   "maker": "muziworks",
+   "name": "MuziWorks R1 Neo",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "R1Neo_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^R1Neo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^R1Neo_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "R1Neo_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^R1Neo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^R1Neo_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "R1Neo_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^R1Neo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^R1Neo_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "R1Neo_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^R1Neo_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^R1Neo_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "rak_3112",
+   "maker": "rak",
+   "name": "RAK3112",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "RAK_3112_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^RAK_3112_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^RAK_3112_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "RAK_3112_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^RAK_3112_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^RAK_3112_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "RAK_3112_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^RAK_3112_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^RAK_3112_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "RAK_3112_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^RAK_3112_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^RAK_3112_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "sensor",
+     "env": "RAK_3112_sensor",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^RAK_3112_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^RAK_3112_sensor-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "station_g2",
+   "maker": "other",
+   "name": "Station G2",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Station_G2_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G2_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Station_G2_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "station_g3_esp32",
+   "maker": "other",
+   "name": "Station G3 (ESP32)",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "Station_G3_ESP32_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G3_ESP32_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G3_ESP32_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "Station_G3_ESP32_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G3_ESP32_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G3_ESP32_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "t_beam_s3_supreme_sx1262",
+   "maker": "lilygo",
+   "name": "LilyGo T-Beam S3 Supreme (SX1262)",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "T_Beam_S3_Supreme_SX1262_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^T_Beam_S3_Supreme_SX1262_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^T_Beam_S3_Supreme_SX1262_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "T_Beam_S3_Supreme_SX1262_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^T_Beam_S3_Supreme_SX1262_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^T_Beam_S3_Supreme_SX1262_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "T_Beam_S3_Supreme_SX1262_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^T_Beam_S3_Supreme_SX1262_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^T_Beam_S3_Supreme_SX1262_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "thinknode_m1",
+   "maker": "elecrow",
+   "name": "Elecrow ThinkNode M1",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ThinkNode_M1_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ThinkNode_M1_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ThinkNode_M1_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ThinkNode_M1_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionUsb"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "thinknode_m3",
+   "maker": "elecrow",
+   "name": "Elecrow ThinkNode M3",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ThinkNode_M3_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M3_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M3_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ThinkNode_M3_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M3_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M3_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ThinkNode_M3_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M3_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M3_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ThinkNode_M3_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M3_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M3_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "thinknode_m6",
+   "maker": "elecrow",
+   "name": "Elecrow ThinkNode M6",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ThinkNode_M6_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M6_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M6_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ThinkNode_M6_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M6_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M6_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ThinkNode_M6_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M6_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M6_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ThinkNode_M6_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^ThinkNode_M6_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^ThinkNode_M6_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v6.zip"
+  },
+  {
+   "id": "thinknode_m7",
+   "maker": "elecrow",
+   "name": "Elecrow ThinkNode M7",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "ThinkNode_M7_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^ThinkNode_M7_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^ThinkNode_M7_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "ThinkNode_M7_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^ThinkNode_M7_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^ThinkNode_M7_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "ThinkNode_M7_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^ThinkNode_M7_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^ThinkNode_M7_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "ThinkNode_M7_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^ThinkNode_M7_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^ThinkNode_M7_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "wio_wm1110",
+   "maker": "seeed",
+   "name": "Seeed Wio WM1110",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "wio_wm1110_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^wio_wm1110_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^wio_wm1110_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "wio_wm1110_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^wio_wm1110_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^wio_wm1110_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "wio_wm1110_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^wio_wm1110_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^wio_wm1110_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
+   "id": "wiotrackerl1eink",
+   "maker": "seeed",
+   "name": "Seeed Wio Tracker L1 (e-ink)",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "WioTrackerL1Eink_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^WioTrackerL1Eink_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^WioTrackerL1Eink_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   }
  ]
 }

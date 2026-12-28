@@ -103,6 +103,16 @@ makers:
   okimesh: OKIMesh
   rak: RAK Wireless
   seeed: Seeed Studio
+  # Added by the fleet-wide graduation (#2738 / #2790). Each name is the vendor as
+  # the board's own variant directory or product naming gives it; where neither
+  # evidenced a vendor, the board is under `other` rather than guessed at.
+  elecrow: Elecrow
+  gat562: GAT562
+  ikoka: iKoka
+  keepteen: Keepteen
+  meshnology: Meshnology
+  minewsemi: Minewsemi
+  muziworks: MuziWorks
   other: Other boards
 
 devices:
@@ -114,6 +124,10 @@ devices:
     envs:
       Heltec_E290_companion_ble: companionBle
       Heltec_E290_companion_usb: companionUsb
+      # Both deferred by #733's bring-up scope, not by any defect; shipped on the
+      # owner's word, 2026-12-28.
+      Heltec_E290_repeater: repeater
+      Heltec_E290_room_server: roomServer
 
   - id: heltec_rc32
     name: Heltec RadioCore RC32-L62
@@ -224,6 +238,17 @@ devices:
       heltec_v4_tft_room_server: roomServer
       heltec_v4_tft_sensor: sensor
       heltec_v4_tft_companion_radio_ble_gui_diag: companionBleGuiDiag
+
+  # Graduated 2026-12-28 (#2790). Its own device, not a role on heltec_v4_tft: the
+  # kit's OLED build drives an SSD1306 while the TFT device drives an ST7789, so
+  # they are different hardware and a user picking one must not get the other.
+  # The repeater is the only role this build defines.
+  - id: heltec_v4_expansionkit
+    name: Heltec WiFi LoRa 32 V4 + Expansion Kit (OLED)
+    maker: heltec
+    type: esp32
+    envs:
+      heltec_v4_expansionkit_repeater: repeater
 
   - id: heltec_v4_r8
     name: Heltec WiFi LoRa 32 V4 R8
@@ -445,3 +470,388 @@ devices:
     envs:
       QCC_Badge_companion_radio_ble: companionBle
       QCC_Badge_companion_radio_ble_diag: companionBleDiag
+
+  # --- Fleet-wide graduation (#2738 / #2790) ---------------------------------
+  # 44 boards that had no published image before this release. None is on the
+  # bench: each is here because every one of its envs builds green in the nightly
+  # sweep across the whole board set.
+  #
+  # `type` is resolved from each env's PlatformIO platform through its `extends`
+  # chain, not guessed from the board name. An earlier pass guessed, and read all
+  # four GAT562 boards as esp32 when they are nRF52840 -- config-lint would have
+  # caught it, but the lesson is to resolve rather than pattern-match.
+  #
+  # Four further boards that build green are NOT here, and cannot be: RAK_3x72,
+  # Tiny_Relay, wio-e5 and wio-e5-mini resolve to platformio/ststm32, and this map
+  # takes esp32 or nrf52 only. See the STM32 hold in release-envs.txt.
+  - id: gat562_30s_mesh_kit
+    name: GAT562 30S Mesh Kit
+    maker: gat562
+    type: nrf52
+    envs:
+      GAT562_30S_Mesh_Kit_companion_radio_ble: companionBle
+      GAT562_30S_Mesh_Kit_companion_radio_usb: companionUsb
+      GAT562_30S_Mesh_Kit_repeater: repeater
+      GAT562_30S_Mesh_Kit_room_server: roomServer
+  - id: gat562_mesh_evb_pro
+    name: GAT562 Mesh EVB Pro
+    maker: gat562
+    type: nrf52
+    envs:
+      GAT562_Mesh_EVB_Pro_repeater: repeater
+      GAT562_Mesh_EVB_Pro_room_server: roomServer
+  - id: gat562_mesh_tracker_pro
+    name: GAT562 Mesh Tracker Pro
+    maker: gat562
+    type: nrf52
+    envs:
+      GAT562_Mesh_Tracker_Pro_companion_radio_ble: companionBle
+      GAT562_Mesh_Tracker_Pro_companion_radio_usb: companionUsb
+      GAT562_Mesh_Tracker_Pro_repeater: repeater
+      GAT562_Mesh_Tracker_Pro_room_server: roomServer
+  - id: gat562_mesh_watch13
+    name: GAT562 Mesh Watch13
+    maker: gat562
+    type: nrf52
+    envs:
+      GAT562_Mesh_Watch13_companion_radio_ble: companionBle
+  - id: heltec_e213
+    name: Heltec Vision Master E213
+    maker: heltec
+    type: esp32
+    envs:
+      Heltec_E213_companion_radio_ble: companionBle
+      Heltec_E213_companion_radio_usb: companionUsb
+      Heltec_E213_repeater: repeater
+      Heltec_E213_room_server: roomServer
+  - id: heltec_mesh_solar
+    name: Heltec Mesh Solar
+    maker: heltec
+    type: nrf52
+    envs:
+      Heltec_mesh_solar_companion_radio_ble: companionBle
+      Heltec_mesh_solar_room_server: roomServer
+  - id: heltec_t1
+    name: Heltec Mesh Node T1
+    maker: heltec
+    type: nrf52
+    envs:
+      Heltec_t1_companion_radio_ble: companionBle
+      Heltec_t1_companion_radio_usb: companionUsb
+      Heltec_t1_repeater: repeater
+      Heltec_t1_room_server: roomServer
+  - id: heltec_tower_v2
+    name: Heltec Mesh Tower V2
+    maker: heltec
+    type: nrf52
+    envs:
+      Heltec_tower_v2_companion_radio_ble: companionBle
+      Heltec_tower_v2_companion_radio_usb: companionUsb
+      Heltec_tower_v2_repeater: repeater
+      Heltec_tower_v2_room_server: roomServer
+  - id: heltec_tracker_v2
+    name: Heltec Wireless Tracker V2
+    maker: heltec
+    type: esp32
+    envs:
+      heltec_tracker_v2_companion_radio_ble: companionBle
+      heltec_tracker_v2_companion_radio_usb: companionUsb
+      heltec_tracker_v2_repeater: repeater
+      heltec_tracker_v2_room_server: roomServer
+      heltec_tracker_v2_sensor: sensor
+  - id: heltec_wireless_paper
+    name: Heltec Wireless Paper
+    maker: heltec
+    type: esp32
+    envs:
+      Heltec_Wireless_Paper_companion_radio_ble: companionBle
+      Heltec_Wireless_Paper_companion_radio_usb: companionUsb
+      Heltec_Wireless_Paper_repeater: repeater
+      Heltec_Wireless_Paper_room_server: roomServer
+  - id: heltec_wireless_tracker
+    name: Heltec Wireless Tracker
+    maker: heltec
+    type: esp32
+    envs:
+      Heltec_Wireless_Tracker_companion_radio_ble: companionBle
+      Heltec_Wireless_Tracker_companion_radio_usb: companionUsb
+      Heltec_Wireless_Tracker_repeater: repeater
+      Heltec_Wireless_Tracker_room_server: roomServer
+  - id: heltec_wsl3
+    name: Heltec Wireless Stick Lite V3
+    maker: heltec
+    type: esp32
+    envs:
+      Heltec_WSL3_companion_radio_ble: companionBle
+      Heltec_WSL3_companion_radio_usb: companionUsb
+      Heltec_WSL3_repeater: repeater
+      Heltec_WSL3_room_server: roomServer
+      Heltec_WSL3_sensor: sensor
+  - id: ikoka_handheld_nrf_e22_30dbm
+    name: iKoka Handheld (E22, 30 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_handheld_nrf_e22_30dbm_repeater: repeater
+      ikoka_handheld_nrf_e22_30dbm_room_server: roomServer
+  - id: ikoka_handheld_nrf_e22_30dbm_096
+    name: iKoka Handheld (E22, 30 dBm, 0.96 inch)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_handheld_nrf_e22_30dbm_096_companion_radio_ble: companionBle
+      ikoka_handheld_nrf_e22_30dbm_096_companion_radio_usb: companionUsb
+  - id: ikoka_handheld_nrf_e22_30dbm_096_rotated
+    name: iKoka Handheld (E22, 30 dBm, 0.96 inch, rotated)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_ble: companionBle
+      ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_usb: companionUsb
+  - id: ikoka_nano_nrf_22dbm
+    name: iKoka Nano (22 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_nano_nrf_22dbm_companion_radio_ble: companionBle
+      ikoka_nano_nrf_22dbm_companion_radio_usb: companionUsb
+      ikoka_nano_nrf_22dbm_repeater: repeater
+      ikoka_nano_nrf_22dbm_room_server: roomServer
+  - id: ikoka_nano_nrf_30dbm
+    name: iKoka Nano (30 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_nano_nrf_30dbm_companion_radio_ble: companionBle
+      ikoka_nano_nrf_30dbm_companion_radio_usb: companionUsb
+      ikoka_nano_nrf_30dbm_repeater: repeater
+      ikoka_nano_nrf_30dbm_room_server: roomServer
+  - id: ikoka_nano_nrf_33dbm
+    name: iKoka Nano (33 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_nano_nrf_33dbm_companion_radio_ble: companionBle
+      ikoka_nano_nrf_33dbm_companion_radio_usb: companionUsb
+      ikoka_nano_nrf_33dbm_repeater: repeater
+      ikoka_nano_nrf_33dbm_room_server: roomServer
+  - id: ikoka_stick_nrf_22dbm
+    name: iKoka Stick (22 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_stick_nrf_22dbm_companion_radio_ble: companionBle
+      ikoka_stick_nrf_22dbm_companion_radio_usb: companionUsb
+      ikoka_stick_nrf_22dbm_repeater: repeater
+      ikoka_stick_nrf_22dbm_room_server: roomServer
+  - id: ikoka_stick_nrf_30dbm
+    name: iKoka Stick (30 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_stick_nrf_30dbm_companion_radio_ble: companionBle
+      ikoka_stick_nrf_30dbm_companion_radio_usb: companionUsb
+      ikoka_stick_nrf_30dbm_repeater: repeater
+      ikoka_stick_nrf_30dbm_room_server: roomServer
+  - id: ikoka_stick_nrf_33dbm
+    name: iKoka Stick (33 dBm)
+    maker: ikoka
+    type: nrf52
+    envs:
+      ikoka_stick_nrf_33dbm_companion_radio_ble: companionBle
+      ikoka_stick_nrf_33dbm_companion_radio_usb: companionUsb
+      ikoka_stick_nrf_33dbm_repeater: repeater
+      ikoka_stick_nrf_33dbm_room_server: roomServer
+  - id: keepteenlt1
+    name: Keepteen LT1
+    maker: keepteen
+    type: nrf52
+    envs:
+      KeepteenLT1_companion_radio_ble: companionBle
+      KeepteenLT1_companion_radio_usb: companionUsb
+      KeepteenLT1_repeater: repeater
+      KeepteenLT1_room_server: roomServer
+  - id: lilygo_t_echo_lite
+    name: LilyGo T-Echo Lite
+    maker: lilygo
+    type: nrf52
+    envs:
+      LilyGo_T-Echo-Lite_companion_radio_ble: companionBle
+      LilyGo_T-Echo-Lite_repeater: repeater
+      LilyGo_T-Echo-Lite_room_server: roomServer
+  - id: lilygo_t_echo_lite_non_shell
+    name: LilyGo T-Echo Lite (no shell)
+    maker: lilygo
+    type: nrf52
+    envs:
+      LilyGo_T-Echo-Lite_non_shell_companion_radio_ble: companionBle
+      LilyGo_T-Echo-Lite_non_shell_companion_radio_usb: companionUsb
+  - id: lilygo_t_echo_card
+    name: LilyGo T-Echo Card
+    maker: lilygo
+    type: nrf52
+    envs:
+      LilyGo_T-Echo_Card_companion_radio_ble: companionBle
+      LilyGo_T-Echo_Card_companion_radio_usb: companionUsb
+      LilyGo_T-Echo_Card_repeater: repeater
+      LilyGo_T-Echo_Card_room_server: roomServer
+  - id: lilygo_t_impulse_plus
+    name: LilyGo T-Impulse Plus
+    maker: lilygo
+    type: nrf52
+    envs:
+      LilyGo_T_Impulse_Plus_companion_radio_ble: companionBle
+      LilyGo_T_Impulse_Plus_repeater: repeater
+  - id: lilygo_teth_elite_sx1262
+    name: LilyGo TETH Elite (SX1262)
+    maker: lilygo
+    type: esp32
+    envs:
+      LilyGo_TETH_Elite_sx1262_companion_radio_ble: companionBle
+      LilyGo_TETH_Elite_sx1262_companion_radio_usb: companionUsb
+      LilyGo_TETH_Elite_sx1262_repeater: repeater
+      LilyGo_TETH_Elite_sx1262_room_server: roomServer
+  - id: mesh_pocket
+    name: Mesh Pocket
+    maker: other
+    type: nrf52
+    envs:
+      Mesh_pocket_companion_radio_ble: companionBle
+      Mesh_pocket_companion_radio_usb: companionUsb
+      Mesh_pocket_repeater: repeater
+      Mesh_pocket_room_server: roomServer
+  - id: meshnology_w12
+    name: Meshnology W12
+    maker: meshnology
+    type: esp32
+    envs:
+      meshnology_w12_companion_radio_ble: companionBle
+      meshnology_w12_companion_radio_usb: companionUsb
+      meshnology_w12_repeater: repeater
+      meshnology_w12_room_server: roomServer
+      meshnology_w12_sensor: sensor
+  - id: meshtiny
+    name: Meshtiny
+    maker: other
+    type: nrf52
+    envs:
+      Meshtiny_companion_radio_ble: companionBle
+      Meshtiny_companion_radio_usb: companionUsb
+  - id: minewsemi_me25ls01
+    name: Minewsemi ME25LS01
+    maker: minewsemi
+    type: nrf52
+    envs:
+      Minewsemi_me25ls01_companion_radio_ble: companionBle
+      Minewsemi_me25ls01_companion_radio_usb: companionUsb
+      Minewsemi_me25ls01_room_server: roomServer
+  - id: nano_g2_ultra
+    name: Nano G2 Ultra
+    maker: other
+    type: nrf52
+    envs:
+      Nano_G2_Ultra_companion_radio_ble: companionBle
+      Nano_G2_Ultra_companion_radio_usb: companionUsb
+      Nano_G2_Ultra_repeater: repeater
+      Nano_G2_Ultra_room_server: roomServer
+  - id: promicro
+    name: ProMicro (nRF52840)
+    maker: other
+    type: nrf52
+    envs:
+      ProMicro_companion_radio_ble: companionBle
+      ProMicro_companion_radio_usb: companionUsb
+      ProMicro_repeater: repeater
+      ProMicro_room_server: roomServer
+      ProMicro_sensor: sensor
+  - id: r1neo
+    name: MuziWorks R1 Neo
+    maker: muziworks
+    type: nrf52
+    envs:
+      R1Neo_companion_radio_ble: companionBle
+      R1Neo_companion_radio_usb: companionUsb
+      R1Neo_room_server: roomServer
+      R1Neo_sensor: sensor
+  - id: rak_3112
+    name: RAK3112
+    maker: rak
+    type: esp32
+    envs:
+      RAK_3112_companion_radio_ble: companionBle
+      RAK_3112_companion_radio_usb: companionUsb
+      RAK_3112_repeater: repeater
+      RAK_3112_room_server: roomServer
+      RAK_3112_sensor: sensor
+  - id: station_g2
+    name: Station G2
+    maker: other
+    type: esp32
+    envs:
+      Station_G2_companion_radio_ble: companionBle
+      Station_G2_companion_radio_usb: companionUsb
+  - id: station_g3_esp32
+    name: Station G3 (ESP32)
+    maker: other
+    type: esp32
+    envs:
+      Station_G3_ESP32_companion_radio_ble: companionBle
+      Station_G3_ESP32_companion_radio_usb: companionUsb
+  - id: t_beam_s3_supreme_sx1262
+    name: LilyGo T-Beam S3 Supreme (SX1262)
+    maker: lilygo
+    type: esp32
+    envs:
+      T_Beam_S3_Supreme_SX1262_companion_radio_ble: companionBle
+      T_Beam_S3_Supreme_SX1262_repeater: repeater
+      T_Beam_S3_Supreme_SX1262_room_server: roomServer
+  - id: thinknode_m1
+    name: Elecrow ThinkNode M1
+    maker: elecrow
+    type: nrf52
+    envs:
+      ThinkNode_M1_companion_radio_ble: companionBle
+      ThinkNode_M1_companion_radio_usb: companionUsb
+      ThinkNode_M1_repeater: repeater
+      ThinkNode_M1_room_server: roomServer
+  - id: thinknode_m3
+    name: Elecrow ThinkNode M3
+    maker: elecrow
+    type: nrf52
+    envs:
+      ThinkNode_M3_companion_radio_ble: companionBle
+      ThinkNode_M3_companion_radio_usb: companionUsb
+      ThinkNode_M3_repeater: repeater
+      ThinkNode_M3_room_server: roomServer
+  - id: thinknode_m6
+    name: Elecrow ThinkNode M6
+    maker: elecrow
+    type: nrf52
+    envs:
+      ThinkNode_M6_companion_radio_ble: companionBle
+      ThinkNode_M6_companion_radio_usb: companionUsb
+      ThinkNode_M6_repeater: repeater
+      ThinkNode_M6_room_server: roomServer
+  - id: thinknode_m7
+    name: Elecrow ThinkNode M7
+    maker: elecrow
+    type: esp32
+    envs:
+      ThinkNode_M7_companion_radio_ble: companionBle
+      ThinkNode_M7_companion_radio_usb: companionUsb
+      ThinkNode_M7_repeater: repeater
+      ThinkNode_M7_room_server: roomServer
+  - id: wio_wm1110
+    name: Seeed Wio WM1110
+    maker: seeed
+    type: nrf52
+    envs:
+      wio_wm1110_companion_radio_ble: companionBle
+      wio_wm1110_repeater: repeater
+      wio_wm1110_room_server: roomServer
+  - id: wiotrackerl1eink
+    name: Seeed Wio Tracker L1 (e-ink)
+    maker: seeed
+    type: nrf52
+    envs:
+      WioTrackerL1Eink_companion_radio_ble: companionBle
