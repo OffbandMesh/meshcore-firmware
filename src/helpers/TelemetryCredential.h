@@ -32,7 +32,16 @@ enum class CredResult : uint8_t {
   TooLong = 1,      // refused: nothing was written
   QuotedEmpty = 2,  // refused: value was a literal "" -- see assignCredential
   NotHexPsk = 3,    // refused: 64 chars but not a raw PSK -- see assignWifiPass
+  TooShort = 4,     // refused: below a security minimum -- see assignSecret
+  BadUrl = 5,       // refused: not a usable relay URL -- see assignRelayUrl
 };
+
+// The shortest remote-command secret accepted. It authenticates wifi-on, OTA
+// start, reboot and arbitrary CLI over a broker, so it is a password guarding
+// code execution, not a convenience string. 16 is deliberately modest: long
+// enough that it cannot be a habit or a word, short enough to type once over
+// serial. The existing deployments use a 32-character value.
+inline constexpr size_t kTelCmdSecretMin = 16;
 
 // True when `s` is exactly 64 hexadecimal digits: a raw WPA2 PSK.
 inline bool isHexPsk(const char* s) {
@@ -119,6 +128,94 @@ inline void credNotHexPskMessage(char* reply, size_t reply_size) {
   if (reply == nullptr || reply_size == 0) return;
   snprintf(reply, reply_size,
            "Error, 64 chars must be a hex PSK (else max 63)");
+}
+
+// Is there a secret to authenticate against at all?
+//
+// Its own predicate because getting it wrong fails OPEN, and it lives in this
+// pure header so the rule that guards OTA start, reboot and arbitrary CLI is
+// host-testable rather than a static buried in an Arduino translation unit.
+inline bool authSecretUsable(const char* expected) {
+  // Length is checked HERE, not only at the CLI. ConfigSerializer loads
+  // /prefs.json straight into the buffer, so a hand-edited or hand-copied file
+  // can hold a four-character secret that `set` would have refused. Enforcing
+  // the minimum at the point of use means such a value authenticates nothing
+  // rather than guarding OTA and CLI behind something guessable.
+  return expected != nullptr && strlen(expected) >= kTelCmdSecretMin;
+}
+
+// Constant-time comparison of a presented secret against the configured one.
+//
+// Returns FALSE when no secret is configured. That is the load-bearing line: a
+// plain length-then-compare matches an empty candidate against an empty
+// expected (0 == 0, zero iterations, no difference found), so an unprovisioned
+// node would accept `"auth": ""` from anyone who could reach its broker.
+inline bool secretMatches(const char* candidate, size_t candidate_len,
+                          const char* expected) {
+  if (!authSecretUsable(expected)) return false;
+  if (candidate == nullptr) return false;
+  const size_t expected_len = strlen(expected);
+  if (candidate_len != expected_len) return false;
+  uint8_t diff = 0;
+  for (size_t i = 0; i < expected_len; i++) {
+    diff |= (uint8_t)candidate[i] ^ (uint8_t)expected[i];
+  }
+  return diff == 0;
+}
+
+// The relay base URL. Validated because the node sends its bearer token to
+// whatever this names, and because the value is concatenated with
+// "/devices/<node>/cmds" before reaching HTTPClient::begin.
+//
+// What this checks: an http:// or https:// scheme, something after it, no
+// trailing slash (the device appends one), and no space, quote, control
+// character or '?' / '#' that would smuggle a query or fragment ahead of the
+// appended path. What it deliberately does NOT try to do is decide whether the
+// host is the operator's: an authenticated mesh admin can already run arbitrary
+// CLI, so the host itself is a trust decision, not a validation problem.
+inline CredResult assignRelayUrl(char* dest, size_t dest_size,
+                                 const char* value) {
+  if (value != nullptr && value[0] != '\0' &&
+      !(strlen(value) == 2 && value[0] == '"' && value[1] == '"')) {
+    const bool http  = strncmp(value, "http://", 7) == 0;
+    const bool https = strncmp(value, "https://", 8) == 0;
+    if (!http && !https) return CredResult::BadUrl;
+    const size_t scheme = http ? 7 : 8;
+    const size_t len = strlen(value);
+    if (len <= scheme) return CredResult::BadUrl;       // scheme and nothing else
+    if (value[len - 1] == '/') return CredResult::BadUrl;  // device appends it
+    for (size_t i = 0; value[i] != '\0'; ++i) {
+      const unsigned char c = (unsigned char)value[i];
+      if (c <= 0x20 || c == 0x7f || c == '"' || c == '?' || c == '#') {
+        return CredResult::BadUrl;
+      }
+    }
+  }
+  return assignCredential(dest, dest_size, value);
+}
+
+inline void credBadUrlMessage(char* reply, size_t reply_size) {
+  if (reply == nullptr || reply_size == 0) return;
+  snprintf(reply, reply_size,
+           "Error, expected http://host:port or https://host:port, no trailing /");
+}
+
+// The remote-command secret. Clearing it is allowed and is how the channel is
+// turned off; any non-empty value must meet kTelCmdSecretMin, so there is no
+// way to leave a node reachable behind a two-character secret.
+inline CredResult assignSecret(char* dest, size_t dest_size, const char* value) {
+  if (value != nullptr && value[0] != '\0' && strlen(value) < kTelCmdSecretMin &&
+      !(strlen(value) == 2 && value[0] == '"' && value[1] == '"')) {
+    return CredResult::TooShort;   // the `""` case keeps its own clearer message
+  }
+  return assignCredential(dest, dest_size, value);
+}
+
+inline void credTooShortMessage(char* reply, size_t reply_size,
+                                const char* what) {
+  if (reply == nullptr || reply_size == 0) return;
+  snprintf(reply, reply_size, "Error, %s min %u chars", what,
+           (unsigned)kTelCmdSecretMin);
 }
 
 // The operator-facing message for a literal `""`, naming the form that works.

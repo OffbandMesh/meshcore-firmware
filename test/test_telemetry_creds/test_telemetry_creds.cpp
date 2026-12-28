@@ -245,6 +245,182 @@ TEST(TelemetryCredential, NotHexPskMessageExplainsBothLimits) {
   EXPECT_STREQ(reply, "Error, 64 chars must be a hex PSK (else max 63)");
 }
 
+// --- the remote-command secret: #20, second half --------------------------
+//
+// These guard the OTA_TRIGGER_SECRET / CMDRELAY_URL conversion. The secret
+// authenticates wifi-on, OTA start, reboot and arbitrary CLI arriving over a
+// broker, so the only failure mode that matters is matching when it should not.
+
+// THE test of this pair. A plain length-then-compare returns TRUE for an empty
+// candidate against an empty expected: lengths are equal, the loop runs zero
+// times, no difference is found. That is a remote-code-execution channel open
+// on every unprovisioned node, and it is what the old macro-based code would
+// have done the moment the macro became an empty default.
+TEST(TelemetrySecret, NeverMatchesWhenNoSecretIsConfigured) {
+  EXPECT_FALSE(offband::secretMatches("", 0, ""));
+  EXPECT_FALSE(offband::secretMatches("anything", 8, ""));
+  EXPECT_FALSE(offband::secretMatches("", 0, nullptr));
+  EXPECT_FALSE(offband::authSecretUsable(""));
+  EXPECT_FALSE(offband::authSecretUsable(nullptr));
+}
+
+TEST(TelemetrySecret, MatchesTheConfiguredSecretAndNothingElse) {
+  const char* secret = "0123456789abcdef0123";
+  EXPECT_TRUE(offband::secretMatches(secret, strlen(secret), secret));
+  EXPECT_TRUE(offband::authSecretUsable(secret));
+
+  EXPECT_FALSE(offband::secretMatches("0123456789abcdef012", 19, secret));  // short
+  EXPECT_FALSE(offband::secretMatches("0123456789abcdef0123x", 21, secret)); // long
+  EXPECT_FALSE(offband::secretMatches("0123456789abcdef012X", 20, secret));  // last char
+  EXPECT_FALSE(offband::secretMatches("X123456789abcdef0123", 20, secret));  // first char
+  EXPECT_FALSE(offband::secretMatches(nullptr, 0, secret));
+}
+
+// A candidate is compared on its GIVEN length over its real bytes, so an
+// embedded NUL neither truncates the comparison nor lets a short prefix pass.
+//
+// The first version of this test passed a length of 4 against a 20-character
+// secret, which only exercised the length check and would have passed against a
+// plain strncmp. These use a candidate that genuinely contains a NUL.
+TEST(TelemetrySecret, AnEmbeddedNulNeitherTruncatesNorMatches) {
+  const char* secret = "0123456789abcdef0123";
+
+  // Right length, NUL in the middle, wrong bytes after it: must NOT match.
+  char nulled[21] = {0};
+  memcpy(nulled, "0123456789abcdef0123", 20);
+  nulled[8] = '\0';
+  EXPECT_FALSE(offband::secretMatches(nulled, 20, secret));
+
+  // A prefix that happens to be NUL-terminated at the right place must not
+  // pass as the whole secret just because strlen() would stop there.
+  char prefix[21] = {0};
+  memcpy(prefix, "0123456789abcdef0123", 20);
+  prefix[4] = '\0';
+  EXPECT_FALSE(offband::secretMatches(prefix, 20, secret));
+  EXPECT_FALSE(offband::secretMatches(prefix, 4, secret));
+
+  // And the exact bytes still match when nothing was altered.
+  EXPECT_TRUE(offband::secretMatches(secret, 20, secret));
+}
+
+// Finding: a secret can also arrive by ConfigSerializer loading /prefs.json
+// straight into the buffer, which never passes through assignSecret. The
+// minimum is therefore enforced at the point of USE as well, or a hand-edited
+// file could guard OTA and CLI behind four characters.
+TEST(TelemetrySecret, AShortSecretFromPrefsAuthenticatesNothing) {
+  const std::string short_secret(offband::kTelCmdSecretMin - 1, 'a');
+  EXPECT_FALSE(offband::authSecretUsable(short_secret.c_str()));
+  EXPECT_FALSE(offband::secretMatches(short_secret.c_str(),
+                                      short_secret.size(),
+                                      short_secret.c_str()));
+
+  const std::string ok_secret(offband::kTelCmdSecretMin, 'a');
+  EXPECT_TRUE(offband::authSecretUsable(ok_secret.c_str()));
+  EXPECT_TRUE(offband::secretMatches(ok_secret.c_str(), ok_secret.size(),
+                                     ok_secret.c_str()));
+}
+
+// --- the relay URL --------------------------------------------------------
+//
+// The node sends its bearer token to whatever this names, and the value is
+// concatenated with "/devices/<node>/cmds" before reaching HTTPClient.
+
+TEST(TelemetryRelayUrl, AcceptsAPlainHttpAndHttpsBase) {
+  char url[128] = {0};
+  EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), "http://10.99.99.1:8080"),
+            offband::CredResult::Ok);
+  EXPECT_STREQ(url, "http://10.99.99.1:8080");
+  EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), "https://relay.example.com"),
+            offband::CredResult::Ok);
+  EXPECT_STREQ(url, "https://relay.example.com");
+}
+
+TEST(TelemetryRelayUrl, RefusesAnythingThatIsNotAnHttpBaseUrl) {
+  char url[128] = "https://relay.example.com";
+  const char* bad[] = {
+      "relay.example.com",             // no scheme
+      "ftp://relay.example.com",       // wrong scheme
+      "file:///etc/passwd",            // wrong scheme
+      "http://",                       // scheme and nothing else
+      "https://",                      // same
+      "http://relay.example.com/",     // trailing slash: the device appends one
+      "http://relay.example.com/x?a=1",// query ahead of the appended path
+      "http://relay.example.com#frag", // fragment, same problem
+      "http://relay.example.com /x",   // embedded space
+      "http://relay.example.com\"",    // quote
+  };
+  for (const char* b : bad) {
+    EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), b),
+              offband::CredResult::BadUrl) << "should have been refused: " << b;
+    EXPECT_STREQ(url, "https://relay.example.com");   // never half-applied
+  }
+}
+
+TEST(TelemetryRelayUrl, RefusesAnEmbeddedControlCharacter) {
+  char url[128] = "https://relay.example.com";
+  char sneaky[] = "http://relay.example.com/x";
+  sneaky[24] = '\n';   // CRLF-style injection attempt inside the stored value
+  EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), sneaky),
+            offband::CredResult::BadUrl);
+  EXPECT_STREQ(url, "https://relay.example.com");
+}
+
+TEST(TelemetryRelayUrl, ClearingIsAllowedAndTurnsTheRelayOff) {
+  char url[128] = "https://relay.example.com";
+  EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), ""), offband::CredResult::Ok);
+  EXPECT_STREQ(url, "");
+}
+
+TEST(TelemetryRelayUrl, LiteralQuotesStillReportTheClearingForm) {
+  char url[128] = "https://relay.example.com";
+  EXPECT_EQ(offband::assignRelayUrl(url, sizeof(url), "\"\""),
+            offband::CredResult::QuotedEmpty);
+  EXPECT_STREQ(url, "https://relay.example.com");
+}
+
+TEST(TelemetryRelayUrl, BadUrlMessageSaysWhatIsExpected) {
+  char reply[160] = {0};
+  offband::credBadUrlMessage(reply, sizeof(reply));
+  EXPECT_STREQ(reply,
+      "Error, expected http://host:port or https://host:port, no trailing /");
+}
+
+TEST(TelemetrySecret, RefusesAValueBelowTheMinimumAndKeepsTheOldOne) {
+  char s[65] = "0123456789abcdef0123";
+  const std::string too_short(offband::kTelCmdSecretMin - 1, 'a');
+  EXPECT_EQ(offband::assignSecret(s, sizeof(s), too_short.c_str()),
+            offband::CredResult::TooShort);
+  EXPECT_STREQ(s, "0123456789abcdef0123");
+
+  const std::string at_min(offband::kTelCmdSecretMin, 'a');
+  EXPECT_EQ(offband::assignSecret(s, sizeof(s), at_min.c_str()),
+            offband::CredResult::Ok);
+  EXPECT_EQ(std::string(s), at_min);
+}
+
+// Clearing must stay possible: it is how the command channel is turned off.
+TEST(TelemetrySecret, ClearingIsAllowedAndTurnsTheChannelOff) {
+  char s[65] = "0123456789abcdef0123";
+  EXPECT_EQ(offband::assignSecret(s, sizeof(s), ""), offband::CredResult::Ok);
+  EXPECT_STREQ(s, "");
+  EXPECT_FALSE(offband::authSecretUsable(s));   // and now nothing authenticates
+}
+
+// A literal `""` is two characters, which is below the minimum -- it must still
+// get the clearer "to clear use" message rather than a length complaint.
+TEST(TelemetrySecret, LiteralQuotesStillReportTheClearingForm) {
+  char s[65] = "0123456789abcdef0123";
+  EXPECT_EQ(offband::assignSecret(s, sizeof(s), "\"\""),
+            offband::CredResult::QuotedEmpty);
+  EXPECT_STREQ(s, "0123456789abcdef0123");
+}
+
+TEST(TelemetrySecret, TooShortMessageNamesTheMinimum) {
+  char reply[160] = {0};
+  offband::credTooShortMessage(reply, sizeof(reply), "secret");
+  EXPECT_STREQ(reply, "Error, secret min 16 chars");
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

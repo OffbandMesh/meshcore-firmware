@@ -4,6 +4,7 @@
 #include <helpers/LowBattHandoff.h>
 
 #include "MyMesh.h"
+#include <helpers/TelemetryCredential.h>   // #20: offband::authSecretUsable
 #include "helpers/diagnostics/CrashLogStandard.h"   // #472: uniform boot-survival CrashLog
 #include "helpers/diagnostics/ResetTrace.h"         // #2263: what each loop stage was doing at a reset
 // #936 -- boot beacon. This role accepted OFFBAND_BOOT_BEACON and emitted
@@ -1094,6 +1095,13 @@ public:
     // how the client configures the repeater's brokers over RemoteCommand. Copy
     // into a mutable buffer first: handleCommand may tokenize the command
     // in place. CommonCLI sizes its own 1024-byte reply, so `reply` must be >=1024.
+    // #20: the shared secret, read from prefs at call time so provisioning
+    // takes effect without a reboot. Empty until an operator sets it, and
+    // RemoteCommandHandler refuses every command while it is empty.
+    const char* authSecret() override {
+        return the_mesh.getNodePrefs()->tel_cmd_secret;
+    }
+
     bool runCli(const char* cmd, char* reply, size_t reply_size) override {
         if (cmd == nullptr || reply == nullptr || reply_size == 0) return false;
         reply[0] = '\0';
@@ -1170,13 +1178,19 @@ static bool publishHttpResponseShim(const char* /* response_topic_unused */,
     // The response_payload is a complete JSON object built by
     // RemoteCommandHandler::dispatch (or publishReject). For HTTP it
     // already includes cmd_id thanks to the H3 refactor.
+    // #20: same gate as the poll. A response carries command output, so posting
+    // it to an unconfigured or unauthenticated endpoint is a disclosure.
+    const NodePrefs* tp = the_mesh.getNodePrefs();
+    if (tp->tel_cmd_url[0] == '\0' ||
+        !offband::authSecretUsable(tp->tel_cmd_secret)) return false;
+
     HTTPClient http;
-    String url = String(CMDRELAY_URL) + "/devices/" + String(WIFI_TELEMETRY_NODE_ID) + "/responses";
+    String url = String(tp->tel_cmd_url) + "/devices/" + String(WIFI_TELEMETRY_NODE_ID) + "/responses";
     if (!http.begin(url)) {
         Serial.println("[HTTP-CMD] response POST: begin() failed");
         return false;
     }
-    http.addHeader("Authorization", String("Bearer ") + OTA_TRIGGER_SECRET);
+    http.addHeader("Authorization", String("Bearer ") + tp->tel_cmd_secret);
     http.addHeader("Content-Type", "application/json");
     int code = http.POST(response_payload);
     http.end();
@@ -1190,14 +1204,22 @@ static bool publishHttpResponseShim(const char* /* response_topic_unused */,
 static void wifi_telemetry_http_cmd_poll() {
     if (g_remote_cmd_handler == nullptr) return;
     if (g_tel_transport == nullptr || !g_tel_transport->isReady()) return;
+    // #20: no relay URL or no usable secret means the channel is not
+    // configured. Both are checked: polling without a secret would send
+    // `Bearer ` to a stranger's endpoint and take commands back from it.
+    // authSecretUsable, not an empty test, so a too-short secret from a
+    // hand-edited /prefs.json blocks the relay exactly as it blocks MQTT auth.
+    const NodePrefs* tp = the_mesh.getNodePrefs();
+    if (tp->tel_cmd_url[0] == '\0' ||
+        !offband::authSecretUsable(tp->tel_cmd_secret)) return;
 
     HTTPClient http;
-    String url = String(CMDRELAY_URL) + "/devices/" + String(WIFI_TELEMETRY_NODE_ID) + "/cmds";
+    String url = String(tp->tel_cmd_url) + "/devices/" + String(WIFI_TELEMETRY_NODE_ID) + "/cmds";
     if (!http.begin(url)) {
         Serial.println("[HTTP-CMD] cmd poll: begin() failed");
         return;
     }
-    http.addHeader("Authorization", String("Bearer ") + OTA_TRIGGER_SECRET);
+    http.addHeader("Authorization", String("Bearer ") + tp->tel_cmd_secret);
     http.setTimeout(5000);
 
     int code = http.GET();
@@ -1236,6 +1258,16 @@ static void wifi_telemetry_http_cmd_poll() {
         // wifi_keepalive) will call _callbacks.wifiOn(N) which sets
         // g_tel_persistent_until_ms; the existing main-loop persistent-mode
         // lifecycle (line 349-363) then keeps WiFi up beyond this burst.
+        // #20: re-check authorization before EVERY command in the batch, not
+        // once for the batch. The HTTP path authenticates at the transport
+        // layer, so a `cli` command earlier in the same array can run
+        // `set telemetry.cmd.secret` and clear or change it -- and the
+        // remaining commands would otherwise still execute under an
+        // authorization that no longer holds.
+        if (!offband::authSecretUsable(the_mesh.getNodePrefs()->tel_cmd_secret)) {
+            Serial.println("[HTTP-CMD] secret cleared mid-batch; dropping the rest");
+            break;
+        }
         g_remote_cmd_handler->onHttpCmd(cmd, &publishHttpResponseShim, nullptr);
         n++;
     }

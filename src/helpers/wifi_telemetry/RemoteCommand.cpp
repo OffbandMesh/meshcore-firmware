@@ -11,13 +11,18 @@
 
 #include <ArduinoJson.h>
 #include <cstring>
+#include <helpers/TelemetryCredential.h>   // #20: offband::secretMatches / authSecretUsable
 
-// ---------------------------------------------------------------------------
-// Compile-time configuration sanity checks.
-// ---------------------------------------------------------------------------
-#ifndef OTA_TRIGGER_SECRET
-#error "OTA_TRIGGER_SECRET must be defined (set via -D OTA_TRIGGER_SECRET='\"<value>\"' in platformio.local.ini)"
-#endif
+// #20: OTA_TRIGGER_SECRET is no longer required at build time, and this used to
+// be a hard #error demanding it. The secret is runtime state now
+// (`set telemetry.cmd.secret`, RemoteCommandCallbacks::authSecret), because a
+// build-time secret is exactly what kept heltec_v4_repeater_telemetry out of
+// every release.
+//
+// Nothing replaces the #error, and nothing needs to: a build that carries no
+// secret is not insecure, it is inert. authSecretUsable() refuses every remote
+// command until an operator provisions one, which is the correct state for an
+// image a stranger just downloaded.
 
 // Event types - kept in sync with MeshCore.h's SafetyEventType enum
 // (mesh::EVT_REMOTE_CMD_ACCEPTED = 11, mesh::EVT_REMOTE_CMD_REJECTED = 12,
@@ -49,16 +54,14 @@ const uint32_t RemoteCommandHandler::kRateLimitMs[kRateLimitSlots] = {
 // via the compare phase. Length mismatch is short-circuited (the length of
 // the expected secret is not a secret).
 // ---------------------------------------------------------------------------
-static bool constantTimeMatch(const char* candidate, size_t cand_len,
-                               const char* expected, size_t exp_len)
-{
-    if (cand_len != exp_len) return false;
-    uint8_t diff = 0;
-    for (size_t i = 0; i < exp_len; i++) {
-        diff |= (uint8_t)candidate[i] ^ (uint8_t)expected[i];
-    }
-    return diff == 0;
-}
+// #20: the comparison lives in helpers/TelemetryCredential.h as
+// offband::secretMatches, so the rule that decides whether a stranger may start
+// an OTA is covered by host tests instead of being a static in an Arduino-only
+// translation unit. Both call sites below use it directly.
+//
+// A local shim taking the old four-argument signature was tried and removed: it
+// ignored its exp_len, which reads as though a caller may pass a bounded,
+// non-NUL-terminated expected buffer when the implementation strlen()s it.
 
 // ---------------------------------------------------------------------------
 // Map action string -> enum. Strict whitelist; UNKNOWN if no match.
@@ -167,10 +170,12 @@ bool RemoteCommandHandler::onMessage(const uint8_t* payload, size_t len,
     }
     const char* auth_ptr = doc["auth"];
     size_t auth_len = auth_ptr ? strlen(auth_ptr) : 0;
-    const char* expected = OTA_TRIGGER_SECRET;
-    size_t expected_len = strlen(expected);
+    const char* expected = _callbacks.authSecret();   // #20: runtime, not a macro
 
-    if (!auth_ptr || !constantTimeMatch(auth_ptr, auth_len, expected, expected_len)) {
+    // An unprovisioned node rejects everything. secretMatches refuses an unset
+    // or too-short secret itself; logged like any other auth failure and silent
+    // on the wire, so it is not an oracle for "no secret set here" either.
+    if (!auth_ptr || !offband::secretMatches(auth_ptr, auth_len, expected)) {
         // SILENT - anti-oracle. Log only.
         char detail[64];
         snprintf(detail, sizeof(detail), "auth_fail:%s", actionToString(req.action));
@@ -330,8 +335,9 @@ bool RemoteCommandHandler::parse(const uint8_t* payload, size_t len,
 // ---------------------------------------------------------------------------
 bool RemoteCommandHandler::authMatches(const char* candidate, size_t candidate_len)
 {
-    const char* expected = OTA_TRIGGER_SECRET;
-    return constantTimeMatch(candidate, candidate_len, expected, strlen(expected));
+    // #20: runtime secret, and secretMatches refuses an unset or too-short one.
+    return offband::secretMatches(candidate, candidate_len,
+                                  _callbacks.authSecret());
 }
 
 // ---------------------------------------------------------------------------

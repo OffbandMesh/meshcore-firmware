@@ -137,6 +137,17 @@ public:
   uint16_t tel_mqtt_port = 0;   // 0 = unset; the call site applies the default
   char     tel_mqtt_user[33];
   char     tel_mqtt_pass[65];   // 64 + NUL
+  // #20: the remote-command channel, formerly the OTA_TRIGGER_SECRET and
+  // CMDRELAY_URL build macros -- the last two host secrets that kept
+  // heltec_v4_repeater_telemetry out of every release.
+  //
+  // The secret authenticates INBOUND remote commands (wifi-on, OTA start,
+  // reboot, arbitrary CLI) and is also the bearer token on the outbound relay,
+  // so an empty value must refuse, never match. Enforced at three layers:
+  // kTelCmdSecretMin at the CLI, authSecretUsable() before the comparison, and
+  // constantTimeMatch's own exp_len == 0 guard.
+  char     tel_cmd_secret[65];  // 64 + NUL
+  char     tel_cmd_url[128];    // relay base URL; truncation = wrong endpoint
 
 private:
   class RadioPrefs : public ConfigSerializer {
@@ -280,6 +291,8 @@ private:
       def("mqtt_port", _parent->tel_mqtt_port);
       def("mqtt_user", _parent->tel_mqtt_user, sizeof(_parent->tel_mqtt_user));
       def("mqtt_pass", _parent->tel_mqtt_pass, sizeof(_parent->tel_mqtt_pass));
+      def("cmd_secret", _parent->tel_cmd_secret, sizeof(_parent->tel_cmd_secret));
+      def("cmd_url", _parent->tel_cmd_url, sizeof(_parent->tel_cmd_url));
     }
   public:
     TelemetryPrefs(NodePrefs* parent) : _parent(parent) { }
@@ -323,6 +336,8 @@ public:
     tel_mqtt_host[0] = 0;
     tel_mqtt_user[0] = 0;
     tel_mqtt_pass[0] = 0;
+    tel_cmd_secret[0] = 0;   // empty = every remote command refused
+    tel_cmd_url[0] = 0;
   }
 };
 
