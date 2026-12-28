@@ -47,7 +47,7 @@ void radio_set_params(float freq, float bw, uint8_t sf, uint8_t cr) {
 }
 
 void radio_set_tx_power(int8_t dbm) {
-  radio.setOutputPower(dbm);
+  radio_driver.setTxPower(dbm);   // #1021: through the wrapper, so the board's TX power map applies
 }
 
 mesh::LocalIdentity radio_new_identity() {
