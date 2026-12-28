@@ -160,6 +160,12 @@ public:
   // `held` is how many are waiting, for a UI that shows a count.
   virtual void notifyIntro(const char* name, uint8_t held) { (void)name; (void)held; }
 
+  // Epic Z (#2633): an incoming DM, room or channel message has just gone into the GUI's
+  // message store as `seq`. `mentions_self` is the mesh layer's own @[name] match, the one
+  // that decides a Mentions channel's alert, so the banner and the sound agree on what a
+  // mention is. Only the GUI keeps a store; every other UI ignores it.
+  virtual void messageStored(uint32_t seq, bool mentions_self) { (void)seq; (void)mentions_self; }
+
   // #542 B1: OLED mode (0 auto, 1 always-on, 2 always-off). No-op default: UIs
   // without a controllable display inherit it and are unaffected. Applied live from
   // the 0xC5 display SET sub-code and at boot.

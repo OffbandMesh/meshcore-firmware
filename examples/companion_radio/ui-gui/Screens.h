@@ -286,6 +286,13 @@ public:
   // The SD copy notice (Epic I, mockup 6): shown while `show`, with its
   // progress; UITask decides when a copy is long enough to need it.
   void sdNotice(bool show, uint16_t done, uint16_t total);
+  // The banner (Epic Z, mockup 9): a message just stored as `seq` raises it
+  // when bannerFor() says so, unless the lock screen, Compose or a text field
+  // is up, or its conversation is already open. Tapping it, or Open while it
+  // shows, opens the conversation under its tab. bannerTick() takes it down.
+  void offerBanner(uint32_t seq, bool mentions_self, uint32_t now);
+  void bannerTick(uint32_t now);
+  bool bannerShown() const { return _banner != nullptr; }
   Tab tab() const { return _tab; }
   bool composing() const { return _composing; }
   // USR steps through something here (the letter wheel, a keyboard's key
@@ -296,7 +303,14 @@ public:
     if (_searching && _tab == Tab::Nodes) return _search_wheel || _search_kb;
     if (_tab == Tab::Map && !_detail) return true;   // USR selects the next node
     if (_tab == Tab::Setup && _ss != SetSheet::None) return true;   // a sheet's cursor or stepper
-    return _tab == Tab::Chat && _thread >= 0;
+    return threadTab() && _thread >= 0;
+  }
+  // Chat (channels) and DMs (people and rooms) each list threads and open a
+  // conversation in place (Epic Z). The tab a thread of this kind lives under.
+  static bool isThreadTab(Tab t) { return t == Tab::Chat || t == Tab::Dms; }
+  bool threadTab() const { return isThreadTab(_tab); }
+  static Tab tabFor(offband::gui::ThreadKind kind) {
+    return kind == offband::gui::ThreadKind::Channel ? Tab::Chat : Tab::Dms;
   }
   // Compose for a thread (from a conversation); leaving returns to it.
   void openCompose(int thread);
@@ -691,6 +705,11 @@ private:
   Sheet _sheet = Sheet::None;
   lv_obj_t* _sheet_obj = nullptr;   // the backdrop on the top layer; the sheet is its child
   // The SD copy notice (Epic I, mockup 6), over everything while it runs.
+  lv_obj_t* _banner = nullptr;      // on the top layer; null when none shows
+  int _banner_thread = -1;          // the conversation it opens
+  uint32_t _banner_until = 0;       // millis() it comes down at
+  void hideBanner();
+  void openBanner();
   lv_obj_t* _sdn = nullptr;
   lv_obj_t* _sdn_bar = nullptr;
   lv_obj_t* _sdn_count = nullptr;

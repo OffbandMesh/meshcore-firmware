@@ -1657,10 +1657,12 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
       // A room server's message carries its author's key prefix: show who wrote it.
       const ContactInfo* author = NULL;
       if (txt_type == TXT_TYPE_SIGNED_PLAIN && extra_len >= 4) author = lookupContactByPubKey(extra, 4);
-      _gui_store.addIncoming(t, getRTCClock()->getCurrentTime(), author ? author->name : "", text,
-                             strlen(text), pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF,
-                             (int8_t)(pkt->getSNR() * 4));
+      const uint32_t seq =
+          _gui_store.addIncoming(t, getRTCClock()->getCurrentTime(), author ? author->name : "", text,
+                                 strlen(text), pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF,
+                                 (int8_t)(pkt->getSNR() * 4));
       _gui_store_flash.ringChanged(_ms->getMillis());
+      if (seq && _ui) _ui->messageStored(seq, false);   // Epic Z: a DM's or room's banner
     }
   }
 #endif
@@ -2039,10 +2041,13 @@ void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packe
     if (t >= 0) {
       char sender[offband::gui::kMsgSenderLen];
       const char* body = offband::splitSender(text, sender, sizeof(sender));
-      _gui_store.addIncoming(t, getRTCClock()->getCurrentTime(), sender, body, strlen(body),
-                             pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF,
-                             (int8_t)(pkt->getSNR() * 4));
+      const uint32_t seq =
+          _gui_store.addIncoming(t, getRTCClock()->getCurrentTime(), sender, body, strlen(body),
+                                 pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF,
+                                 (int8_t)(pkt->getSNR() * 4));
       _gui_store_flash.ringChanged(_ms->getMillis());
+      // Epic Z: the channel's banner, by its mode and the same mention match the sound uses.
+      if (seq && _ui) _ui->messageStored(seq, textMentionsSelf(text));
       // #2234: and the sender's whole name, for a mention from Compose.
       char whole[offband::gui::kMentionNameLen];
       offband::splitSender(text, whole, sizeof(whole));
