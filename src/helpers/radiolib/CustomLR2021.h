@@ -77,6 +77,9 @@ class CustomLR2021 : public LR2021 {
     // RadioLib's generic RADIOLIB_IRQ_PREAMBLE_DETECTED index, which LR2021 maps to its own
     // bit 5 -- not RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED, which is already a mask (upstream
     // fixed that exact mix-up in 974f00de).
+    // Keep LR2021's other startReceive overloads callable on a CustomLR2021: declaring this
+    // one would otherwise hide them (Epic B review).
+    using LR2021::startReceive;
     int16_t startReceive() override {
       _rxActivity = offband::RxActivity{};
       return LR2021::startReceive(RADIOLIB_LR2021_RX_TIMEOUT_INF,
