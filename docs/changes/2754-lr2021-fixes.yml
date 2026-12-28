@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2754
+impact: none
+reason: >-
+  Epic B of the MeshTracker X1 Feature (#2739, Epic #2754) fixes two faults in the LR2021
+  radio wrapper, used by the MeshTracker X1 and the Meshnology W12. A radio setting changed
+  from the app now takes effect at once instead of after a reboot, because the wrapper puts
+  the chip in standby first and logs any step it refuses (#2775). A packet that never
+  completes no longer leaves the radio reporting a busy channel forever, which had stopped
+  the node transmitting (#2776). Both restore what a user already expects, so no
+  instructions change. No published guide names either board or says a reboot is needed
+  after a radio change. The X1's unpublished draft guide,
+  docs/initiatives/standalone/2739-meshtracker-x1/GUIDE-DRAFT.md, is on Epic A's branch and
+  makes no such claim either.
