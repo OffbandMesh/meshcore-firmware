@@ -2593,6 +2593,7 @@ void UITask::loop() {
   // Chats redraw only when the store's revision moved, which is a compare on
   // every other pass.
   _shell.updateChats();
+  _shell.updateTabBadges();  // Chat and DMs numbers, on the same revision compare
   _shell.updateNodes(now);   // once a second while the Nodes tab is up
   _shell.updateDetail(now);  // a node detail's actions as they progress
   _shell.updateRadar(now);   // the Map, when a position moves

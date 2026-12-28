@@ -89,6 +89,10 @@ const lv_point_t kHome[] = {{2, 7}, {8, 2}, {14, 7}, {14, 14}, {2, 14}, {2, 7}};
 const lv_point_t kHomeDoor[] = {{6, 14}, {6, 10}, {10, 10}, {10, 14}};
 const lv_point_t kChat[] = {{2, 3}, {14, 3}, {14, 11}, {6, 11}, {3, 14}, {3, 11}, {2, 11}, {2, 3}};
 const lv_point_t kNodes[] = {{4, 4}, {12, 5}, {7, 12}, {4, 4}};
+// DMs (Epic Z, mockup 1): a person, head and shoulders, with a speech bubble.
+const lv_point_t kDmHead[] = {{4, 4}, {6, 4}, {7, 5}, {7, 7}, {6, 8}, {4, 8}, {3, 7}, {3, 5}, {4, 4}};
+const lv_point_t kDmBody[] = {{1, 15}, {1, 13}, {3, 11}, {7, 11}, {9, 13}, {9, 15}};
+const lv_point_t kDmBubble[] = {{9, 1}, {15, 1}, {15, 6}, {13, 6}, {11, 8}, {11, 6}, {9, 6}, {9, 1}};
 const lv_point_t kMap[] = {{1, 3}, {5, 2}, {10, 3}, {15, 2}, {15, 13}, {10, 14}, {5, 13}, {1, 14}, {1, 3}};
 const lv_point_t kMapFold1[] = {{5, 2}, {5, 13}};
 const lv_point_t kMapFold2[] = {{10, 3}, {10, 14}};
@@ -118,7 +122,8 @@ void bellIcon(lv_obj_t* parent, NotifyMode mode, uint32_t rgb) {
   if (mode == NotifyMode::Off) line(ic, kBellSlash, 2, rgb);
 }
 
-const char* const kTabName[] = {"HOME", "CHAT", "NODES", "MAP", "SETUP"};
+const char* const kTabName[] = {"HOME", "CHAT", "DMS", "NODES", "MAP", "SETUP"};
+static_assert(sizeof kTabName / sizeof kTabName[0] == kTabCount, "one name per tab");
 const char* const kCellName[] = {"RADIO", "HEARD", "UNREAD", "GPS", "BATTERY", "AIRTIME"};
 
 void dot(lv_obj_t* parent, int16_t x, int16_t y, uint32_t rgb, int16_t d = 4) {
@@ -138,6 +143,11 @@ void tabIcon(lv_obj_t* parent, Tab tab, uint32_t rgb) {
       break;
     case Tab::Chat:
       line(ic, kChat, 8, rgb);
+      break;
+    case Tab::Dms:
+      line(ic, kDmHead, 9, rgb);
+      line(ic, kDmBody, 6, rgb);
+      line(ic, kDmBubble, 8, rgb);
       break;
     case Tab::Nodes:
       line(ic, kNodes, 4, rgb);
@@ -425,7 +435,7 @@ void GuiShell::rebuild() {
   if (own_screen) {
     _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
     RB_LAP(status);
-    for (auto& t : _tab_obj) t = nullptr;
+    forgetTabs();
     lv_obj_t* h = host(scr);
     if (_composing) buildCompose(h);
     else if (adding_channel) buildAddChannel(h);                 // Epic R: a channel, step by step
@@ -441,7 +451,7 @@ void GuiShell::rebuild() {
   _focus_row = nullptr;
   _node_count = nullptr;
   _node_list = _node_clear = nullptr;
-  for (auto& t : _tab_obj) t = nullptr;
+  forgetTabs();
   for (auto& r : _node_row_obj) r = nullptr;
   _node_shown = 0;
   if (_tab == Tab::Chat) _shown_rev = _model->store().revision();
@@ -589,18 +599,102 @@ void GuiShell::buildHome(lv_obj_t* content) {
 
 // Tabs whose screens come in later Epics.
 void GuiShell::buildPlaceholder(lv_obj_t* content) {
-  static const char* const kWhen[] = {"", "", "Nodes come in Epic E.", "The map comes in Epic F.",
-                                      "Setup comes in Epic G."};
-  lv_obj_t* l = label(content, FontRole::Body, _t.dim, kWhen[uint8_t(_tab)]);
+  // Every tab but DMs has its screen; DMs gets its list in Epic Z's Z3.
+  lv_obj_t* l = label(content, FontRole::Body, _t.dim, _tab == Tab::Dms ? "Direct messages come in Z3." : "");
   lv_obj_center(l);
 }
 
 // The tabs: class A's bar along the bottom, or class B's 48 px rail down the
 // left below the status strip (ObScreen landscape: the active tab's mark is
 // on its left edge instead of its top).
+//
+// Epic Z (#2633): tabs keep the size they had when five filled the bar
+// (kTabsInView), and the bar is a strip that scrolls when there are more.
+// The selected tab is always whole in view (stripOffset), and a fade with an
+// arrow marks an edge where tabs are hidden. Nothing here names how many tabs
+// there are.
+namespace {
+constexpr int16_t kTabsInView = 5;   // the window, not the tab count: it sets a tab's size
+constexpr int16_t kCueW = 18;        // the edge cue's depth into the bar
+}  // namespace
+
+int16_t GuiShell::tabPx() const {
+  return landscape() ? int16_t((_lay.h - kStatusH) / kTabsInView) : int16_t(_lay.w / kTabsInView);
+}
+
+int16_t GuiShell::tabWindow() const { return landscape() ? int16_t(_lay.h - kStatusH) : int16_t(_lay.w); }
+
+// Each cue shows only where tabs are hidden. Called after every scroll.
+void GuiShell::tabCues() {
+  if (!_tab_strip) return;
+  const int16_t off = int16_t(landscape() ? lv_obj_get_scroll_y(_tab_strip) : lv_obj_get_scroll_x(_tab_strip));
+  const bool before = offband::gui::hiddenBefore(off);
+  const bool after = offband::gui::hiddenAfter(off, kTabCount, tabPx(), tabWindow());
+  if (_tab_cue_before) (before ? lv_obj_clear_flag : lv_obj_add_flag)(_tab_cue_before, LV_OBJ_FLAG_HIDDEN);
+  if (_tab_cue_after) (after ? lv_obj_clear_flag : lv_obj_add_flag)(_tab_cue_after, LV_OBJ_FLAG_HIDDEN);
+}
+
+// A badge's number, or the badge hidden at zero. Chat counts its channels;
+// DMs its direct and room threads (requests join it in Z4).
+void GuiShell::tabBadge(Tab tab) {
+  lv_obj_t* b = _tab_badge[uint8_t(tab)];
+  if (!b) return;
+  using offband::gui::ThreadList;
+  const uint32_t n = offband::gui::listUnread(_model->store(), tab == Tab::Chat ? ThreadList::Chat : ThreadList::Dms);
+  if (!n) {
+    lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  char buf[8];
+  offband::gui::badgeText(uint16_t(n > 0xFFFF ? 0xFFFF : n), buf, sizeof buf);
+  lv_label_set_text(lv_obj_get_child(b, 0), buf);
+  lv_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
+}
+
+void GuiShell::updateTabBadges() {
+  const uint32_t rev = _model->store().revision();
+  if (rev == _badge_rev) return;
+  _badge_rev = rev;
+  tabBadge(Tab::Chat);
+  tabBadge(Tab::Dms);
+}
+
+namespace {
+// The edge cue: a short fade into the bar's color, drawn as three bands of
+// rising opacity (LVGL 8 has no alpha gradient), with the arrow on top. On
+// e-paper the bands would dither, so it is one solid band there.
+lv_obj_t* tabCue(lv_obj_t* parent, const offband::gui::ThemeTokens& t, bool rail, bool at_end, int16_t len) {
+  lv_obj_t* cue = box(parent, rail ? len : kCueW, rail ? kCueW : len);
+  lv_obj_set_flex_flow(cue, rail ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  static const lv_opa_t kBands[] = {LV_OPA_40, LV_OPA_70, LV_OPA_COVER};
+  const int n = kEinkPanel ? 1 : 3;
+  for (int i = 0; i < n; i++) {
+    const int k = kEinkPanel ? 2 : (at_end ? i : 2 - i);   // opaque at the bar's edge
+    lv_obj_t* band = box(cue, rail ? len : kCueW / n, rail ? kCueW / n : len);
+    lv_obj_set_style_bg_color(band, c(t.bg2), 0);
+    lv_obj_set_style_bg_opa(band, kBands[k], 0);
+  }
+  // The arrow is drawn, not a glyph: the fonts carry "›" but not "‹" or the
+  // up and down marks the rail needs.
+  static const lv_point_t kRight[] = {{0, 0}, {4, 5}, {0, 10}};
+  static const lv_point_t kLeft[] = {{4, 0}, {0, 5}, {4, 10}};
+  static const lv_point_t kDown[] = {{0, 0}, {5, 4}, {10, 0}};
+  static const lv_point_t kUp[] = {{0, 4}, {5, 0}, {10, 4}};
+  const lv_point_t* pts = rail ? (at_end ? kDown : kUp) : (at_end ? kRight : kLeft);
+  lv_obj_t* arrow = line(cue, pts, 3, t.ink2);
+  lv_obj_set_style_line_width(arrow, 2, 0);
+  lv_obj_add_flag(arrow, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_align(arrow, rail ? (at_end ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID)
+                           : (at_end ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID),
+               rail ? 0 : (at_end ? -3 : 3), rail ? (at_end ? -3 : 3) : 0);
+  return cue;
+}
+}  // namespace
+
 void GuiShell::buildTabs(lv_obj_t* parent) {
   const bool rail = landscape();
   const int16_t rail_h = int16_t(_lay.h - kStatusH);
+  const int16_t tab_px = tabPx();
   lv_obj_t* bar = rail ? box(parent, _lay.rail_w, rail_h) : box(parent, _lay.w, _lay.tab_h);
   lv_obj_set_pos(bar, 0, rail ? kStatusH : _lay.h - _lay.tab_h);
   lv_obj_set_style_bg_color(bar, c(_t.bg2), 0);
@@ -608,13 +702,23 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
   lv_obj_set_style_border_side(bar, rail ? LV_BORDER_SIDE_RIGHT : LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_width(bar, 1, 0);
   lv_obj_set_style_border_color(bar, c(rail ? _t.line : _t.line2), 0);
-  lv_obj_set_flex_flow(bar, rail ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+
+  // The strip scrolls inside the bar; the cues sit over it and stay put.
+  lv_obj_t* strip = rail ? box(bar, _lay.rail_w - 1, rail_h) : box(bar, _lay.w, _lay.tab_h);
+  lv_obj_set_flex_flow(strip, rail ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  lv_obj_add_flag(strip, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(strip, rail ? LV_DIR_VER : LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(strip, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  _tab_strip = strip;
 
   lv_obj_t* active = nullptr;
-  for (uint8_t i = 0; i < uint8_t(Tab::Count); i++) {
+  for (uint8_t i = 0; i < kTabCount; i++) {
     const bool on = i == uint8_t(_tab);
     const uint32_t rgb = on ? _t.sig : _t.dim;
-    lv_obj_t* t = rail ? box(bar, _lay.rail_w - 1, rail_h / 5) : box(bar, _lay.w / 5, _lay.tab_h);
+    // Focus reaching a tab (buttons, trackball, keys) scrolls the strip the
+    // least distance that shows it, as LVGL's scroll-on-focus does by default.
+    lv_obj_t* t = rail ? box(strip, _lay.rail_w - 1, tab_px) : box(strip, tab_px, _lay.tab_h);
     lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(t, 2, 0);
@@ -628,6 +732,23 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
     }
     tabIcon(t, Tab(i), rgb);
     label(t, FontRole::Label, rgb, kTabName[i]);
+    if (Tab(i) == Tab::Chat || Tab(i) == Tab::Dms) {
+      // The unread pill, top right of the icon (mockup 1). Hidden at zero.
+      lv_obj_t* b = box(t, LV_SIZE_CONTENT, 12);
+      lv_obj_add_flag(b, LV_OBJ_FLAG_IGNORE_LAYOUT);
+      lv_obj_set_pos(b, (rail ? _lay.rail_w - 1 : tab_px) / 2 + 3, 3);
+      lv_obj_set_style_min_width(b, 14, 0);
+      lv_obj_set_style_pad_hor(b, 3, 0);
+      lv_obj_set_style_radius(b, 6, 0);
+      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+      // On e-paper the selected tab is inked black, so its pill inverts.
+      const bool inv = kEinkPanel && on;
+      lv_obj_set_style_bg_color(b, c(inv ? _t.sigInk : _t.sig), 0);
+      lv_obj_t* num = label(b, FontRole::Meta, inv ? _t.sig : _t.sigInk);
+      lv_obj_center(num);
+      _tab_badge[i] = b;
+      tabBadge(Tab(i));
+    }
     // Beside Compose, search, login or Name (class B only) the rail is drawn
     // but inert: a stray tap next to the keyboard must not throw away what's
     // typed, and login's sheet stays modal. ‹ leaves, as in portrait.
@@ -670,6 +791,29 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
         LV_EVENT_CLICKED, this);
 #endif
   }
+  _badge_rev = _model->store().revision();
+
+  // The strip starts where it was left, then moves the least distance that
+  // shows the selected tab whole.
+  lv_obj_update_layout(strip);
+  _tab_off = offband::gui::stripOffset(_tab_off, uint8_t(_tab), kTabCount, tab_px, tabWindow());
+  if (rail) lv_obj_scroll_to_y(strip, _tab_off, LV_ANIM_OFF);
+  else lv_obj_scroll_to_x(strip, _tab_off, LV_ANIM_OFF);
+  _tab_cue_before = tabCue(bar, _t, rail, false, rail ? int16_t(_lay.rail_w - 1) : _lay.tab_h);
+  _tab_cue_after = tabCue(bar, _t, rail, true, rail ? int16_t(_lay.rail_w - 1) : _lay.tab_h);
+  lv_obj_align(_tab_cue_before, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_align(_tab_cue_after, rail ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_TOP_RIGHT, 0, 0);
+  tabCues();
+  // A swipe, or focus moving along the bar, keeps where it stopped and its cues.
+  lv_obj_add_event_cb(
+      strip,
+      [](lv_event_t* e) {
+        GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
+        lv_obj_t* s = lv_event_get_target(e);
+        self->_tab_off = int16_t(self->landscape() ? lv_obj_get_scroll_y(s) : lv_obj_get_scroll_x(s));
+        self->tabCues();
+      },
+      LV_EVENT_SCROLL, this);
   if (active && !(_composing || _set_text || _login || _searching)) lv_group_focus_obj(active);
 }
 

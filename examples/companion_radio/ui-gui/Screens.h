@@ -22,13 +22,17 @@
 #include <helpers/gui/KeyInput.h>
 #include <helpers/gui/Mention.h>
 #include <helpers/gui/NodeViews.h>
+#include <helpers/gui/TabStrip.h>
 #include <helpers/gui/RadarViews.h>
 #include <helpers/gui/SensorViews.h>
 #include <helpers/gui/SettingsViews.h>
 
 #include "StatusBar.h"
 
-enum class Tab : uint8_t { Home, Chat, Nodes, Map, Setup, Count };
+// The shell's tabs, in the bar's order (Epic Z, #2633): one list, host-tested
+// in TabStrip.h. A new tab is one more entry there.
+using Tab = offband::gui::ShellTab;
+constexpr uint8_t kTabCount = uint8_t(Tab::Count);
 
 struct HomeCell {
   char value[16];
@@ -337,6 +341,8 @@ public:
   void setAdvertState(offband::gui::AdvertButton::State s);
   // Redraws Chats or the open conversation if the store changed.
   void updateChats();
+  // The Chat and DMs tab badges, refreshed in place when the store changes.
+  void updateTabBadges();
   // Nodes: row text refreshed in place; the list rebuilt when the order
   // changes, at most every few seconds.
   void updateNodes(uint32_t now_ms);
@@ -707,7 +713,24 @@ private:
   size_t _node_cap = kNodeBatch;
   lv_obj_t* _node_list = nullptr;
   lv_obj_t* _node_clear = nullptr;   // the unread view's footer, in the focus order
-  lv_obj_t* _tab_obj[5] = {};
+  lv_obj_t* _tab_obj[kTabCount] = {};
+  // The tab bar (Epic Z): the strip that scrolls, its edge cues, where it was
+  // left scrolled (kept across rebuilds), and the two badges.
+  lv_obj_t* _tab_strip = nullptr;
+  lv_obj_t* _tab_cue_before = nullptr;
+  lv_obj_t* _tab_cue_after = nullptr;
+  int16_t _tab_off = 0;
+  lv_obj_t* _tab_badge[kTabCount] = {};
+  uint32_t _badge_rev = 0;
+  int16_t tabPx() const;      // one tab's length along the bar
+  int16_t tabWindow() const;  // the bar's length on screen
+  void tabCues();
+  void tabBadge(Tab tab);
+  void forgetTabs() {   // the screen is being rebuilt: none of these exist now
+    for (auto& t : _tab_obj) t = nullptr;
+    for (auto& b : _tab_badge) b = nullptr;
+    _tab_strip = _tab_cue_before = _tab_cue_after = nullptr;
+  }
   void appendNodeRows();
   offband::gui::TypeFilter _node_filter = offband::gui::TypeFilter::All;
   bool _node_unread = false;
