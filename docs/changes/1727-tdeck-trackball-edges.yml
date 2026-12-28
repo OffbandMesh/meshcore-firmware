@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 1727
+impact: none
+reason: >-
+  The color LilyGo T-Deck's trackball now moves one row for every notch it is
+  rolled. Before, only every other notch registered, so a short roll often did
+  nothing and a long one moved half as far. Diag builds also print one console
+  line per roll with its edge and step counts. No published guide covers the
+  color T-Deck's GUI or its trackball navigation yet (docs/user has no T-Deck
+  guide and docs/user/features.yml has no entry for it); the only trackball
+  mention in docs/faq.md is holding it down to enter download mode, which this
+  does not touch. The T-Deck Pro and the Heltec GUI builds have no trackball.
+  Nothing on the wire changes.
