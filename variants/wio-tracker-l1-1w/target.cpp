@@ -47,6 +47,10 @@ void wio1w_diag_tick() {
   static uint32_t next_ms = 15000;   // first repeat 15 s after boot, then every 10 min
   const uint32_t now = millis();
   if ((int32_t)(now - next_ms) >= 0) {
+    // This runs in the watchdog feed. A host that holds the port open without
+    // reading would make a full-length print wait, so a repeat is skipped (and
+    // retried next pass) unless the USB buffer can take the whole line.
+    if (Serial.availableForWrite() < 200) return;
     wio1w_diag_report(now < 60000 ? "15 s" : "periodic");
     next_ms = now + 600000;
   }
