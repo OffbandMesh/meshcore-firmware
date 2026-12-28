@@ -1,0 +1,10 @@
+schema_version: 1
+issue: 2761
+impact: none
+reason: >-
+  RadioLibWrapper::setTxPower() now limits the TX setting to the board maximum
+  before it reaches the radio. Every save path already stores a value inside
+  that range and answers "OK - capped at N" when it limits one, so nothing a
+  user sets, sees or reads back changes. This is a backstop for a save path
+  that forgets to cap. The rule users see is already documented with #2761's
+  save-path change.

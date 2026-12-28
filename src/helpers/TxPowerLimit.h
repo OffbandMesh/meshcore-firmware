@@ -43,6 +43,12 @@ inline TxPowerLimited limitTxPower(long requested, int max_dbm) {
   return { (int8_t)requested, false };
 }
 
+// What RadioLibWrapper::setTxPower() hands the radio (#2761, A9). Every role's
+// runtime power change ends there, so the board maximum holds even on a save
+// path that never called limitTxPower(), including one added later. Signed all
+// the way: a negative setting stays negative and is never wrapped into a high one.
+inline int8_t radioTxPower(int dbm) { return limitTxPower(dbm, kBoardTxPowerMax).value; }
+
 // The CLI reply for a `set tx` (ruling 6). It always starts with "OK", because
 // clients read a reply starting with "OK" as success; firmware already sends
 // "OK - interval rounded to %d" the same way. `reply` holds at least 32 bytes.

@@ -75,6 +75,26 @@ TEST(TxReply, AlwaysStartsWithOk) {
   }
 }
 
+// radioTxPower() is what RadioLibWrapper::setTxPower() hands the radio. It uses
+// the build's own maximum: MAX_LORA_TX_POWER where the env sets it, else 30.
+constexpr int kMax = offband::kBoardTxPowerMax;
+
+TEST(RadioTxPower, AboveTheMaximumIsLimited) {
+  EXPECT_EQ(offband::radioTxPower(kMax + 1), kMax);
+  EXPECT_EQ(offband::radioTxPower(kMax + 10), kMax);
+  EXPECT_EQ(offband::radioTxPower(127), kMax);   // the largest an int8_t caller can pass
+}
+
+TEST(RadioTxPower, InsideTheRangeIsUnchanged) {
+  for (int dbm = -9; dbm <= kMax; ++dbm) EXPECT_EQ(offband::radioTxPower(dbm), dbm) << dbm;
+}
+
+TEST(RadioTxPower, NegativeIsNeverWrappedHigh) {
+  // A uint8_t on the way would turn -20 into 236 and then the maximum.
+  EXPECT_EQ(offband::radioTxPower(-20), -9);
+  EXPECT_EQ(offband::radioTxPower(-128), -9);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
