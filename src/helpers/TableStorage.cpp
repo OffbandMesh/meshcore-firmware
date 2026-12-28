@@ -38,6 +38,14 @@ void* tableAllocWith(const TableHeap& heap, size_t bytes, TablePlace* place) {
   return heap.alloc_internal ? heap.alloc_internal(bytes) : nullptr;
 }
 
+#if defined(ESP32) && defined(CONFIG_SPIRAM) && !defined(CONFIG_SPIRAM_BOOT_INIT)
+// #2747: the quad-PSRAM add-to-heap step, under a fixed unmangled name on purpose.
+// scripts/ram_gate.py looks for this symbol in every quad-PSRAM build that puts
+// its tables in PSRAM, so a build where this path is compiled out fails instead
+// of silently putting the tables back in internal RAM.
+extern "C" __attribute__((noinline, used)) bool offband_table_psram_hook() { return psramAddToHeap(); }
+#endif
+
 namespace {
 #if defined(ESP32)
 void* psramCalloc(size_t bytes) { return heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
@@ -50,8 +58,7 @@ void* internalCalloc(size_t bytes) { return heap_caps_calloc(1, bytes, MALLOC_CA
 // added to the heap!" once at boot. That line is expected on these boards.
 bool psramUp() { return esp_psram_is_initialized(); }
 bool psramInHeap() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0; }
-bool addPsram() { return psramAddToHeap(); }
-constexpr TableHeap kHeap = {psramUp, psramInHeap, addPsram, psramCalloc, internalCalloc};
+constexpr TableHeap kHeap = {psramUp, psramInHeap, offband_table_psram_hook, psramCalloc, internalCalloc};
 #else
 // Octal builds (CONFIG_SPIRAM_BOOT_INIT): PSRAM is on the heap before constructors.
 // Builds without PSRAM: the PSRAM attempt simply fails.
