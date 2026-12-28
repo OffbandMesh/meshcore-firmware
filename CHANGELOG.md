@@ -16,6 +16,8 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-28
+
 > **XIAO ESP32-C3, XIAO ESP32-C6 and MeshSmith Photon C6 owners: this update needs one USB
 > flash that erases your node.** These boards move to a new flash layout, and an
 > over-the-air update can't change a layout. Flash the full `-merged.bin` image over USB
@@ -36,6 +38,31 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
 
 - **A unit on its old partition table says so** ([#2297](https://github.com/OffbandMesh/meshcore-firmware/issues/2297)): a line in the log at startup, at 15 s and every 60 s, and a new `safety table` command on repeaters, room servers and sensors. Nothing repartitions or erases by itself.
 - **An over-the-air image too big for the unit's app slot is refused before anything is written** ([#2297](https://github.com/OffbandMesh/meshcore-firmware/issues/2297)), on every ESP32 repeater and room server. The upload gets HTTP 413 with both sizes and the unit keeps running; before, the slot was erased first, and on a repeater that slot holds the image a rollback returns to.
+- **63 more boards have downloadable firmware** ([#2738](https://github.com/OffbandMesh/meshcore-firmware/issues/2738), [#2524](https://github.com/OffbandMesh/meshcore-firmware/issues/2524)): the release matrix goes from 139 images to 337. Those 63 boards previously had none at all, so their owners had to build Offband themselves. None is on the bench — every one builds green in the nightly sweep of the whole board set, which is the basis for shipping it, and field reports are the feedback path. Roles per board are whatever builds: companion BLE, companion USB, repeater, room server, and sensor where it exists.
+- **Wio Tracker L1 Pro (1W)** ([#2597](https://github.com/OffbandMesh/meshcore-firmware/issues/2597), [#2598](https://github.com/OffbandMesh/meshcore-firmware/issues/2598), [#2599](https://github.com/OffbandMesh/meshcore-firmware/issues/2599)): a release variant with its **measured** TX power table (0–22 → +6.4 … +28.9 dBm), a boot report over USB serial and charge status.
+- **MeshTracker X1** — companion BLE and USB, repeater and room server.
+- **Per-board TX power map** ([#2748](https://github.com/OffbandMesh/meshcore-firmware/issues/2748), [#2766](https://github.com/OffbandMesh/meshcore-firmware/issues/2766)): a board's real ceiling is the one the firmware enforces, now covering the nRF52 Photon-1W as well as the ESP32-C6.
+- **Direct-message introductions** ([#2438](https://github.com/OffbandMesh/meshcore-firmware/issues/2438), [#2444](https://github.com/OffbandMesh/meshcore-firmware/issues/2444), [#2445](https://github.com/OffbandMesh/meshcore-firmware/issues/2445)): a node can introduce itself to a contact it has never exchanged adverts with, so a single-key DM works without a prior meeting. The queue is sized for a crowded room, survives the millis wrap, re-offers after a clock sync, and declines at the gate rather than on the radio. **Not on the Heltec V2 companions** — the queue did not fit in that board's DRAM ([#2557](https://github.com/OffbandMesh/meshcore-firmware/issues/2557)).
+- **A new look on GUI boards** ([#2654](https://github.com/OffbandMesh/meshcore-firmware/issues/2654), [#2655](https://github.com/OffbandMesh/meshcore-firmware/issues/2655), [#2672](https://github.com/OffbandMesh/meshcore-firmware/issues/2672)): Home cards, Settings tiles, a Tinted theme, and color icons generated from Noto Color Emoji as LVGL pixels.
+- **Sounds you can control** ([#2614](https://github.com/OffbandMesh/meshcore-firmware/issues/2614), [#2616](https://github.com/OffbandMesh/meshcore-firmware/issues/2616)): the GUI plays every sound through one shared tune engine, with a Settings > Sounds page and a per-channel Sound row.
+- **T-Deck keyboard** ([#2742](https://github.com/OffbandMesh/meshcore-firmware/issues/2742)): sticky Shift, Sym and Alt on by default, hold a key for the symbol above it, sentence capitals and type-to-reply.
+- **T-Deck Pro charging** ([#2730](https://github.com/OffbandMesh/meshcore-firmware/issues/2730), [#2731](https://github.com/OffbandMesh/meshcore-firmware/issues/2731)): the unit says when the charger has power but will not charge, and SafeBoot boots a low cell when the board is on external power.
+- **nRF52 erase images in CI** ([#2692](https://github.com/OffbandMesh/meshcore-firmware/issues/2692)), with an erase entry per board, so a recovery erase is a download rather than a toolchain.
+
+### Fixed
+
+- **Every path that saves a TX setting keeps the board's maximum** ([#2761](https://github.com/OffbandMesh/meshcore-firmware/issues/2761), [#2762](https://github.com/OffbandMesh/meshcore-firmware/issues/2762)) — including the KISS and terminal-chat paths, which previously did not.
+- **A repeat grant no longer outlives the frequency it was given on** ([#1655](https://github.com/OffbandMesh/meshcore-firmware/issues/1655)); enabling repeat on a companion brings its advert cap with it ([#1654](https://github.com/OffbandMesh/meshcore-firmware/issues/1654)), and the build refuses a companion shipped on a frequency it cannot repeat on ([#1656](https://github.com/OffbandMesh/meshcore-firmware/issues/1656)).
+- **Companion tables move to PSRAM on confirmed-PSRAM variants** ([#2665](https://github.com/OffbandMesh/meshcore-firmware/issues/2665)), returning internal RAM to everything else; quad-PSRAM boards put PSRAM on the heap before the tables ([#2747](https://github.com/OffbandMesh/meshcore-firmware/issues/2747)), and every GUI build is gated on its fixed internal-RAM use ([#2746](https://github.com/OffbandMesh/meshcore-firmware/issues/2746)).
+- **The ESP32 task watchdog no longer stops watching the loop core's idle task** ([#2480](https://github.com/OffbandMesh/meshcore-firmware/issues/2480)).
+- **The color T-Deck GUI starts on one draw buffer when two will not fit** ([#2651](https://github.com/OffbandMesh/meshcore-firmware/issues/2651)) instead of failing quietly, and e-paper and GUI boards log which LVGL buffers landed in internal RAM versus PSRAM ([#2515](https://github.com/OffbandMesh/meshcore-firmware/issues/2515)).
+- **One battery voltage form, `N.NN V`, on every screen** ([#2669](https://github.com/OffbandMesh/meshcore-firmware/issues/2669)).
+- **A contact you add by hand lands on a full radio** ([#2244](https://github.com/OffbandMesh/meshcore-firmware/issues/2244)).
+- **The side-port log mirror probes a stalled wire and resumes** ([#2324](https://github.com/OffbandMesh/meshcore-firmware/issues/2324)).
+
+### Security
+
+- **Telemetry Wi-Fi and MQTT credentials, the remote-command secret and the relay URL are runtime state** ([#20](https://github.com/OffbandMesh/meshcore-firmware/issues/20)), configured on the device instead of compiled into the image. Published telemetry images no longer carry placeholder credentials baked in at build time.
 
 ## [1.7.1] - 2026-11-10
 
