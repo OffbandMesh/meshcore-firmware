@@ -3,6 +3,7 @@
 #include "RadioLibWrappers.h"
 #include "NoiseFloorLog.h"
 #include "TxPowerMaps.h"   // #1021: the board's TX power map, if it has one
+#include "../TxPowerLimit.h"   // #2761: the board maximum, applied before the map
 #include "../diagnostics/ResetTrace.h"   // #2263: a reset during a transmit is reported as one
 
 using offband::noisefloor::shouldLog;
@@ -93,9 +94,16 @@ uint32_t RadioLibWrapper::getRngSeed() {
 
 // #1021: every role reaches the radio's TX power through here, so the board's
 // map is applied in this one place and the CLI and the app path cannot diverge.
-// `dbm` is the user's 0..22 setting, which the caller saves unchanged.
+// `dbm` is the user's setting as the caller saved it; it is limited to the board
+// maximum here before it reaches the map or the radio.
 void RadioLibWrapper::setTxPower(int8_t dbm) {
-  // #2593 A9: the MAX_LORA_TX_POWER clamp goes here, ahead of the map.
+  // #2761 (A9): the board maximum, applied ahead of the map. The save paths cap
+  // the value they store; this is the backstop for one that doesn't.
+  const int8_t limited = offband::radioTxPower(dbm);
+  if (limited != dbm) {
+    MESH_DEBUG_PRINTLN("RadioLibWrapper: tx %d limited to %d", (int)dbm, (int)limited);
+    dbm = limited;
+  }
   const int8_t raw = offband::txmap::mapTxPower(dbm, OFFBAND_TX_POWER_MAP);
   int16_t err = _radio->setOutputPower(raw);
   if (OFFBAND_HAS_TX_POWER_MAP) {
