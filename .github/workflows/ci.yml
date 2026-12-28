@@ -1092,6 +1092,17 @@ jobs:
           # is on the bench, so this is the only thing that compiles this variant.
           - OKIMesh_Solar_repeater
           - OKIMesh_Solar_companion_radio_ble
+          # #2772 (plan #2739): the Seeed MeshTracker X1 (nRF52840 + LR2021). The only
+          # LR2021 board on nRF52, and the X1 battery reading, SafeBoot and the
+          # low-voltage handoff are board code nothing else compiles. Every role it
+          # ships, plus both diag twins, because the diag BLE companion is the image
+          # left on the bench unit.
+          - MeshTracker_X1_companion_radio_ble
+          - MeshTracker_X1_companion_radio_usb
+          - MeshTracker_X1_repeater
+          - MeshTracker_X1_room_server
+          - MeshTracker_X1_companion_radio_ble_diag
+          - MeshTracker_X1_companion_radio_usb_diag
           # #1928: the ESP-NOW board class had NO env in this matrix, and every one
           # of them stopped compiling on 2026-02-13 when getIRQGpio() began
           # returning P_LORA_DIO_1 unguarded. Nothing noticed for eight months.

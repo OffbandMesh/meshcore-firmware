@@ -354,6 +354,18 @@ devices:
       t1000e_repeater: repeater
       t1000e_room_server: roomServer
 
+  - id: meshtracker_x1
+    name: Seeed Studio SenseCAP MeshTracker X1
+    maker: seeed
+    type: nrf52
+    envs:
+      MeshTracker_X1_companion_radio_ble: companionBle
+      MeshTracker_X1_companion_radio_usb: companionUsb
+      MeshTracker_X1_repeater: repeater
+      MeshTracker_X1_room_server: roomServer
+      MeshTracker_X1_companion_radio_ble_diag: companionBleDiag
+      MeshTracker_X1_companion_radio_usb_diag: companionUsbDiag
+
   - id: wio_tracker_l1
     name: Seeed Studio Wio Tracker L1
     maker: seeed

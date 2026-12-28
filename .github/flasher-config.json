@@ -1615,6 +1615,94 @@
    "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip"
   },
   {
+   "id": "meshtracker_x1",
+   "maker": "seeed",
+   "name": "Seeed Studio SenseCAP MeshTracker X1",
+   "type": "nrf52",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "MeshTracker_X1_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "MeshTracker_X1_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "MeshTracker_X1_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "MeshTracker_X1_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionBleDiag",
+     "env": "MeshTracker_X1_companion_radio_ble_diag",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_companion_radio_ble_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_companion_radio_ble_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsbDiag",
+     "env": "MeshTracker_X1_companion_radio_usb_diag",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash": "^MeshTracker_X1_companion_radio_usb_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.zip$",
+       "download": "^MeshTracker_X1_companion_radio_usb_diag-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.uf2$"
+      }
+     }
+    }
+   ],
+   "erase": "FLASH_ERASE_nrf52_softdevice_v7.zip",
+   "erasePartialRoles": [
+    "companionBle",
+    "companionBleDiag",
+    "companionUsb",
+    "companionUsbDiag"
+   ],
+   "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
+  },
+  {
    "id": "wio_tracker_l1",
    "maker": "seeed",
    "name": "Seeed Studio Wio Tracker L1",
