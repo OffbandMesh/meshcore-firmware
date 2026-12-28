@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2747
+impact: none
+reason: >-
+  A build check only. A quad-PSRAM ESP32-S3 build that puts its tables in PSRAM
+  now fails at build time if it lacks the step that adds PSRAM to the heap before
+  the tables are built (#2747), instead of shipping an image whose tables fall
+  back to internal RAM. Builds that build no tables, octal-PSRAM builds and
+  builds whose framework adds PSRAM at boot are skipped. The firmware's behavior
+  does not change: the step itself landed with #2785, and the only source change
+  gives it a fixed name the check can find. Nothing a user sees, sets or sends
+  changes, and no published page describes it.

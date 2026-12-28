@@ -175,8 +175,21 @@ def main():
 
         print("the quad-PSRAM add-to-heap step (#2747)")
         tables = [("OFFBAND_TABLES_IN_PSRAM", "1"), "ESP32"]
-        hooked = s.write("hooked.elf", make_elf(TODAY, ["loopTask", core.PSRAM_HOOK]))
-        unhooked = s.write("unhooked.elf", make_elf(TODAY, ["loopTask", "psramAddToHeap"]))
+        alloc = core.TABLE_ALLOC_PREFIX + "jPNS_10TablePlaceE"   # offband::tableAlloc on ESP32
+        hooked = s.write("hooked.elf", make_elf(TODAY, ["loopTask", alloc, core.PSRAM_HOOK]))
+        unhooked = s.write("unhooked.elf", make_elf(TODAY, ["loopTask", alloc, "psramAddToHeap"]))
+        # A repeater or room server: quad, tables define set, but no table is ever built.
+        tableless = s.write("tableless.elf", make_elf(TODAY, ["loopTask", "psramAddToHeap"]))
+        ok, line = core.check_psram_hook(tables, "qio_qspi", tableless)
+        expect(ok and "no tables" in line, "a quad build that builds no tables is skipped: %s" % line)
+        with_only = s.write("with-only.elf", make_elf(TODAY, ["_ZN7offband14tableAllocWithERKNS_9TableHeapEjPNS_10TablePlaceE"]))
+        ok, _ = core.check_psram_hook(tables, "qio_qspi", with_only)
+        expect(ok, "tableAllocWith alone (a host test image) is not the allocator")
+        ref_alloc = s.write("ref-alloc.elf", make_elf(TODAY, [(alloc, 0)]))
+        ok, _ = core.check_psram_hook(tables, "qio_qspi", ref_alloc)
+        expect(ok, "an allocator the image only refers to is not one it carries")
+        expect(core.carries_tables({alloc}) and not core.carries_tables({"tableAlloc", "x"}),
+               "only the mangled offband::tableAlloc counts as the allocator")
         stripped = s.write("stripped.elf", make_elf(TODAY))
         expect(core.symbol_names(make_elf(TODAY, ["a", "bb"])) == {"a", "bb"}, "symbol names are read back")
         ok, line = core.check_psram_hook(tables, "qio_qspi", hooked)
@@ -198,7 +211,7 @@ def main():
                       ["OFFBAND_TABLES_IN_PSRAM"], [("OFFBAND_TABLES_IN_PSRAM", 1)]):
             expect(core.define_value(shape, "OFFBAND_TABLES_IN_PSRAM") == "1",
                    "the tables define reads 1 in the shape %r" % (shape,))
-        referenced = s.write("referenced.elf", make_elf(TODAY, ["loopTask", (core.PSRAM_HOOK, 0)]))
+        referenced = s.write("referenced.elf", make_elf(TODAY, ["loopTask", alloc, (core.PSRAM_HOOK, 0)]))
         ok, line = core.check_psram_hook(tables, "qio_qspi", referenced)
         expect(not ok, "a quad build that only refers to the step, without defining it, fails: %s" % line)
         expect(core.symbol_names(make_elf(TODAY, ["a", ("b", 0)])) == {"a"}, "undefined references are not names")
