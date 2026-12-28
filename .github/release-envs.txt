@@ -61,6 +61,12 @@ WioTrackerL1_companion_radio_usb
 WioTrackerL1_repeater
 WioTrackerL1_room_server
 
+# Seeed Wio Tracker L1 Pro 1W (nRF52 + Wio-SX1262-1W) -- companion first (Epic A #2596).
+#   Repeater and room server follow in their own Epic. Not bench-verified by us; testers
+#   carry it (ruling of 2026-12-27). The _diag twins are not released.
+WioTrackerL1_1W_companion_radio_ble
+WioTrackerL1_1W_companion_radio_usb
+
 # Seeed XIAO S3 WIO (ESP32-S3) -- includes observer
 Xiao_S3_WIO_companion_observer_wifi
 Xiao_S3_WIO_companion_radio_ble
