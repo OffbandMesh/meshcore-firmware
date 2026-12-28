@@ -43,9 +43,9 @@ also where it starts, and the radio tells the client so when it connects.
 
 If a request for more than 22 reaches the radio, it saves 22, uses it, and answers the
 client with success. Every Offband board works this way now: a request above the board's
-own maximum is saved at that maximum, never refused and never applied as asked. On a
-repeater or room server, whose command line has `set tx <n>`, the reply says so:
-`OK - capped at <n>`.
+own maximum is saved at that maximum, never refused and never applied as asked. Companion
+images have no command line. On other boards' repeater and room server images, whose
+command line has `set tx <n>`, the reply says so: `OK - capped at <n>`.
 
 ### 2. If something looks wrong, send a diagnostic capture
 
