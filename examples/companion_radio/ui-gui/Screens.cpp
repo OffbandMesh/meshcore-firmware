@@ -237,12 +237,14 @@ void GuiShell::setTheme(const ThemeTokens& t, Look look) {
   _t = t;
   _look = lookTokens(look);
   sdNotice(false, 0, 0);   // redrawn in the new colors on the next tick
+  hideBanner();            // drawn in the old colors; the message is still in its list
   rebuild();
 }
 
 void GuiShell::setLayout(const Layout& l) {
   _lay = l;
   sdNotice(false, 0, 0);   // redrawn at the new size on the next tick
+  hideBanner();            // placed for the old size
   if (_model) rebuild();   // before begin() only the layout is kept
 }
 
@@ -324,20 +326,120 @@ void GuiShell::sdNotice(bool show, uint16_t done, uint16_t total) {
   lv_label_set_text_fmt(_sdn_count, "%u of %u", unsigned(done), unsigned(total));
 }
 
+// ------------------------------------------------------------------ banner
+
+namespace {
+constexpr uint32_t kBannerMs = 4000;   // mockup 9: "about 4 seconds"
+constexpr lv_coord_t kBannerH = 40;
+}   // namespace
+
+void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
+  // Never on the lock screen (#2218), and never over something being typed.
+  if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  const MsgStore& s = _model->store();
+  const MsgRecord* m = s.msg(seq);
+  if (!m || m->own) return;
+  const int t = m->thread;
+  const Thread* th = s.threadAt(t);
+  if (!th) return;
+  const ThreadKind kind = ThreadKind(th->kind);
+  const Banner b = bannerFor(kind, _model->threadMode(t), mentions_self);
+  if (b == Banner::None) return;
+  if (threadTab() && _thread == t) return;   // already reading it
+  hideBanner();   // a newer message replaces the one showing
+
+  const lv_coord_t x = landscape() ? _lay.content_x : 0;
+  const lv_coord_t w = landscape() ? _lay.content_w : _lay.w;
+  _banner = box(lv_layer_top(), w, kBannerH);
+  lv_obj_set_pos(_banner, x, kStatusH);
+  lv_obj_set_style_bg_opa(_banner, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(_banner, c(_t.bg3), 0);
+  // E-paper: a plain bordered bar, drawn once and cleared once (mockup 11).
+  lv_obj_set_style_border_width(_banner, 1, 0);
+  lv_obj_set_style_border_side(_banner, _t.flat ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_color(_banner, c(_t.flat ? _t.ink : _t.line), 0);
+  lv_obj_set_style_pad_hor(_banner, 8, 0);
+  lv_obj_set_flex_flow(_banner, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(_banner, 6, 0);
+  // A tap opens it. It is never in the focus group, so it takes no focus and
+  // no button press but Open (action()).
+  lv_obj_add_flag(_banner, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(
+      _banner,
+      [](lv_event_t* e) {
+        static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->openBanner(); });
+      },
+      LV_EVENT_CLICKED, this);
+
+  if (kind == ThreadKind::Channel) {
+    lv_obj_t* tile = box(_banner, 22, 22);
+    lv_obj_set_style_border_width(tile, 1, 0);
+    lv_obj_set_style_border_color(tile, c(_t.line), 0);
+    lv_obj_set_style_radius(tile, _look.pill_chips ? 6 : 0, 0);
+    lv_obj_center(label(tile, FontRole::BodySmall, _t.ink2, "#"));
+  } else {
+    typeTile(_banner, kind == ThreadKind::Room ? NodeKind::Room : NodeKind::Chat);
+  }
+  lv_obj_t* col = box(_banner, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(col, 1);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  lv_obj_t* name = label(col, FontRole::Body, _t.ink);
+  userText(name, th->name);
+  lv_obj_set_width(name, LV_PCT(100));
+  oneLine(name, FontRole::Body);
+  // The first line of the message; a channel's or room's carries who wrote it.
+  char line1[kMsgTextMax + kMsgSenderLen + 3];
+  size_t len = 0;
+  if (m->sender[0]) len = size_t(snprintf(line1, sizeof line1, "%s: ", m->sender));
+  if (len >= sizeof line1) len = sizeof line1 - 1;
+  for (size_t i = 0; i < m->text_len && len + 1 < sizeof line1 && m->text[i] != '\n'; i++) line1[len++] = m->text[i];
+  line1[len] = '\0';
+  lv_obj_t* pv = label(col, FontRole::BodySmall, _t.ink2);
+  userText(pv, line1);
+  lv_obj_set_width(pv, LV_PCT(100));
+  oneLine(pv, FontRole::BodySmall);
+  label(_banner, FontRole::Label, _t.sig, "Open \xE2\x80\xBA");   // "Open ›"
+
+  _banner_thread = t;
+  _banner_until = now + kBannerMs;
+}
+
+void GuiShell::bannerTick(uint32_t now) {
+  if (_banner && (_locked || int32_t(now - _banner_until) >= 0)) hideBanner();
+}
+
+void GuiShell::hideBanner() {
+  if (_banner) lv_obj_del(_banner);
+  _banner = nullptr;
+}
+
+// Its conversation, under its own tab, with that tab selected (ruling 6).
+void GuiShell::openBanner() {
+  const int t = _banner_thread;
+  hideBanner();
+  const Thread* th = _model->store().threadAt(t);
+  // Typing began while it showed: the draft is kept, the banner just goes.
+  if (!th || _locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  showTab(tabFor(ThreadKind(th->kind)));
+  openThread(t);
+}
+
 void GuiShell::showLock() {
   if (_locked) return;
   _locked = true;
   // A switch still waiting to run (a tap just before the lock) would undo it.
   _pending_fn = nullptr;
   // rebuild() closes the sheets, the popover and the key preview; the SD
-  // notice is the one thing left on the top layer.
+  // notice and the banner are the things left on the top layer.
   sdNotice(false, 0, 0);
+  hideBanner();   // nothing of a message on the lock screen (#2218)
   rebuild();
 }
 
 void GuiShell::showTab(Tab tab) {
   if (!_locked && tab == _tab) return;
-  if (tab != _tab && tab == Tab::Chat) _thread = -1;   // the tab opens on the list
+  if (tab != _tab && isThreadTab(tab)) _thread = -1;   // the tab opens on the list
   if (tab != _tab && tab == Tab::Nodes) resetNodes();
   if (tab != _tab && tab == Tab::Map) resetMap();
   if (tab != _tab && tab == Tab::Setup) resetSetup();
@@ -386,7 +488,7 @@ void GuiShell::rebuild() {
 #ifdef OFFBAND_GUI_PERF
   // The same detail as the slow line, plus 100 for an open conversation.
   RebuildLog rb_log((_searching ? 10 + int(_tab) : _composing ? 20 + int(_tab) : int(_tab)) +
-                    (_tab == Tab::Chat && _thread >= 0 && !_composing ? 100 : 0));
+                    (threadTab() && _thread >= 0 && !_composing ? 100 : 0));
 #endif
   lv_obj_t* scr = lv_scr_act();
   closeSheet();   // it lives on the top layer, outside the rebuilt screen
@@ -454,7 +556,7 @@ void GuiShell::rebuild() {
   forgetTabs();
   for (auto& r : _node_row_obj) r = nullptr;
   _node_shown = 0;
-  if (_tab == Tab::Chat) _shown_rev = _model->store().revision();
+  if (threadTab()) _shown_rev = _model->store().revision();
   _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
   RB_LAP(status);
   // Radio takes the tab bar's place for its pinned Save (mockup 2). Class B
@@ -463,8 +565,8 @@ void GuiShell::rebuild() {
   lv_obj_t* content = box(host(scr), _lay.content_w, full ? _lay.h - kStatusH : _lay.content_h);
   lv_obj_set_pos(content, 0, kStatusH);
   if (_tab == Tab::Home) buildHome(content);
-  else if (_tab == Tab::Chat && _thread >= 0) buildConversation(content);
-  else if (_tab == Tab::Chat) buildChats(content);
+  else if (threadTab() && _thread >= 0) buildConversation(content);
+  else if (threadTab()) buildChats(content);   // Chat's channels, or DMs
   else if (detailTab() && _detail) buildDetail(content);   // from Nodes, or from the radar
   else if (_tab == Tab::Nodes) buildNodes(content);
   else if (_tab == Tab::Map) buildRadar(content);
@@ -599,8 +701,8 @@ void GuiShell::buildHome(lv_obj_t* content) {
 
 // Tabs whose screens come in later Epics.
 void GuiShell::buildPlaceholder(lv_obj_t* content) {
-  // Every tab but DMs has its screen; DMs gets its list in Epic Z's Z3.
-  lv_obj_t* l = label(content, FontRole::Body, _t.dim, _tab == Tab::Dms ? "Direct messages come in Z3." : "");
+  // Every tab has its screen today; a new tab draws this until it has one.
+  lv_obj_t* l = label(content, FontRole::Body, _t.dim, "");
   lv_obj_center(l);
 }
 
@@ -768,12 +870,12 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
           // does nothing; any other press rebuilds, so the pointer is ignored
           // until the finger lifts. Waiting first would also have frozen a
           // drag that started on the shown tab.
-          if (self->_pending_tab == self->_tab && !(self->_tab == Tab::Chat && self->_thread >= 0) && !self->_locked)
+          if (self->_pending_tab == self->_tab && !(self->threadTab() && self->_thread >= 0) && !self->_locked)
             return;
           if (lv_indev_t* in = lv_indev_get_act()) lv_indev_wait_release(in);
 #endif
           self->later([](GuiShell* s) {
-            if (s->_pending_tab == Tab::Chat) s->_thread = -1;   // the tab opens on the list
+            if (isThreadTab(s->_pending_tab)) s->_thread = -1;   // the tab opens on the list
             if (s->_pending_tab == Tab::Nodes && s->_tab != Tab::Nodes) s->resetNodes();
             if (s->_pending_tab == Tab::Map && s->_tab != Tab::Map) s->resetMap();
             if (s->_pending_tab == Tab::Setup && s->_tab != Tab::Setup) s->resetSetup();
@@ -875,6 +977,12 @@ bool GuiShell::action(Action a) {
       return true;
     }
     return false;
+  }
+  // While the banner shows, Open is its press; every other press goes to the
+  // screen behind it (mockup 9). A sheet keeps all of its presses.
+  if (_banner && a == Action::Open && _sheet == Sheet::None) {
+    openBanner();
+    return true;
   }
   // A sheet takes the buttons while it's up: USR and AUX move, USR hold
   // picks, AUX hold closes (spec: "USER moves, PRG picks", remapped).
@@ -996,7 +1104,7 @@ bool GuiShell::action(Action a) {
   }
   // In a conversation USR and AUX scroll the messages; USR hold writes;
   // Back leaves.
-  if (_tab == Tab::Chat && _thread >= 0 && _msg_list) {
+  if (threadTab() && _thread >= 0 && _msg_list) {
     switch (a) {
       case Action::Next:
         lv_obj_scroll_by_bounded(_msg_list, 0, -60, LV_ANIM_ON);
@@ -1235,23 +1343,28 @@ void GuiShell::buildChats(lv_obj_t* content) {
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
   const MsgStore& s = _model->store();
 
+  // Chat lists channels; DMs lists people and rooms (Epic Z, ruling 1).
+  const bool dms = _tab == Tab::Dms;
   lv_obj_t* h = header(content, _t);
-  label(h, FontRole::Title, _t.ink, "Chats");
+  label(h, FontRole::Title, _t.ink, dms ? "DMs" : "Chats");
   lv_obj_t* grow = box(h, 1, 1);
   lv_obj_set_flex_grow(grow, 1);
   // "+" adds a channel, as "+" on the Offband client's Channels does (#2222).
-  // A message to a node starts from Nodes, as it does from the client's Contacts.
+  // A message to a node starts from Nodes, as it does from the client's
+  // Contacts, so DMs has no "+".
   auto start = [](lv_event_t* e) {
     static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->openAddChannel(); });
   };
-  lv_obj_t* plus = box(h, 24, 24);
-  label(plus, FontRole::Title, _t.sig, "+");
-  lv_obj_center(lv_obj_get_child(plus, 0));
-  focusable(plus);
-  lv_obj_add_event_cb(plus, start, LV_EVENT_CLICKED, this);
+  if (!dms) {
+    lv_obj_t* plus = box(h, 24, 24);
+    label(plus, FontRole::Title, _t.sig, "+");
+    lv_obj_center(lv_obj_get_child(plus, 0));
+    focusable(plus);
+    lv_obj_add_event_cb(plus, start, LV_EVENT_CLICKED, this);
+  }
 
   uint16_t order[64];
-  size_t n = chatOrder(s, order, 64);
+  size_t n = listOrder(s, dms ? ThreadList::Dms : ThreadList::Chat, order, 64);
   // A channel this radio has left keeps its thread (messages point at it by
   // index, and rejoining finds the same chat), but isn't listed (Epic R #1750).
   size_t kept = 0;
@@ -1265,11 +1378,16 @@ void GuiShell::buildChats(lv_obj_t* content) {
   n = kept;
   lv_obj_t* list = box(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(list, 1);
+  if (n == 0 && dms) {   // Epic Z mockup 5: nothing to press, Nodes is where one starts
+    emptyState(list, _t, EmptyIcon::Bubbles, "No direct messages yet", "Open a node in Nodes to send one.",
+               nullptr);
+    return;
+  }
   if (n == 0) {
     // The box looked like a button and did nothing (tester bench, #1730); it
     // is one now, the same as "+" (mockup 2).
-    lv_obj_t* go = emptyState(list, _t, EmptyIcon::Bubbles, "No chats yet",
-                              "Channels you join and people who message you show up here.", "+ Add Channel");
+    lv_obj_t* go = emptyState(list, _t, EmptyIcon::Bubbles, "No channels yet",
+                              "Channels you join show up here.", "+ Add Channel");
     if (go) {
       focusable(go);
       lv_obj_add_event_cb(go, start, LV_EVENT_CLICKED, this);
@@ -1294,13 +1412,23 @@ void GuiShell::buildChats(lv_obj_t* content) {
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_color(row, c(_t.line2), 0);
     lv_obj_set_user_data(row, reinterpret_cast<void*>(intptr_t(t + 1)));
+    // DMs: the person's or room's type tile, left of both lines (mockup 5).
+    lv_obj_t* lines = row;
+    if (dms) {
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+      lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_column(row, 6, 0);
+      typeTile(row, ThreadKind(th->kind) == ThreadKind::Room ? NodeKind::Room : NodeKind::Chat);
+      lines = box(row, 0, LV_SIZE_CONTENT);
+      lv_obj_set_flex_grow(lines, 1);
+    }
     // The two lines stack: neither can be drawn over the other, whatever
     // it holds (bench, #1501: a wrapped preview grew up over the name).
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(row, 1, 0);
+    lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(lines, 1, 0);
 
     // Line 1: name, the muted bell, and the unread badge on the right.
-    lv_obj_t* top = box(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t* top = box(lines, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(top, 4, 0);
@@ -1323,7 +1451,7 @@ void GuiShell::buildChats(lv_obj_t* content) {
 
     // Line 2: the newest message.
     chatPreview(s, t, preview, sizeof preview);
-    lv_obj_t* pv = label(row, FontRole::BodySmall, _t.ink2);
+    lv_obj_t* pv = label(lines, FontRole::BodySmall, _t.ink2);
     userText(pv, preview);
     lv_obj_set_width(pv, LV_PCT(100));
     oneLine(pv, FontRole::BodySmall);
@@ -2207,7 +2335,7 @@ bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
   // In an open conversation, 1-4 start a reply with that canned text in the
   // draft; Enter sends it, or it can be edited first (owner, 2026-10-21).
   const int canned = k == KeyKind::Char ? cannedSlotForKey(uint8_t(ch)) : -1;
-  if (canned >= 0 && _tab == Tab::Chat && _thread >= 0 && !_composing && !_set_text && !_login && !_searching &&
+  if (canned >= 0 && threadTab() && _thread >= 0 && !_composing && !_set_text && !_login && !_searching &&
       _chan == ChanStep::None) {
     openCompose(_thread);
     if (!_composing) return false;   // the thread is gone: not taken
@@ -2217,7 +2345,7 @@ bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
   // Any other typed character in an open conversation starts the reply with
   // it, so typing before tapping the field loses nothing (owner, 2026-12-27).
   // Enter and Backspace keep their meaning there.
-  if (k == KeyKind::Char && _tab == Tab::Chat && _thread >= 0 && !_composing && !_set_text && !_login &&
+  if (k == KeyKind::Char && threadTab() && _thread >= 0 && !_composing && !_set_text && !_login &&
       !_searching && _chan == ChanStep::None) {
     openCompose(_thread);
     if (!_composing) return false;   // the thread is gone: not taken
@@ -2428,7 +2556,7 @@ void GuiShell::loadOlder() {
 #endif
 
 void GuiShell::updateChats() {
-  if (_locked || _tab != Tab::Chat) return;
+  if (_locked || !threadTab()) return;
   const MsgStore& s = _model->store();
   if (s.revision() == _shown_rev) return;
   if (_composing) {   // the draft isn't disturbed; the thread redraws on leaving
@@ -3658,7 +3786,8 @@ void GuiShell::actPressed(NodeAct a) {
     const int t = _model->openDm(_detail_key);
     if (t < 0) return;
     _detail = false;
-    _tab = Tab::Chat;
+    const Thread* th = _model->store().threadAt(t);
+    _tab = th ? tabFor(ThreadKind(th->kind)) : Tab::Dms;   // a person or a room: DMs (Epic Z)
     _focus_thread = t;
     _model->threadOpened(t);
     openCompose(t);

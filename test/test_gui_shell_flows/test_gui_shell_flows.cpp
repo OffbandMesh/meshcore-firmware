@@ -92,7 +92,8 @@ public:
   }
 
   const MsgStore& store() override { return msgs; }
-  NotifyMode threadMode(int) override { return NotifyMode::All; }
+  NotifyMode mode = NotifyMode::All;   // every thread's notification mode
+  NotifyMode threadMode(int) override { return mode; }
   void threadOpened(int) override {}
   void routeMeta(int, char* out, size_t n) override { snprintf(out, n, "1 hop"); }
   int zone() override { return 0; }
@@ -132,7 +133,8 @@ public:
   bool startNodeAct(const uint8_t*, NodeAct, const char*) override { return false; }
   void nodeActState(NodeAct, ActView* out) override { *out = ActView{}; }
   const char* savedPassword(const uint8_t*) override { return nullptr; }
-  int openDm(const uint8_t*) override { return -1; }
+  int dm_thread = -1;   // what a node's DM opens
+  int openDm(const uint8_t*) override { return dm_thread; }
   bool ownPos(GeoPos*) override { return false; }
   RadioValues radioValues() override { return RadioValues{}; }
   int8_t txMax() override { return 22; }
@@ -1638,6 +1640,198 @@ TEST_F(TypeToReply, NegativeOnTheChatListALetterOpensNothing) {
   pump();
   EXPECT_FALSE(shell->typeKey(KeyKind::Char, 'h'));
   EXPECT_FALSE(shell->composing());
+}
+
+// ------------------------------------------- Epic Z (#2633) Z3: DMs, the banner
+
+class DmsTab : public Gui {
+protected:
+  int hikers = -1, wren = -1, ridge = -1;
+  void SetUp() override {
+    Gui::SetUp();
+    const uint8_t ck[16] = {7, 1}, wk[32] = {7, 2}, rk[32] = {7, 3};
+    hikers = model->msgs.thread(ThreadKind::Channel, ck, sizeof ck, "#hikers");
+    wren = model->msgs.thread(ThreadKind::Direct, wk, sizeof wk, "Wren");
+    ridge = model->msgs.thread(ThreadKind::Room, rk, sizeof rk, "Ridge Room");
+  }
+  uint32_t says(int t, const char* text, const char* sender = "") {
+    return model->msgs.addIncoming(t, 1763400000u, sender, text, strlen(text), 1, 20);
+  }
+  void everyThreadSays() {
+    says(hikers, "trail's dry", "Moss");
+    says(wren, "On my way");
+    says(ridge, "water's out", "Moss");
+  }
+};
+
+TEST_F(DmsTab, DmsListsPeopleAndRoomsAndNoChannel) {
+  everyThreadSays();
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_TRUE(labelOf("DMs"));
+  EXPECT_TRUE(labelOf("Wren"));
+  EXPECT_TRUE(labelOf("Ridge Room"));
+  EXPECT_FALSE(labelOf("#hikers"));
+  EXPECT_FALSE(labelOf("+")) << "DMs has no \"+\": a message starts from Nodes";
+}
+
+TEST_F(DmsTab, ChatListsChannelsAndNoPersonOrRoom) {
+  everyThreadSays();
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_TRUE(labelOf("#hikers"));
+  EXPECT_FALSE(labelOf("Wren"));
+  EXPECT_FALSE(labelOf("Ridge Room"));
+  EXPECT_TRUE(labelOf("+"));
+}
+
+// The empty states need a store with no thread at all: the plain fixture.
+TEST_F(Gui, AnEmptyDmsSaysWhereOneStarts) {
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_TRUE(labelOf("No direct messages yet"));
+  EXPECT_TRUE(labelOf("Open a node in Nodes to send one."));
+}
+
+TEST_F(Gui, AnEmptyChatTalksOfChannelsOnly) {
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_TRUE(labelOf("No channels yet"));
+  EXPECT_FALSE(shows("people who message you"));
+}
+
+TEST_F(DmsTab, ADmRowOpensItsConversationUnderDms) {
+  everyThreadSays();
+  shell->showTab(Tab::Dms);
+  pump();
+  ASSERT_TRUE(tap("Wren"));
+  EXPECT_EQ(shell->tab(), Tab::Dms);
+  EXPECT_EQ(shell->_thread, wren);
+}
+
+TEST_F(DmsTab, ANodesDmOpensUnderDms) {
+  model->dm_thread = wren;
+  shell->showTab(Tab::Nodes);
+  shell->_detail = true;
+  shell->actPressed(NodeAct::Count);
+  EXPECT_EQ(shell->tab(), Tab::Dms);
+  EXPECT_EQ(shell->_thread, wren);
+  EXPECT_TRUE(shell->composing());
+}
+
+TEST_F(DmsTab, ADmRaisesTheBannerWithItsFirstLine) {
+  shell->showTab(Tab::Nodes);
+  pump();
+  shell->offerBanner(says(wren, "On my way\nsecond line"), false, 1000);
+  pump();
+  ASSERT_TRUE(shell->bannerShown());
+  EXPECT_TRUE(labelOf("Wren"));
+  EXPECT_TRUE(labelOf("On my way"));
+  EXPECT_FALSE(shows("second line"));
+}
+
+TEST_F(DmsTab, ARoomsBannerSaysWhoWrote) {
+  shell->offerBanner(says(ridge, "water's out", "Moss"), false, 1000);
+  pump();
+  ASSERT_TRUE(shell->bannerShown());
+  EXPECT_TRUE(labelOf("Moss: water's out"));
+}
+
+TEST_F(DmsTab, TappingTheBannerOpensTheConversationUnderItsTab) {
+  shell->showTab(Tab::Map);
+  pump();
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  pump();
+  ASSERT_TRUE(tap("Open \xE2\x80\xBA"));
+  EXPECT_FALSE(shell->bannerShown());
+  EXPECT_EQ(shell->tab(), Tab::Dms);
+  EXPECT_EQ(shell->_thread, wren);
+}
+
+TEST_F(DmsTab, OpenOnButtonsOpensItAndAChannelsGoesUnderChat) {
+  shell->showTab(Tab::Home);
+  pump();
+  shell->offerBanner(says(hikers, "hi", "Moss"), false, 1000);
+  pump();
+  ASSERT_TRUE(shell->bannerShown());
+  EXPECT_TRUE(shell->action(Action::Open));
+  pump();
+  EXPECT_EQ(shell->tab(), Tab::Chat);
+  EXPECT_EQ(shell->_thread, hikers);
+}
+
+TEST_F(DmsTab, NegativeOtherPressesGoToTheScreenBehindIt) {
+  shell->showTab(Tab::Home);
+  pump();
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  shell->action(Action::Next);
+  pump();
+  EXPECT_TRUE(shell->bannerShown());
+  EXPECT_EQ(shell->_thread, -1);
+}
+
+TEST_F(DmsTab, ItComesDownAfterFourSeconds) {
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  shell->bannerTick(4999);
+  EXPECT_TRUE(shell->bannerShown());
+  shell->bannerTick(5000);
+  EXPECT_FALSE(shell->bannerShown());
+}
+
+TEST_F(DmsTab, AChannelRaisesItByItsMode) {
+  model->mode = NotifyMode::Mentions;
+  shell->offerBanner(says(hikers, "hi", "Moss"), false, 1000);
+  EXPECT_FALSE(shell->bannerShown()) << "Mentions, and no mention";
+  shell->offerBanner(says(hikers, "@[Bench-7] hi", "Moss"), true, 1000);
+  EXPECT_TRUE(shell->bannerShown());
+}
+
+TEST_F(DmsTab, NegativeAMutedChannelRaisesNothingEvenMentioned) {
+  model->mode = NotifyMode::Off;
+  shell->offerBanner(says(hikers, "@[Bench-7] hi", "Moss"), true, 1000);
+  EXPECT_FALSE(shell->bannerShown());
+}
+
+TEST_F(DmsTab, NegativeNeverOnTheLockScreen) {
+  shell->showLock();
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  pump();
+  EXPECT_FALSE(shell->bannerShown());
+  EXPECT_FALSE(shows("hi"));
+}
+
+TEST_F(DmsTab, NegativeLockingTakesAShowingBannerDown) {
+  shell->offerBanner(says(wren, "secret plans"), false, 1000);
+  ASSERT_TRUE(shell->bannerShown());
+  shell->showLock();
+  pump();
+  EXPECT_FALSE(shell->bannerShown());
+  EXPECT_FALSE(shows("secret plans"));
+}
+
+TEST_F(DmsTab, NegativeNotOverCompose) {
+  shell->showTab(Tab::Dms);
+  shell->openThread(ridge);
+  shell->openCompose(ridge);
+  ASSERT_TRUE(shell->composing());
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  EXPECT_FALSE(shell->bannerShown());
+}
+
+TEST_F(DmsTab, NegativeNotForTheConversationAlreadyOpen) {
+  shell->showTab(Tab::Dms);
+  shell->openThread(wren);
+  pump();
+  shell->offerBanner(says(wren, "hi"), false, 1000);
+  EXPECT_FALSE(shell->bannerShown());
+}
+
+TEST_F(DmsTab, NegativeOwnMessagesRaiseNothing) {
+  const uint32_t seq = model->msgs.addOwn(wren, 1763400000u, "mine", 4, Delivery::Sending);
+  shell->offerBanner(seq, false, 1000);
+  EXPECT_FALSE(shell->bannerShown());
+  shell->offerBanner(0, false, 1000);   // not stored
+  EXPECT_FALSE(shell->bannerShown());
 }
 
 int main(int argc, char** argv) {

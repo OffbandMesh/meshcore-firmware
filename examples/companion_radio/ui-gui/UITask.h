@@ -40,6 +40,11 @@ public:
 
   void msgRead(int msgcount) override;
   void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount) override;
+  // Epic Z: noted here, offered to the shell on the next loop pass (the banner).
+  void messageStored(uint32_t seq, bool mentions_self) override {
+    _banner_seq = seq;
+    _banner_mention = mentions_self;
+  }
   void notify(UIEventType t = UIEventType::none) override;
   void applyBuzzerMute(bool quiet) override;
   // Epic Y (#2632): Settings › Experimental, on every GUI board, buzzer or not (owner,
@@ -221,6 +226,8 @@ private:
   bool _pocket_locked = false;  // USR long hold: off, and only USR wakes it
   bool _prefs_dirty = false;    // a GUI pref changed; saved when the device is idle
   int _unread = 0;
+  uint32_t _banner_seq = 0;      // Epic Z: the newest stored message not yet offered; 0: none
+  bool _banner_mention = false;  // its mention match
 
   GuiShell _shell;
   BootScreen _boot;

@@ -2594,6 +2594,11 @@ void UITask::loop() {
   // every other pass.
   _shell.updateChats();
   _shell.updateTabBadges();  // Chat and DMs numbers, on the same revision compare
+  if (_banner_seq) {         // Epic Z: the newest message's banner, if it raises one
+    _shell.offerBanner(_banner_seq, _banner_mention, now);
+    _banner_seq = 0;
+  }
+  _shell.bannerTick(now);
   _shell.updateNodes(now);   // once a second while the Nodes tab is up
   _shell.updateDetail(now);  // a node detail's actions as they progress
   _shell.updateRadar(now);   // the Map, when a position moves

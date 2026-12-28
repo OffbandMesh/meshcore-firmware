@@ -480,10 +480,13 @@ const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused) {
 }
 
 Banner bannerFor(ThreadKind kind, NotifyMode mode, bool mentions_self) {
-  (void)kind;
-  (void)mode;
-  (void)mentions_self;
-  return Banner::None;
+  switch (kind) {
+    case ThreadKind::Direct: return Banner::Direct;
+    case ThreadKind::Room: return Banner::Room;
+    case ThreadKind::Channel:
+      return channelAlerts(mode, mentions_self) ? Banner::Channel : Banner::None;
+    default: return Banner::None;
+  }
 }
 
 void incomingMeta(uint8_t hops, char* out, size_t n) {
