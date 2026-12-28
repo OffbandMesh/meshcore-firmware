@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 2734
+impact: none
+reason: >-
+  Adds two bench-only build envs, WioTrackerL1_1W_flashdump and
+  WioTrackerL1_flashdump, for the read-only nRF52840 flash dump image that
+  already shipped with #2768. They are backup tools used before a destructive
+  flash, are in no release and no flasher list, and change no firmware a user
+  runs. The image, its host reader and their notes landed with #2768.
