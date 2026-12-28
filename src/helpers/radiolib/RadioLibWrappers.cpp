@@ -2,6 +2,7 @@
 #define RADIOLIB_STATIC_ONLY 1
 #include "RadioLibWrappers.h"
 #include "NoiseFloorLog.h"
+#include "TxPowerMaps.h"   // #1021: the board's TX power map, if it has one
 #include "../diagnostics/ResetTrace.h"   // #2263: a reset during a transmit is reported as one
 
 using offband::noisefloor::shouldLog;
@@ -90,8 +91,22 @@ uint32_t RadioLibWrapper::getRngSeed() {
   return _radio->random(0x7FFFFFFF);
 }
 
+// #1021: every role reaches the radio's TX power through here, so the board's
+// map is applied in this one place and the CLI and the app path cannot diverge.
+// `dbm` is the user's 0..22 setting, which the caller saves unchanged.
 void RadioLibWrapper::setTxPower(int8_t dbm) {
-  _radio->setOutputPower(dbm);
+  // #2593 A9: the MAX_LORA_TX_POWER clamp goes here, ahead of the map.
+  const int8_t raw = offband::txmap::mapTxPower(dbm, OFFBAND_TX_POWER_MAP);
+  int16_t err = _radio->setOutputPower(raw);
+  if (OFFBAND_HAS_TX_POWER_MAP) {
+    MESH_DEBUG_PRINTLN("RadioLibWrapper: tx %d -> raw %d (map)", (int)dbm, (int)raw);
+  }
+  if (err != RADIOLIB_ERR_NONE) {
+    // Before #1021 this return was discarded, so a rejected value was saved as a
+    // pref the radio never honored, with nothing on record.
+    MESH_DEBUG_PRINTLN("RadioLibWrapper: error: setOutputPower(%d) for tx %d = %d",
+                       (int)raw, (int)dbm, (int)err);
+  }
 }
 
 void RadioLibWrapper::idle() {
