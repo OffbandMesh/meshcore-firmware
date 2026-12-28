@@ -2,9 +2,15 @@
 
 #include <RadioLib.h>
 #include "MeshCore.h"
+#include "RxActivityTimeout.h"
 
 class CustomLR2021 : public LR2021 {
   bool _rx_boosted = false;
+  // #2776: deadlines for a packet in flight, set from calcMaxPacketMillis() on every
+  // setParams(). The defaults are the begin() settings' figures, used until the first one.
+  uint32_t _preambleMillis = 66;
+  uint32_t _maxPayloadMillis = 3934;
+  offband::RxActivity _rxActivity;
 
   public:
     CustomLR2021(Module *mod) : LR2021(mod) { irqDioNum = LR2021_IRQ_DIO; }
@@ -66,11 +72,45 @@ class CustomLR2021 : public LR2021 {
 
     bool getRxBoostedGainMode() const { return _rx_boosted; }
 
-    bool isReceiving() {
-      uint32_t irq = getIrqStatus();
-      bool detected = ((irq & RADIOLIB_LR2021_IRQ_SYNCWORD_VALID) || (irq & RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED));
-      return detected;
+    // #2776: receive with the preamble-detected IRQ reported too, so isReceiving() can see a
+    // packet starting. RadioLib's default set has header-valid but not preamble. The bit is
+    // RadioLib's generic RADIOLIB_IRQ_PREAMBLE_DETECTED index, which LR2021 maps to its own
+    // bit 5 -- not RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED, which is already a mask (upstream
+    // fixed that exact mix-up in 974f00de).
+    int16_t startReceive() override {
+      _rxActivity = offband::RxActivity{};
+      return LR2021::startReceive(RADIOLIB_LR2021_RX_TIMEOUT_INF,
+                                  RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED),
+                                  RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
     }
+
+    // #2776: busy while a packet is in flight, and never longer than the packet could take.
+    // Before this, a preamble or header flag left set by a packet that never completed read
+    // as "busy" indefinitely, and a node that thinks the channel is busy never transmits.
+    // The rule is RxActivityTimeout.h, host-tested in test_lr2021_rx.
+    bool isReceiving() {
+      const uint32_t irq = getIrqStatus();
+      const offband::RxVerdict v = offband::rxActivityStep(
+          _rxActivity,
+          (irq & RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED) != 0,
+          (irq & RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID) != 0,
+          (irq & RADIOLIB_LR2021_IRQ_LORA_HDR_CRC_ERROR) != 0,
+          millis(), _preambleMillis, _maxPayloadMillis);
+      if (v.clear == offband::RxClear::All) {
+        clearIrqFlags(RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED | RADIOLIB_LR2021_IRQ_LORA_HEADER_VALID |
+                      RADIOLIB_LR2021_IRQ_LORA_HDR_CRC_ERROR);
+        MESH_DEBUG_PRINTLN("LR2021: cleared a stuck header after %ums", _maxPayloadMillis);
+      } else if (v.clear == offband::RxClear::Preamble) {
+        clearIrqFlags(RADIOLIB_LR2021_IRQ_PREAMBLE_DETECTED);
+        MESH_DEBUG_PRINTLN("LR2021: cleared a preamble with no header after %ums", _preambleMillis);
+      }
+      return v.receiving;
+    }
+
+    void setPreambleMillis(uint32_t ms) { _preambleMillis = ms; }
+    void setMaxPayloadMillis(uint32_t ms) { _maxPayloadMillis = ms; }
+    uint32_t getPreambleMillis() const { return _preambleMillis; }
+    uint32_t getMaxPayloadMillis() const { return _maxPayloadMillis; }
 
     uint8_t getSpreadingFactor() const { return spreadingFactor; }
 };
