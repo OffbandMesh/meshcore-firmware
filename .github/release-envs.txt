@@ -129,6 +129,17 @@ t1000e_companion_radio_usb
 t1000e_repeater
 t1000e_room_server
 
+# Seeed SenseCAP MeshTracker X1 (nRF52840 + LR2021) -- #2772, plan #2739. One unit on
+# the bench, sealed: no current measurement and no opened case, so every role here was
+# checked by boot, radio and battery reading only. The diag twins ship as the RC32 and
+# V4-R8 ones do, so a tester can capture a first boot without a release.
+MeshTracker_X1_companion_radio_ble
+MeshTracker_X1_companion_radio_usb
+MeshTracker_X1_repeater
+MeshTracker_X1_room_server
+MeshTracker_X1_companion_radio_ble_diag
+MeshTracker_X1_companion_radio_usb_diag
+
 # Heltec Vision Master E290 (ESP32-S3, 2.9" e-ink) -- companion only (#733);
 # repeater/room_server/espnow/kiss deferred by owner
 # Heltec_E290_room_server -- STILL DEFERRED as of 2026-12-18 (#2559). It is green
