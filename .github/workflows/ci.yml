@@ -403,6 +403,14 @@ jobs:
       - name: Real-image size gate self-test
         run: python scripts/test_size_gate.py
 
+      # #2746 (#2740). Every ESP32 build runs scripts/ram_gate.py, which fails a GUI
+      # build whose fixed internal-RAM use is over its ceiling in ram_budget.json, or
+      # that has no ceiling. The R8 GUI build doubled its internal-RAM use and lost
+      # its TF card with every build green. This is the gate's decision logic and
+      # the committed budget's shape. BLOCKS.
+      - name: Internal-RAM gate self-test
+        run: python scripts/test_ram_gate.py
+
       # #2278. scripts/size_matrix.py measures growth per chip and role across a
       # platform bump; this is its map parsing, attribution and grid. BLOCKS.
       - name: Size-matrix tool self-test

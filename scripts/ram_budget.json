@@ -1,0 +1,42 @@
+{
+  "_comment": "#2746 (#2740): the internal-RAM gate (scripts/ram_gate.py). A GUI build fails when its fixed internal SRAM use (.iram0.* + .dram0.* less the dummy + .noinit, read from the ELF) is over max_bytes, and fails when it has no entry. MEASURED entries: today's fixed use plus what the board can give up and still keep 64 KB (65,536 B) of internal RAM free after boot, from the OFFBAND_HEAP_STAGES boot report on a unit; the 64 KB floor is the proposal recorded on #2740, sized for the SD driver, Wi-Fi beside BLE and offline-map downloads. RATCHET entries: not yet measured on a unit, so today's fixed use plus 2,048 B; any real growth fails and forces a measurement. Re-set an entry only from a build of that env (and, for a measured one, a new boot report), and say where the number came from in its evidence.",
+  "floor_after_boot": 65536,
+  "envs": {
+    "heltec_v4_r8_tft_companion_radio_ble_gui_diag": {
+      "max_bytes": 265268,
+      "evidence": "MEASURED. Fixed 210,560 B at 91a556e. WR8 booted with 120,244 B internal free (2026-12-28, #2740 comment 8138078340): 210,560 + (120,244 - 65,536) = 265,268. The Dec 26 image (8be1868, 320,168 B fixed, 9,704 B free, TF card lost) is over it."
+    },
+    "heltec_v4_r8_tft_companion_radio_ble_gui": {
+      "max_bytes": 263420,
+      "evidence": "MEASURED, through its diag twin. Fixed 208,712 B at 91a556e; the same board and code as the diag env less 1,848 B of diag code, so the diag env's 54,708 B allowance applies: 208,712 + 54,708 = 263,420."
+    },
+    "heltec_v4_tft_companion_radio_ble_gui": {
+      "max_bytes": 207792,
+      "evidence": "RATCHET. Fixed 205,744 B at 91a556e + 2,048. WR2 (V4-R2, quad PSRAM) not yet measured with its tables in PSRAM (#2747)."
+    },
+    "heltec_v4_tft_companion_radio_ble_gui_diag": {
+      "max_bytes": 208480,
+      "evidence": "RATCHET. Fixed 206,432 B at 91a556e + 2,048. Not yet measured on a unit."
+    },
+    "LilyGo_TDeck_companion_radio_ble_gui": {
+      "max_bytes": 215600,
+      "evidence": "RATCHET. Fixed 213,552 B at 91a556e + 2,048. Not yet measured on a unit."
+    },
+    "LilyGo_TDeck_companion_radio_ble_gui_diag": {
+      "max_bytes": 216360,
+      "evidence": "RATCHET. Fixed 214,312 B at 91a556e + 2,048. Not yet measured on a unit."
+    },
+    "LilyGo_TDeck_Pro_companion_radio_ble_gui_diag": {
+      "max_bytes": 223696,
+      "evidence": "RATCHET. Fixed 221,648 B at 91a556e + 2,048. T-Deck Pro (quad PSRAM) not yet measured with its tables in PSRAM (#2747)."
+    },
+    "wr8_wifi_link_cycle": {
+      "max_bytes": 212608,
+      "evidence": "RATCHET. Bench probe env. Fixed 210,560 B at 91a556e + 2,048."
+    },
+    "wr8_wifi_switch": {
+      "max_bytes": 212608,
+      "evidence": "RATCHET. Bench probe env. Fixed 210,560 B at 91a556e + 2,048."
+    }
+  }
+}
