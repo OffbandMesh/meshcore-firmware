@@ -137,9 +137,10 @@ constexpr uint32_t kTDeckRepeatEveryMs = 100;
 // its cap, held this long on its own, swaps the letter it typed for that
 // symbol. The letter goes out on the press as before, so typing gains no
 // delay; the swap is an output with `replaces` set, and the GUI makes it only
-// if that letter is still the last thing in the field. 400 ms is a phone's
-// long-press; a typed key is down for about 100.
-constexpr uint32_t kTDeckHoldSymbolMs = 400;
+// if that letter is still the last thing in the field. 600 ms: 400 (a phone's
+// long-press) felt quick on the bench and could catch a slow typist's press
+// (owner, 2026-12-27); a typed key is down for about 100.
+constexpr uint32_t kTDeckHoldSymbolMs = 600;
 
 // One output for the GUI. `byte` is what classifyKey() takes: printable
 // ASCII, 0x0D for Enter, 0x08 for Backspace; 0 with `backlight` set for

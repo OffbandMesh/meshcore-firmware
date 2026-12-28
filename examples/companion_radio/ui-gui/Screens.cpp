@@ -2070,6 +2070,14 @@ bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
     insertText(cannedFor(canned));
     return true;
   }
+  // Any other typed character in an open conversation starts the reply with
+  // it, so typing before tapping the field loses nothing (owner, 2026-12-27).
+  // Enter and Backspace keep their meaning there.
+  if (k == KeyKind::Char && _tab == Tab::Chat && _thread >= 0 && !_composing && !_set_text && !_login &&
+      !_searching && _chan == ChanStep::None) {
+    openCompose(_thread);
+    if (!_composing) return false;   // the thread is gone: not taken
+  }
   ComposeBuffer* field_buf = keyField();
   if (!field_buf) return false;
   ComposeBuffer& buf = *field_buf;
