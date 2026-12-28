@@ -212,6 +212,11 @@ private:
   void applyStickyKeys();
   StickyKeys rawKeyFeature(uint8_t setting);
   uint8_t _track_carry[4] = {};     // trackball pulses short of a step, per direction
+#ifdef OFFBAND_GUI_PERF
+  // Diag builds (#1727): one roll's edges and steps, logged once it stops.
+  uint32_t _tb_falls[4] = {}, _tb_rises[4] = {}, _tb_steps[4] = {};
+  uint32_t _tb_first = 0, _tb_last = 0;
+#endif
   bool _always_on = false;
   bool _pocket_locked = false;  // USR long hold: off, and only USR wakes it
   bool _prefs_dirty = false;    // a GUI pref changed; saved when the device is idle
