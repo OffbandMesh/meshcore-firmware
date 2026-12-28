@@ -94,10 +94,15 @@ def load_curves(paths):
 
 
 def map_flags(text):
-    """(flags counted on the guard line, flags that select a table)."""
+    """(flags counted on the guard line, flags that select a table).
+
+    Backslash-continued lines are joined first, so a guard wrapped over several
+    lines still reads. A guard that cannot be found counts nothing, which fails
+    the self-test's "every table flag is counted" step rather than passing it."""
+    text = text.replace("\\\n", " ")
     guard = re.search(r"#if\s+\(([^\n]*)\)\s*>\s*1", text)
-    counted = set(re.findall(r"defined\((OFFBAND_TX_MAP_\w+)\)", guard.group(1))) if guard else set()
-    selecting = set(re.findall(r"#(?:el)?if\s+defined\((OFFBAND_TX_MAP_\w+)\)", text))
+    counted = set(re.findall(r"defined\s*\(\s*(OFFBAND_TX_MAP_\w+)\s*\)", guard.group(1))) if guard else set()
+    selecting = set(re.findall(r"#\s*(?:el)?if\s+\(?\s*defined\s*\(\s*(OFFBAND_TX_MAP_\w+)\s*\)", text))
     return counted, selecting
 
 
@@ -175,6 +180,14 @@ def self_test():
          pool_levels([{"tx": 4, "median_dbm": 25.9}, {"tx": 4, "median_dbm": 25.4}, {"tx": 4, "median_dbm": 25.9},
                       {"tx": 6, "median_dbm": 25.4}]) == {4: 25.9, 6: 25.4}),
     ]
+
+    # The flag reader itself: a wrapped guard and spaced `defined (X)` still read,
+    # and a table flag missing from the guard is reported as uncounted.
+    wrapped = ("#if (defined(OFFBAND_TX_MAP_A) + \\\n     defined (OFFBAND_TX_MAP_B)) > 1\n#error x\n#endif\n"
+               "#if defined(OFFBAND_TX_MAP_A)\n#elif defined (OFFBAND_TX_MAP_B)\n#elif defined(OFFBAND_TX_MAP_C)\n#endif\n")
+    c, s = map_flags(wrapped)
+    results.append(("a wrapped, spaced guard reads every flag", c == {"OFFBAND_TX_MAP_A", "OFFBAND_TX_MAP_B"}))
+    results.append(("a table flag missing from the guard is caught", s - c == {"OFFBAND_TX_MAP_C"}))
 
     # The guard against two tables in one build: every flag that selects a table
     # must be counted on the guard line, and the compiler must reject each pair.
