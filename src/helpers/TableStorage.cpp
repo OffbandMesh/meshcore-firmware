@@ -3,9 +3,14 @@
 #include <stdlib.h>
 
 #if defined(ESP32)
+  #include <sdkconfig.h>   // CONFIG_SPIRAM, CONFIG_SPIRAM_BOOT_INIT
   #include <esp_heap_caps.h>
   #include <esp_system.h>
   #include <stdio.h>
+  #if defined(CONFIG_SPIRAM) && !defined(CONFIG_SPIRAM_BOOT_INIT)
+    #include <esp_psram.h>
+    #include <esp32-hal-psram.h>
+  #endif
 #endif
 
 namespace offband {
@@ -17,20 +22,48 @@ TableRecord s_records[kTableRecordsMax];
 int s_count;
 }  // namespace
 
-void* tableAlloc(size_t bytes, TablePlace* place) {
-#if defined(ESP32)
-  void* p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+void* tableAllocWith(const TableHeap& heap, size_t bytes, TablePlace* place) {
+  // #2747: PSRAM that is up but not yet on the heap goes on it first, so a table
+  // built during global construction can use it.
+  if (heap.psram_up && heap.psram_in_heap && heap.add_psram && heap.psram_up() &&
+      !heap.psram_in_heap()) {
+    heap.add_psram();
+  }
+  void* p = heap.alloc_psram ? heap.alloc_psram(bytes) : nullptr;
   if (p) {
     *place = TablePlace::Psram;
     return p;
   }
-  p = heap_caps_calloc(1, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-#else
-  void* p = calloc(1, bytes);
-#endif
   *place = TablePlace::Internal;
-  return p;
+  return heap.alloc_internal ? heap.alloc_internal(bytes) : nullptr;
 }
+
+namespace {
+#if defined(ESP32)
+void* psramCalloc(size_t bytes) { return heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+void* internalCalloc(size_t bytes) { return heap_caps_calloc(1, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+#if defined(CONFIG_SPIRAM) && !defined(CONFIG_SPIRAM_BOOT_INIT)
+// Quad-PSRAM builds. Arduino's core init function has already run esp_psram_init()
+// by the time constructors run; psramAddToHeap() is the call initArduino() makes
+// later. Its second call, from initArduino(), finds the region already registered:
+// the heap refuses an overlapping region, and Arduino logs "PSRAM could not be
+// added to the heap!" once at boot. That line is expected on these boards.
+bool psramUp() { return esp_psram_is_initialized(); }
+bool psramInHeap() { return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0; }
+bool addPsram() { return psramAddToHeap(); }
+constexpr TableHeap kHeap = {psramUp, psramInHeap, addPsram, psramCalloc, internalCalloc};
+#else
+// Octal builds (CONFIG_SPIRAM_BOOT_INIT): PSRAM is on the heap before constructors.
+// Builds without PSRAM: the PSRAM attempt simply fails.
+constexpr TableHeap kHeap = {nullptr, nullptr, nullptr, psramCalloc, internalCalloc};
+#endif
+#else
+void* hostCalloc(size_t bytes) { return calloc(1, bytes); }
+constexpr TableHeap kHeap = {nullptr, nullptr, nullptr, nullptr, hostCalloc};
+#endif
+}  // namespace
+
+void* tableAlloc(size_t bytes, TablePlace* place) { return tableAllocWith(kHeap, bytes, place); }
 
 void tableFree(void* p) {
 #if defined(ESP32)

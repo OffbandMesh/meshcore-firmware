@@ -112,6 +112,115 @@ TEST(TableStorageDeathTest, AnAllocationThatCantBeMetStopsInsteadOfRunningOnNull
   EXPECT_DEATH({ TooBig t("too_big"); (void)t; }, "");
 }
 
+// #2747: the heap tableAlloc() sees during global construction. On quad-PSRAM
+// boards the chip is up but not yet on the heap; the PSRAM attempt only succeeds
+// once it has been added. The log records the order the hooks were called in.
+namespace fake {
+bool up = false;
+bool in_heap = false;
+int adds = 0;
+char log[16];
+size_t log_n = 0;
+uint8_t psram_block[64];
+uint8_t internal_block[64];
+
+void reset(bool chip_up, bool on_heap) {
+  up = chip_up;
+  in_heap = on_heap;
+  adds = 0;
+  log_n = 0;
+  memset(log, 0, sizeof log);
+}
+void note(char c) {
+  if (log_n < sizeof log - 1) log[log_n++] = c;
+}
+bool psramUp() { note('u'); return up; }
+bool psramInHeap() { note('h'); return in_heap; }
+bool addPsram() {
+  note('A');
+  adds++;
+  if (up) in_heap = true;
+  return up;
+}
+void* allocPsram(size_t n) {
+  note('P');
+  return (in_heap && n <= sizeof psram_block) ? psram_block : nullptr;
+}
+void* allocInternal(size_t n) {
+  note('I');
+  return n <= sizeof internal_block ? internal_block : nullptr;
+}
+const offband::TableHeap kQuad = {psramUp, psramInHeap, addPsram, allocPsram, allocInternal};
+}  // namespace fake
+
+TEST(TableAlloc, QuadPsramIsPutOnTheHeapBeforeTheTableAsksForIt) {
+  fake::reset(true, false);   // WR2 during global construction
+  TablePlace place = TablePlace::Static;
+  void* p = offband::tableAllocWith(fake::kQuad, 32, &place);
+  EXPECT_EQ(p, fake::psram_block);
+  EXPECT_EQ(place, TablePlace::Psram);
+  EXPECT_EQ(fake::adds, 1);
+  EXPECT_STREQ(fake::log, "uhAP");   // added before the PSRAM attempt, not after
+}
+
+TEST(TableAlloc, PsramAlreadyOnTheHeapIsNotAddedAgain) {
+  fake::reset(true, true);    // octal: CONFIG_SPIRAM_BOOT_INIT did it
+  TablePlace place = TablePlace::Static;
+  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 32, &place), fake::psram_block);
+  EXPECT_EQ(place, TablePlace::Psram);
+  EXPECT_EQ(fake::adds, 0);
+  // A second table finds it on the heap too.
+  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 16, &place), fake::psram_block);
+  EXPECT_EQ(fake::adds, 0);
+}
+
+TEST(TableAlloc, OnlyTheFirstTableAddsPsram) {
+  fake::reset(true, false);
+  TablePlace place = TablePlace::Static;
+  offband::tableAllocWith(fake::kQuad, 32, &place);   // contacts
+  offband::tableAllocWith(fake::kQuad, 8, &place);    // sort_array
+  offband::tableAllocWith(fake::kQuad, 16, &place);   // offline_queue
+  EXPECT_EQ(fake::adds, 1);
+  EXPECT_EQ(place, TablePlace::Psram);
+}
+
+TEST(TableAlloc, NoPsramChipFallsBackToInternalWithoutAddingAnything) {
+  fake::reset(false, false);  // the chip wasn't found
+  TablePlace place = TablePlace::Static;
+  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 32, &place), fake::internal_block);
+  EXPECT_EQ(place, TablePlace::Internal);
+  EXPECT_EQ(fake::adds, 0);
+  EXPECT_STREQ(fake::log, "uPI");
+}
+
+TEST(TableAlloc, PsramTooSmallFallsBackToInternal) {
+  fake::reset(true, false);
+  TablePlace place = TablePlace::Static;
+  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 48 + sizeof fake::psram_block, &place), nullptr);
+  EXPECT_EQ(place, TablePlace::Internal);   // neither fits: the caller stops the boot
+  fake::reset(true, false);
+  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, sizeof fake::psram_block, &place), fake::psram_block);
+}
+
+TEST(TableAlloc, OctalAndNoPsramBuildsHaveNoAddHooks) {
+  // The shape kHeap takes on CONFIG_SPIRAM_BOOT_INIT builds and builds without PSRAM.
+  fake::reset(true, false);
+  const offband::TableHeap no_hooks = {nullptr, nullptr, nullptr, fake::allocPsram, fake::allocInternal};
+  TablePlace place = TablePlace::Static;
+  EXPECT_EQ(offband::tableAllocWith(no_hooks, 32, &place), fake::internal_block);
+  EXPECT_EQ(place, TablePlace::Internal);
+  EXPECT_EQ(fake::adds, 0);
+  EXPECT_STREQ(fake::log, "PI");
+}
+
+TEST(TableAlloc, TheHostHeapStillServesTablesThroughTableAlloc) {
+  TablePlace place = TablePlace::Static;
+  void* p = offband::tableAlloc(24, &place);
+  ASSERT_NE(p, nullptr);
+  EXPECT_EQ(place, TablePlace::Internal);
+  offband::tableFree(p);
+}
+
 TEST(TableStorage, TheRecordListStopsAtItsCapacityWithoutOverrunning) {
   // Last on purpose: fills the shared list.
   while (recordCount() < offband::kTableRecordsMax) offband::tableNote("filler", 1, TablePlace::Static);

@@ -55,6 +55,24 @@ constexpr int kTableRecordsMax = 8;
 // Zeroed memory for a table: PSRAM first, internal RAM if PSRAM can't. nullptr
 // if neither can. *place says which.
 void* tableAlloc(size_t bytes, TablePlace* place);
+
+// What tableAlloc() reaches the heap through, so the order is host-tested (#2747).
+//
+// Tables are allocated during global construction. With octal PSRAM the
+// framework's config sets CONFIG_SPIRAM_BOOT_INIT, and PSRAM is on the heap by
+// then. With quad PSRAM (V4-R2, T-Deck Pro) it doesn't: Arduino 3 brings the chip
+// up in a core init function, before constructors, but adds it to the heap only
+// in initArduino(), after them. So the tables found no PSRAM, fell back to
+// internal RAM, and left BLE unable to allocate. When PSRAM is up but not yet on
+// the heap, tableAllocWith() puts it there first. Any hook may be null.
+struct TableHeap {
+  bool (*psram_up)();             // the chip was found and initialized
+  bool (*psram_in_heap)();        // and is already on the heap
+  bool (*add_psram)();            // put it on the heap now
+  void* (*alloc_psram)(size_t);   // zeroed, or nullptr
+  void* (*alloc_internal)(size_t);
+};
+void* tableAllocWith(const TableHeap& heap, size_t bytes, TablePlace* place);
 void tableFree(void* p);
 // Notes where a table landed, for tableRecords(). Safe during static init.
 void tableNote(const char* name, size_t bytes, TablePlace place);
