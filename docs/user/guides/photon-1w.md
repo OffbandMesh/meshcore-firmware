@@ -16,10 +16,13 @@ yet.
 
 ## Applies to
 
-| Version | Images | Transmit power table |
-|---|---|---|
-| **Photon-1W, ESP32-C6** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_esp32c6_e22p_30dbm_*`) | Yes. Needs firmware newer than `offband-v1.7.1`. |
-| **Photon-1W, nRF52840** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_nrf52_e22p_30dbm_*`) | Not yet: `tx` is sent to the radio chip unchanged, as before. |
+| Version | Images |
+|---|---|
+| **Photon-1W, ESP32-C6** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_esp32c6_e22p_30dbm_*`) |
+| **Photon-1W, nRF52840** | Companion (Bluetooth and USB), repeater, room server (`meshsmith_photon_nrf52_e22p_30dbm_*`) |
+
+Both versions carry the same radio module, so both use the same transmit power table.
+It needs firmware newer than `offband-v1.7.1`.
 
 Choose the image for your Photon's XIAO board in the flasher: **MeshSmith Photon C6
 (E22P, 30 dBm)** or **MeshSmith Photon nRF52 (E22P, 30 dBm)**.
@@ -30,9 +33,9 @@ What has been checked, and how:
 |---|---|
 | The power the radio puts out at each raw drive setting | Measured at the antenna port on one ESP32-C6 Photon-1W: four runs on two days in December 2026, conducted into a spectrum analyzer through an attenuator. |
 | The transmit power table never gives less power for a higher setting | Checked automatically, on every firmware change, against those four runs. |
-| The table is applied at start-up and on a `tx` change | On one ESP32-C6 Photon-1W running as a repeater: its log reads `tx 20 -> raw 10 (map)` after start-up. |
+| The table is applied at start-up and on a `tx` change | On one ESP32-C6 Photon-1W running as a repeater: its log reads `tx 20 -> raw 10 (map)` after start-up. On the nRF52840, built and checked against source only. |
 | The output at each `tx` setting with the table in place | **Not measured yet.** The numbers below are the measured output at the raw drive each setting selects. |
-| Every other Photon-1W | **Not measured.** Every number on this page comes from one unit, and yours may differ. |
+| The nRF52840 version, and every other Photon-1W | **Not measured.** Every number on this page comes from one ESP32-C6 unit. The table belongs to the radio module, which both versions share, but yours may differ. |
 
 ## Before you start
 
@@ -53,8 +56,8 @@ The Photon-1W takes the same `tx` setting as every other MeshCore radio, from 0 
 It's the same on every surface: the Offband client, the stock MeshCore apps, and the
 command line (`set tx 22`). You don't need to know anything about the board to use it.
 
-**On the ESP32-C6 Photon-1W, `tx` is a step on a table, not a number sent straight to
-the radio chip.** The E22-900M30S feeds the chip into a fixed amplifier that is already
+**On the Photon-1W, `tx` is a step on a table, not a number sent straight to the radio
+chip.** The E22-900M30S feeds the chip into a fixed amplifier that is already
 saturated at the chip's drive 16, so sending 10 to 22 straight to the chip changes the
 output by only about 1 dB. Almost all the useful range is below drive 10. Offband
 translates each `tx` setting into a measured drive, so the whole 0 to 22 range does
@@ -144,14 +147,13 @@ and the one-time flash-layout move described in that guide still needs USB.
 |---|---|
 | The battery reads 0 % or 0 V | The fuel gauge is powered from **CN3** alone. If CN3 isn't wired to the battery, it reads nothing (step 3). |
 | An I²C sensor on CN1 is not detected | Offband does not yet start I²C sensors on the ESP32-C6 Photon: its start-up sensor scan is turned off. See "Limits and recovery". |
-| The app refuses `tx` 21 or 22 | On the ESP32-C6, the board is on firmware older than this change: update it (step 2). On the nRF52840 the app is still limited to 20. |
+| The app refuses `tx` 21 or 22 | The board is on firmware older than this change. Update it (step 2). |
 | Going from 20 to 21, or 20 to 22, changes little | Expected: 20 and 21 share a step, and 22 is only about 1 dB more than 20 (step 1). |
-| The nRF52840 Photon behaves differently from the table | The table is on the ESP32-C6 version only. On the nRF52840, `tx` goes to the chip unchanged. |
 
 ## Limits and recovery
 
 - **One unit was measured.** If your board's output matters to you, measure it.
-- **The table is for this board's module only.** Other boards, including ones with other
+- **The table is for this board's radio module.** Other boards, including ones with other
   1-watt modules, are unchanged unless their own page says otherwise.
 - **I²C sensors** on the ESP32-C6 Photon need a firmware change before they work: its
   start-up sensor scan is turned off, a workaround for an older problem.
