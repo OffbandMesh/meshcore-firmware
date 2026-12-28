@@ -140,12 +140,15 @@ MeshTracker_X1_room_server
 MeshTracker_X1_companion_radio_ble_diag
 MeshTracker_X1_companion_radio_usb_diag
 
-# Heltec Vision Master E290 (ESP32-S3, 2.9" e-ink) -- companion only (#733);
-# repeater/room_server/espnow/kiss deferred by owner
-# Heltec_E290_room_server -- STILL DEFERRED as of 2026-12-18 (#2559). It is green
-#   and the board ships, so the room/sensor ruling of 2026-12-18 would otherwise
-#   reach it. It does not: this deferral names no condition, so unlike RC52's
-#   there is nothing to have been met. It needs the owner's word on its own.
+# Heltec Vision Master E290 (ESP32-S3, 2.9" e-ink) -- #733 brought up companion
+# BLE + USB. Repeater and room server were deferred by THAT TASK'S SCOPE and are
+# now SHIPPED -- see the E290 entry in the fleet-wide graduation block below
+# (owner, 2026-12-28). espnow-bridge is held with every other bridge env; kiss is
+# a role this file does not ship on any board.
+#
+# The 2026-12-18 note this replaces read "STILL DEFERRED ... it needs the owner's
+# word on its own." That word was given on 2026-12-28: the #733 deferral was a
+# bring-up scope limit, not a defect, and all six E290 envs are green.
 Heltec_E290_companion_ble
 Heltec_E290_companion_usb
 
@@ -488,3 +491,379 @@ QCC_Badge_companion_radio_ble_diag
 # load-bearing numbers on the board.
 OKIMesh_Solar_repeater
 OKIMesh_Solar_companion_radio_ble
+
+# =============================================================================
+# FLEET-WIDE GRADUATION -- Epic B (#2738 / Feature #2524), 2026-12-28
+# =============================================================================
+# 198 envs across 63 boards. All but one of those boards had NO downloadable image
+# at all -- their owners had to build Offband themselves, and that barrier is what
+# this block removes. The exception is the E290, which already shipped companion
+# BLE + USB and gains its two remaining shippable roles here.
+#
+# THE RULING (owner, 2026-12-27, #2524 §5.1): "Whether I have the devices on the
+# bench or not, I want to release more boards as available for Offband and let
+# users report issues if the board does not work with a compiled Offband build."
+# A green nightly build is sufficient grounds to ship a board. Bench access is
+# NOT a prerequisite, and "we can't test it" is not a reason to withhold an image.
+# None of these 62 boards is on the bench. Field reports are the feedback path.
+#
+# PROVENANCE: the nightly wide sweep of 2026-12-27 (commit 9fee19b6), where 571
+# of 671 envs built green. Every name below was green in that run. The nightly is
+# NOT a merge gate, so these are not covered by ci.yml -- the green-to-red
+# transition alert (#2736) is what catches one going red before a release does.
+#
+# HOW THIS SET WAS FILTERED. Build results alone are not grounds to add anything:
+# `release_eligible` in the nightly data means only `not env.endswith("_diag")`
+# (scripts/nightly_envs.py:80) and carries none of the rulings in this file. The
+# 2026-12-18 pass learned that the hard way -- three of five proposed adds were
+# deliberate exclusions written here. So, excluded from this block:
+#   * every role this file does not ship: kiss_modem, terminal_chat (owner,
+#     2026-12-18), and companion_radio_wifi (gated on #325, bakes placeholder
+#     credentials at compile time);
+#   * _bridge_espnow and _bridge_rs232 -- 27 green envs, HELD. No bridge env has
+#     ever shipped and the 2026-12-18 role ruling does not name them. Shipping
+#     them is a wider claim than any ruling makes;
+#   * instruments that do not carry the _diag suffix and so slip the usual
+#     filter: _nocrashlog, _burndown, _gpsprobe, _hangtest;
+#   * every env already named anywhere in this file's comments, shipped or held.
+#
+# ALSO HELD, for the owner's word -- these are green and role-eligible, and are
+# left out because this file defers them BY ROLE rather than by env name, which
+# no automated filter catches:
+#   * heltec_v4_r8_tft_companion_radio_ble / _companion_radio_usb / _repeater --
+#     the board's product is the beta GUI pair; three headless roles on a GUI kit
+#     is the same wider claim already held for its room_server and sensor.
+#   * every *_without_display_* env on rc32, rc52 and t114 (13 envs) -- "headless
+#     is not the product" is this file's own stated reason for excluding the RC52
+#     without_display diag twins. Whether it reaches the non-diag ones is a ruling.
+#
+# Boards are alphabetical. Roles per board are whatever built green, in the
+# order: companion BLE, companion USB, observer, repeater, room server, sensor.
+
+# Ebyte_EoRa-S3
+Ebyte_EoRa-S3_companion_radio_ble
+Ebyte_EoRa-S3_companion_radio_usb
+Ebyte_EoRa-S3_room_server
+
+# GAT562_30S_Mesh_Kit
+GAT562_30S_Mesh_Kit_companion_radio_ble
+GAT562_30S_Mesh_Kit_companion_radio_usb
+GAT562_30S_Mesh_Kit_repeater
+GAT562_30S_Mesh_Kit_room_server
+
+# GAT562_Mesh_EVB_Pro
+GAT562_Mesh_EVB_Pro_repeater
+GAT562_Mesh_EVB_Pro_room_server
+
+# GAT562_Mesh_Tracker_Pro
+GAT562_Mesh_Tracker_Pro_companion_radio_ble
+GAT562_Mesh_Tracker_Pro_companion_radio_usb
+GAT562_Mesh_Tracker_Pro_repeater
+GAT562_Mesh_Tracker_Pro_room_server
+
+# GAT562_Mesh_Watch13
+GAT562_Mesh_Watch13_companion_radio_ble
+
+# Heltec_ct62
+Heltec_ct62_companion_radio_ble
+Heltec_ct62_companion_radio_usb
+
+# Heltec_E213
+Heltec_E213_companion_radio_ble
+Heltec_E213_companion_radio_usb
+Heltec_E213_repeater
+Heltec_E213_room_server
+
+# Heltec_E290 -- the board already ships companion BLE + USB (above, #733). These
+# two roles were deferred by that task's SCOPE, not by any defect: #733 read
+# "repeater explicitly deferred" because its job was to get the board into
+# community testing while the open question was the e-ink display path. Both
+# build green and the deferral named no condition to meet, so it sat for a year.
+# Owner, 2026-12-28: "E290 is one we worked on, it shouldn't be a withheld device
+# unless we've fucked it up?" Nothing is broken, so both ship.
+Heltec_E290_repeater
+Heltec_E290_room_server
+
+# Heltec_mesh_solar
+Heltec_mesh_solar_companion_radio_ble
+Heltec_mesh_solar_room_server
+
+# Heltec_t1
+Heltec_t1_companion_radio_ble
+Heltec_t1_companion_radio_usb
+Heltec_t1_repeater
+Heltec_t1_room_server
+
+# Heltec_tower_v2
+Heltec_tower_v2_companion_radio_ble
+Heltec_tower_v2_companion_radio_usb
+Heltec_tower_v2_repeater
+Heltec_tower_v2_room_server
+
+# heltec_tracker_v2
+heltec_tracker_v2_companion_radio_ble
+heltec_tracker_v2_companion_radio_usb
+heltec_tracker_v2_repeater
+heltec_tracker_v2_room_server
+heltec_tracker_v2_sensor
+
+# heltec_v4_expansionkit
+heltec_v4_expansionkit_repeater
+
+# Heltec_Wireless_Paper
+Heltec_Wireless_Paper_companion_radio_ble
+Heltec_Wireless_Paper_companion_radio_usb
+Heltec_Wireless_Paper_repeater
+Heltec_Wireless_Paper_room_server
+
+# Heltec_Wireless_Tracker
+Heltec_Wireless_Tracker_companion_radio_ble
+Heltec_Wireless_Tracker_companion_radio_usb
+Heltec_Wireless_Tracker_repeater
+Heltec_Wireless_Tracker_room_server
+
+# Heltec_WSL3
+Heltec_WSL3_companion_radio_ble
+Heltec_WSL3_companion_radio_usb
+Heltec_WSL3_repeater
+Heltec_WSL3_room_server
+Heltec_WSL3_sensor
+
+# ikoka_handheld_nrf_e22_30dbm
+ikoka_handheld_nrf_e22_30dbm_repeater
+ikoka_handheld_nrf_e22_30dbm_room_server
+
+# ikoka_handheld_nrf_e22_30dbm_096
+ikoka_handheld_nrf_e22_30dbm_096_companion_radio_ble
+ikoka_handheld_nrf_e22_30dbm_096_companion_radio_usb
+
+# ikoka_handheld_nrf_e22_30dbm_096_rotated
+ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_ble
+ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_usb
+
+# ikoka_nano_nrf_22dbm
+ikoka_nano_nrf_22dbm_companion_radio_ble
+ikoka_nano_nrf_22dbm_companion_radio_usb
+ikoka_nano_nrf_22dbm_repeater
+ikoka_nano_nrf_22dbm_room_server
+
+# ikoka_nano_nrf_30dbm
+ikoka_nano_nrf_30dbm_companion_radio_ble
+ikoka_nano_nrf_30dbm_companion_radio_usb
+ikoka_nano_nrf_30dbm_repeater
+ikoka_nano_nrf_30dbm_room_server
+
+# ikoka_nano_nrf_33dbm
+ikoka_nano_nrf_33dbm_companion_radio_ble
+ikoka_nano_nrf_33dbm_companion_radio_usb
+ikoka_nano_nrf_33dbm_repeater
+ikoka_nano_nrf_33dbm_room_server
+
+# ikoka_stick_nrf_22dbm
+ikoka_stick_nrf_22dbm_companion_radio_ble
+ikoka_stick_nrf_22dbm_companion_radio_usb
+ikoka_stick_nrf_22dbm_repeater
+ikoka_stick_nrf_22dbm_room_server
+
+# ikoka_stick_nrf_30dbm
+ikoka_stick_nrf_30dbm_companion_radio_ble
+ikoka_stick_nrf_30dbm_companion_radio_usb
+ikoka_stick_nrf_30dbm_repeater
+ikoka_stick_nrf_30dbm_room_server
+
+# ikoka_stick_nrf_33dbm
+ikoka_stick_nrf_33dbm_companion_radio_ble
+ikoka_stick_nrf_33dbm_companion_radio_usb
+ikoka_stick_nrf_33dbm_repeater
+ikoka_stick_nrf_33dbm_room_server
+
+# KeepteenLT1
+KeepteenLT1_companion_radio_ble
+KeepteenLT1_companion_radio_usb
+KeepteenLT1_repeater
+KeepteenLT1_room_server
+
+# LilyGo_T-Echo-Lite
+LilyGo_T-Echo-Lite_companion_radio_ble
+LilyGo_T-Echo-Lite_repeater
+LilyGo_T-Echo-Lite_room_server
+
+# LilyGo_T-Echo-Lite_non_shell
+LilyGo_T-Echo-Lite_non_shell_companion_radio_ble
+LilyGo_T-Echo-Lite_non_shell_companion_radio_usb
+
+# LilyGo_T-Echo_Card
+LilyGo_T-Echo_Card_companion_radio_ble
+LilyGo_T-Echo_Card_companion_radio_usb
+LilyGo_T-Echo_Card_repeater
+LilyGo_T-Echo_Card_room_server
+
+# LilyGo_T3S3_sx1262
+LilyGo_T3S3_sx1262_companion_radio_ble
+LilyGo_T3S3_sx1262_companion_radio_usb
+LilyGo_T3S3_sx1262_room_server
+
+# LilyGo_T3S3_sx1276
+LilyGo_T3S3_sx1276_companion_radio_ble
+LilyGo_T3S3_sx1276_companion_radio_usb
+LilyGo_T3S3_sx1276_room_server
+
+# LilyGo_T_Impulse_Plus
+LilyGo_T_Impulse_Plus_companion_radio_ble
+LilyGo_T_Impulse_Plus_repeater
+
+# LilyGo_TETH_Elite_sx1262
+LilyGo_TETH_Elite_sx1262_companion_radio_ble
+LilyGo_TETH_Elite_sx1262_companion_radio_usb
+LilyGo_TETH_Elite_sx1262_repeater
+LilyGo_TETH_Elite_sx1262_room_server
+
+# LilyGo_TLora_V2_1_1_6
+LilyGo_TLora_V2_1_1_6_companion_radio_usb
+LilyGo_TLora_V2_1_1_6_room_server
+
+# M5Stack_Unit_C6L
+M5Stack_Unit_C6L_repeater
+M5Stack_Unit_C6L_room_server
+
+# Mesh_pocket
+Mesh_pocket_companion_radio_ble
+Mesh_pocket_companion_radio_usb
+Mesh_pocket_repeater
+Mesh_pocket_room_server
+
+# Meshadventurer_sx1262
+Meshadventurer_sx1262_companion_radio_usb
+Meshadventurer_sx1262_repeater
+Meshadventurer_sx1262_room_server
+
+# Meshadventurer_sx1268
+Meshadventurer_sx1268_companion_radio_usb
+Meshadventurer_sx1268_repeater
+Meshadventurer_sx1268_room_server
+
+# meshnology_w12
+meshnology_w12_companion_radio_ble
+meshnology_w12_companion_radio_usb
+meshnology_w12_repeater
+meshnology_w12_room_server
+meshnology_w12_sensor
+
+# Meshtiny
+Meshtiny_companion_radio_ble
+Meshtiny_companion_radio_usb
+
+# MeshTracker_X1 -- NOT listed here. #2772 landed it on firmware-base while this
+# branch was open, with a bench-verified entry and its two diag twins, above. That
+# entry is authoritative; this block would only have duplicated it.
+
+# Minewsemi_me25ls01
+Minewsemi_me25ls01_companion_radio_ble
+Minewsemi_me25ls01_companion_radio_usb
+Minewsemi_me25ls01_room_server
+
+# Nano_G2_Ultra
+Nano_G2_Ultra_companion_radio_ble
+Nano_G2_Ultra_companion_radio_usb
+Nano_G2_Ultra_repeater
+Nano_G2_Ultra_room_server
+
+# ProMicro
+ProMicro_companion_radio_ble
+ProMicro_companion_radio_usb
+ProMicro_repeater
+ProMicro_room_server
+ProMicro_sensor
+
+# R1Neo
+R1Neo_companion_radio_ble
+R1Neo_companion_radio_usb
+R1Neo_room_server
+R1Neo_sensor
+
+# RAK_3112
+RAK_3112_companion_radio_ble
+RAK_3112_companion_radio_usb
+RAK_3112_repeater
+RAK_3112_room_server
+RAK_3112_sensor
+
+# RAK_3x72
+RAK_3x72_companion_radio_usb
+RAK_3x72_repeater
+RAK_3x72_sensor
+
+# Station_G2
+Station_G2_companion_radio_ble
+Station_G2_companion_radio_usb
+
+# Station_G3_ESP32
+Station_G3_ESP32_companion_radio_ble
+Station_G3_ESP32_companion_radio_usb
+
+# T_Beam_S3_Supreme_SX1262
+T_Beam_S3_Supreme_SX1262_companion_radio_ble
+T_Beam_S3_Supreme_SX1262_repeater
+T_Beam_S3_Supreme_SX1262_room_server
+
+# Tbeam_SX1262
+Tbeam_SX1262_repeater
+Tbeam_SX1262_room_server
+
+# Tbeam_SX1276
+Tbeam_SX1276_repeater
+Tbeam_SX1276_room_server
+
+# ThinkNode_M1
+ThinkNode_M1_companion_radio_ble
+ThinkNode_M1_companion_radio_usb
+ThinkNode_M1_repeater
+ThinkNode_M1_room_server
+
+# ThinkNode_M2
+ThinkNode_M2_companion_radio_ble
+ThinkNode_M2_companion_radio_usb
+ThinkNode_M2_room_server
+
+# ThinkNode_M3
+ThinkNode_M3_companion_radio_ble
+ThinkNode_M3_companion_radio_usb
+ThinkNode_M3_repeater
+ThinkNode_M3_room_server
+
+# ThinkNode_M5
+ThinkNode_M5_companion_radio_ble
+ThinkNode_M5_companion_radio_usb
+
+# ThinkNode_M6
+ThinkNode_M6_companion_radio_ble
+ThinkNode_M6_companion_radio_usb
+ThinkNode_M6_repeater
+ThinkNode_M6_room_server
+
+# ThinkNode_M7
+ThinkNode_M7_companion_radio_ble
+ThinkNode_M7_companion_radio_usb
+ThinkNode_M7_repeater
+ThinkNode_M7_room_server
+
+# Tiny_Relay
+Tiny_Relay_companion_radio_usb
+Tiny_Relay_repeater
+Tiny_Relay_sensor
+
+# wio-e5
+wio-e5_companion_radio_usb
+wio-e5_repeater
+
+# wio-e5-mini
+wio-e5-mini_repeater
+wio-e5-mini_sensor
+
+# wio_wm1110
+wio_wm1110_companion_radio_ble
+wio_wm1110_repeater
+wio_wm1110_room_server
+
+# WioTrackerL1Eink
+WioTrackerL1Eink_companion_radio_ble
