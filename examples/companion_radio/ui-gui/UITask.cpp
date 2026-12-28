@@ -663,7 +663,9 @@ void UITask::pollKeys(uint32_t now) {
     if (pulses || rises) {
       if (!_tb_first) _tb_first = now;
       _tb_last = now;
-      _tb_falls[d] += pulses > rises ? pulses - rises : 0;   // pulses counts every edge
+      // Totals only: an edge between the two takes lands its pulse and its
+      // rise in different polls, so falls are worked out once per roll.
+      _tb_edges[d] += pulses;   // pulses counts every edge
       _tb_rises[d] += rises;
       _tb_steps[d] += steps;
     }
@@ -679,11 +681,12 @@ void UITask::pollKeys(uint32_t now) {
   if (_tb_first && now - _tb_last >= 300) {
     static const char* const kName[4] = {"up", "down", "left", "right"};
     for (uint8_t d = 0; d < 4; d++) {
-      if (!_tb_falls[d] && !_tb_rises[d]) continue;
+      if (!_tb_edges[d] && !_tb_rises[d]) continue;
+      const uint32_t falls = _tb_edges[d] > _tb_rises[d] ? _tb_edges[d] - _tb_rises[d] : 0;
       mesh_console_line(MLOG_BOOT, "[gui] trackball %s falls=%lu rises=%lu steps=%lu ms=%lu\n", kName[d],
-                        (unsigned long)_tb_falls[d], (unsigned long)_tb_rises[d], (unsigned long)_tb_steps[d],
+                        (unsigned long)falls, (unsigned long)_tb_rises[d], (unsigned long)_tb_steps[d],
                         (unsigned long)(_tb_last - _tb_first));
-      _tb_falls[d] = _tb_rises[d] = _tb_steps[d] = 0;
+      _tb_edges[d] = _tb_rises[d] = _tb_steps[d] = 0;
     }
     _tb_first = 0;
   }
