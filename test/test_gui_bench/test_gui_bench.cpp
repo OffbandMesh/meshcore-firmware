@@ -601,6 +601,7 @@ EventResult runEvent(void (*ev)(FakeModel&)) {
   resetCounters();
   const uint64_t t0 = nowUs();
   g_shell->updateChats();
+  g_shell->updateTabBadges();   // as UITask's loop does, right after updateChats (Epic Z)
   r.handle_us = nowUs() - t0;
   r.created = g_ctr[C_CREATE].calls;
   r.measures = g_ctr[C_TXT_SIZE].calls;
@@ -1042,6 +1043,7 @@ TEST_F(Bench, GoldenFrames) {
   g_model->msgs.setDelivery(g_model->msgs.addOwn(0, g_model->clock, "this one failed", 15, Delivery::Sending),
                             Delivery::Failed);
   g_shell->updateChats();
+  g_shell->updateTabBadges();
   golden("conversation with a failed DM");
   SetUp();
   start(2, 3, 20, 41);

@@ -375,7 +375,19 @@ void lockText(const MsgRecord& m, ThreadKind kind, char* out, size_t n) {
 
 // ------------------------------------------------- Chats and Conversation
 
+namespace {
+// chatOrder() over the threads `keep` accepts (all of them when it is null).
+size_t orderIf(const MsgStore& s, uint16_t* out, size_t max, bool (*keep)(ThreadKind, ThreadList),
+               ThreadList list);
+}  // namespace
+
 size_t chatOrder(const MsgStore& s, uint16_t* out, size_t max) {
+  return orderIf(s, out, max, nullptr, ThreadList::Chat);
+}
+
+namespace {
+size_t orderIf(const MsgStore& s, uint16_t* out, size_t max, bool (*keep)(ThreadKind, ThreadList),
+               ThreadList list) {
   if (!s.ready() || max == 0) return 0;
   // Unread threads first, then by latest arrival; a thread with no messages
   // (last_seq 0) sinks to the end, in table order.
@@ -388,6 +400,7 @@ size_t chatOrder(const MsgStore& s, uint16_t* out, size_t max) {
   for (int t = 0; t < s.maxThreads(); t++) {
     const Thread* th = s.threadAt(t);
     if (!th) continue;
+    if (keep && !keep(ThreadKind(th->kind), list)) continue;
     size_t i = k < max ? k++ : max;   // when full, a thread only displaces the last
     if (i == max) {
       if (!before(th, s.threadAt(out[max - 1]))) continue;
@@ -401,6 +414,7 @@ size_t chatOrder(const MsgStore& s, uint16_t* out, size_t max) {
   }
   return k;
 }
+}  // namespace
 
 void chatPreview(const MsgStore& s, int thread, char* out, size_t n) {
   const Thread* th = s.ready() ? s.threadAt(thread) : nullptr;
@@ -432,27 +446,31 @@ void deliveryMeta(const MsgRecord& m, bool channel, uint8_t attempt, uint8_t max
   }
 }
 
-// Epic Z (#2633) Z0 stubs: the tests in test_gui_tabs pin what these return.
-// Z3 and Z4 implement them.
 bool threadListed(ThreadKind kind, ThreadList list) {
-  (void)kind;
-  (void)list;
-  return false;
+  switch (kind) {
+    case ThreadKind::Channel: return list == ThreadList::Chat;
+    case ThreadKind::Direct:
+    case ThreadKind::Room: return list == ThreadList::Dms;
+    default: return false;
+  }
 }
 
 size_t listOrder(const MsgStore& store, ThreadList list, uint16_t* out, size_t max) {
-  (void)store;
-  (void)list;
-  (void)out;
-  (void)max;
-  return 0;
+  return orderIf(store, out, max, threadListed, list);
 }
 
 uint32_t listUnread(const MsgStore& store, ThreadList list) {
-  (void)store;
-  (void)list;
-  return 0;
+  if (!store.ready()) return 0;
+  uint32_t n = 0;
+  for (int t = 0; t < store.maxThreads(); t++) {
+    const Thread* th = store.threadAt(t);
+    if (th && threadListed(ThreadKind(th->kind), list)) n += th->unread;
+  }
+  return n;
 }
+
+// Epic Z (#2633) Z0 stubs: the tests in test_gui_tabs pin what these return.
+// Z3 and Z4 implement them.
 
 const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused) {
   (void)m;
