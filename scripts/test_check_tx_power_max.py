@@ -25,8 +25,11 @@ def expect(condition, label):
         FAILURES.append(label)
 
 
-def env(name, flags, platform=NRF):
-    return ["env:" + name, [["platform", platform], ["build_flags", flags]]]
+def env(name, flags, platform=NRF, unflags=None):
+    opts = [["platform", platform], ["build_flags", flags]]
+    if unflags is not None:
+        opts.append(["build_unflags", unflags])
+    return ["env:" + name, opts]
 
 
 def main():
@@ -48,6 +51,9 @@ def main():
     n, f = chk.evaluate([env("a", ["-D LORA_TX_POWER=10 ; -D LORA_TX_POWER=30",
                                    "-D MAX_LORA_TX_POWER=22"])])
     expect(f == [], "an ini ; comment is not read as a flag")
+    n, f = chk.evaluate([env("a", ["-D LORA_TX_POWER=22", "-D MAX_LORA_TX_POWER=19"],
+                             unflags=["-D MAX_LORA_TX_POWER"])])
+    expect(n == 0 and f == [], "a maximum removed by build_unflags is not checked")
 
     print("negative: the patterns that must fail")
     n, f = chk.evaluate([env("bad", ["-D LORA_TX_POWER=22", "-D MAX_LORA_TX_POWER=19"])])
@@ -62,6 +68,10 @@ def main():
     n, f = chk.evaluate([env("bad", ["-D LORA_TX_POWER=7", "-D MAX_LORA_TX_POWER=19",
                                      "-U MAX_LORA_TX_POWER", "-D MAX_LORA_TX_POWER=4"])])
     expect(len(f) == 1, "-U then a lower redefinition is what the compiler sees")
+    n, f = chk.evaluate([env("bad", ["-D LORA_TX_POWER=7", "-D MAX_LORA_TX_POWER=19"],
+                             unflags=["-D LORA_TX_POWER=7"])])
+    expect(len(f) == 1 and "no LORA_TX_POWER" in f[0],
+           "a boot value removed by build_unflags leaves the maximum unpaired")
 
     if FAILURES:
         print("\n%d case(s) failed." % len(FAILURES))

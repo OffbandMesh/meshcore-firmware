@@ -86,6 +86,10 @@ def evaluate(config):
             continue
         name = section[4:]
         d = defines(tokens(opts.get("build_flags")))
+        # build_unflags strips a flag before the compiler sees it, so a -D NAME
+        # (with any value) listed there is not defined for the build.
+        for gone in defines(tokens(opts.get("build_unflags"))):
+            d.pop(gone, None)
         if MAXIMUM not in d:
             continue
         checked += 1
