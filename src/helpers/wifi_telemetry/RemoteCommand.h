@@ -18,11 +18,12 @@
  *
  * Compile-time configuration (set via build flags in env):
  *   - ENABLE_WIFI_TELEMETRY (required; module is fully #if'd out otherwise)
- *   - OTA_TRIGGER_SECRET (required when ENABLE_WIFI_TELEMETRY is set; the
- *     shared secret string. Compile fails if undefined.)
  *
- * Build flag value example, set in platformio.local.ini (NOT git-committed):
- *   build_flags = -D OTA_TRIGGER_SECRET='"<random-32-char-string>"'
+ * The shared secret is RUNTIME state, not a build flag (#20). An operator sets
+ * it with `set telemetry.cmd.secret <value>`; it is supplied to this module by
+ * RemoteCommandCallbacks::authSecret(). Until one is set, every remote command
+ * is refused. OTA_TRIGGER_SECRET survives only as an optional seed for a
+ * maintainer's own unit and is set in no tracked env.
  */
 #pragma once
 
@@ -130,6 +131,18 @@ public:
     // event_type semantically EVT_REMOTE_CMD or EVT_REMOTE_CMD_REJECTED;
     // pass raw uint8_t so this header doesn't depend on MyMesh.h.
     virtual void logSafetyEvent(uint8_t event_type, const char* detail) = 0;
+
+    // #20: the shared secret an inbound remote command must present, read at
+    // call time so it can be provisioned with `set telemetry.cmd.secret`
+    // instead of compiled in. Was the OTA_TRIGGER_SECRET macro, which made
+    // heltec_v4_repeater_telemetry unreleasable.
+    //
+    // The DEFAULT RETURNS NOTHING, AND NOTHING IS A REFUSAL. An unprovisioned
+    // node must reject every remote command: `constantTimeMatch` compares
+    // lengths first and then nothing, so an empty expected secret against an
+    // empty `"auth": ""` returns TRUE. Every caller therefore checks for empty
+    // BEFORE comparing -- see authSecretUsable().
+    virtual const char* authSecret() { return ""; }
 };
 
 // ---------------------------------------------------------------------------

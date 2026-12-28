@@ -270,6 +270,26 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   offband::assignCredential(_prefs->tel_mqtt_pass, sizeof(_prefs->tel_mqtt_pass),
                             WIFI_TELEMETRY_MQTT_PASS);
   #endif
+  // The remote-command channel keeps the ORIGINAL macro names, so a maintainer's
+  // existing platformio.local.ini sections carry over untouched.
+  #ifdef OTA_TRIGGER_SECRET
+  static_assert(sizeof(OTA_TRIGGER_SECRET) <= 65,
+                "OTA_TRIGGER_SECRET does not fit NodePrefs::tel_cmd_secret");
+  static_assert(sizeof(OTA_TRIGGER_SECRET) > offband::kTelCmdSecretMin,
+                "OTA_TRIGGER_SECRET is shorter than kTelCmdSecretMin");
+  // assignSecret / assignRelayUrl, not assignCredential: a seed must clear the
+  // same bar as a `set`. A seed that fails simply does not apply, leaving the
+  // channel inert -- which is the safe direction, and better than storing a
+  // value the runtime would then refuse to authenticate with anyway.
+  offband::assignSecret(_prefs->tel_cmd_secret, sizeof(_prefs->tel_cmd_secret),
+                        OTA_TRIGGER_SECRET);
+  #endif
+  #ifdef CMDRELAY_URL
+  static_assert(sizeof(CMDRELAY_URL) <= 128,
+                "CMDRELAY_URL does not fit NodePrefs::tel_cmd_url");
+  offband::assignRelayUrl(_prefs->tel_cmd_url, sizeof(_prefs->tel_cmd_url),
+                          CMDRELAY_URL);
+  #endif
   if (fs->exists("/prefs.json")) {
 #if defined(RP2040_PLATFORM)
     File file = fs->open("/prefs.json", "r");
@@ -1320,15 +1340,27 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 // publishing without a reflash. A literal `set telemetry.wifi.ssid ""` is
 // REFUSED, because nothing here strips quotes and it would otherwise store the
 // two quote characters as the SSID.
+// Which extra rule applies on top of refuse-don't-truncate.
+enum class TelKind : uint8_t {
+  Plain,      // SSID, host, user, MQTT password
+  WifiPass,   // also: 64 chars must be a hex PSK
+  Secret,     // also: a non-empty value meets kTelCmdSecretMin
+  RelayUrl,   // also: http(s):// scheme, no trailing slash, no smuggling
+};
+
 static bool setTelemetryStr(char* dest, size_t dest_size, const char* value,
                             const char* what, const char* key, char* reply,
-                            bool is_wifi_pass = false) {
-  // The rule itself lives in TelemetryCredential.h so it is host-testable;
-  // this wrapper only binds it to the CLI's fixed 160-byte reply contract
-  // (see handleCommand).
-  const offband::CredResult r =
-      is_wifi_pass ? offband::assignWifiPass(dest, dest_size, value)
-                   : offband::assignCredential(dest, dest_size, value);
+                            TelKind kind = TelKind::Plain) {
+  // The rules themselves live in TelemetryCredential.h so they are
+  // host-testable; this wrapper only binds them to the CLI's fixed 160-byte
+  // reply contract (see handleCommand).
+  offband::CredResult r;
+  switch (kind) {
+    case TelKind::WifiPass: r = offband::assignWifiPass(dest, dest_size, value); break;
+    case TelKind::Secret:   r = offband::assignSecret(dest, dest_size, value);   break;
+    case TelKind::RelayUrl: r = offband::assignRelayUrl(dest, dest_size, value); break;
+    default:                r = offband::assignCredential(dest, dest_size, value);
+  }
   switch (r) {
     case offband::CredResult::Ok:
       strcpy(reply, "OK");
@@ -1338,6 +1370,12 @@ static bool setTelemetryStr(char* dest, size_t dest_size, const char* value,
       return false;
     case offband::CredResult::NotHexPsk:
       offband::credNotHexPskMessage(reply, 160);
+      return false;
+    case offband::CredResult::TooShort:
+      offband::credTooShortMessage(reply, 160, what);
+      return false;
+    case offband::CredResult::BadUrl:
+      offband::credBadUrlMessage(reply, 160);
       return false;
     case offband::CredResult::TooLong:
     default:
@@ -1584,7 +1622,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if ((tv = telSetValue(config, "telemetry.wifi.pass")) != nullptr) {
     if (setTelemetryStr(_prefs->tel_wifi_pass, sizeof(_prefs->tel_wifi_pass),
                         tv, "passphrase", "telemetry.wifi.pass", reply,
-                        /*is_wifi_pass=*/true)) {
+                        TelKind::WifiPass)) {
       savePrefs();
     }
   } else if ((tv = telSetValue(config, "telemetry.mqtt.host")) != nullptr) {
@@ -1600,6 +1638,18 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if ((tv = telSetValue(config, "telemetry.mqtt.pass")) != nullptr) {
     if (setTelemetryStr(_prefs->tel_mqtt_pass, sizeof(_prefs->tel_mqtt_pass),
                         tv, "password", "telemetry.mqtt.pass", reply)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.cmd.secret")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_cmd_secret, sizeof(_prefs->tel_cmd_secret),
+                        tv, "secret", "telemetry.cmd.secret", reply,
+                        TelKind::Secret)) {
+      savePrefs();
+    }
+  } else if ((tv = telSetValue(config, "telemetry.cmd.url")) != nullptr) {
+    if (setTelemetryStr(_prefs->tel_cmd_url, sizeof(_prefs->tel_cmd_url),
+                        tv, "URL", "telemetry.cmd.url", reply,
+                        TelKind::RelayUrl)) {
       savePrefs();
     }
   } else if ((tv = telSetValue(config, "telemetry.mqtt.port")) != nullptr) {
@@ -1892,6 +1942,12 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     sprintf(reply, "> %s", _prefs->tel_mqtt_user);
   } else if (isKey(config, "telemetry.mqtt.pass")) {
     sprintf(reply, "> %s", _prefs->tel_mqtt_pass[0] ? "(set)" : "(unset)");
+  } else if (isKey(config, "telemetry.cmd.secret")) {
+    // Write-only for the same reason, and more so: this one authenticates OTA
+    // start and arbitrary CLI, so echoing it would hand over the node.
+    sprintf(reply, "> %s", _prefs->tel_cmd_secret[0] ? "(set)" : "(unset)");
+  } else if (isKey(config, "telemetry.cmd.url")) {
+    sprintf(reply, "> %s", _prefs->tel_cmd_url);
 #endif
   } else if (isKey(config, "owner.info")) {
     auto start = reply;

@@ -1094,6 +1094,38 @@ discard a working credential.
 
 ---
 
+#### Set the remote command channel
+
+**Usage:**
+```
+set telemetry.cmd.secret <secret>
+set telemetry.cmd.url <url>
+```
+
+**Parameters:**
+- `secret`: shared secret, **at least 16 characters**, up to 64
+- `url`: cmdrelay base URL, `http://<host>:<port>` or `https://...`, with **no trailing
+  slash**, up to 127 characters. A value with any other scheme, a trailing slash, a query or
+  fragment, or an embedded space or control character is refused — the device appends a path
+  to this value, so those would change where it sends its bearer token.
+
+The secret authenticates inbound remote commands and is also sent as the bearer
+token to the relay. The device appends `/devices/<node_id>/cmds` and
+`/devices/<node_id>/responses` to the URL.
+
+**Until both are set, the command channel is inert:** every inbound remote
+command is refused and the relay is never polled. This is the state a freshly
+flashed node is in, and it is deliberate — the secret guards WiFi-on, OTA start,
+reboot and arbitrary CLI, so a node with no secret must accept nothing rather
+than accept anything.
+
+**Note:** the secret is **write-only**. `get telemetry.cmd.secret` answers
+`(set)` or `(unset)` and never the value. A minimum length is enforced because
+this is a password guarding code execution, not a label. Clear it with
+`set telemetry.cmd.secret` and no value to turn the channel off.
+
+---
+
 #### View the telemetry settings
 **Usage:**
 - `get telemetry.wifi.ssid`
@@ -1102,10 +1134,13 @@ discard a working credential.
 - `get telemetry.mqtt.port`
 - `get telemetry.mqtt.user`
 - `get telemetry.mqtt.pass`
+- `get telemetry.cmd.secret`
+- `get telemetry.cmd.url`
 
-**Note:** The two passwords are **write-only**. `get` reports `(set)` or
-`(unset)` and never returns the value, because this CLI is reachable over the
-mesh and a reply carrying a passphrase would be transmitted over the air.
+**Note:** The WiFi passphrase, the MQTT password and the command secret are all
+**write-only**. `get` reports `(set)` or `(unset)` and never returns the value,
+because this CLI is reachable over the mesh and a reply carrying a credential
+would be transmitted over the air.
 
 ---
 

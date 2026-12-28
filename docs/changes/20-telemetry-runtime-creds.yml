@@ -2,16 +2,19 @@ schema_version: 1
 issue: 20
 impact: none
 reason: >-
-  Moving heltec_v4_repeater_telemetry's WiFi and MQTT credentials out of the
-  build and onto `set telemetry.*` changes nothing a user of a released image
-  can reach. The env is excluded from .github/release-envs.txt and stays
-  unreleasable after this change, because OTA_TRIGGER_SECRET and CMDRELAY_URL
-  still interpolate host secrets; nobody can download a build that has these
-  commands. The operator-facing reference belongs in docs/cli_commands.md, the
-  maintainer CLI reference, and was added there with the provisioning recipe,
-  the refuse-don't-truncate behavior, the write-only passwords and the
-  open-network passphrase step. The observer role's own MQTT and WiFi guides
-  under docs/user/guides/ describe a different store entirely (ESP32 NVS via
-  ConfigSchema, set through the client), so neither becomes wrong. A public
-  guide is owed when the env actually enters the release set, and belongs to
-  that change rather than this one.
+  Moving heltec_v4_repeater_telemetry's WiFi, MQTT and remote-command
+  credentials out of the build changes nothing a user of a released image can
+  reach, because the env is still not in one: .github/release-envs.txt is
+  untouched by this change. Nobody can download a build that has these
+  commands. Whether the env now enters the release set is a release-content
+  decision for the owner and belongs to that change, not this one -- it is also
+  unproven on hardware, and it defaults CMD_TRANSPORT_HTTP on.
+  The operator-facing reference belongs in docs/cli_commands.md, the maintainer
+  CLI reference, and was added there: the provisioning recipe for all eight
+  settings, the refuse-don't-truncate behavior, the write-only passwords and
+  secret, the relay-URL format rule, the 16-character secret minimum, the
+  inert-until-provisioned command channel, and the open-network passphrase step.
+  The observer role's own MQTT and WiFi guides under docs/user/guides/ describe
+  a different store entirely (ESP32 NVS via ConfigSchema, set through the
+  client), so neither becomes wrong. A public guide is owed when the env
+  actually enters the release set.
