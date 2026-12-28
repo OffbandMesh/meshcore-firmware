@@ -9,6 +9,7 @@
 // survives a reset. Safe on a USB companion: since #1087 crashLogSerialWrite suppresses
 // its Serial echo when the console carries the framed protocol.
 #include "helpers/diagnostics/CrashLog.h"
+#include "helpers/TxPowerLimit.h"   // #2761
 #include "helpers/StreamAbandonReport.h"   // #1316: the rate limit + wording, unit-tested
 #include <helpers/ClockSanity.h>  // #607: owner-path clock sets + audit log
 #include <helpers/ClientRepeatPolicy.h>  // #1653: the repeat frequency rule, host-tested
@@ -6732,8 +6733,10 @@ CmdResult MyMesh::cmdSetRadio(uint32_t freq_khz, uint32_t bw_hz, uint8_t sf, uin
 }
 
 CmdResult MyMesh::cmdSetTxPower(int8_t dbm) {
-  if (dbm < -9 || dbm > MAX_LORA_TX_POWER) return CmdResult::BadArgs;
-  _prefs.tx_power_dbm = dbm;
+  // #2761: above the board's maximum (or below -9) is saved at the limit and
+  // answered OK, never rejected (ruling 5 on #2592). The app reads the saved
+  // value back through the device query, so it shows what the radio uses.
+  _prefs.tx_power_dbm = offband::limitTxPower(dbm, MAX_LORA_TX_POWER).value;
   savePrefs();
   radio_driver.setTxPower(_prefs.tx_power_dbm);
   return CmdResult::Ok;

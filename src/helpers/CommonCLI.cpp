@@ -2,6 +2,7 @@
 #include "CommonCLI.h"
 #include "prefs/PrefsLayout.h"   // #627 legacy-layout detection
 #include "TelemetryCredential.h"   // #20: the refuse-don't-truncate rule
+#include "TxPowerLimit.h"   // #2761: save a TX request at the board's maximum
 #if defined(ESP32)
   #include <Preferences.h>   // #627: cw_boot marker probe
 #endif
@@ -455,7 +456,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {  // Legacy 
     _prefs->bw = constrain(_prefs->bw, 7.8f, 500.0f);
     _prefs->sf = constrain(_prefs->sf, 5, 12);
     _prefs->cr = constrain(_prefs->cr, 5, 8);
-    _prefs->tx_power_dbm = constrain(_prefs->tx_power_dbm, -9, 30);
+    _prefs->tx_power_dbm = offband::limitTxPower(_prefs->tx_power_dbm, offband::kBoardTxPowerMax).value;   // #2761
     _prefs->multi_acks = constrain(_prefs->multi_acks, 0, 1);
     _prefs->adc_multiplier = constrain(_prefs->adc_multiplier, 0.0f, 10.0f);
     _prefs->path_hash_mode = constrain(_prefs->path_hash_mode, 0, 2);   // NOTE: mode 3 reserved for future
@@ -565,7 +566,7 @@ void CommonCLI::loadPrefsUpstreamInt(FILESYSTEM* fs, const char* filename) {
     _prefs->bw = constrain(_prefs->bw, 7.8f, 500.0f);
     _prefs->sf = constrain(_prefs->sf, 5, 12);
     _prefs->cr = constrain(_prefs->cr, 5, 8);
-    _prefs->tx_power_dbm = constrain(_prefs->tx_power_dbm, -9, 30);
+    _prefs->tx_power_dbm = offband::limitTxPower(_prefs->tx_power_dbm, offband::kBoardTxPowerMax).value;   // #2761
     _prefs->multi_acks = constrain(_prefs->multi_acks, 0, 1);
     _prefs->adc_multiplier = constrain(_prefs->adc_multiplier, 0.0f, 10.0f);
     _prefs->path_hash_mode = constrain(_prefs->path_hash_mode, 0, 2);   // NOTE: mode 3 reserved for future
@@ -1730,10 +1731,12 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, "OK");
     }
   } else if (memcmp(config, "tx ", 3) == 0) {
-    _prefs->tx_power_dbm = atoi(&config[3]);
+    // #2761: saved at the board's maximum (or -9) and reported, never unchecked.
+    const offband::TxPowerLimited tx = offband::limitTxPower(atol(&config[3]), offband::kBoardTxPowerMax);
+    _prefs->tx_power_dbm = tx.value;
     savePrefs();
     _callbacks->setTxPower(_prefs->tx_power_dbm);
-    strcpy(reply, "OK");
+    offband::formatTxReply(reply, tx);
   } else if (sender_timestamp == 0 && memcmp(config, "freq ", 5) == 0) {
     _prefs->freq = atof(&config[5]);
     savePrefs();

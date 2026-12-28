@@ -95,6 +95,15 @@ jobs:
       - name: Every ESP32 env compiling SerialBLEInterface.cpp declares NimBLE
         run: python scripts/check_esp32_ble_deps.py
 
+      # #2761 (A9). begin() applies LORA_TX_POWER at boot without the TX limit the
+      # save paths and the radio wrapper enforce, so an env booting above its own
+      # MAX_LORA_TX_POWER would start above the hardware limit. Both steps BLOCK.
+      - name: TX maximum guard self-test
+        run: python scripts/test_check_tx_power_max.py
+
+      - name: No env boots above its own MAX_LORA_TX_POWER
+        run: python scripts/check_tx_power_max.py
+
       # #2287. esp32_base drops the framework's -fexceptions (28-87 KB of unwind
       # tables per image). An env's own build_unflags REPLACES the inherited one, so
       # one that forgets ${esp32_base.build_unflags} silently gets the tables back;
