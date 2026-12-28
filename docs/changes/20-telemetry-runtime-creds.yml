@@ -1,0 +1,17 @@
+schema_version: 1
+issue: 20
+impact: none
+reason: >-
+  Moving heltec_v4_repeater_telemetry's WiFi and MQTT credentials out of the
+  build and onto `set telemetry.*` changes nothing a user of a released image
+  can reach. The env is excluded from .github/release-envs.txt and stays
+  unreleasable after this change, because OTA_TRIGGER_SECRET and CMDRELAY_URL
+  still interpolate host secrets; nobody can download a build that has these
+  commands. The operator-facing reference belongs in docs/cli_commands.md, the
+  maintainer CLI reference, and was added there with the provisioning recipe,
+  the refuse-don't-truncate behavior, the write-only passwords and the
+  open-network passphrase step. The observer role's own MQTT and WiFi guides
+  under docs/user/guides/ describe a different store entirely (ESP32 NVS via
+  ConfigSchema, set through the client), so neither becomes wrong. A public
+  guide is owed when the env actually enters the release set, and belongs to
+  that change rather than this one.
