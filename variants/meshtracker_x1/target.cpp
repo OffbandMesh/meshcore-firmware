@@ -108,6 +108,21 @@ void MeshTrackerX1SensorManager::loop() {
   }
 }
 
+// #2770: the snapshot GPS power save reads, built as T1000SensorManager's is. The module's
+// UART runs at GPS_BAUD_RATE (variant.h); detection is fixed, the GPS is on the board.
+offband::GpsSnapshot MeshTrackerX1SensorManager::gpsSnapshot() const {
+  offband::GpsSnapshot g;
+  g.detected = true;
+  g.active   = gps_active;
+  g.fix      = gps_active && _nmea->isValid();
+  g.baud     = GPS_BAUD_RATE;
+  offband::toSanePosition(node_lat, node_lon, g.lat_ud, g.lon_ud);
+  g.alt_cm   = offband::isNonFiniteDouble(node_altitude) ? 0 : (long)(node_altitude * 100.0);
+  g.sats     = gps_active ? _nmea->satellitesCount() : 0;
+  g.epoch    = _nmea->getTimestamp();
+  return g;
+}
+
 int MeshTrackerX1SensorManager::getNumSettings() const { return 1; }  // just one supported: "gps" (power switch)
 
 const char* MeshTrackerX1SensorManager::getSettingName(int i) const {
