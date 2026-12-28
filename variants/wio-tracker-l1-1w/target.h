@@ -7,12 +7,15 @@
 #include <helpers/radiolib/CustomSX1262Wrapper.h>
 #include <helpers/radiolib/DriveCeiling.h>
 
-// The 1W's radio class: CustomSX1262 behind a hard drive ceiling (#2734). Every
-// drive change, at boot and at runtime, passes through setOutputPower() here.
+// The 1W's radio class: CustomSX1262 behind a hard raw-drive stop (#2734, #2598).
+// Every raw drive, at boot and at runtime, passes through setOutputPower() here,
+// so nothing above the ceiling can reach the chip whatever the caller.
 #ifndef WIO_1W_DRIVE_CEILING
   #error "WIO_1W_DRIVE_CEILING must be set by the env: there is no safe default for a 1 W amplifier"
 #endif
-static_assert(LORA_TX_POWER <= WIO_1W_DRIVE_CEILING, "1W boot drive above the drive ceiling");
+// Seeed's Wio-SX1262-1W datasheet recommends a setting of 12 at most and warns
+// of damage risk above 15. A release build never stops higher than 12.
+static_assert(WIO_1W_DRIVE_CEILING <= 12, "1W raw-drive stop above Seeed's recommended maximum");
 
 class Wio1WRadio : public offband::DriveCeilingRadio<CustomSX1262, WIO_1W_DRIVE_CEILING> {
   using Base = offband::DriveCeilingRadio<CustomSX1262, WIO_1W_DRIVE_CEILING>;
@@ -20,12 +23,22 @@ public:
   using Base::Base;
   int16_t setOutputPower(int8_t power) override {
     int16_t status = Base::setOutputPower(power);
-    // Printed on every change so the bench can see the drive the chip actually got.
+#ifdef WIO_1W_DIAG
+    // Diag builds: every change, so a tester can see the drive the chip actually got.
     Serial.printf("[1W] drive requested=%d applied=%d ceiling=%d status=%d\n",
                   (int)lastRequestedDrive(), (int)lastAppliedDrive(), (int)ceiling(), (int)status);
+#endif
     return status;
   }
 };
+
+// Diag builds (A3): the boot report, printed at radio init and again from the
+// main loop 15 s after boot and every 10 min, because the first lines go out
+// before USB enumerates. Compiles to nothing in release builds.
+#ifdef WIO_1W_DIAG
+void wio1w_diag_report(const char* when);
+void wio1w_diag_tick();
+#endif
 #include <helpers/AutoDiscoverRTCClock.h>
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/sensors/EnvironmentSensorManager.h>
