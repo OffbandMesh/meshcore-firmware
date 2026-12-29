@@ -23,7 +23,7 @@ What has been checked, and how:
 | Behavior | Checked |
 |---|---|
 | Joystick and Menu keys, and the keyboard's layout and rules | Host tests in CI. |
-| Both images | Built in CI. Neither has run on a unit yet. |
+| Both images | Built in CI. Neither has run on an L1 Pro yet. The same screens and keyboard passed every check on an L1 Pro 1W, which differs only in its radio module. |
 
 ## Before you start
 
