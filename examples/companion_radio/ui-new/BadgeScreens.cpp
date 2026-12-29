@@ -775,24 +775,27 @@ void ThreadScreen::tuneHint(char* out, size_t cap) const {
 // the 4 x 10 grid on a 13 px pitch in the display's own 6 x 8 face. The key under the
 // cursor is drawn dark on a lit block; Space spans five cells and is one key.
 void ThreadScreen::drawKeyboard(DisplayDriver& d) {
-  const Face& f = fixedFace();
+  // The top row is this screen's bar, so it takes the pinned title face like every other
+  // bar (#1370). Every title face is at most 8 px tall, so it clears the rule at y = 9.
+  const Face& kTitle = uiTitleFace();
+  const Face& f = fixedFace();   // the grid: a fixed 6 px cell fits ten across
   constexpr int kGridTop = 12;
   constexpr int kPitch = 13;
 
   char buf[40];
   if (before(millis(), _note_until)) {
     snprintf(buf, sizeof(buf), "%s", _note);
-    textAt(d, f, 0, 0, buf);
+    textAt(d, kTitle, 0, 0, buf);
   } else {
     snprintf(buf, sizeof(buf), ">%s", _line.tail(kKbdLineChars));
-    textAt(d, f, 0, 0, buf);
+    textAt(d, kTitle, 0, 0, buf);
     if ((millis() / 500) % 2 == 0) {
       lit(d);
-      d.fillRect(textPx(f, buf), 0, 1, f.row_px - 1);
+      d.fillRect(textPx(kTitle, buf), 0, 1, kTitle.row_px - 1);
     }
     char room[6];
     snprintf(room, sizeof(room), "%d", _line.remaining());
-    textAt(d, f, kScreenPx - textPx(f, room) - kEdgePx, 0, room);
+    textAt(d, kTitle, kScreenPx - textPx(kTitle, room) - kEdgePx, 0, room);
   }
   dottedRule(d, 9);
 
