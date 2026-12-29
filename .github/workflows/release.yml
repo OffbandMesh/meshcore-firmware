@@ -55,7 +55,13 @@ jobs:
             exit 1
           fi
           # Each group is one space-separated string of env names.
-          chunks=$(printf '%s\n' "$envs" | xargs -n "$CHUNK_SIZE" | jq -R . | jq -cs .)
+          #
+          # -d '\n': without it xargs treats quotes and backslashes as syntax, so one
+          # odd character in an env name would mangle the group boundaries or abort.
+          # The select() drops the empty trailing entry a final newline would produce,
+          # which would otherwise expand into a phantom build job.
+          chunks=$(printf '%s\n' "$envs" | xargs -d '\n' -n "$CHUNK_SIZE" \
+                   | jq -R . | jq -cs 'map(select(length > 0))')
           groups=$(printf '%s' "$chunks" | jq 'length')
           # The guard that was missing. Fail HERE, with a sentence that says what to
           # do, rather than at matrix expansion where the error names no remedy and
@@ -117,24 +123,46 @@ jobs:
           CHUNK: ${{ matrix.chunk }}
         run: |
           set -uo pipefail
+          # set -f while splitting: an env name is a bare word, but unquoted expansion
+          # would also glob it against the workspace, so a name containing * or ? would
+          # silently become a filename.
+          set -f; IFS=' ' read -ra group <<< "$CHUNK"; set +f
           mkdir -p collected
           built=0; failed=()
-          for e in $CHUNK; do
+          for e in "${group[@]}"; do
+            [ -n "$e" ] || continue
             echo "::group::$e"
-            if /usr/bin/env bash build.sh build-firmware "$e"; then
-              # cp -n: an env must never overwrite another's artifact. Filenames carry
-              # the env name, so a collision means two envs claimed one output.
-              cp -n out/* collected/ 2>/dev/null || true
-              built=$((built + 1))
-            else
-              failed+=("$e")
-              echo "::error::build failed: $e"
+            ok=1
+            /usr/bin/env bash build.sh build-firmware "$e" || ok=0
+            # build.sh clears out/ at the start of every call, so what is in it now is
+            # this env's output and nothing else.
+            if [ "$ok" = 1 ] && [ "$(find out -maxdepth 1 -type f | wc -l)" -eq 0 ]; then
+              # An env that builds and emits nothing is the hole build.sh cannot
+              # report: build_firmware copies with `|| true`, so a missing output is
+              # not an error there. Per-env is the only place this is visible -- the
+              # group's upload is satisfied by any one env having produced something.
+              echo "::error::$e built but produced no files"
+              ok=0
             fi
+            if [ "$ok" = 1 ]; then
+              for f in out/*; do
+                b=$(basename "$f")
+                if [ -e "collected/$b" ]; then
+                  # Fail, never skip. Two envs claiming one filename means one of them
+                  # is silently absent from the release.
+                  echo "::error::$e output collides with an earlier env: $b"
+                  ok=0
+                else
+                  mv "$f" "collected/$b"
+                fi
+              done
+            fi
+            if [ "$ok" = 1 ]; then built=$((built + 1)); else failed+=("$e"); fi
             echo "::endgroup::"
           done
           rm -rf out && mv collected out
           echo "Group: $built built, ${#failed[@]} failed, $(find out -type f | wc -l) file(s)."
-          if [ ${#failed[@]} -gt 0 ]; then
+          if [ "${#failed[@]}" -gt 0 ]; then
             echo "::error::group failed for: ${failed[*]}" >&2
             exit 1
           fi
