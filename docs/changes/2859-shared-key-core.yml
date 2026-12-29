@@ -1,0 +1,10 @@
+schema_version: 1
+issue: 2859
+impact: none
+reason: >-
+  A code cleanup with no change to typing. The T-Deck and T-Deck Pro each had
+  their own copy of the key types, sticky modifier and Backspace repeat; both
+  now use one (src/helpers/gui/MatrixKeys). The old and new code were run on the
+  same 23.4 million random key steps, for both keyboards, and every output
+  matched. Nothing a user sees, sets or types changes, and the published
+  keyboard pages stay right as they are.

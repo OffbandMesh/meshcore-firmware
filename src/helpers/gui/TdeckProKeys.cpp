@@ -47,19 +47,6 @@ const ProKeyCap kMap[kProKeyRows][kProKeyCols] = {
      kNone, kNone, kNone, kNone},
 };
 
-bool due(uint32_t now, uint32_t at) { return int32_t(now - at) >= 0; }
-
-// One modifier pair's press or release. A tap is a press and release of the
-// pair with nothing typed in between; it toggles the latch.
-void modifier(bool pressed, uint8_t* held, bool* used, bool* latched) {
-  if (pressed) {
-    if (*held == 0) *used = false;
-    if (*held < 2) (*held)++;
-  } else if (*held) {
-    if (--*held == 0 && !*used) *latched = !*latched;
-  }
-}
-
 }  // namespace
 
 ProKeyCap proKeyAt(uint8_t row, uint8_t col) {
@@ -69,69 +56,26 @@ ProKeyCap proKeyAt(uint8_t row, uint8_t col) {
 
 bool ProKeyState::event(uint8_t row, uint8_t col, bool pressed, uint32_t now, ProKeyOut* out) {
   const ProKeyCap cap = proKeyAt(row, col);
-  switch (cap.kind) {
-    case ProKey::None:
-      return false;
-    case ProKey::Shift:
-      modifier(pressed, &_shift_keys_held, &_shift_used, &_shift_latched);
-      return false;
-    case ProKey::Alt:
-    case ProKey::Sym:
-      modifier(pressed, &_alt_keys_held, &_alt_used, &_alt_latched);
-      return false;
-    default:
-      break;
-  }
-
-  if (!pressed) {
-    if (cap.kind == ProKey::Backspace) _bsp_held = false;
+  if (cap.kind == ProKey::Shift || cap.kind == ProKey::Alt || cap.kind == ProKey::Sym) {
+    StickyMod& m = cap.kind == ProKey::Shift ? _shift : _alt;
+    pressed ? m.press() : m.release(Tap::Once);
     return false;
   }
-
-  const bool alt = altActive(), shift = shiftActive();
-  uint8_t b = 0;
-  switch (cap.kind) {
-    case ProKey::Char:
-      if (alt && cap.alt) {
-        b = uint8_t(cap.alt);
-      } else if (shift && cap.plain >= 'a' && cap.plain <= 'z') {
-        b = uint8_t(cap.plain - 'a' + 'A');
-      } else {
-        b = uint8_t(cap.plain);
-      }
-      break;
-    case ProKey::Mic:
-      if (!alt) return false;   // the microphone key types only its symbol; a latch waits for a key that types
-      b = uint8_t(cap.alt);
-      break;
-    case ProKey::Space:
-      b = ' ';
-      break;
-    case ProKey::Enter:
-      b = 0x0D;
-      break;
-    case ProKey::Backspace:
-      b = 0x08;
-      _bsp_held = true;
-      _bsp_next = now + kProRepeatDelayMs;
-      break;
-    default:
-      return false;
+  if (!pressed) {
+    if (cap.kind == ProKey::Backspace) _bsp.release();
+    return false;
   }
-  const bool tapped_shift = _shift_latched && !_shift_keys_held;
-  if (_shift_keys_held) _shift_used = true;
-  if (_alt_keys_held) _alt_used = true;
-  _shift_latched = _alt_latched = false;   // a tapped modifier applies to one key
-  if (out) *out = ProKeyOut{b, false, tapped_shift};
+  const uint8_t b = matrixKeyByte(cap, _shift.active(), _alt.active());
+  if (!b) return false;   // no key, or Mic without Alt: a latch waits for a key that types
+  if (cap.kind == ProKey::Backspace) _bsp.press(now);
+  const bool tapped_shift = _shift.tapped();
+  _shift.consume();   // a tapped modifier applies to one key
+  _alt.consume();
+  if (out) *out = ProKeyOut{b, false, tapped_shift, false, 0};
   return true;
 }
 
-bool ProKeyState::repeat(uint32_t now, ProKeyOut* out) {
-  if (!_bsp_held || !due(now, _bsp_next)) return false;
-  _bsp_next = now + kProRepeatEveryMs;
-  if (out) *out = ProKeyOut{0x08, true, false};
-  return true;
-}
+bool ProKeyState::repeat(uint32_t now, ProKeyOut* out) { return _bsp.take(now, out); }
 
 void ProKeyState::reset() { *this = ProKeyState(); }
 

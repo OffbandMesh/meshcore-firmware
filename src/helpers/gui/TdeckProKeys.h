@@ -18,6 +18,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "MatrixKeys.h"
+
 namespace offband {
 namespace gui {
 
@@ -69,14 +71,11 @@ MatrixSelect tca8418MatrixSelect(uint8_t rows, uint8_t cols);
 // keycaps: the leftmost key is column 9.
 bool tca8418Decode(uint8_t raw, uint8_t* row, uint8_t* col, bool* pressed);
 
-// What each key does.
-enum class ProKey : uint8_t { None, Char, Enter, Backspace, Space, Shift, Alt, Sym, Mic };
-
-struct ProKeyCap {
-  ProKey kind;
-  char plain;   // the letter or symbol it types, for Char
-  char alt;     // what it types under Alt or Sym, as the keycap prints it; 0 for none
-};
+// The shared key types (MatrixKeys.h), under this keyboard's names. This
+// keyboard never sets ProKeyOut's `backlight` or `replaces`.
+using ProKey = MatrixKey;
+using ProKeyCap = MatrixKeyCap;
+using ProKeyOut = MatrixKeyOut;
 
 // The key at a chip position. {None} outside the matrix or where no switch is.
 ProKeyCap proKeyAt(uint8_t row, uint8_t col);
@@ -85,23 +84,8 @@ ProKeyCap proKeyAt(uint8_t row, uint8_t col);
 // other way.
 inline uint8_t proKeyPhysicalCol(uint8_t col) { return uint8_t(kProKeyCols - 1 - col); }
 
-// Backspace repeats while held: after kRepeatDelayMs, then every
-// kRepeatEveryMs (owner's ruling 4, plan §9). No other key repeats.
-constexpr uint32_t kProRepeatDelayMs = 500;
-constexpr uint32_t kProRepeatEveryMs = 100;
-
-// One byte for the GUI, as classifyKey() takes it: printable ASCII, 0x0D
-// for Enter, 0x08 for Backspace. `repeat` marks a held Backspace's repeat,
-// which must never become a Back once the field is empty. `tapped_shift`
-// says a tapped Shift, with no Shift key held, applied to this key: at a
-// sentence start it asks for a lowercase letter (sentenceCase(), #2167).
-struct ProKeyOut {
-  uint8_t byte;
-  bool repeat;
-  bool tapped_shift;
-};
-
-// Shift, Alt and Sym, and Backspace repeat. Each modifier works two ways:
+// Shift, Alt and Sym, and Backspace repeat (owner's ruling 4, plan §9: no
+// other key repeats). Each modifier works two ways:
 // held while another key is pressed, it applies to that key; tapped on its
 // own, it applies to the next key that types, and a second tap cancels it.
 // Shift gives the capital; Alt or Sym gives the symbol the keycap prints
@@ -119,18 +103,13 @@ public:
   // have been lost, and for a chip that stopped answering.
   void reset();
 
-  bool shiftActive() const { return _shift_keys_held || _shift_latched; }
-  bool altActive() const { return _alt_keys_held || _alt_latched; }
+  bool shiftActive() const { return _shift.active(); }
+  bool altActive() const { return _alt.active(); }
 
 private:
-  // Two Shift keys, and Alt and Sym: each pair is counted, so letting go of
-  // one while the other is down neither ends the hold nor latches.
-  uint8_t _shift_keys_held = 0;
-  bool _shift_latched = false, _shift_used = false;
-  uint8_t _alt_keys_held = 0;
-  bool _alt_latched = false, _alt_used = false;
-  bool _bsp_held = false;
-  uint32_t _bsp_next = 0;
+  StickyMod _shift;   // both Shift keys
+  StickyMod _alt;     // Alt and Sym, as one pair
+  BackspaceRepeat _bsp;
 };
 
 // Raw FIFO bytes taken in the panel's BUSY wait, kept until the UI loop

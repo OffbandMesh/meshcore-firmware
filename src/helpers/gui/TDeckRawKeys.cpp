@@ -21,8 +21,6 @@ constexpr TKeyCap kKeys[kTDeckKeyRows][kTDeckKeyCols] = {
     {K(TKey::Mic, '0'), K(TKey::Shift), C('f', '6'), C('j', ';'), C('k', '\'')},
 };
 
-bool due(uint32_t now, uint32_t at) { return int32_t(now - at) >= 0; }
-
 bool isModifier(TKey k) { return k == TKey::Shift || k == TKey::Sym || k == TKey::Alt; }
 
 }  // namespace
@@ -115,61 +113,20 @@ uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod&
   return bits;
 }
 
-void StickyMod::press() {
-  if (_held++ == 0) _used = false;
-}
-
-void StickyMod::release(bool latch) {
-  if (_held == 0) return;   // a release with no press: nothing held, nothing to latch
-  if (--_held > 0) return;
-  if (_used || !latch) return;   // a hold that typed was a hold, not a tap; or taps don't latch
-  switch (_latch) {
-    case Latch::Off: _latch = Latch::Once; break;
-    case Latch::Once: _latch = Latch::Locked; break;
-    case Latch::Locked: _latch = Latch::Off; break;
-  }
-}
-
-void StickyMod::consume() {
-  if (_held > 0) _used = true;
-  if (_latch == Latch::Once) _latch = Latch::Off;
-}
-
 bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
-  const bool sym = _sym.active(), shift = _shift.active();
   TDeckKeyOut o{0, false, false, false, 0};
-  switch (cap.kind) {
-    case TKey::Char:
-      if (_alt.active() && cap.plain == 'b') {   // Alt+B: the keys' backlight, as key mode did it
-        o.backlight = true;
-        // Spends a held or Once Alt like any key would, and only Alt: a
-        // Shift or Sym latch waits for a key that types.
-        _alt.consume();
-        if (out) *out = o;
-        return true;
-      }
-      if (sym && cap.sym) {
-        o.byte = uint8_t(cap.sym);
-      } else if (shift && cap.plain >= 'a' && cap.plain <= 'z') {
-        o.byte = uint8_t(cap.plain - 'a' + 'A');
-      } else {
-        o.byte = uint8_t(cap.plain);
-      }
-      break;
-    case TKey::Mic:
-      if (!sym) return false;   // types only its symbol; a latch waits for a key that types
-      o.byte = uint8_t(cap.sym);
-      break;
-    case TKey::Space: o.byte = ' '; break;
-    case TKey::Enter: o.byte = 0x0D; break;
-    case TKey::Backspace:
-      o.byte = 0x08;
-      _bsp_held = true;
-      _bsp_next = now + kTDeckRepeatDelayMs;
-      break;
-    default: return false;
+  if (_alt.active() && cap.kind == TKey::Char && cap.plain == 'b') {   // Alt+B: the keys' backlight, as key mode did it
+    o.backlight = true;
+    // Spends a held or Once Alt like any key would, and only Alt: a
+    // Shift or Sym latch waits for a key that types.
+    _alt.consume();
+    if (out) *out = o;
+    return true;
   }
-  o.tapped_shift = _shift.latch() == Latch::Once && !_shift.held();
+  o.byte = matrixKeyByte(cap, _shift.active(), _sym.active());
+  if (!o.byte) return false;   // Mic without Sym: a latch waits for a key that types
+  if (cap.kind == TKey::Backspace) _bsp.press(now);
+  o.tapped_shift = _shift.tapped();
   // Any key that types spends a Once latch, even one the modifier didn't
   // change (Shift on a digit, Sym on Space), as a phone's Shift does, so a
   // latch never lingers past the next character.
@@ -208,11 +165,11 @@ uint8_t TDeckRawKeys::update(const uint8_t* buf, size_t len, uint32_t now, TDeck
         if (pressed || !mod) _hold_armed = false;
         if (mod) {
           StickyMod& m = k.kind == TKey::Shift ? _shift : k.kind == TKey::Sym ? _sym : _alt;
-          pressed ? m.press() : m.release(_sticky);
+          pressed ? m.press() : m.release(_sticky ? Tap::Lock : Tap::Hold);
           continue;
         }
         if (!pressed) {
-          if (k.kind == TKey::Backspace) _bsp_held = false;
+          if (k.kind == TKey::Backspace) _bsp.release();
           continue;
         }
         TDeckKeyOut o;
@@ -239,7 +196,7 @@ uint8_t TDeckRawKeys::update(const uint8_t* buf, size_t len, uint32_t now, TDeck
 }
 
 bool TDeckRawKeys::hold(uint32_t now, TDeckKeyOut* out) {
-  if (!_hold_armed || !due(now, _hold_at)) return false;
+  if (!_hold_armed || !keyDue(now, _hold_at)) return false;
   _hold_armed = false;
   if (out) *out = TDeckKeyOut{_hold_sym, false, false, false, _hold_typed};
   return true;
@@ -259,12 +216,7 @@ void TDeckRawKeys::setHoldSymbols(bool on) {
   if (!on) _hold_armed = false;
 }
 
-bool TDeckRawKeys::repeat(uint32_t now, TDeckKeyOut* out) {
-  if (!_bsp_held || !due(now, _bsp_next)) return false;
-  _bsp_next = now + kTDeckRepeatEveryMs;
-  if (out) *out = TDeckKeyOut{0x08, true, false, false, 0};
-  return true;
-}
+bool TDeckRawKeys::repeat(uint32_t now, TDeckKeyOut* out) { return _bsp.take(now, out); }
 
 void TDeckRawKeys::reset() {
   const bool sticky = _sticky, hold_on = _hold_on;
