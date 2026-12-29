@@ -276,6 +276,30 @@ features:
         contains: ['snprintf(reply, 32, "OK - capped at %d", (int)tx.value);']
       - path: variants/wio-tracker-l1-1w/target.cpp
         contains: ['static uint32_t next_ms = 15000;', 'next_ms = now + 600000;']
+      # #2848: the screen set and joystick keyboard, the same as the regular L1's.
+      - path: variants/wio-tracker-l1-1w/platformio.ini
+        contains: ['-D OFFBAND_SCREEN_UI=1']
+      - path: variants/wio-tracker-l1-1w/target.h
+        contains: ['#define UI_JOYSTICK_5WAY 1']
+  - id: wio-tracker-l1
+    title: Use your Wio Tracker L1 Pro
+    coverage: documented
+    guide: guides/wio-tracker-l1.md
+    roles: [companion]
+    boards: [wio-tracker-l1]
+    availability: {channel: development, verified_releases: []}
+    verification: The joystick and Menu key mapping, the keyboard's layout and rules (wrapping, Space as one key, one-shot Shift, the symbol page, Send on an empty line) and the arrow-key list model are checked by native tests (test_joystick_keys, test_grid_keyboard, test_keynav). The conversation screen's joystick behavior and the keyboard's drawing are checked against source only. Both companion images are built in CI, and scripts/test_l1_screen_set.py checks the screen set is on for them and off for the E-ink L1. No unit has run either image yet.
+    evidence:
+      - path: variants/wio-tracker-l1/platformio.ini
+        contains: ['-D OFFBAND_SCREEN_UI=1', '-D UI_HAS_JOYSTICK=1', '-D PIN_BUZZER=12']
+      - path: variants/wio-tracker-l1/target.h
+        contains: ['#define UI_JOYSTICK_5WAY 1']
+      - path: src/helpers/ui/JoystickKeys.h
+        contains: ['case Input::Press:      return KEY_ENTER;', 'case Input::MenuClick:  return KEY_CANCEL;']
+      - path: src/helpers/ui/GridKeyboard.h
+        contains: ['"abcdefghij"', '"1234567890"', 'if (_page == Page::Upper) _page = Page::Lower;   // Shift is one-shot', 'return line_len > 0 ? Press{Kind::Send, 0} : Press{Kind::None, 0};']
+      - path: examples/companion_radio/ui-new/BadgeScreens.cpp
+        contains: ['"#1"', '"space"', '"<-"', '"OK"', 'if (_line.length() == 0) _kbd_open = false;   // sent: back to the messages']
   - id: repeater-neighbors
     title: Report the regions of a repeater and its neighbors to CoreScope
     coverage: documented
