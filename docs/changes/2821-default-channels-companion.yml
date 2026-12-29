@@ -1,0 +1,22 @@
+schema_version: 1
+issue: 2821
+impact: updated
+guides:
+  - docs/user/guides/companion-default-channels.md
+  - docs/user/index.md
+reason: >-
+  A factory-fresh companion radio now holds #test, #echo, #offband and #bot alongside
+  Public, where before it held Public alone. That is the first thing a new owner sees on
+  the Chat screen, so it is visible on every in-scope released image and cannot go
+  undocumented: a user who finds four channels they did not add needs to know what they
+  are, that they are public and readable by anyone who knows the name, and how to leave
+  one. The new guide says all of that, and the manual index links it.
+  Two further user-visible facts are stated there because they are the ones that generate
+  support questions. #test and #echo arrive muted, so a user wondering why those two do
+  not chime has an answer that is not "your radio is broken." And the channels are seeded
+  on first boot only, so updating an existing radio changes nothing and re-adding a
+  channel someone left is their own action, not something an update undoes.
+  Scope is deliberately narrow and is documented as such: companion role only, never
+  observers, and only where the channel table holds more than eight, so a board with a
+  small table does not have most of its list filled by defaults. Repeater, room server,
+  sensor and terminal-chat images are untouched and no guide of theirs becomes wrong.
