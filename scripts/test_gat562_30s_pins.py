@@ -29,7 +29,8 @@ def define(header, name):
 
 def flags(ini):
     """Every -D flag that isn't commented out, as (name, value or None)."""
-    code = "\n".join(line.split(";", 1)[0] for line in ini.splitlines())
+    code = "\n".join(line.split(";", 1)[0] for line in ini.splitlines()
+                     if not line.lstrip().startswith("#"))
     return re.findall(r"-D\s*([A-Za-z_]\w*)(?:=(\S+))?", code)
 
 
@@ -87,7 +88,9 @@ def test_a_buzzer_moved_onto_the_gps_pin_is_caught():
 
 
 def test_a_commented_out_flag_is_not_a_flag():
-    assert ("RAK_BOARD", "") not in flags("  ; -D RAK_BOARD\n")
+    assert flags("  ; -D RAK_BOARD\n") == []
+    assert flags("  # -D RAK_BOARD\n") == []
+    assert flags("  -D RAK_BOARD\n") == [("RAK_BOARD", "")]
 
 
 if __name__ == "__main__":
