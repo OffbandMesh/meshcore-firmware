@@ -58,11 +58,12 @@ public:
   // Epic Q (#1740): Display › Keyboard › Sticky Shift, Sym and Alt. On by
   // default, and on an upgrade (owner, 2026-12-27: holding two keys at once
   // is too awkward on the T-Deck's keyboard). Read only on a board whose
-  // keyboard can report its modifiers (the T-Deck's, in raw mode).
+  // keyboard can report its modifiers (the T-Deck's, in raw mode; the T-Deck
+  // Pro's, always, #2860).
   uint8_t sticky_keys;
   // Display › Keyboard › Hold a key for its symbol (#1740, owner 2026-12-27).
   // On by default and on an upgrade. Same boards as sticky_keys; either one
-  // on puts the keyboard in raw mode.
+  // on puts the T-Deck's keyboard in raw mode.
   uint8_t hold_symbols;
 
   NotifyMode channelMode(uint8_t slot) const;

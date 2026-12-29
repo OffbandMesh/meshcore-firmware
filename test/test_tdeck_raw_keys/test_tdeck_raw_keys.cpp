@@ -528,8 +528,8 @@ TEST(TDeckHoldSymbol, HoldingALetterSwapsItForItsSymbolOnceAtTheThreshold) {
   const uint32_t t0 = pressedAt(kb);
   EXPECT_EQ(kb.typed, "q") << "the letter goes out on the press, with no delay";
   TDeckKeyOut o;
-  EXPECT_FALSE(kb.keys.hold(t0 + kTDeckHoldSymbolMs - 1, &o));
-  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  EXPECT_FALSE(kb.keys.hold(t0 + kHoldSymbolMs - 1, &o));
+  ASSERT_TRUE(kb.keys.hold(t0 + kHoldSymbolMs, &o));
   EXPECT_EQ(o.byte, '#');
   EXPECT_EQ(o.replaces, 'q');
   EXPECT_FALSE(o.repeat);
@@ -543,7 +543,7 @@ TEST(TDeckHoldSymbol, AShiftedLetterSwapsToo) {
   const uint32_t t0 = pressedAt(kb);
   EXPECT_EQ(kb.typed, "A");
   TDeckKeyOut o;
-  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  ASSERT_TRUE(kb.keys.hold(t0 + kHoldSymbolMs, &o));
   EXPECT_EQ(o.byte, '*');
   EXPECT_EQ(o.replaces, 'A');
 }
@@ -555,7 +555,7 @@ TEST(TDeckHoldSymbol, LettingGoOfShiftWhileTheLetterIsHeldStillSwaps) {
   const uint32_t t0 = pressedAt(kb);
   kb.up(kLShift);   // the usual way a capital is typed: Shift up first
   TDeckKeyOut o;
-  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  ASSERT_TRUE(kb.keys.hold(t0 + kHoldSymbolMs, &o));
   EXPECT_EQ(o.byte, '*');
   EXPECT_EQ(o.replaces, 'A');
 }
@@ -592,7 +592,7 @@ TEST(TDeckHoldSymbol, TheLastLetterOfARollCanStillBeHeld) {
   kb.down(kE);   // Q still down: E is the last typed, and its own hold counts
   const uint32_t t0 = pressedAt(kb);
   TDeckKeyOut o;
-  ASSERT_TRUE(kb.keys.hold(t0 + kTDeckHoldSymbolMs, &o));
+  ASSERT_TRUE(kb.keys.hold(t0 + kHoldSymbolMs, &o));
   EXPECT_EQ(o.byte, '2');
   EXPECT_EQ(o.replaces, 'e');
 }

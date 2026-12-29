@@ -101,10 +101,19 @@ The BOOT button works as well.
   first letter after `.`, `!` or `?` and a space. To start one in lowercase, tap Shift
   first. Names, searches, passwords, hashtags and channel keys get no automatic capitals.
 - **Shift** gives a capital. Hold it while you press the letter, or tap it once and the
-  next letter you type is a capital. Tap it a second time to change your mind.
+  next letter you type is a capital. Tap it twice to lock it, and a third time to turn it
+  off.
 - **Alt** or **Sym** gives the symbol printed on the key: Alt then Q types `#`, Alt then
-  M types `.`. Like Shift, hold it or tap it once for the next key. The microphone key
-  types `0` with Alt, and nothing on its own.
+  M types `.`. Like Shift, hold it, tap it once for the next key, or tap it twice to lock
+  it. The microphone key types `0` with Alt, and nothing on its own.
+- **Hold a letter** for a little over half a second and it changes to the symbol printed on
+  its key. The letter appears first, then the symbol replaces it.
+- **While you write a message**, the bottom line shows what is waiting: `⇧` for Shift, and
+  `SYM` for Alt or Sym. An outline means the next key only; a filled mark means locked.
+- **To turn these off**, open Settings › Display › Keyboard. "Sticky Shift, Sym and Alt"
+  covers the taps, and "Hold a key for its symbol" covers holding a letter. With the first
+  one off, Shift, Alt and Sym work only while you hold them, so a tap of Shift can't start
+  a sentence in lowercase.
 - **Backspace** deletes one character. Hold it to keep deleting: after half a second it
   repeats about ten times a second. It stops when the field is empty. In a message it
   never takes you out, however many times you press it: to leave, use touch. In any other

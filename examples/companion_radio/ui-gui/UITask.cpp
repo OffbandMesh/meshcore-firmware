@@ -580,7 +580,6 @@ void UITask::pollKeys(uint32_t now) {
       bool repeat = false, tapped_shift = false;
       const uint8_t b = s_keyboard.read(&repeat, &tapped_shift);
       if (!b) break;
-  #ifdef TDECK_KEYBOARD
       // A held key's symbol (#1740) swaps the letter its press typed, and only
       // in the field that letter went into. Anywhere else it's nothing: the
       // letter already acted, and a second key would act twice.
@@ -592,7 +591,6 @@ void UITask::pollKeys(uint32_t now) {
         }
         continue;
       }
-  #endif
       const KeyKind k = classifyKey(b);
       if (k == KeyKind::None) continue;
       lvglNoteKey();   // the refresh that shows it waits the short gap (#2164)
@@ -614,7 +612,7 @@ void UITask::pollKeys(uint32_t now) {
     }
   #ifdef TDECK_KEYBOARD
     // Epic Q (#1740): a fallback to key mode happens inside a read, so it's
-    // noticed and logged here, once. The compose marks follow the latches.
+    // noticed and logged here, once.
     // Logged again once at 15 s: the boot line is written before USB serial is
     // up, so a capture opened after boot never sees it. mesh_console_line, not
     // mesh_log_line: a radio with capture saved off must still show it.
@@ -635,12 +633,15 @@ void UITask::pollKeys(uint32_t now) {
         _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
       }
     }
+  #endif
+    // The compose marks follow the latches. On e-paper a mark waits the short
+    // key gap, as a letter does (#2164).
     const uint8_t latch = latchedMods();
     if (latch != _kb_latch_seen) {
       _kb_latch_seen = latch;
       _shell.setLatchedMods(latch);
+      if (_shell.composing()) lvglNoteKey();   // elsewhere there is no mark to refresh for
     }
-  #endif
   }
 #endif
 #ifdef PIN_TRACKBALL_UP
@@ -1399,20 +1400,25 @@ void UITask::prefsChanged() {
 // Epic Q (#1740): the setting to the keyboard. Cheap to repeat: the driver
 // does nothing when the mode already matches.
 void UITask::applyStickyKeys() {
-#ifdef TDECK_KEYBOARD
+#ifdef GUI_HW_KEYBOARD
   if (_prefs) s_keyboard.configure(_prefs->gui.sticky_keys != 0, _prefs->gui.hold_symbols != 0);
 #endif
 }
 
-// One raw-mode setting's row state: the setting, unless the keyboard can't.
+// One Display › Keyboard setting's row state: the setting, unless the
+// keyboard can't. The T-Deck's needs raw mode, which older keyboard firmware
+// lacks; the T-Deck Pro's chip always reports its matrix (#2860).
 ShellModel::StickyKeys UITask::rawKeyFeature(uint8_t setting) {
-#ifdef TDECK_KEYBOARD
+#ifdef GUI_HW_KEYBOARD
   if (!_kb_ok || !_prefs) return StickyKeys::Absent;
   if (!setting) return StickyKeys::Off;
-  return s_keyboard.mode() == TDeckKeyboard::Mode::NoRaw ? StickyKeys::Refused : StickyKeys::On;
+  #ifdef TDECK_KEYBOARD
+  if (s_keyboard.mode() == TDeckKeyboard::Mode::NoRaw) return StickyKeys::Refused;
+  #endif
+  return StickyKeys::On;
 #else
   (void)setting;
-  return StickyKeys::Absent;   // only the T-Deck's keyboard reports its matrix
+  return StickyKeys::Absent;   // no keyboard on this board
 #endif
 }
 
@@ -1425,6 +1431,8 @@ uint8_t UITask::latchedMods() {
   if (_kb_ok && s_keyboard.mode() == TDeckKeyboard::Mode::Raw) {
     return offband::gui::latchBits(s_keyboard.shift(), s_keyboard.sym(), s_keyboard.alt());
   }
+#elif defined(TDECK_PRO_KEYBOARD)
+  if (_kb_ok) return s_keyboard.latched();
 #endif
   return 0;
 }

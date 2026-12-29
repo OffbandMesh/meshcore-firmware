@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2860
+impact: none
+reason: >-
+  The LilyGo T-Deck Pro's keyboard gains what the color T-Deck's has: a second
+  tap of Shift, Alt or Sym locks it (it used to cancel) and a third turns it
+  off, a letter held for 600 ms becomes the symbol printed on its key, Compose's
+  key hint shows what is waiting or locked, and Settings > Display > Keyboard
+  turns the taps and the hold on or off, both on by default. The T-Deck Pro has
+  no published guide yet (docs/user has none, and docs/user/features.yml has no
+  entry for it); its draft, docs/initiatives/2004-tdeck-pro/2005-bringup/
+  GUIDE-DRAFT.md, is updated in this change. The color T-Deck types as before:
+  its hold-for-symbol code moved into the file both keyboards share. Nothing on
+  the wire changes.
