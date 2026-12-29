@@ -625,6 +625,7 @@ void GuiShell::rebuild() {
   _node_list = _node_clear = nullptr;
   forgetTabs();
   for (auto& r : _node_row_obj) r = nullptr;
+  for (auto& b : _act_btn) b = nullptr;   // a node's detail buttons; refreshActs skips null
 
   if (_locked) {
     _status.closePopover();
