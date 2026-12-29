@@ -28,6 +28,14 @@ extern EnvironmentSensorManager sensors;
   extern MomentaryButton joystick_left;
   extern MomentaryButton joystick_right;
   extern MomentaryButton back_btn;
+  // #2845: the joystick's up and down. The UI reads all five ways only with the screen
+  // set (ui-new UITask::loop()), so the E-ink L1, which builds from this folder without
+  // it, keeps its input as it was.
+  extern MomentaryButton joystick_up;
+  extern MomentaryButton joystick_down;
+  #if OFFBAND_SCREEN_UI
+    #define UI_JOYSTICK_5WAY 1
+  #endif
 #endif
 
 bool radio_init();

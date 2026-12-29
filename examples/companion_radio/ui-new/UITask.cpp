@@ -13,6 +13,7 @@
   #include <helpers/SafeBootEinkScreen.h>   // and leaves SafeBoot's words on the screen
 #endif
 #include <helpers/ui/KeyNav.h>
+#include <helpers/ui/JoystickKeys.h>   // #2845
 #include <helpers/ui/ScreenName.h>   // #973: null-first screen labels for the trace
 #include <helpers/ui/VoltsText.h>    // #2669: the one on-screen battery voltage form
 #include <helpers/TxtDataHelpers.h>
@@ -807,6 +808,15 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #if defined(PIN_USER_BTN)
   user_btn.begin();
 #endif
+#if UI_JOYSTICK_5WAY
+  // #2845: set every joystick pin's mode. Before this only the centre press (user_btn) got
+  // begin(); left, right and Menu were read without it.
+  joystick_up.begin();
+  joystick_down.begin();
+  joystick_left.begin();
+  joystick_right.begin();
+  back_btn.begin();
+#endif
 #if defined(PIN_USER_BTN_ANA)
   analog_btn.begin();
 #endif
@@ -1172,6 +1182,14 @@ int UITask::cyclePos() const {
 
 // Status, the last stop, has no list, so its breadcrumb only ever flashes.
 bool UITask::breadcrumbHeld() const { return !listFocused() && cyclePos() < badgeui::kCycleStops - 1; }
+
+bool UITask::hasArrowPad() const {
+#if UI_JOYSTICK_5WAY
+  return true;   // #2845: up and down are read, so a list's highlight is always live
+#else
+  return false;
+#endif
+}
 
 void UITask::cycle(int step) {
   const int pos = (cyclePos() + step + badgeui::kCycleStops) % badgeui::kCycleStops;
@@ -1610,29 +1628,46 @@ bool UITask::isButtonPressed() const {
 
 void UITask::loop() {
   char c = 0;
+  _key_source = keynav::KeySource::Unset;   // #2845: set below by whatever produces the key
 #if UI_HAS_JOYSTICK
+  using joystick::Input;
   int ev = user_btn.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    c = checkDisplayOn(KEY_ENTER);
+    c = checkDisplayOn(joystick::keyFor(Input::Press));
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_ENTER);  // REVISIT: could be mapped to different key code
   }
   ev = joystick_left.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    c = checkDisplayOn(KEY_LEFT);
+    c = checkDisplayOn(joystick::keyFor(Input::Left));
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_LEFT);
   }
   ev = joystick_right.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    c = checkDisplayOn(KEY_RIGHT);
+    c = checkDisplayOn(joystick::keyFor(Input::Right));
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_RIGHT);
   }
+#if UI_JOYSTICK_5WAY
+  // #2845: the L1 family's up and down, never read before. A long press is not mapped:
+  // the CLI rescue stays on the centre press.
+  if (joystick_up.check() == BUTTON_EVENT_CLICK) c = checkDisplayOn(joystick::keyFor(Input::Up));
+  if (joystick_down.check() == BUTTON_EVENT_CLICK) c = checkDisplayOn(joystick::keyFor(Input::Down));
+#endif
   ev = back_btn.check();
   if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
-    c = handleTripleClick(KEY_SELECT);
+    c = handleTripleClick(joystick::keyFor(Input::MenuTriple));
   }
+#if UI_JOYSTICK_5WAY
+  else if (ev == BUTTON_EVENT_CLICK) {
+    // #2845: a single click of Menu is Back. Its triple click keeps its job above.
+    c = checkDisplayOn(joystick::keyFor(Input::MenuClick));
+  }
+  if (c != 0) _key_source = keynav::KeySource::Joystick;
+#else
+  if (c != 0) _key_source = keynav::KeySource::Button;
+#endif
 #elif defined(PIN_USER_BTN)
   int ev = user_btn.check();
 #if UI_HAS_CARDKB
@@ -1647,12 +1682,12 @@ void UITask::loop() {
   } else if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
     c = handleTripleClick(KEY_SELECT);
   }
+  if (c != 0) _key_source = keynav::KeySource::Button;
 #endif
 #if UI_HAS_CARDKB
   // #1205: one key per poll. Like a button event it wakes a dark display first, but it
   // never goes through handleLongPress(), so typing can never enter CLI rescue. A
   // button event in the same pass wins; the key is the rarer of the two.
-  _input_from_kbd = false;
   const uint8_t kbd_raw = _kbd.poll(millis());
   if (kbd_raw != 0) {
     _last_kbd_raw = kbd_raw;   // #1207: shown by the key test, Fn-layer keys included
@@ -1673,7 +1708,7 @@ void UITask::loop() {
         cardkb::actionFor(kbd_raw, checkDisplayOn(kWakeProbe) == 0, c != 0, key_test_up);
     if (action.settings) gotoSettings();
     if (action.ui_key != 0) {
-      _input_from_kbd = true;
+      _key_source = keynav::KeySource::Keyboard;
       c = (char)action.ui_key;
     }
   }

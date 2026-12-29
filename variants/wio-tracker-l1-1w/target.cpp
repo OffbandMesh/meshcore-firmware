@@ -22,9 +22,13 @@ EnvironmentSensorManager sensors = EnvironmentSensorManager();
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display;
   MomentaryButton user_btn(PIN_USER_BTN, 1000, true, false, false);
-  MomentaryButton joystick_left(JOYSTICK_LEFT, 1000, true, false, false);
-  MomentaryButton joystick_right(JOYSTICK_RIGHT, 1000, true, false, false);
-  MomentaryButton back_btn(PIN_BACK_BTN, 1000, true, false, true);
+  // #2845: the pull-up flag is on, so begin() sets INPUT_PULLUP (these are active-low).
+  // It is right with or without pull-ups on the board.
+  MomentaryButton joystick_left(JOYSTICK_LEFT, 1000, true, true, false);
+  MomentaryButton joystick_right(JOYSTICK_RIGHT, 1000, true, true, false);
+  MomentaryButton back_btn(PIN_BACK_BTN, 1000, true, true, true);
+  MomentaryButton joystick_up(JOYSTICK_UP, 1000, true, true, false);
+  MomentaryButton joystick_down(JOYSTICK_DOWN, 1000, true, true, false);
 #endif
 
 #ifdef WIO_1W_DIAG
