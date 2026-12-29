@@ -17,12 +17,15 @@
 //
 // Space covers five cells. The cursor keeps its column, so moving up from anywhere on
 // Space lands above where it went down, and left or right step over Space in one move.
+// Entering Space sideways lands on its nearest cell: column 2 from Sym, column 6 from
+// Backspace.
 //
 // Every edge wraps: right from the last key comes back to the first on that row, and
 // down from row 3 comes back to row 0.
 //
 // Shift is one-shot: it puts the next letter in upper case, then the page goes back to
-// lower case. Sym switches between the symbol page and lower case.
+// lower case. Shift again before a letter cancels it. Sym switches between the symbol
+// page and lower case. Shift on the symbol page goes to upper case.
 namespace gridkbd {
 
 constexpr int kRows = 4;

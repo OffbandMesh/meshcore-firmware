@@ -100,7 +100,8 @@ inline ListTapResult listTap(uint8_t key, bool keyboard_fitted, bool in_list, in
 // press, the most restricted source, so a missed assignment can never make a key type.
 enum class KeySource : uint8_t { Unset = 0, Button, Joystick, Keyboard };
 
-// #2844 stubs: A2 (#2845) fills these in.
+// #2844 stubs: A2 (#2845) fills these in. movesHighlight() and types() take the raw
+// source and apply effective() themselves, so a caller can never skip it.
 
 // The source a screen should act on: Unset counts as Button.
 inline KeySource effective(KeySource s) { return s; }

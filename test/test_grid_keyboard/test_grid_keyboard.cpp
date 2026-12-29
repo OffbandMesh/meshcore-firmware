@@ -114,6 +114,24 @@ TEST(GridKeyboardMove, SpaceIsOneStepAcrossAndKeepsTheColumn) {
   EXPECT_EQ(Cell::Sym, k.current());          // and back past it in one move
 }
 
+TEST(GridKeyboardMove, EnteringSpaceSideways) {
+  // From Sym, right lands on Space's first cell; up from there is the column above it.
+  Keyboard k;
+  walkTo(k, 3, 1);
+  k.move(KEY_RIGHT);
+  EXPECT_EQ(Cell::Space, k.current());
+  EXPECT_EQ(2, k.col());
+  k.move(KEY_UP);
+  EXPECT_EQ('w', k.currentChar());
+  // From Backspace, left lands on Space's last cell.
+  walkTo(k, 3, 7);
+  k.move(KEY_LEFT);
+  EXPECT_EQ(Cell::Space, k.current());
+  EXPECT_EQ(6, k.col());
+  k.move(KEY_UP);
+  EXPECT_EQ('.', k.currentChar());
+}
+
 TEST(GridKeyboardMove, TheActionRowWrapsKeyByKey) {
   Keyboard k;
   walkTo(k, 3, 0);
@@ -173,6 +191,16 @@ TEST(GridKeyboardPress, ShiftTwiceCancels) {
   k.press(0);
   k.press(0);
   EXPECT_EQ(Page::Lower, k.page());
+}
+
+TEST(GridKeyboardPress, ShiftOnTheSymbolPageGoesToUpperCase) {
+  Keyboard k;
+  walkTo(k, 3, 1);
+  k.press(0);                         // Sym
+  ASSERT_EQ(Page::Symbols, k.page());
+  k.move(KEY_LEFT);                   // Shift
+  k.press(0);
+  EXPECT_EQ(Page::Upper, k.page());
 }
 
 TEST(GridKeyboardPress, SymTogglesTheSymbolPage) {
