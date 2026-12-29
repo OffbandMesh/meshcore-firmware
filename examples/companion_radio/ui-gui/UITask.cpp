@@ -1258,7 +1258,8 @@ void UITask::pollDmRetries(uint32_t now) {
     if (!r.active()) continue;
     const uint32_t seq = r.seq();   // poll() clears it on Fail
     const MsgRecord* m = store.msg(seq);
-    const bool delivered = !m || Delivery(m->delivery) == Delivery::Delivered;   // gone counts as done
+    // Gone counts as done; so does a DM held as a request or refused (Epic Z, dmSettled).
+    const bool delivered = !m || dmSettled(Delivery(m->delivery));
     switch (r.poll(now, delivered)) {
       case DmRetry::Step::Resend: {
         char buf[kMsgTextMax + 1];
@@ -2236,6 +2237,32 @@ int UITask::openDm(const uint8_t* key) {
   return ci ? the_mesh.guiThreadForContact(*ci) : -1;
 }
 
+// Epic Z Z4 (#2633): the radio's own requests, accept and decline (MyMesh does the work,
+// the same way the client's commands do).
+size_t UITask::introRequests(IntroReq* out, size_t max) {
+  offband::intro_dm::IntroRequest r[8];
+  const size_t n = the_mesh.introRequestList(r, max < 8 ? max : 8);
+  for (size_t i = 0; i < n; i++) {
+    static_assert(sizeof out[i].key == PUB_KEY_SIZE, "a request's key is a public key");
+    static_assert(sizeof out[i].name == sizeof r[i].name, "IntroReq carries the whole name");
+    memcpy(out[i].key, r[i].pub_key, PUB_KEY_SIZE);
+    memcpy(out[i].name, r[i].name, sizeof out[i].name);
+    out[i].held = r[i].held;
+  }
+  return n;
+}
+
+bool UITask::acceptIntro(const uint8_t* key) {
+  const bool ok = the_mesh.acceptIntro(key);
+  mesh_log_line(MLOG_BOOT, "[gui] request %02X%02X accept: %s\n", key[0], key[1], ok ? "added" : "contact list full");
+  return ok;
+}
+
+void UITask::declineIntro(const uint8_t* key) {
+  const size_t n = the_mesh.declineIntro(key);
+  mesh_log_line(MLOG_BOOT, "[gui] request %02X%02X declined, %u held dropped\n", key[0], key[1], unsigned(n));
+}
+
 // Replies for the open detail's actions, and their timeouts.
 void UITask::pollNodeActs(uint32_t now) {
   ReplyBox& box = the_mesh.guiReplies();
@@ -2598,6 +2625,11 @@ void UITask::loop() {
     _shell.offerBanner(_banner_seq, _banner_mention, now);
     _banner_seq = 0;
   }
+  if (_banner_intro[0]) {    // Epic Z Z4: a request's banner, once per sender (notifyIntro)
+    _shell.offerRequestBanner(_banner_intro, now);
+    _banner_intro[0] = '\0';
+  }
+  _shell.requestsTick(now);  // DMs' badge and Requests, when the list moved
   _shell.bannerTick(now);
   _shell.updateNodes(now);   // once a second while the Nodes tab is up
   _shell.updateDetail(now);  // a node detail's actions as they progress

@@ -1259,6 +1259,51 @@ size_t MyMesh::releaseHeldIntros(const ContactInfo& from) {
   return n;
 }
 
+bool MyMesh::addContactAndRelease(ContactInfo& contact, offband::contacts::AddIntent intent, AddReply reply) {
+  if (!addContact(contact, intent)) return false;
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  const ContactInfo* added = lookupContactByPubKey(contact.id.pub_key, PUB_KEY_SIZE);
+  // Before the held messages go out: the client's add gets its OK; an add made on the
+  // radio itself is pushed to a connected client, as the `auto` introduction path does.
+  if (reply == AddReply::Ok) writeOKFrame();
+  else if (reply == AddReply::PushContact && added && _serial->isConnected())
+    writeContactRespFrame(PUSH_CODE_NEW_ADVERT, *added);
+  // #2330: deliver what was held and send the ordinary ACK. A full table with no
+  // repeater to give up refuses above, and the hold stays until it expires.
+  if (added) releaseHeldIntros(*added);
+  return true;
+}
+
+size_t MyMesh::declineIntro(const uint8_t* pub_key) {
+  const size_t n = offband::intro_dm::declineSender(
+      _held_intros, _pending_intros, pub_key,
+      [&](const offband::intro_dm::HeldIntro& h) { revokeHeld(h, offband::intro_dm::RevokeReason::Declined); });
+  if (n > 0) _intro_inbound.changed(pub_key);   // #2494: the request clears
+  MESH_DEBUG_PRINTLN("[intro] declined from=%02X%02X dropped=%u", pub_key[0], pub_key[1], (uint32_t)n);
+  return n;
+}
+
+#ifdef OFFBAND_GUI
+// The client's accept is its add of the sender, from the contact the radio offered it
+// (introContactFor, under the signed name). The GUI's is the same add.
+bool MyMesh::acceptIntro(const uint8_t* pub_key) {
+  ContactInfo* known = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (known) {   // added some other way since: just release what is held
+    releaseHeldIntros(*known);
+    return true;
+  }
+  if (_held_intros.countFrom(pub_key) == 0) return false;   // nothing is waiting: not a request
+  ContactInfo ci;
+  const offband::intro_dm::PendingSender* p = _pending_intros.get(pub_key);
+  introContactFor(ci, pub_key, p ? p->name : nullptr);
+  ci.lastmod = getRTCClock()->getCurrentTime();
+  ci.sync_since = 0;
+  const bool ok = addContactAndRelease(ci, offband::contacts::AddIntent::Introduction, AddReply::PushContact);
+  MESH_DEBUG_PRINTLN("[intro] gui accept from=%02X%02X %s", pub_key[0], pub_key[1], ok ? "added" : "table full");
+  return ok;
+}
+#endif
+
 // ---- #2331 (Feature #2327): single-key DM introductions, sending side ------------------
 
 uint32_t MyMesh::pinnedAckSlots() const {
@@ -1374,6 +1419,14 @@ bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
         _serial->writeFrame(out_frame, 6);
       }
       MESH_DEBUG_PRINTLN("[intro] held, ack=%08X", (unsigned)e.ack);
+#ifdef OFFBAND_GUI
+      // Epic Z (#2633): "Waiting for them to accept", not "sending" forever. The seq stays
+      // in _gui_ack_seq: an accept on the far side still ACKs, and that reads Delivered.
+      if (_gui_ack_seq[i] && _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Waiting)) {
+        _gui_store_flash.ringChanged(_ms->getMillis());
+        guiStoreChanged(_gui_ack_seq[i]);
+      }
+#endif
     } else {
       if (_intro_signal && _serial->isConnected()) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
@@ -1384,8 +1437,8 @@ bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
       }
       MESH_DEBUG_PRINTLN("[intro] revoked, ack=%08X reason=%u", (unsigned)e.ack, (uint32_t)reason);
 #ifdef OFFBAND_GUI
-      if (_gui_ack_seq[i]) {   // the on-device thread shows it failed, not sending forever
-        _gui_store.setDelivery(_gui_ack_seq[i], offband::gui::Delivery::Failed);
+      if (_gui_ack_seq[i]) {   // Epic Z (#2633): not accepted, and why (introStatus)
+        _gui_store.setNotAccepted(_gui_ack_seq[i], reason);
         _gui_store_flash.ringChanged(_ms->getMillis());
         guiStoreChanged(_gui_ack_seq[i]);
         _gui_ack_seq[i] = 0;
@@ -3633,12 +3686,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         _serial->writeFrame(out_frame, 3);
         return;
       }
-      _pending_intros.forget(&cmd_frame[2]);   // #2483 E2: stop decrypting their DMs
-      const size_t n = _held_intros.drop(&cmd_frame[2], [&](const offband::intro_dm::HeldIntro& h) {
-        revokeHeld(h, offband::intro_dm::RevokeReason::Declined);
-      });
-      if (n > 0) _intro_inbound.changed(&cmd_frame[2]);   // #2494: the request clears
-      MESH_DEBUG_PRINTLN("[intro] declined from=%02X%02X dropped=%u", cmd_frame[2], cmd_frame[3], (uint32_t)n);
+      declineIntro(&cmd_frame[2]);   // Epic Z (#2633): the body the GUI's Decline runs too
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
       memcpy(&out_frame[2], &cmd_frame[2], PUB_KEY_SIZE);
@@ -4961,16 +5009,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       const offband::contacts::AddIntent intent =
           _held_intros.countFrom(pub_key) > 0 ? offband::contacts::AddIntent::Introduction
                                               : offband::contacts::AddIntent::Operator;
-      if (addContact(contact, intent)) {
-        dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-        writeOKFrame();
-        // #2330: deliver what was held and send the ordinary ACK. A full table with no
-        // repeater to give up refuses above, and the hold stays until it expires.
-        const ContactInfo* added = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
-        if (added) releaseHeldIntros(*added);
-      } else {
-        writeErrFrame(ERR_CODE_TABLE_FULL);
-      }
+      // Epic Z (#2633): the GUI's accept runs this same add. It answers OK itself, before
+      // the held messages are released.
+      if (!addContactAndRelease(contact, intent, AddReply::Ok)) writeErrFrame(ERR_CODE_TABLE_FULL);
     }
   } else if (cmd_frame[0] == CMD_REMOVE_CONTACT) {
     uint8_t *pub_key = &cmd_frame[1];

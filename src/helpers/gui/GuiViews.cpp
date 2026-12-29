@@ -469,14 +469,56 @@ uint32_t listUnread(const MsgStore& store, ThreadList list) {
   return n;
 }
 
-// Epic Z (#2633) Z0 stubs: the tests in test_gui_tabs pin what these return.
-// Z3 and Z4 implement them.
+// The Offband client's texts for a request's outcome, word for word (#2633
+// §2). Index = the revoke reason the far radio sent (1-5); 0 is "no reason",
+// and so is anything outside the table, as the client reads it.
+static const char* const kIntroWaitingText = "Waiting for them to accept your message request.";
+static const char* const kIntroReasonText[] = {
+    "Not accepted. They may not have seen the request.",
+    "Their radio could not take the request right now.",
+    "The request expired before anyone answered.",
+    "They declined your message request.",
+    "You are blocked on their radio.",
+    "They do not accept message requests.",
+};
 
 const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused) {
-  (void)m;
-  (void)now;
   if (refused) *refused = false;
-  return nullptr;
+  if (!m.own) return nullptr;
+  uint8_t reason;
+  switch (Delivery(m.delivery)) {
+    case Delivery::Waiting:
+      // Waiting lapses to "not accepted" 24 h after the message's own time, so
+      // it survives a reboot. A clock behind the message is not "later".
+      if (now < m.time || now - m.time < kIntroWaitSecs) return kIntroWaitingText;
+      reason = 0;
+      break;
+    case Delivery::NotAccepted:
+      reason = m.echoes;
+      break;
+    default:
+      return nullptr;
+  }
+  if (reason >= sizeof kIntroReasonText / sizeof kIntroReasonText[0]) reason = 0;
+  if (refused) *refused = true;
+  return kIntroReasonText[reason];
+}
+
+void introRequestTitle(const char* name, char* out, size_t n) {
+  put(out, n, "%s wants to message you", name ? name : "");
+}
+
+void introKeyLine(const uint8_t* key, char* out, size_t n) {
+  put(out, n, "Key %02x%02x%02x%02x%02x%02x", key[0], key[1], key[2], key[3], key[4], key[5]);
+}
+
+void introWaitingLine(uint8_t held, char* out, size_t n) {
+  if (held == 1) put(out, n, "1 message waiting");
+  else put(out, n, "%u messages waiting", unsigned(held));
+}
+
+bool dmSettled(Delivery d) {
+  return d == Delivery::Delivered || d == Delivery::Waiting || d == Delivery::NotAccepted;
 }
 
 Banner bannerFor(ThreadKind kind, NotifyMode mode, bool mentions_self) {

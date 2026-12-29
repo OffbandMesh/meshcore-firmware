@@ -242,6 +242,13 @@ public:
   StoreFlash& guiStoreFlash() { return _gui_store_flash; }
   // Channel senders by full name, for Compose's mentions (#2234).
   const offband::gui::RecentSenders& guiSenders() const { return _gui_senders; }
+  // Epic Z (#2633) Z4: message requests on the radio's own screen. The list is the set the
+  // client's 0xC5 0x23 sweep reports; accept is the client's add of the sender, and false
+  // when the contact table can't take them (the request stays); decline is the client's 0x22.
+  size_t introRequestList(offband::intro_dm::IntroRequest* out, size_t max) const {
+    return offband::intro_dm::introRequests(_held_intros, _pending_intros, out, max);
+  }
+  bool acceptIntro(const uint8_t* pub_key);
 #ifdef PIN_SD_CS
   // The SD card and its archive of the store (Epic I #1433).
   GuiSd& guiSd() { return _gui_sd; }
@@ -691,6 +698,17 @@ private:
   void revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why);
   void deliverHeld(const ContactInfo& from, const offband::intro_dm::HeldIntro& h);
   size_t releaseHeldIntros(const ContactInfo& from);
+  // A new contact the operator asked for (the client's add, or the GUI's accept), then what
+  // was held from them released. `reply` goes out before the released messages: OK to the
+  // client's add, or the new contact pushed to a connected client for an add made on the
+  // radio (Epic Z, #2633). False if the table refused it.
+  enum class AddReply : uint8_t { Ok, PushContact };
+  bool addContactAndRelease(ContactInfo& contact, offband::contacts::AddIntent intent, AddReply reply);
+public:
+  // Decline `pub_key` (Epic Z, #2633): the one body the client's 0x22 and the GUI both run.
+  // Returns how many held messages were dropped, each answered Declined.
+  size_t declineIntro(const uint8_t* pub_key);
+private:
   // #2483 E2: senders whose DMK1 verified under `ask`, whose TXT_MSGs we decrypt and hold.
   offband::intro_dm::PendingSenders<> _pending_intros;
   // #2493 (Epic F): senders waiting to be offered to the client as PUSH_CODE_NEW_ADVERT,

@@ -45,6 +45,12 @@ public:
     _banner_seq = seq;
     _banner_mention = mentions_self;
   }
+  // Epic Z Z4 (#2633): a sender's first held message. MyMesh plays the DM sound beside
+  // this call; here the banner is noted for the next loop pass, as messageStored's is.
+  void notifyIntro(const char* name, uint8_t held) override {
+    (void)held;
+    if (name) snprintf(_banner_intro, sizeof _banner_intro, "%s", name);
+  }
   void notify(UIEventType t = UIEventType::none) override;
   void applyBuzzerMute(bool quiet) override;
   // Epic Y (#2632): Settings › Experimental, on every GUI board, buzzer or not (owner,
@@ -98,6 +104,9 @@ public:
   void nodeActState(NodeAct a, ActView* out) override;
   const char* savedPassword(const uint8_t* key) override;
   int openDm(const uint8_t* key) override;
+  size_t introRequests(IntroReq* out, size_t max) override;   // Epic Z Z4
+  bool acceptIntro(const uint8_t* key) override;
+  void declineIntro(const uint8_t* key) override;
   bool ownPos(offband::gui::GeoPos* out) override;
   offband::gui::RadioValues radioValues() override;
   int8_t txMax() override;
@@ -228,6 +237,7 @@ private:
   int _unread = 0;
   uint32_t _banner_seq = 0;      // Epic Z: the newest stored message not yet offered; 0: none
   bool _banner_mention = false;  // its mention match
+  char _banner_intro[32] = "";   // Epic Z Z4: a request's sender not yet offered; "": none
 
   GuiShell _shell;
   BootScreen _boot;

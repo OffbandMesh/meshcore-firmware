@@ -67,6 +67,14 @@ struct NodeDetail {
   bool can_trace;              // a route is known
 };
 
+// A message request as DMs lists it (Epic Z, mockup 5): the sender's signed name, or
+// "intro-" and the key's first six hex digits; their key; how many messages wait.
+struct IntroReq {
+  uint8_t key[32];
+  char name[32];
+  uint8_t held;
+};
+
 // The detail's actions (mockups 2-6) and how each stands.
 enum class NodeAct : uint8_t { Ping, Trace, Login, Share, Count };
 struct ActView {
@@ -162,6 +170,12 @@ public:
   virtual void nodeActState(NodeAct a, ActView* out) = 0;
   virtual const char* savedPassword(const uint8_t* key) = 0;          // null if none
   virtual int openDm(const uint8_t* key) = 0;                         // its thread, -1 if none
+  // Message requests (Epic Z, #2633 Z4): someone who doesn't know this radio's contacts
+  // wrote, and their messages wait for an answer. The client's list, accept and decline.
+  // Accept is false when the contact list can't take them: the request then stays.
+  virtual size_t introRequests(IntroReq* out, size_t max) { (void)out; (void)max; return 0; }
+  virtual bool acceptIntro(const uint8_t* key) { (void)key; return false; }
+  virtual void declineIntro(const uint8_t* key) { (void)key; }
   // Map (Epic F): this device's position, false if it has none.
   virtual bool ownPos(offband::gui::GeoPos* out) = 0;
   // Setup (Epic G): the radio as set, this board's TX ceiling, and a save
@@ -291,6 +305,14 @@ public:
   // is up, or its conversation is already open. Tapping it, or Open while it
   // shows, opens the conversation under its tab. bannerTick() takes it down.
   void offerBanner(uint32_t seq, bool mentions_self, uint32_t now);
+  // A message request's banner (mockup 10): "{name}", "wants to message you", View. Once
+  // per sender (MyMesh's notifyIntro decides that). View goes to DMs with that request's
+  // row in focus. The same refusals as offerBanner's.
+  void offerRequestBanner(const char* name, uint32_t now);
+  // Reads the request list again; a change redraws DMs' badge, and the DMs list when it
+  // shows. UITask calls it each pass; it reads the model at most every kReqPollMs unless
+  // something here changed the list.
+  void requestsTick(uint32_t now);
   void bannerTick(uint32_t now);
   bool bannerShown() const { return _banner != nullptr; }
   Tab tab() const { return _tab; }
@@ -610,7 +632,8 @@ private:
   // Bottom sheets (D6): the channel notification sheet, and the menu USR
   // hold opens in a channel (owner pick a, 2026-10-16). Zone: the one-time
   // "Use <zone> time?" prompt (Epic L, owner pick 5a).
-  enum class Sheet : uint8_t { None, Notify, Menu, Zone, Leave };
+  // Request: a message request's Accept and Decline (Epic Z mockup 6).
+  enum class Sheet : uint8_t { None, Notify, Menu, Zone, Leave, Request };
   void openLeaveSheet();   // a channel's Leave, confirmed (Epic R mockup 9)
   void showChannelKey();   // a private channel's key, to share (Epic R mockup 7)
   void openSheet(Sheet kind);
@@ -708,12 +731,32 @@ private:
   lv_obj_t* _banner = nullptr;      // on the top layer; null when none shows
   int _banner_thread = -1;          // the conversation it opens
   uint32_t _banner_until = 0;       // millis() it comes down at
+  bool _banner_req = false;         // a request's banner: View goes to DMs' Requests
+  char _banner_name[32] = "";       // its sender, to put that row in focus
   void hideBanner();
   void openBanner();
+  void bannerBar(uint32_t edge);              // the bar both banners share
+  lv_obj_t* requestTile(lv_obj_t* parent);    // a request's "?" tile
+  // Message requests (Epic Z, Z4): the list as last read, its signature (a change redraws),
+  // the request a sheet is open on, and the row View or a redraw should focus.
+  static constexpr size_t kReqShown = 8;
+  static constexpr uint32_t kReqPollMs = 1000;
+  IntroReq _reqs[kReqShown] = {};
+  size_t _nreq = 0;
+  uint32_t _req_sig = 0;
+  uint32_t _req_polled = 0;
+  bool _req_dirty = true;           // read again now, not at the next poll
+  IntroReq _req_open = {};          // the request the sheet shows
+  lv_obj_t* _req_note = nullptr;    // the sheet's "Contact list is full", hidden until it is
+  uint8_t _req_focus_key[32] = {};  // the request row to put in focus, if _req_focus
+  bool _req_focus = false;
+  void readRequests();              // _reqs, _nreq and _req_sig from the model
+  void openRequestSheet(size_t i);
+  void requestRow(lv_obj_t* list, size_t i);
   lv_obj_t* _sdn = nullptr;
   lv_obj_t* _sdn_bar = nullptr;
   lv_obj_t* _sdn_count = nullptr;
-  lv_obj_t* _sheet_rows[5] = {};   // the channel menu's five, at most
+  lv_obj_t* _sheet_rows[5] = {};   // the channel menu's five, at most; a request's two
   // A channel's menu (Epic R mockup 8): which action each row is, since
   // Channel key appears only for a private channel.
   enum MenuRow : uint8_t { MenuWrite, MenuNotify, MenuSound, MenuKey, MenuLeave };

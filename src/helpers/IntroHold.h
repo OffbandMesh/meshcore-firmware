@@ -21,6 +21,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <MeshCore.h>
@@ -524,20 +525,29 @@ struct IntroRequest {
 
 // `intro-XXYYZZ` from the key's first three bytes, NUL-terminated, cut to `n`.
 inline void introRequestName(char* out, size_t n, const uint8_t* key) {
-  // Z0 stub (#2722): Z4 implements it.
-  (void)key;
-  if (n) out[0] = 0;
+  if (n) snprintf(out, n, "intro-%02X%02X%02X", key[0], key[1], key[2]);
 }
 
 // Fill `out` with up to `max` requests, in the held queue's order. Returns how many.
 template <typename Held, typename Pending>
 size_t introRequests(const Held& held, const Pending& pending, IntroRequest* out, size_t max) {
-  // Z0 stub (#2722): Z4 implements it.
-  (void)held;
-  (void)pending;
-  (void)out;
-  (void)max;
-  return 0;
+  size_t n = 0;
+  for (size_t i = 0; i < Held::kSlots && n < max; i++) {
+    const uint8_t* key = held.senderAt(i);   // first slot of each sender only
+    if (key == nullptr) continue;
+    IntroRequest& r = out[n++];
+    memcpy(r.pub_key, key, PUB_KEY_SIZE);
+    const auto* p = pending.get(key);
+    if (p != nullptr && p->name[0] != 0) {
+      strncpy(r.name, p->name, kMaxNameLen);
+      r.name[kMaxNameLen] = 0;
+    } else {
+      introRequestName(r.name, sizeof r.name, key);
+    }
+    const size_t c = held.countFrom(key);
+    r.held = c > 255 ? 255 : uint8_t(c);
+  }
+  return n;
 }
 
 // Decline `key`: forget it as pending and drop everything held from it, handing each
@@ -545,12 +555,8 @@ size_t introRequests(const Held& held, const Pending& pending, IntroRequest* out
 // body the client's 0x22 and the GUI's Decline both run. Returns how many were dropped.
 template <typename Held, typename Pending, typename F>
 size_t declineSender(Held& held, Pending& pending, const uint8_t* key, F&& revoke) {
-  // Z0 stub (#2722): Z4 implements it.
-  (void)held;
-  (void)pending;
-  (void)key;
-  (void)revoke;
-  return 0;
+  pending.forget(key);   // #2483 E2: stop decrypting their DMs, held or not
+  return held.drop(key, revoke);
 }
 
 }  // namespace intro_dm

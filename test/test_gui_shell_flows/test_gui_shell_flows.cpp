@@ -135,6 +135,29 @@ public:
   const char* savedPassword(const uint8_t*) override { return nullptr; }
   int dm_thread = -1;   // what a node's DM opens
   int openDm(const uint8_t*) override { return dm_thread; }
+  // Message requests (Epic Z Z4): the list, and what Accept and Decline were told.
+  std::vector<IntroReq> reqs;
+  bool accept_ok = true;   // false: the contact list is full
+  std::vector<std::vector<uint8_t>> accepted, declined;
+  size_t introRequests(IntroReq* out, size_t max) override {
+    size_t n = 0;
+    for (const IntroReq& r : reqs)
+      if (n < max) out[n++] = r;
+    return n;
+  }
+  void dropReq(const uint8_t* key) {
+    for (size_t i = 0; i < reqs.size(); i++)
+      if (memcmp(reqs[i].key, key, 32) == 0) reqs.erase(reqs.begin() + long(i));
+  }
+  bool acceptIntro(const uint8_t* key) override {
+    accepted.emplace_back(key, key + 32);
+    if (accept_ok) dropReq(key);
+    return accept_ok;
+  }
+  void declineIntro(const uint8_t* key) override {
+    declined.emplace_back(key, key + 32);
+    dropReq(key);
+  }
   bool ownPos(GeoPos*) override { return false; }
   RadioValues radioValues() override { return RadioValues{}; }
   int8_t txMax() override { return 22; }
@@ -1832,6 +1855,243 @@ TEST_F(DmsTab, NegativeOwnMessagesRaiseNothing) {
   EXPECT_FALSE(shell->bannerShown());
   shell->offerBanner(0, false, 1000);   // not stored
   EXPECT_FALSE(shell->bannerShown());
+}
+
+// ------------------------------------------- Epic Z (#2633) Z4: message requests
+
+class Requests : public DmsTab {
+protected:
+  const uint8_t kKey[32] = {0x3F, 0xA9, 0x1C, 0x07, 0xBE, 0x42, 0x11};
+  void wrenAsks(uint8_t held = 2) {
+    IntroReq r{};
+    memcpy(r.key, kKey, 32);
+    snprintf(r.name, sizeof r.name, "Wren");
+    r.held = held;
+    model->reqs.push_back(r);
+  }
+  const char* dmsBadge() {
+    lv_obj_t* b = shell->_tab_badge[uint8_t(Tab::Dms)];
+    if (!b || lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN)) return "";
+    return lv_label_get_text(lv_obj_get_child(b, 0));
+  }
+  void openWrensSheet() {
+    wrenAsks();
+    shell->showTab(Tab::Dms);
+    pump();
+    ASSERT_TRUE(tap("Wren wants to message you"));
+    ASSERT_EQ(shell->_sheet, GuiShell::Sheet::Request);
+  }
+};
+
+TEST_F(Requests, ARequestSitsAtTheTopOfDmsInTheClientsWords) {
+  says(ridge, "water's out", "Moss");
+  wrenAsks();
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_TRUE(labelOf("REQUESTS"));
+  EXPECT_TRUE(labelOf("Wren wants to message you"));
+  lv_obj_t* sub = labelOf("Key 3fa91c07be42 \xC2\xB7 2 messages waiting");
+  ASSERT_TRUE(sub);
+  EXPECT_TRUE(fits(sub)) << "the key and count fit a 240 px row, not cut to \"...\"";
+  EXPECT_TRUE(labelOf("MESSAGES"));
+  EXPECT_TRUE(labelOf("Ridge Room"));
+}
+
+TEST_F(Requests, OneMessageWaitingIsSingular) {
+  wrenAsks(1);
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_TRUE(labelOf("Key 3fa91c07be42 \xC2\xB7 1 message waiting"));
+}
+
+TEST_F(Requests, NegativeChatShowsNoRequest) {
+  says(hikers, "hi", "Moss");
+  wrenAsks();
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_FALSE(shows("wants to message you"));
+}
+
+TEST_F(Requests, NegativeNoHeadingsWithoutARequest) {
+  everyThreadSays();
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_FALSE(labelOf("REQUESTS"));
+  EXPECT_FALSE(labelOf("MESSAGES"));
+}
+
+TEST_F(Gui, ARequestAloneIsNotAnEmptyDms) {
+  IntroReq r{};
+  r.key[0] = 9;
+  snprintf(r.name, sizeof r.name, "intro-090000");
+  r.held = 1;
+  model->reqs.push_back(r);
+  shell->showTab(Tab::Dms);
+  pump();
+  EXPECT_FALSE(labelOf("No direct messages yet"));
+  EXPECT_FALSE(labelOf("No channels yet"));
+  EXPECT_TRUE(labelOf("intro-090000 wants to message you"));
+  EXPECT_FALSE(labelOf("MESSAGES")) << "no Messages heading over nothing";
+}
+
+TEST_F(Requests, ItsSheetShowsTheRequestWithAcceptInFocus) {
+  openWrensSheet();
+  EXPECT_TRUE(labelOf("Key 3fa91c07be42"));
+  EXPECT_TRUE(labelOf("2 messages waiting"));
+  EXPECT_TRUE(labelOf("Accept"));
+  EXPECT_TRUE(labelOf("Decline"));
+  EXPECT_EQ(shell->_sheet_hot, 0) << "focus starts on Accept";
+  EXPECT_FALSE(shows("Contact list is full"));
+}
+
+TEST_F(Requests, AcceptAddsThemAndOpensTheirConversation) {
+  openWrensSheet();
+  model->dm_thread = wren;
+  EXPECT_TRUE(shell->action(Action::Open));
+  pump();
+  ASSERT_EQ(model->accepted.size(), 1u);
+  EXPECT_EQ(memcmp(model->accepted[0].data(), kKey, 32), 0);
+  EXPECT_TRUE(model->declined.empty());
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::None);
+  EXPECT_EQ(shell->tab(), Tab::Dms);
+  EXPECT_EQ(shell->_thread, wren);
+}
+
+TEST_F(Requests, NegativeAFullContactListKeepsTheRequestAndSaysSo) {
+  openWrensSheet();
+  model->accept_ok = false;
+  EXPECT_TRUE(shell->action(Action::Open));
+  pump();
+  EXPECT_EQ(model->accepted.size(), 1u);
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::Request) << "the sheet stays";
+  EXPECT_TRUE(shows("Contact list is full"));
+  EXPECT_EQ(model->reqs.size(), 1u);
+  EXPECT_EQ(shell->_thread, -1);
+}
+
+TEST_F(Requests, DeclineTellsTheRadioAndTheRequestGoes) {
+  openWrensSheet();
+  shell->action(Action::Next);
+  EXPECT_EQ(shell->_sheet_hot, 1);
+  EXPECT_TRUE(shell->action(Action::Open));
+  pump();
+  ASSERT_EQ(model->declined.size(), 1u);
+  EXPECT_EQ(memcmp(model->declined[0].data(), kKey, 32), 0);
+  EXPECT_TRUE(model->accepted.empty());
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::None);
+  EXPECT_FALSE(shows("wants to message you"));
+}
+
+TEST_F(Requests, NegativeBackClosesTheSheetAndChangesNothing) {
+  openWrensSheet();
+  EXPECT_TRUE(shell->action(Action::Back));
+  pump();
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::None);
+  EXPECT_TRUE(model->accepted.empty());
+  EXPECT_TRUE(model->declined.empty());
+  EXPECT_TRUE(labelOf("Wren wants to message you"));
+}
+
+TEST_F(Requests, TheDmsBadgeAddsRequestsToUnreadDms) {
+  says(wren, "hi");
+  says(hikers, "hi", "Moss");
+  wrenAsks();
+  shell->showTab(Tab::Home);
+  shell->requestsTick(1000);
+  pump();
+  EXPECT_STREQ(dmsBadge(), "2") << "Wren's unread DM, and one request";
+}
+
+TEST_F(Requests, ANewRequestRedrawsTheBadgeAndTheList) {
+  shell->showTab(Tab::Dms);
+  shell->requestsTick(1000);
+  pump();
+  EXPECT_STREQ(dmsBadge(), "");
+  wrenAsks();
+  shell->requestsTick(1500);   // inside the poll: not read yet
+  EXPECT_STREQ(dmsBadge(), "");
+  shell->requestsTick(2000);
+  pump();
+  EXPECT_STREQ(dmsBadge(), "1");
+  EXPECT_TRUE(labelOf("Wren wants to message you"));
+}
+
+TEST_F(Requests, ARequestAnsweredOnTheClientClosesItsSheet) {
+  openWrensSheet();
+  model->reqs.clear();
+  shell->requestsTick(5000);
+  pump();
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::None);
+  EXPECT_FALSE(shows("wants to message you"));
+}
+
+TEST_F(Requests, ItsBannerSaysWhoAndViewGoesToTheirRow) {
+  IntroReq other{};
+  other.key[0] = 0x55;
+  snprintf(other.name, sizeof other.name, "Moss");
+  other.held = 1;
+  model->reqs.push_back(other);   // Wren's row is the second
+  wrenAsks();
+  shell->showTab(Tab::Map);
+  pump();
+  shell->offerRequestBanner("Wren", 1000);
+  pump();
+  ASSERT_TRUE(shell->bannerShown());
+  EXPECT_TRUE(labelOf("wants to message you"));
+  ASSERT_TRUE(tap("View \xE2\x80\xBA"));
+  EXPECT_FALSE(shell->bannerShown());
+  EXPECT_EQ(shell->tab(), Tab::Dms);
+  EXPECT_EQ(shell->_thread, -1);
+  lv_obj_t* f = lv_group_get_focused(shell->_group);
+  ASSERT_NE(f, nullptr);
+  bool wrens = false;
+  std::vector<lv_obj_t*> ls;
+  collectLabels(f, &ls);
+  for (lv_obj_t* l : ls) wrens = wrens || strcmp(lv_label_get_text(l), "Wren wants to message you") == 0;
+  EXPECT_TRUE(wrens) << "View puts that sender's request in focus";
+}
+
+TEST_F(Requests, NegativeItsBannerNeverShowsOnTheLockScreenOrOverCompose) {
+  wrenAsks();
+  shell->showLock();
+  shell->offerRequestBanner("Wren", 1000);
+  pump();
+  EXPECT_FALSE(shell->bannerShown());
+  EXPECT_FALSE(shows("wants to message you"));
+  shell->showTab(Tab::Dms);
+  shell->openThread(ridge);
+  shell->openCompose(ridge);
+  ASSERT_TRUE(shell->composing());
+  shell->offerRequestBanner("Wren", 2000);
+  EXPECT_FALSE(shell->bannerShown());
+}
+
+TEST_F(Requests, YourHeldDmSaysItIsWaiting) {
+  model->msgs.addOwn(wren, 1763400000u - 60, "trailhead?", 10, Delivery::Waiting);
+  shell->showTab(Tab::Dms);
+  shell->openThread(wren);
+  pump();
+  EXPECT_TRUE(shows("Waiting for them to accept your message request."));
+  EXPECT_FALSE(shows("sending"));
+}
+
+TEST_F(Requests, YourRefusedDmSaysWhyAndNotFailed) {
+  const uint32_t seq = model->msgs.addOwn(wren, 1763400000u - 60, "trailhead?", 10, Delivery::Sending);
+  ASSERT_TRUE(model->msgs.setNotAccepted(seq, 3));
+  shell->showTab(Tab::Dms);
+  shell->openThread(wren);
+  pump();
+  EXPECT_TRUE(shows("They declined your message request."));
+  EXPECT_FALSE(shows("not delivered"));
+}
+
+TEST_F(Requests, NegativeAnOrdinaryDmHasNoRequestLine) {
+  model->msgs.addOwn(wren, 1763400000u - 60, "trailhead?", 10, Delivery::Delivered);
+  shell->showTab(Tab::Dms);
+  shell->openThread(wren);
+  pump();
+  EXPECT_FALSE(shows("message request"));
+  EXPECT_FALSE(shows("Not accepted"));
 }
 
 int main(int argc, char** argv) {
