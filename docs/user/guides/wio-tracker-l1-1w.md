@@ -25,7 +25,7 @@ What has been checked, and how:
 | Output power at each chip setting | On that unit, with a spectrum analyzer through an attenuator: 268 measurements across every setting. |
 | TX power table | Built from those measurements and checked against them in CI. The table running on a unit has not been measured yet. |
 | Companion images | The Bluetooth image ran on that unit and transmitted at setting 22. The USB image is built and checked in CI only. |
-| Screens and joystick keyboard | Host tests in CI, and both companion images built. Neither has run on a unit yet. |
+| Screens and joystick keyboard | On that unit, with the Bluetooth image: every joystick direction, the press and Menu reached the screens; a direct message and a channel message typed on the device arrived on a stock client; `OK` on an empty line sent nothing; and the other screens still worked. The USB image is built and checked in CI only. |
 | Repeater, room server and sensor images | Each ran on that unit: it boots, `set tx 30` saves 22 and answers `OK - capped at 22`, and it sends its advert. On the repeater's diagnostic build, setting 22 applied raw drive 10, and another repeater on the bench listed it as a neighbor. |
 
 ## Before you start
