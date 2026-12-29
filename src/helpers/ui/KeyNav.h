@@ -92,4 +92,25 @@ inline ListTapResult listTap(uint8_t key, bool keyboard_fitted, bool in_list, in
   return {ListTap::Open, from < count ? from : count - 1};
 }
 
+// #2838: where a key came from. Before this the UI knew only "from the CardKB or not"
+// (inputFromKeyboard()), so on a board with a joystick and no keyboard every key looked
+// like the badge's single button, and listTap() dropped the arrows (findings 6 and 11).
+//
+// Unset is what a key carries when nothing recorded its source; it counts as a button
+// press, the most restricted source, so a missed assignment can never make a key type.
+enum class KeySource : uint8_t { Unset = 0, Button, Joystick, Keyboard };
+
+// #2844 stubs: A2 (#2845) fills these in.
+
+// The source a screen should act on: Unset counts as Button.
+inline KeySource effective(KeySource s) { return s; }
+
+// Whether a list takes this key's arrows directly (moving the highlight), as it does a
+// keyboard's, rather than through listTap()'s one-button model.
+inline bool movesHighlight(KeySource) { return false; }
+
+// Whether a printable key from this source may type. Only a keyboard types, and the
+// on-screen keyboard (#2847) hands its keys on as Keyboard.
+inline bool types(KeySource) { return false; }
+
 }  // namespace keynav
