@@ -1115,6 +1115,9 @@ jobs:
           - t1000e_companion_radio_ble
           - WioTrackerL1_companion_radio_ble
           - WioTrackerL1_1W_companion_radio_ble   # L1 Pro 1W: its own radio class and drive stop (#2600)
+          - WioTrackerL1_1W_repeater      # L1 Pro 1W repeater, room server and sensor (#2823)
+          - WioTrackerL1_1W_room_server
+          - WioTrackerL1_1W_sensor
           - SenseCap_Solar_repeater   # fleet-deployed fixed solar nodes (owner, 2026-07-31)
           # #1626: the OKIMesh Solar node, non-diag envs only (owner, 2026-11-02). No board
           # is on the bench, so this is the only thing that compiles this variant.

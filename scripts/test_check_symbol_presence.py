@@ -150,6 +150,9 @@ FIXTURES = (
     ("nrf52", "companion", NRF52_COMPANION),
     ("nrf52", "repeater", NRF52_COMPANION),
     ("nrf52", "room_server", NRF52_COMPANION),
+    # #2823: the first sensor env in the matrix (WioTrackerL1_1W_sensor). Every
+    # symbol here was read out of that env's firmware.elf with arm-none-eabi-nm.
+    ("nrf52", "sensor", NRF52_COMPANION),
 )
 
 

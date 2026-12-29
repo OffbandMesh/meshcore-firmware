@@ -6,16 +6,16 @@
 | **Serves** | Standalone. Board support for a new radio that Offband-testers already hold. |
 | **Status** | Approved: PR #2646 merged 2026-12-27. Amendment 1 (owner ruling 1 of 2026-12-28: a measured TX power table replaces the drive cap) is approved when its PR merges. |
 | **Owner** | Strycher |
-| **Last updated** | 2026-12-28 (amendment 1: the drive cap of 12 became a measured 0-22 TX power table, from the #2734 sweep. Changed: At a glance, findings 4 and 12, §2, A2, A5, the design section, §4, the tester sheet, stops, §6, §8, §9 choice 3 (ruled: default 22) and §10.) |
+| **Last updated** | 2026-12-28 (amendment 2, owner direction 2026-12-28: the tester's unit is on the owner's bench, so every on-device check runs there, and Epics B and C run as one Epic, #2823. Changed: At a glance, §3 (Epic B), §8.) Before that, 2026-12-28 (amendment 1: the drive cap of 12 became a measured 0-22 TX power table, from the #2734 sweep. Changed: At a glance, findings 4 and 12, §2, A2, A5, the design section, §4, the tester sheet, stops, §6, §8, §9 choice 3 (ruled: default 22) and §10.) |
 
 ## At a glance
 
 - **What:** Offband companion, then repeater, room server and sensor firmware for the Seeed Wio Tracker L1 Pro 1W.
 - **Why now:** units are in testers' hands. No Offband image is safe on the board. The regular L1 images never power the radio, and they request full chip drive into a 1 W amplifier.
-- **How:** Epic A brings up the companion with a measured TX power table: the user's 0-22 setting translates to a raw chip drive, 22 to raw 10 (+28.9 dBm), and nothing above raw 10 ever reaches the chip. It also makes every board that sets a TX maximum enforce it on every role and path, which fixes Station G2 and Meshnology W12 builds that ignore theirs today. Epics B and C add the other roles. Epic D tests everything on tester units.
-- **Done when:** every role boots and passes its verification on a tester's 1W, the envs are in CI and the release list, and the user guide covers the board.
+- **How:** Epic A brings up the companion with a measured TX power table: the user's 0-22 setting translates to a raw chip drive, 22 to raw 10 (+28.9 dBm), and nothing above raw 10 ever reaches the chip. It also makes every board that sets a TX maximum enforce it on every role and path, which fixes Station G2 and Meshnology W12 builds that ignore theirs today. Epic B (#2823, Epics B and C merged) adds the other roles. Epic D tests everything together on the bench unit.
+- **Done when:** every role boots and passes its verification on the bench 1W, the envs are in CI and the release list, and the user guide covers the board.
 
-The owner has no unit. Every on-device check in this plan runs on an Offband-tester's board, from a diagnostic build the tester flashes themselves.
+**Amendment 2 (2026-12-28):** a tester's 1W is on the owner's bench. A6, A7 and the #2734 sweep ran on it. Every on-device check from Epic B on runs on that unit, flashed by the session under the owner's per-flash approval, with a full flash backup first. No diagnostic builds go out to testers. The original text, kept below for Epic A, assumed the owner had no unit.
 
 ## 1. Diagnosis
 
@@ -52,6 +52,8 @@ The owner has no unit. Every on-device check in this plan runs on an Offband-tes
 ## 3. Epics
 
 Each Epic ends with a verification task and gets one PR. Epic A is filed (#2596). Epics B, C and D are filed after this plan merges.
+
+**Epic B: repeater, room server and sensor ([#2823](https://github.com/OffbandMesh/meshcore-firmware/issues/2823)), amendment 2.** Epics B and C as one Epic, one PR, one bench session, per the owner's direction to be efficient. B1 ([#2824](https://github.com/OffbandMesh/meshcore-firmware/issues/2824)): `WioTrackerL1_1W_repeater`, `_room_server` and `_sensor` on the `[WioTrackerL1-1W]` base, plus a `_repeater_diag` twin (not released); CI matrix, release list, flasher map, guide. B2 ([#2825](https://github.com/OffbandMesh/meshcore-firmware/issues/2825)): flash backup, then the repeater diag build (boot, applied drive at or below raw 10 for setting 22, advert heard with RSSI/SNR), then the room server and sensor (boot and advert), on the bench 1W. Nothing new is designed; every role reuses A1, A2, A9 and A10.
 
 ### Epic A: companion bring-up ([#2596](https://github.com/OffbandMesh/meshcore-firmware/issues/2596))
 
@@ -187,8 +189,8 @@ No branch this plan adds proceeds on an unconfirmed condition, so no fail-open g
 
 - Companion BLE and USB images boot on a tester's 1W, and steps 4-6 of the tester sheet pass.
 - No path transmits above raw drive 10, and every setting 0-22 applies its table value, proven by tests and by the diag log on the tester's unit.
-- Repeater, room server and sensor images pass their Epic verifications (Epics B, C).
-- Epic D's integration run passes on tester units, and `OUTCOMES.md` is approved.
+- Repeater, room server and sensor images pass their Epic verification on the bench 1W (Epic B, #2823).
+- Epic D's integration run passes on the bench 1W, and `OUTCOMES.md` is approved.
 - The 1W envs are in the CI matrix and `.github/release-envs.txt`.
 - The user guide covers the board, including the warning against L1 images.
 
