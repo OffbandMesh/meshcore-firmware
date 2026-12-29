@@ -1,0 +1,4 @@
+schema_version: 1
+issue: 2823
+impact: updated
+reason: The Wio Tracker L1 Pro 1W gains repeater, room server and sensor images. The 1W user guide and its features entry now list them and say what has been checked on each.

@@ -13,17 +13,19 @@ back if something looks wrong.
 ## Applies to
 
 The 1W companion images, Bluetooth and USB (`WioTrackerL1_1W_companion_radio_ble`,
-`WioTrackerL1_1W_companion_radio_usb`), from the first Offband release that lists them.
-Repeater and room server images for this board are not available yet.
+`WioTrackerL1_1W_companion_radio_usb`), and the repeater, room server and sensor images
+(`WioTrackerL1_1W_repeater`, `WioTrackerL1_1W_room_server`, `WioTrackerL1_1W_sensor`),
+each from the first Offband release that lists it.
 
 What has been checked, and how:
 
 | Behavior | Checked |
 |---|---|
-| Radio powers up and transmits | On a tester's unit, with a test build of the same board files: the radio started on every boot and every burst reached the antenna. |
+| Radio powers up and transmits | On one unit, with a test build of the same board files: the radio started on every boot and every burst reached the antenna. |
 | Output power at each chip setting | On that unit, with a spectrum analyzer through an attenuator: 268 measurements across every setting. |
 | TX power table | Built from those measurements and checked against them in CI. The table running on a unit has not been measured yet. |
-| Companion images | Built and checked in CI. Not yet run on a unit. |
+| Companion images | The Bluetooth image ran on that unit and transmitted at setting 22. The USB image is built and checked in CI only. |
+| Repeater, room server and sensor images | Built and checked in CI. Not yet run on a unit. |
 
 ## Before you start
 
@@ -65,8 +67,8 @@ table never gives less for a higher setting. Your unit may read a dB or so diffe
 If a request for more than 22 reaches the radio, it saves 22, uses it, and answers the
 client with success. Every Offband board works this way now: a request above the board's
 own maximum is saved at that maximum, never refused and never applied as asked. Companion
-images have no command line. On other boards' repeater and room server images, whose
-command line has `set tx <n>`, the reply says so: `OK - capped at <n>`.
+images have no command line. The repeater, room server and sensor images do, and their
+`set tx <n>` reply says so: `OK - capped at 22`.
 
 ### 2. If something looks wrong, send a diagnostic capture
 
@@ -92,7 +94,6 @@ you have been asked for a capture.
 
 ## Limits and recovery
 
-- Repeater and room server images for this board come later.
 - No trigger tune on this board yet.
 - To recover from a wrong image, install the right one over it. The nRF52 bootloader is
   not changed by any image, so double-tapping reset still brings up its USB drive.

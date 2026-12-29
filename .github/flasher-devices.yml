@@ -410,6 +410,9 @@ devices:
     envs:
       WioTrackerL1_1W_companion_radio_ble: companionBle
       WioTrackerL1_1W_companion_radio_usb: companionUsb
+      WioTrackerL1_1W_repeater: repeater
+      WioTrackerL1_1W_room_server: roomServer
+      WioTrackerL1_1W_sensor: sensor
 
   - id: xiao_c3
     name: Seeed Studio XIAO ESP32C3

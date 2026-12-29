@@ -263,10 +263,10 @@ features:
     title: Use your Wio Tracker L1 Pro 1W
     coverage: documented
     guide: guides/wio-tracker-l1-1w.md
-    roles: [companion]
+    roles: [companion, repeater, room-server]
     boards: [wio-tracker-l1-1w]
     availability: {channel: development, verified_releases: []}
-    verification: Radio power-up and output power were measured on a tester's unit with a test build of the same board files, 268 spectrum-analyzer measurements over every chip setting (#2734). The TX power table is built from those measurements, and scripts/check_tx_power_maps.py checks it against them in config-lint (pooled median per drive); the output at each setting with the table in place has NOT been measured. The companion images themselves are build- and CI-checked only and have not run on a unit. Saving a TX request at the board's maximum, and the "OK - capped at N" reply, are checked by native tests only.
+    verification: Radio power-up and output power were measured on one unit with a test build of the same board files, 268 spectrum-analyzer measurements over every chip setting (#2734). The TX power table is built from those measurements, and scripts/check_tx_power_maps.py checks it against them in config-lint (pooled median per drive); the output at each setting with the table in place has NOT been measured. The Bluetooth companion image ran on that unit and transmitted at setting 22; the USB companion image is build- and CI-checked only. The repeater, room server and sensor images (#2823) are build- and CI-checked only and have not run on a unit. Saving a TX request at the board's maximum, and the "OK - capped at N" reply, are checked by native tests only.
     evidence:
       - path: variants/wio-tracker-l1-1w/platformio.ini
         contains: ['-D LORA_TX_POWER=22', '-D MAX_LORA_TX_POWER=22', '-D WIO_1W_DRIVE_CEILING=10', '-D OFFBAND_TX_MAP_WIO_L1_1W']
