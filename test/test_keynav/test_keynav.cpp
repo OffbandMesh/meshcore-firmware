@@ -193,6 +193,41 @@ TEST(ListTap, OtherKeysAreNotATap) {
   }
 }
 
+// ---- #2838: the key's source -----------------------------------------------------
+
+using keynav::KeySource;
+
+TEST(KeySource, UnsetCountsAsAButtonPress) {
+  EXPECT_EQ(KeySource::Button, keynav::effective(KeySource::Unset));
+}
+
+TEST(KeySource, RecordedSourcesAreKept) {
+  EXPECT_EQ(KeySource::Button, keynav::effective(KeySource::Button));
+  EXPECT_EQ(KeySource::Joystick, keynav::effective(KeySource::Joystick));
+  EXPECT_EQ(KeySource::Keyboard, keynav::effective(KeySource::Keyboard));
+}
+
+TEST(KeySource, JoystickAndKeyboardMoveAListsHighlight) {
+  EXPECT_TRUE(keynav::movesHighlight(KeySource::Joystick));
+  EXPECT_TRUE(keynav::movesHighlight(KeySource::Keyboard));
+}
+
+TEST(KeySource, ButtonKeepsTheOneButtonModel) {
+  // Negative: the badge's SW1 still goes through listTap(), with or without a source.
+  EXPECT_FALSE(keynav::movesHighlight(KeySource::Button));
+  EXPECT_FALSE(keynav::movesHighlight(KeySource::Unset));
+}
+
+TEST(KeySource, OnlyAKeyboardTypes) {
+  EXPECT_TRUE(keynav::types(KeySource::Keyboard));
+}
+
+TEST(KeySource, ButtonJoystickAndUnsetNeverType) {
+  EXPECT_FALSE(keynav::types(KeySource::Joystick));
+  EXPECT_FALSE(keynav::types(KeySource::Button));
+  EXPECT_FALSE(keynav::types(KeySource::Unset));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
