@@ -6,16 +6,18 @@
 | **Serves** | Standalone. Board support for a new radio that Offband-testers already hold. |
 | **Status** | Approved: PR #2646 merged 2026-12-27. Amendment 1 (owner ruling 1 of 2026-12-28: a measured TX power table replaces the drive cap) is approved when its PR merges. |
 | **Owner** | Strycher |
-| **Last updated** | 2026-12-28 (amendment 2, owner direction 2026-12-28: the tester's unit is on the owner's bench, so every on-device check runs there, and Epics B and C run as one Epic, #2823. Changed: At a glance, §3 (Epic B), §8.) Before that, 2026-12-28 (amendment 1: the drive cap of 12 became a measured 0-22 TX power table, from the #2734 sweep. Changed: At a glance, findings 4 and 12, §2, A2, A5, the design section, §4, the tester sheet, stops, §6, §8, §9 choice 3 (ruled: default 22) and §10.) |
+| **Last updated** | 2026-12-29 (amendment 3, owner ruling 2026-12-29: Epic D is dropped, because every role was already verified on the bench unit. Changed: At a glance, §3 (the Epic list and the dependency notes), §8, §10. §5 is left as written: it records what the original merge authorized.) Before that, 2026-12-28 (amendment 2, owner direction 2026-12-28: the tester's unit is on the owner's bench, so every on-device check runs there, and Epics B and C run as one Epic, #2823. Changed: At a glance, §3 (Epic B), §8.) Before that, 2026-12-28 (amendment 1: the drive cap of 12 became a measured 0-22 TX power table, from the #2734 sweep. Changed: At a glance, findings 4 and 12, §2, A2, A5, the design section, §4, the tester sheet, stops, §6, §8, §9 choice 3 (ruled: default 22) and §10.) |
 
 ## At a glance
 
 - **What:** Offband companion, then repeater, room server and sensor firmware for the Seeed Wio Tracker L1 Pro 1W.
 - **Why now:** units are in testers' hands. No Offband image is safe on the board. The regular L1 images never power the radio, and they request full chip drive into a 1 W amplifier.
-- **How:** Epic A brings up the companion with a measured TX power table: the user's 0-22 setting translates to a raw chip drive, 22 to raw 10 (+28.9 dBm), and nothing above raw 10 ever reaches the chip. It also makes every board that sets a TX maximum enforce it on every role and path, which fixes Station G2 and Meshnology W12 builds that ignore theirs today. Epic B (#2823, Epics B and C merged) adds the other roles. Epic D tests everything together on the bench unit.
+- **How:** Epic A brings up the companion with a measured TX power table: the user's 0-22 setting translates to a raw chip drive, 22 to raw 10 (+28.9 dBm), and nothing above raw 10 ever reaches the chip. It also makes every board that sets a TX maximum enforce it on every role and path, which fixes Station G2 and Meshnology W12 builds that ignore theirs today. Epic B (#2823, Epics B and C merged) adds the other roles.
 - **Done when:** every role boots and passes its verification on the bench 1W, the envs are in CI and the release list, and the user guide covers the board.
 
 **Amendment 2 (2026-12-28):** a tester's 1W is on the owner's bench. A6, A7 and the #2734 sweep ran on it. Every on-device check from Epic B on runs on that unit, flashed by the session under the owner's per-flash approval, with a full flash backup first. No diagnostic builds go out to testers. The original text, kept below for Epic A, assumed the owner had no unit.
+
+**Amendment 3 (2026-12-29):** Epic D is dropped (owner ruling, 2026-12-29). It was to run every role together on a unit and record the result in `OUTCOMES.md`, and it was written when the plan assumed testers would do the on-device checks. Every role has since been checked on the bench unit: the companion by the owner (Epic A, #2596), and the repeater, room server and sensor under Epic #2823 (results on #2825). An integration run would repeat those checks and verify nothing new. No `OUTCOMES.md` is written for this Feature.
 
 ## 1. Diagnosis
 
@@ -51,7 +53,7 @@
 
 ## 3. Epics
 
-Each Epic ends with a verification task and gets one PR. Epic A is filed (#2596). Epics B, C and D are filed after this plan merges.
+Each Epic ends with a verification task and gets one PR. Epic A is filed (#2596). Epics B and C were filed as one Epic, #2823. Epic D was dropped by amendment 3.
 
 **Epic B: repeater, room server and sensor ([#2823](https://github.com/OffbandMesh/meshcore-firmware/issues/2823)), amendment 2.** Epics B and C as one Epic, one PR, one bench session, per the owner's direction to be efficient. B1 ([#2824](https://github.com/OffbandMesh/meshcore-firmware/issues/2824)): `WioTrackerL1_1W_repeater`, `_room_server` and `_sensor` on the `[WioTrackerL1-1W]` base, plus a `_repeater_diag` twin (not released); CI matrix, release list, flasher map, guide. B2 ([#2825](https://github.com/OffbandMesh/meshcore-firmware/issues/2825)): flash backup, then the repeater diag build (boot, applied drive at or below raw 10 for setting 22, advert heard with RSSI/SNR), then the room server and sensor (boot and advert), on the bench 1W. Nothing new is designed; every role reuses A1, A2, A9 and A10.
 
@@ -117,7 +119,7 @@ Owner ruling 1 (2026-12-28), as recorded on #2592: *a measured 0-22 TX power tab
 
 - A1 first: everything builds on the variant. A2 needs the #1021 table mechanism merged (Citadel `Crosswire-k7m`, held by another session); A2 adds only the 1W entry and the stop. A2 and A3 can follow in either order. A4 needs A1-A3. A5 runs alongside. A6 and A7 need A4.
 - A9 and A10 touch files other work also touches (`src/helpers/CommonCLI.cpp`, `src/helpers/radiolib/RadioLibWrappers.cpp`, `examples/companion_radio/MyMesh.cpp`, `examples/kiss_modem/KissModem.cpp`, `examples/simple_secure_chat/main.cpp`), and they change behavior on every board that sets a maximum. Reserve them on Agent Mail, build at least one env per role and platform family, and rebase onto fresh `firmware-base` before the PR.
-- Epics B and C reuse A1, A2, A9 and A10 unchanged. The repeater and room server read TX power through `CommonCLI`, so A9 already covers them. Epic D needs A, B and C merged.
+- Epics B and C reuse A1, A2, A9 and A10 unchanged. The repeater and room server read TX power through `CommonCLI`, so A9 already covers them.
 
 ### Tester sheet (A6, A7)
 
@@ -187,12 +189,13 @@ No branch this plan adds proceeds on an unconfirmed condition, so no fail-open g
 
 ## 8. Done when
 
-- Companion BLE and USB images boot on a tester's 1W, and steps 4-6 of the tester sheet pass.
-- No path transmits above raw drive 10, and every setting 0-22 applies its table value, proven by tests and by the diag log on the tester's unit.
-- Repeater, room server and sensor images pass their Epic verification on the bench 1W (Epic B, #2823).
-- Epic D's integration run passes on the bench 1W, and `OUTCOMES.md` is approved.
-- The 1W envs are in the CI matrix and `.github/release-envs.txt`.
-- The user guide covers the board, including the warning against L1 images.
+- Companion BLE and USB images boot on a tester's 1W, and steps 4-6 of the tester sheet pass. Met: Epic A, #2596 (on the bench unit).
+- No path transmits above raw drive 10, and every setting 0-22 applies its table value, proven by tests and by the diag log on the tester's unit. Met: PRs #2787 and #2809, with the diag log on the bench unit.
+- Repeater, room server and sensor images pass their Epic verification on the bench 1W (Epic B, #2823). Met: results on #2825.
+- The 1W envs are in the CI matrix and `.github/release-envs.txt`. Met: PRs #2787 and #2830.
+- The user guide covers the board, including the warning against L1 images. Met: `docs/user/guides/wio-tracker-l1-1w.md`.
+
+Epic D's integration run and `OUTCOMES.md` were dropped by amendment 3.
 
 ## 9. Your choices
 
@@ -215,7 +218,7 @@ Choices 1 and 2 were decided on 2026-12-26, before amendment 1, and their rows k
 | A9, every board enforces and saves its own maximum, with the Station G2 and W12 fix (finding 10) | New task under Epic A, filed when this plan merges |
 | A10, KISS modem and terminal chat save the maximum | New task under Epic A, filed when this plan merges |
 | Repeater, room server and sensor | Epics B and C, filed after this merges |
-| Integration testing and `OUTCOMES.md` | Epic D, filed after this merges |
+| Integration testing and `OUTCOMES.md` | Dropped by amendment 3: every role was already verified on the bench unit |
 
 When this plan merges, each new Epic and Task gets a GitHub issue and a Citadel task, per canon.
 
