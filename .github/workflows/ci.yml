@@ -556,6 +556,11 @@ jobs:
       - name: QCC badge pin-map guard
         run: python scripts/test_qcc_variant_pins.py
 
+      # #2850: the GAT562 30S shipped with its GPS enable on the buzzer's pin, so GPS off
+      # left the receiver running. It builds and gets a fix either way.
+      - name: GAT562 30S pin guard
+        run: python scripts/test_gat562_30s_pins.py
+
       # #1676: the R8 TFT GUI env's pins, from Heltec's Expansion Board V2.03 schematic.
       # GPIO21 resets the panel and touch together, touch shares the sensors' I2C bus,
       # and GPIO46 is an active-high KEY shared with the TX LED. Each is a one-line edit
