@@ -1,0 +1,10 @@
+schema_version: 1
+issue: 2850
+impact: none
+reason: >-
+  On the GAT562 30S Mesh Kit, GPS off now turns the receiver off and GPS on no
+  longer drives the buzzer pin. The GPS enable was on pin 33, the buzzer; it is
+  now on pin 34, measured on the unit. After switching on, the receiver needs
+  time to get a fix, where before it had never been off. The board no longer
+  searches for RAK's plug-in I2C GPS module. No published guide covers this
+  board, and the guides' GPS commands and their replies are unchanged.

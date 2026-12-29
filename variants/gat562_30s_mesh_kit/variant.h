@@ -216,7 +216,7 @@ extern "C"
 #define GPS_THREAD_INTERVAL     50
 #define PIN_GPS_TX              PIN_SERIAL1_RX
 #define PIN_GPS_RX              PIN_SERIAL1_TX
-#define PIN_GPS_EN              (33)
+#define PIN_GPS_EN              (34)  // WB_IO2, measured on the unit (#2850). 33 is the buzzer.
 #define PIN_GPS_PPS             (17)
 
 #ifdef __cplusplus
