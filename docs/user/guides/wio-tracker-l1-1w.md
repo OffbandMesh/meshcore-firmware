@@ -7,8 +7,8 @@ feature: wio-tracker-l1-1w
 
 The Seeed Wio Tracker L1 Pro 1W pairs the Wio Tracker L1's nRF52840 with a Wio-SX1262-1W
 radio module: an SX1262 followed by a 1 W amplifier. It needs its own Offband image.
-This page covers which image to install, what its TX power setting does, and what to send
-back if something looks wrong.
+This page covers which image to install, what its TX power setting does, how to read and
+type on the device with the joystick, and what to send back if something looks wrong.
 
 ## Applies to
 
@@ -25,6 +25,7 @@ What has been checked, and how:
 | Output power at each chip setting | On that unit, with a spectrum analyzer through an attenuator: 268 measurements across every setting. |
 | TX power table | Built from those measurements and checked against them in CI. The table running on a unit has not been measured yet. |
 | Companion images | The Bluetooth image ran on that unit and transmitted at setting 22. The USB image is built and checked in CI only. |
+| Screens and joystick keyboard | Host tests in CI, and both companion images built. Neither has run on a unit yet. |
 | Repeater, room server and sensor images | Each ran on that unit: it boots, `set tx 30` saves 22 and answers `OK - capped at 22`, and it sends its advert. On the repeater's diagnostic build, setting 22 applied raw drive 10, and another repeater on the bench listed it as a neighbor. |
 
 ## Before you start
@@ -70,7 +71,32 @@ own maximum is saved at that maximum, never refused and never applied as asked. 
 images have no command line. The repeater, room server and sensor images do, and their
 `set tx <n>` reply says so: `OK - capped at 22`.
 
-### 2. If something looks wrong, send a diagnostic capture
+### 2. Get around and type
+
+The companion images show **Messages**, **Contacts**, **Nearby** and **Status** on the
+screen, and the joystick types through an on-screen keyboard. They work exactly as on the
+regular L1 Pro, so [its guide](wio-tracker-l1.md#1-get-around) has the full detail. In
+short:
+
+| Where | Key | What it does |
+|---|---|---|
+| The screens | Up / down | Move the highlight |
+| | Left / right | Change screen |
+| | Press | Open, select or send. On Status, open Settings. |
+| | Menu | Back |
+| | Menu, three times quickly | Back. On Messages it turns the buzzer on or off instead. |
+| A conversation | Up / down | Select an older or newer message |
+| | Press | Open the keyboard, or send a failed direct message of yours again |
+| | Menu | Drop the selection, then leave |
+| | Left / right | In a channel: its notifications, and its tune |
+| The keyboard | Joystick | Move. Every edge wraps. |
+| | Press | Type the lit key |
+| | `^` / `#1` | Shift for one capital; numbers and symbols |
+| | `space` / `<-` | A space; delete the last character |
+| | `OK` | Send, then back to the conversation |
+| | `x` or Menu | Close, keeping what you typed |
+
+### 3. If something looks wrong, send a diagnostic capture
 
 The `_diag` builds of the companion images print a short report over USB serial when the
 radio starts, again 15 seconds later, and every 10 minutes after that. It shows whether
@@ -82,6 +108,8 @@ you have been asked for a capture.
 
 - The client connects, and your own advert is heard by a radio nearby.
 - On a fresh install, the client's radio settings show a TX power of 22.
+- In a conversation on the device, a press opens the keyboard, and a message you type and
+  send shows in the conversation.
 
 ## Troubleshooting
 
@@ -90,10 +118,12 @@ you have been asked for a capture.
 | The radio is silent: nothing hears your adverts | Check the image name contains `1W`. A regular L1 image never switches this board's radio on. |
 | You set more than 22 and the client now shows 22 | Expected. 22 is this board's highest setting, and it is what the radio uses. |
 | Two settings give the same output | Expected for the pairs shown in the table above. |
+| `OK` on the keyboard does nothing | The message is empty. |
 | Something else is wrong | Install the matching `_diag` build, capture the USB serial output from power-on for at least 20 seconds, and [report a problem](https://github.com/OffbandMesh/meshcore-firmware/issues/new/choose) with the capture attached. |
 
 ## Limits and recovery
 
 - No trigger tune on this board yet.
+- The keyboard types plain text only: no accented letters or emoji.
 - To recover from a wrong image, install the right one over it. The nRF52 bootloader is
   not changed by any image, so double-tapping reset still brings up its USB drive.

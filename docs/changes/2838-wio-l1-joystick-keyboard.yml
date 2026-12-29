@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2838
+impact: updated
+guides:
+  - docs/user/guides/wio-tracker-l1.md
+  - docs/user/guides/wio-tracker-l1-1w.md
+  - docs/user/index.md
+reason: >-
+  The Wio Tracker L1 Pro and L1 Pro 1W companion images gain the Offband screens
+  (Messages, Contacts, Nearby, Status) and an on-screen keyboard driven by the
+  joystick, so a message can be read and typed without a phone. The L1 Pro had no
+  guide, so it gets one. The 1W guide gains the same keys, and both features entries
+  say what has been checked.
