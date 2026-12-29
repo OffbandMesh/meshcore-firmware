@@ -8,6 +8,7 @@
 #include <helpers/ui/UIScreen.h>
 #include <helpers/ui/MsgCompose.h>
 #include <helpers/ui/BadgeLayout.h>
+#include <helpers/ui/GridKeyboard.h>   // #2847: the joystick's on-screen keyboard
 #include <helpers/ui/NearbyList.h>
 #include "../MyMesh.h"
 
@@ -452,4 +453,12 @@ private:
   void drawRow(DisplayDriver& d, int screen_row, const badgeui::Row& r, bool channel);
   void drawCompose(DisplayDriver& d, int row);
   void drawEditor(DisplayDriver& d, const char* name);
+
+  // #2847: a board with a joystick and no keyboard types here. A press opens it; its keys
+  // reach _line as typing, and no joystick key reaches _line any other way.
+  gridkbd::Keyboard _kbd;
+  bool _kbd_open = false;
+  static constexpr int kKbdLineChars = 15;   // the compose line above the grid
+  bool joystickInput(uint8_t key);
+  void drawKeyboard(DisplayDriver& d);
 };
