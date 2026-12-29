@@ -41,6 +41,7 @@
 #if UI_HAS_CARDKB
   #include <helpers/ui/CardKbInput.h>
 #endif
+#include <helpers/ui/KeyNav.h>   // #2845: KeySource
 
 class UITask : public AbstractUITask {
   DisplayDriver* _display;
@@ -162,8 +163,10 @@ class UITask : public AbstractUITask {
   CardKbInput _kbd;   // #1205: an optional CardKB-compatible keyboard on Wire
   uint8_t _last_kbd_raw = 0;      // #1207: the keyboard's last byte, for the key test
   int  _last_btn_event = 0;       // #1207: SW1's last gesture, recorded before any handler
-  bool _input_from_kbd = false;   // #1207: whether the key being dispatched is a keyboard key
 #endif
+  // #2845: where the key being dispatched came from. Replaces #1207's keyboard-or-not flag,
+  // which made every joystick key look like the badge's single button.
+  keynav::KeySource _key_source = keynav::KeySource::Unset;
 
   // #973: these are initialized so that "not allocated yet" and "allocation failed"
   // are the same, checkable value rather than an indeterminate one. They were raw
@@ -306,7 +309,9 @@ public:
   bool breadcrumbFading() const { return breadcrumbShown() && !breadcrumbHeld(); }
   // The focus belongs to the list it was entered on: a conversation opened from elsewhere
   // and closed back to Messages must not land in Messages' list.
-  bool listFocused() const { return hasKeyboard() || (_list_focus != nullptr && _list_focus == curr); }
+  bool listFocused() const {
+    return hasKeyboard() || hasArrowPad() || (_list_focus != nullptr && _list_focus == curr);
+  }
   void enterList() { _list_focus = curr; }
   void leaveList() { _list_focus = nullptr; }
   void gotoStatus();
@@ -343,13 +348,22 @@ public:
   bool hasKeyboard() const { return _kbd.isPresent(); }
   uint8_t lastKeyboardRaw() const { return _last_kbd_raw; }
   int lastButtonEvent() const { return _last_btn_event; }
-  bool inputFromKeyboard() const { return _input_from_kbd; }
 #else
   bool hasKeyboard() const { return false; }
   uint8_t lastKeyboardRaw() const { return 0; }
   int lastButtonEvent() const { return 0; }
-  bool inputFromKeyboard() const { return false; }
 #endif
+  // #2845: the source of the key being dispatched, and what it means to a screen.
+  keynav::KeySource keySource() const { return _key_source; }
+  // Whether the key may type (only a keyboard's may). Also "not a held physical button",
+  // which is what Settings' shutdown gate asks.
+  bool inputFromKeyboard() const { return keynav::types(_key_source); }
+  // Whether the key drives the screens through the badge's one-button model (listTap()
+  // and SW1's taps), rather than as arrow keys that move a highlight directly.
+  bool buttonModel() const { return !keynav::movesHighlight(_key_source); }
+  // Whether the board has arrow keys of its own (a 5-way joystick), so a list's highlight
+  // is always live, as it is with a keyboard fitted.
+  bool hasArrowPad() const;
 #endif
 
 #if defined(PIN_BUZZER)

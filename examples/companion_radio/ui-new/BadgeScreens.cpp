@@ -348,7 +348,7 @@ bool InboxScreen::handleInput(char c) {
   const int count = items(list, kMaxItems);
   follow(list, count);
 
-  if (!_task->inputFromKeyboard()) {   // SW1: the screens, or the list (#1989)
+  if (_task->buttonModel()) {   // SW1: the screens, or the list (#1989)
     const keynav::ListTapResult t =
         keynav::listTap(key, _task->hasKeyboard(), _task->listFocused(), _sel, count);
     switch (t.action) {
@@ -935,7 +935,7 @@ int ContactsScreen::render(DisplayDriver& d) {
 
 bool ContactsScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  if (!_task->inputFromKeyboard()) {   // SW1: the screens, or the list (#1989)
+  if (_task->buttonModel()) {   // SW1: the screens, or the list (#1989)
     const keynav::ListTapResult t =
         keynav::listTap(key, _task->hasKeyboard(), _task->listFocused(), _sel, _count);
     switch (t.action) {
@@ -1123,7 +1123,7 @@ int NearbyScreen::render(DisplayDriver& d) {
 
 bool NearbyScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  if (!_task->inputFromKeyboard()) {   // SW1: the screens, or the list (#1989)
+  if (_task->buttonModel()) {   // SW1: the screens, or the list (#1989)
     const keynav::ListTapResult t = keynav::listTap(key, _task->hasKeyboard(), _task->listFocused(),
                                                     _sel, (int)_list.count());
     switch (t.action) {
@@ -1283,7 +1283,7 @@ int StatusScreen::drawAs(DisplayDriver& d, const char* title, int pos) {
 
 bool StatusScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  if (!_task->inputFromKeyboard()) {   // SW1: a tap moves along the cycle; a hold opens Settings
+  if (_task->buttonModel()) {   // SW1: a tap moves along the cycle; a hold opens Settings
     if (key == KEY_NEXT) _task->cycle(1);
     else if (key == KEY_PREV) _task->cycle(-1);
     else if (key == KEY_ENTER) _task->gotoSettings();
@@ -1466,12 +1466,13 @@ int SettingsScreen::render(DisplayDriver& d) {
 
 bool SettingsScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
   if (_gate) {
     if (key == KEY_ENTER) {
       // A hold on SW1 is still down: wait for its release, as the old hibernate page
       // did. A key from the keyboard can go now.
-      if (from_button) _shutdown_pending = true; else _task->shutdown();
+      // #2845: any physical button, the joystick's included, is still down here.
+      if (!_task->inputFromKeyboard()) _shutdown_pending = true; else _task->shutdown();
     } else if (key == KEY_CANCEL || (from_button && key == KEY_NEXT)) {
       _gate = false;
     }
@@ -1577,7 +1578,7 @@ void BatteryScreen::act() {
 
 bool BatteryScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
   if (key == KEY_UP || key == KEY_DOWN || (from_button && (key == KEY_NEXT || key == KEY_PREV))) {
     // Two rows at most: a move goes to the other one, when it's on the screen.
     _sel = (_sel == SetHere && canClear()) ? BackToAuto : SetHere;
@@ -1648,7 +1649,7 @@ int ZonePickerScreen::render(DisplayDriver& d) {
 bool ZonePickerScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
   const int count = offband::tz::kZoneCount;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
   if ((from_button && key == KEY_NEXT) || key == KEY_DOWN) {
     _sel = (_sel + 1) % count;
     return true;
@@ -1735,7 +1736,7 @@ int TonesScreen::render(DisplayDriver& d) {
 bool TonesScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
   const int count = kTonesRowCount;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
   if ((from_button && key == KEY_NEXT) || key == KEY_DOWN) {
     _sel = (_sel + 1) % count;
     return true;
@@ -2014,7 +2015,7 @@ bool TonePickerScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
   const bool with_default = withDefault();
   const int count = offband::tonePickerRowCount(with_default);
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
 
   const bool down = (from_button && key == KEY_NEXT) || key == KEY_DOWN;
   const bool up = (from_button && key == KEY_PREV) || key == KEY_UP;
@@ -2124,7 +2125,7 @@ int CustomTunesScreen::render(DisplayDriver& d) {
 bool CustomTunesScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
   const int count = (int)offband::kSlotCount;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
 
   const bool down = (from_button && key == KEY_NEXT) || key == KEY_DOWN;
   const bool up = (from_button && key == KEY_PREV) || key == KEY_UP;
@@ -2456,7 +2457,7 @@ int GpsScreen::render(DisplayDriver& d) {
 
 bool GpsScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
-  const bool from_button = !_task->inputFromKeyboard();
+  const bool from_button = _task->buttonModel();   // #2845: SW1's one-button model
   if (key == KEY_UP || key == KEY_DOWN || (from_button && (key == KEY_NEXT || key == KEY_PREV))) {
     // Two rows at most: a move goes to the other one, when it's on the screen.
     _sel = (_sel == Power && _use_shown) ? UseZone : Power;

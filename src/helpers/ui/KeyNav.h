@@ -100,18 +100,21 @@ inline ListTapResult listTap(uint8_t key, bool keyboard_fitted, bool in_list, in
 // press, the most restricted source, so a missed assignment can never make a key type.
 enum class KeySource : uint8_t { Unset = 0, Button, Joystick, Keyboard };
 
-// #2844 stubs: A2 (#2845) fills these in. movesHighlight() and types() take the raw
-// source and apply effective() themselves, so a caller can never skip it.
+// movesHighlight() and types() take the raw source and apply effective() themselves, so
+// a caller can never skip it.
 
 // The source a screen should act on: Unset counts as Button.
-inline KeySource effective(KeySource s) { return s; }
+inline KeySource effective(KeySource s) { return s == KeySource::Unset ? KeySource::Button : s; }
 
 // Whether a list takes this key's arrows directly (moving the highlight), as it does a
 // keyboard's, rather than through listTap()'s one-button model.
-inline bool movesHighlight(KeySource) { return false; }
+inline bool movesHighlight(KeySource s) {
+  const KeySource e = effective(s);
+  return e == KeySource::Joystick || e == KeySource::Keyboard;
+}
 
 // Whether a printable key from this source may type. Only a keyboard types, and the
 // on-screen keyboard (#2847) hands its keys on as Keyboard.
-inline bool types(KeySource) { return false; }
+inline bool types(KeySource s) { return effective(s) == KeySource::Keyboard; }
 
 }  // namespace keynav
