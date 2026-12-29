@@ -24,6 +24,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "MatrixKeys.h"
+
 namespace offband {
 namespace gui {
 
@@ -33,13 +35,9 @@ constexpr uint8_t kTDeckKeyCols = 5;
 constexpr uint8_t kTDeckKeyRows = 7;
 constexpr size_t kTDeckRawLen = kTDeckKeyCols;   // one byte per column
 
-enum class TKey : uint8_t { None, Char, Enter, Backspace, Space, Shift, Sym, Alt, Mic };
-
-struct TKeyCap {
-  TKey kind;
-  char plain;   // what it types, for Char
-  char sym;     // what it types under Sym, as the keycap prints it; 0 for none
-};
+// The shared key types (MatrixKeys.h), under this keyboard's names.
+using TKey = MatrixKey;
+using TKeyCap = MatrixKeyCap;
 
 // The key at matrix position (row, col). {None} outside the matrix.
 TKeyCap tdeckKeyAt(uint8_t row, uint8_t col);
@@ -96,42 +94,11 @@ RawVerdict tdeckRawVerdict(const uint8_t* buf, size_t len, RawProbe* probe);
 // (0 for none: key mode's idle byte, or a read with bit 7 set).
 uint8_t tdeckKeyModeChar(const uint8_t* buf, size_t len);
 
-// One sticky modifier (Shift, Sym or Alt). Held, it applies to every key typed
-// while it is down, and latches nothing. Tapped on its own, it steps
-// Off -> Once -> Locked -> Off: Once applies to the next key that types and
-// then clears; Locked stays until tapped again (the on-screen Shift's
-// Once/Lock, #1740).
-enum class Latch : uint8_t { Off, Once, Locked };
-
-class StickyMod {
-public:
-  void press();
-  // `latch` false (Sticky keys off, hold-for-symbol on): a tap latches
-  // nothing, and the modifier works only while held, as key mode's does.
-  void release(bool latch = true);
-  // A key typed while this modifier applied: a hold is now "used", so its
-  // release latches nothing, and a Once latch clears.
-  void consume();
-  bool active() const { return _held > 0 || _latch != Latch::Off; }
-  bool held() const { return _held > 0; }
-  Latch latch() const { return _latch; }
-  void reset() { *this = StickyMod(); }
-
-private:
-  uint8_t _held = 0;   // two Shift keys: counted, so one let go of with the other down neither ends the hold nor latches
-  bool _used = false;
-  Latch _latch = Latch::Off;
-};
-
 // The latches as the compose foot line shows them (ShellModel::latchedMods):
 // bit 0 Shift, 1 Sym, 2 Alt for one key; bits 4, 5, 6 the same locked. A
 // held modifier with no latch sets nothing.
 constexpr uint8_t kModShift = 0x01, kModSym = 0x02, kModAlt = 0x04, kModLockedShift = 4;
 uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod& alt);
-
-// Backspace repeats while held, as on the T-Deck Pro.
-constexpr uint32_t kTDeckRepeatDelayMs = 500;
-constexpr uint32_t kTDeckRepeatEveryMs = 100;
 
 // Hold a key for its symbol (#1740, owner 2026-12-27): a key with a symbol on
 // its cap, held this long on its own, swaps the letter it typed for that
@@ -142,21 +109,10 @@ constexpr uint32_t kTDeckRepeatEveryMs = 100;
 // (owner, 2026-12-27); a typed key is down for about 100.
 constexpr uint32_t kTDeckHoldSymbolMs = 600;
 
-// One output for the GUI. `byte` is what classifyKey() takes: printable
-// ASCII, 0x0D for Enter, 0x08 for Backspace; 0 with `backlight` set for
-// Alt+B, which key mode handled inside the keyboard and raw mode leaves to
-// us. `tapped_shift` says a Once-latched Shift, with no Shift key held,
-// applied (sentenceCase(), #2167). A Locked Shift is not a tap: it means
-// capitals, including at a sentence start. `replaces`, when nonzero, is the
-// character this one stands in for: a held key's symbol replacing the letter
-// its press typed.
-struct TDeckKeyOut {
-  uint8_t byte;
-  bool repeat;
-  bool tapped_shift;
-  bool backlight;
-  uint8_t replaces;
-};
+// One output for the GUI. `backlight` is Alt+B, which key mode handled inside
+// the keyboard and raw mode leaves to us; `replaces` is a held key's letter,
+// for its symbol to take the place of.
+using TDeckKeyOut = MatrixKeyOut;
 
 // The keyboard's state across raw reads.
 class TDeckRawKeys {
@@ -165,8 +121,8 @@ public:
 
   // Folds one raw read into the state. Writes what it typed to out[] (up to
   // `cap`) and returns how many. An invalid read changes nothing and
-  // returns 0. Within one read, modifier presses are taken first, then
-  // other presses, then releases, so a Shift and a letter that land in the
+  // returns 0. Within one read, releases are taken first, then modifier
+  // presses, then other presses, so a Shift and a letter that land in the
   // same poll type a capital.
   uint8_t update(const uint8_t* buf, size_t len, uint32_t now, TDeckKeyOut* out, uint8_t cap);
   // A held Backspace's next repeat, when due. At most one per call.
@@ -198,8 +154,7 @@ private:
 
   uint8_t _prev[kTDeckRawLen] = {};
   StickyMod _shift, _sym, _alt;
-  bool _bsp_held = false;
-  uint32_t _bsp_next = 0;
+  BackspaceRepeat _bsp;
   bool _sticky = true, _hold_on = true;
   // The key whose hold can still swap its letter: armed by its press, spent
   // by the swap, cancelled by its release or any other key's change.

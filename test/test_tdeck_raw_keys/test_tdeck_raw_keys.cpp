@@ -486,11 +486,11 @@ TEST(TDeckRawKeys, HeldBackspaceRepeatsAfterTheDelayAndStopsOnRelease) {
   kb.down(kBsp);
   const uint32_t t0 = kb.now;
   TDeckKeyOut o;
-  EXPECT_FALSE(kb.keys.repeat(t0 + kTDeckRepeatDelayMs - 50, &o));
-  EXPECT_TRUE(kb.keys.repeat(t0 + kTDeckRepeatDelayMs, &o));
+  EXPECT_FALSE(kb.keys.repeat(t0 + kKeyRepeatDelayMs - 50, &o));
+  EXPECT_TRUE(kb.keys.repeat(t0 + kKeyRepeatDelayMs, &o));
   EXPECT_TRUE(o.repeat);
   EXPECT_EQ(o.byte, 0x08);
-  EXPECT_FALSE(kb.keys.repeat(t0 + kTDeckRepeatDelayMs + 10, &o)) << "one per call, paced";
+  EXPECT_FALSE(kb.keys.repeat(t0 + kKeyRepeatDelayMs + 10, &o)) << "one per call, paced";
   kb.up(kBsp);
   EXPECT_FALSE(kb.keys.repeat(t0 + 5000, &o));
 }
@@ -511,13 +511,6 @@ TEST(TDeckRawKeys, ResetForgetsHoldsAndLatches) {
   EXPECT_EQ(kb.keys.shift().latch(), Latch::Off);
   TDeckKeyOut o;
   EXPECT_FALSE(kb.keys.repeat(kb.now + 5000, &o));
-}
-
-TEST(StickyMod, NegativeReleaseWithoutPressLatchesNothing) {
-  StickyMod m;
-  m.release();
-  EXPECT_EQ(m.latch(), Latch::Off);
-  EXPECT_FALSE(m.active());
 }
 
 // --- hold a key for its symbol (#1740, owner 2026-12-27) ---
@@ -685,14 +678,6 @@ TEST(TDeckStickyOff, TurningItOffClearsALatchSetWhileOn) {
   EXPECT_EQ(kb.keys.shift().latch(), Latch::Off);
   kb.tap(kA);
   EXPECT_EQ(kb.typed, "a");
-}
-
-TEST(StickyMod, NegativeReleaseWithLatchingOffLatchesNothing) {
-  StickyMod m;
-  m.press();
-  m.release(false);
-  EXPECT_EQ(m.latch(), Latch::Off);
-  EXPECT_FALSE(m.active());
 }
 
 int main(int argc, char** argv) {
