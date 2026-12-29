@@ -326,6 +326,17 @@ bool MsgStore::setDelivery(uint32_t seq, Delivery d) {
   return true;
 }
 
+bool MsgStore::setNotAccepted(uint32_t seq, uint8_t reason) {
+  MsgRecord* m = ref(seq);
+  if (!m || !m->own) return false;
+  if (m->delivery != uint8_t(Delivery::NotAccepted) || m->echoes != reason) {
+    m->delivery = uint8_t(Delivery::NotAccepted);
+    m->echoes = reason;
+    dirtySlot(m);
+  }
+  return true;
+}
+
 bool MsgStore::addEcho(uint32_t seq) {
   MsgRecord* m = ref(seq);
   if (!m || !m->own) return false;

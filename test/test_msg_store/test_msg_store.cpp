@@ -246,6 +246,26 @@ TEST(MsgStore, EchoesStopAt255AndOnlyOnOwn) {
   EXPECT_FALSE(s.setDelivery(in, Delivery::Delivered));
 }
 
+// Epic Z (#2633) Z4: a DM the far radio refused keeps the reason in `echoes`.
+TEST(MsgStore, NotAcceptedKeepsItsReasonOnOwnDmsOnly) {
+  MsgStore s;
+  ASSERT_TRUE(s.begin(8, 8));
+  const uint8_t kw[32] = {7};
+  const int d = s.thread(ThreadKind::Direct, kw, 32, "Wren");
+  const uint32_t own = s.addOwn(d, 10, "hello", 5, Delivery::Sending);
+  ASSERT_TRUE(s.setDelivery(own, Delivery::Waiting));
+  EXPECT_EQ(s.msg(own)->delivery, uint8_t(Delivery::Waiting));
+  EXPECT_TRUE(s.setNotAccepted(own, 3));
+  EXPECT_EQ(s.msg(own)->delivery, uint8_t(Delivery::NotAccepted));
+  EXPECT_EQ(s.msg(own)->echoes, 3);
+  EXPECT_TRUE(s.setNotAccepted(own, 0));   // a later receipt with no reason replaces it
+  EXPECT_EQ(s.msg(own)->echoes, 0);
+  const uint32_t in = addText(s, d, 11, "hi");
+  EXPECT_FALSE(s.setNotAccepted(in, 3));   // never on a received message
+  EXPECT_EQ(s.msg(in)->echoes, 0);
+  EXPECT_FALSE(s.setNotAccepted(99999, 3));   // nor on one that isn't there
+}
+
 // --------------------------------------------------------- the 160-byte limit
 
 TEST(MsgStore, TextIsCutAt160OnACharacterBoundary) {

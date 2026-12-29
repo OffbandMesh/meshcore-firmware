@@ -346,31 +346,7 @@ void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
   const Banner b = bannerFor(kind, _model->threadMode(t), mentions_self);
   if (b == Banner::None) return;
   if (threadTab() && _thread == t) return;   // already reading it
-  hideBanner();   // a newer message replaces the one showing
-
-  const lv_coord_t x = landscape() ? _lay.content_x : 0;
-  const lv_coord_t w = landscape() ? _lay.content_w : _lay.w;
-  _banner = box(lv_layer_top(), w, kBannerH);
-  lv_obj_set_pos(_banner, x, kStatusH);
-  lv_obj_set_style_bg_opa(_banner, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(_banner, c(_t.bg3), 0);
-  // E-paper: a plain bordered bar, drawn once and cleared once (mockup 11).
-  lv_obj_set_style_border_width(_banner, 1, 0);
-  lv_obj_set_style_border_side(_banner, _t.flat ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_color(_banner, c(_t.flat ? _t.ink : _t.line), 0);
-  lv_obj_set_style_pad_hor(_banner, 8, 0);
-  lv_obj_set_flex_flow(_banner, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(_banner, 6, 0);
-  // A tap opens it. It is never in the focus group, so it takes no focus and
-  // no button press but Open (action()).
-  lv_obj_add_flag(_banner, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(
-      _banner,
-      [](lv_event_t* e) {
-        static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->openBanner(); });
-      },
-      LV_EVENT_CLICKED, this);
+  bannerBar(_t.line);
 
   if (kind == ThreadKind::Channel) {
     lv_obj_t* tile = box(_banner, 22, 22);
@@ -405,8 +381,103 @@ void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
   _banner_until = now + kBannerMs;
 }
 
+// The bar both banners share, replacing any that shows. `edge`: its bottom line's color.
+void GuiShell::bannerBar(uint32_t edge) {
+  hideBanner();   // a newer message replaces the one showing
+  const lv_coord_t x = landscape() ? _lay.content_x : 0;
+  const lv_coord_t w = landscape() ? _lay.content_w : _lay.w;
+  _banner = box(lv_layer_top(), w, kBannerH);
+  lv_obj_set_pos(_banner, x, kStatusH);
+  lv_obj_set_style_bg_opa(_banner, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(_banner, c(_t.bg3), 0);
+  // E-paper: a plain bordered bar, drawn once and cleared once (mockup 11).
+  lv_obj_set_style_border_width(_banner, 1, 0);
+  lv_obj_set_style_border_side(_banner, _t.flat ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_color(_banner, c(_t.flat ? _t.ink : edge), 0);
+  lv_obj_set_style_pad_hor(_banner, 8, 0);
+  lv_obj_set_flex_flow(_banner, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(_banner, 6, 0);
+  // A tap opens it. It is never in the focus group, so it takes no focus and
+  // no button press but Open (action()).
+  lv_obj_add_flag(_banner, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(
+      _banner,
+      [](lv_event_t* e) {
+        static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->openBanner(); });
+      },
+      LV_EVENT_CLICKED, this);
+  _banner_req = false;
+}
+
+// A request's "?" tile, in the warning color (mockups 5 and 10); ink on e-paper.
+lv_obj_t* GuiShell::requestTile(lv_obj_t* parent) {
+  lv_obj_t* tile = box(parent, 22, 22);
+  lv_obj_set_style_border_width(tile, 1, 0);
+  lv_obj_set_style_border_color(tile, c(_t.flat ? _t.ink : _t.warn), 0);
+  lv_obj_set_style_radius(tile, _look.pill_chips ? 6 : 0, 0);
+  lv_obj_center(label(tile, FontRole::BodySmall, _t.flat ? _t.ink : _t.warn, "?"));
+  return tile;
+}
+
+void GuiShell::offerRequestBanner(const char* name, uint32_t now) {
+  _req_dirty = true;   // the list changed, whether or not a banner can show
+  if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  if (!name || !name[0]) return;
+  bannerBar(_t.warn);
+  requestTile(_banner);
+  lv_obj_t* col = box(_banner, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(col, 1);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  lv_obj_t* nl = label(col, FontRole::Body, _t.ink);
+  userText(nl, name);
+  lv_obj_set_width(nl, LV_PCT(100));
+  oneLine(nl, FontRole::Body);
+  label(col, FontRole::BodySmall, _t.ink2, "wants to message you");
+  label(_banner, FontRole::Label, _t.flat ? _t.ink : _t.warn, "View \xE2\x80\xBA");   // "View ›"
+  _banner_req = true;
+  textf(_banner_name, sizeof _banner_name, "%s", name);
+  _banner_thread = -1;
+  _banner_until = now + kBannerMs;
+}
+
 void GuiShell::bannerTick(uint32_t now) {
   if (_banner && (_locked || int32_t(now - _banner_until) >= 0)) hideBanner();
+}
+
+void GuiShell::readRequests() {
+  _nreq = _model->introRequests(_reqs, kReqShown);
+  if (_nreq > kReqShown) _nreq = kReqShown;
+  // FNV-1a over each key and its count; an empty list is 0, the value it starts at, so
+  // a radio with no requests never redraws for them.
+  uint32_t h = 0;
+  if (_nreq) {
+    h = 2166136261u;
+    auto mix = [&h](uint8_t b) { h = (h ^ b) * 16777619u; };
+    for (size_t i = 0; i < _nreq; i++) {
+      for (uint8_t b : _reqs[i].key) mix(b);
+      mix(_reqs[i].held);
+    }
+    if (!h) h = 1;
+  }
+  _req_sig = h;
+}
+
+void GuiShell::requestsTick(uint32_t now) {
+  if (!_req_dirty && now - _req_polled < kReqPollMs) return;
+  _req_polled = now;
+  _req_dirty = false;
+  const uint32_t before = _req_sig;
+  readRequests();
+  if (_req_sig == before) return;
+  tabBadge(Tab::Dms);
+  // The sheet's request answered elsewhere (the client accepted or declined it): close it.
+  if (_sheet == Sheet::Request) {
+    bool still = false;
+    for (size_t i = 0; i < _nreq && !still; i++) still = memcmp(_reqs[i].key, _req_open.key, 32) == 0;
+    if (!still) closeSheet();
+  }
+  if (!_locked && _tab == Tab::Dms && _thread < 0 && _sheet == Sheet::None) rebuild();
 }
 
 void GuiShell::hideBanner() {
@@ -417,7 +488,31 @@ void GuiShell::hideBanner() {
 // Its conversation, under its own tab, with that tab selected (ruling 6).
 void GuiShell::openBanner() {
   const int t = _banner_thread;
+  const bool req = _banner_req;
   hideBanner();
+  if (req) {   // mockup 10: DMs, Requests on top, that sender's row in focus
+    if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+    readRequests();
+    _req_focus = false;
+    for (size_t i = 0; i < _nreq; i++) {
+      if (strcmp(_reqs[i].name, _banner_name) == 0) {
+        memcpy(_req_focus_key, _reqs[i].key, sizeof _req_focus_key);
+        _req_focus = true;
+        break;
+      }
+    }
+    if (!_req_focus && _nreq) {   // renamed or gone since: the first request
+      memcpy(_req_focus_key, _reqs[0].key, sizeof _req_focus_key);
+      _req_focus = true;
+    }
+    if (_tab == Tab::Dms) {
+      _thread = -1;
+      rebuild();
+    } else {
+      showTab(Tab::Dms);
+    }
+    return;
+  }
   const Thread* th = _model->store().threadAt(t);
   // Typing began while it showed: the draft is kept, the banner just goes.
   if (!th || _locked || _composing || _set_text || _login || _searching || chanTyping()) return;
@@ -737,12 +832,13 @@ void GuiShell::tabCues() {
 }
 
 // A badge's number, or the badge hidden at zero. Chat counts its channels;
-// DMs its direct and room threads (requests join it in Z4).
+// DMs its direct and room threads plus the requests waiting, as the client's does.
 void GuiShell::tabBadge(Tab tab) {
   lv_obj_t* b = _tab_badge[uint8_t(tab)];
   if (!b) return;
   using offband::gui::ThreadList;
-  const uint32_t n = offband::gui::listUnread(_model->store(), tab == Tab::Chat ? ThreadList::Chat : ThreadList::Dms);
+  uint32_t n = offband::gui::listUnread(_model->store(), tab == Tab::Chat ? ThreadList::Chat : ThreadList::Dms);
+  if (tab == Tab::Dms) n += uint32_t(_nreq);
   if (!n) {
     lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
     return;
@@ -1378,12 +1474,13 @@ void GuiShell::buildChats(lv_obj_t* content) {
   n = kept;
   lv_obj_t* list = box(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(list, 1);
-  if (n == 0 && dms) {   // Epic Z mockup 5: nothing to press, Nodes is where one starts
+  if (dms) readRequests();   // drawn as they are now, not as at the last poll
+  if (n == 0 && dms && _nreq == 0) {   // Epic Z mockup 5: nothing to press, Nodes is where one starts
     emptyState(list, _t, EmptyIcon::Bubbles, "No direct messages yet", "Open a node in Nodes to send one.",
                nullptr);
     return;
   }
-  if (n == 0) {
+  if (n == 0 && !dms) {
     // The box looked like a button and did nothing (tester bench, #1730); it
     // is one now, the same as "+" (mockup 2).
     lv_obj_t* go = emptyState(list, _t, EmptyIcon::Bubbles, "No channels yet",
@@ -1397,6 +1494,24 @@ void GuiShell::buildChats(lv_obj_t* content) {
   }
   makeScrollable(list);
   lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+
+  // Epic Z mockup 5: Requests on top, then Messages. Neither heading without requests.
+  auto section = [this](lv_obj_t* parent, const char* text, size_t count) {
+    lv_obj_t* sec = box(parent, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(sec, 8, 0);
+    lv_obj_set_style_pad_top(sec, 5, 0);
+    lv_obj_set_style_pad_bottom(sec, 2, 0);
+    lv_obj_set_flex_flow(sec, LV_FLEX_FLOW_ROW);
+    lv_obj_t* tl = label(sec, FontRole::Label, _t.flat ? _t.ink : _t.dim, text);
+    lv_obj_set_flex_grow(tl, 1);
+    if (count) lv_label_set_text_fmt(label(sec, FontRole::Meta, _t.flat ? _t.ink : _t.dim), "%u", unsigned(count));
+  };
+  if (dms && _nreq) {
+    section(list, "REQUESTS", _nreq);
+    for (size_t i = 0; i < _nreq; i++) requestRow(list, i);
+    _req_focus = false;   // applied by requestRow, once
+    if (n) section(list, "MESSAGES", 0);
+  }
 
   char preview[96];
   const uint32_t rb_loop = lv_tick_get();
@@ -1469,6 +1584,51 @@ void GuiShell::buildChats(lv_obj_t* content) {
   }
   RB_ADD(item_loop, lv_tick_elaps(rb_loop));
   (void)rb_loop;
+}
+
+// One request in DMs (mockup 5): "{name} wants to message you", then "Key" and the
+// first 12 hex digits with how many messages wait, the client's words.
+void GuiShell::requestRow(lv_obj_t* list, size_t i) {
+  const IntroReq& r = _reqs[i];
+  lv_obj_t* row = box(list, LV_PCT(100), 44);
+  lv_obj_set_style_pad_hor(row, 8, 0);
+  lv_obj_set_style_pad_ver(row, 5, 0);
+  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_width(row, 1, 0);
+  lv_obj_set_style_border_color(row, c(_t.line2), 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 6, 0);
+  requestTile(row);
+  lv_obj_t* lines = box(row, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(lines, 1);
+  lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(lines, 1, 0);
+  char t1[64], kl[24], wl[32], t2[64];
+  introRequestTitle(r.name, t1, sizeof t1);
+  introKeyLine(r.key, kl, sizeof kl);
+  introWaitingLine(r.held, wl, sizeof wl);
+  textf(t2, sizeof t2, "%s \xC2\xB7 %s", kl, wl);   // "Key 3fa91c07be42 · 2 messages waiting"
+  lv_obj_t* nl = label(lines, FontRole::Body, _t.ink);
+  userText(nl, t1);
+  lv_obj_set_width(nl, LV_PCT(100));
+  oneLine(nl, FontRole::Body);
+  // Label, not Meta: the mono face cuts the key and count to "…" on a 240 px row.
+  lv_obj_t* sl = label(lines, FontRole::Label, _t.flat ? _t.ink : _t.dim, t2);
+  lv_obj_set_width(sl, LV_PCT(100));
+  oneLine(sl, FontRole::Label);
+  label(row, FontRole::Body, _t.dim, "\xE2\x80\xBA");   // "›"
+  focusable(row);
+  lv_obj_set_user_data(row, reinterpret_cast<void*>(intptr_t(i)));
+  lv_obj_add_event_cb(
+      row,
+      [](lv_event_t* e) {
+        GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
+        self->_pending_thread = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
+        self->later([](GuiShell* g) { g->openRequestSheet(size_t(g->_pending_thread)); });
+      },
+      LV_EVENT_CLICKED, this);
+  if (_req_focus && memcmp(r.key, _req_focus_key, 32) == 0) _focus_row = row;
 }
 
 void GuiShell::buildConversation(lv_obj_t* content) {
@@ -1686,6 +1846,18 @@ lv_obj_t* GuiShell::messageRow(lv_obj_t* list, uint32_t seq, bool channel, const
     userText(txt, m->text, m->text_len);
     wrapAt(txt, max_w - 16);
 #endif
+    // Epic Z mockups 7 and 8: your DM to someone who doesn't know this radio. The client's
+    // text under the bubble, with its mark; on e-paper the mark alone, in ink (mockup 11).
+    // The fonts carry neither of the mockup's ⌕ and ⊘, so the clock and the no-entry sign
+    // stand in for them.
+    bool refused = false;
+    const char* req = own && !channel ? introStatus(*m, _model->utcNow(), &refused) : nullptr;
+    if (req) {
+      char rl[80];
+      textf(rl, sizeof rl, "%s %s", refused ? "\xE2\x9B\x94" : "\xF0\x9F\x95\x93", req);   // ⛔ / 🕓
+      lv_obj_t* il = label(wrap, FontRole::Label, _t.flat ? _t.ink : refused ? _t.bad : _t.warn, rl);
+      wrapAt(il, max_w);
+    }
     return wrap;
   }
 }
@@ -2800,10 +2972,82 @@ bool GuiShell::offerZone(int zone) {
   return true;
 }
 
+// A request's sheet (Epic Z mockup 6): its name, key and count, then Accept and Decline,
+// stacked a full row each so a slip doesn't land on Decline. Focus starts on Accept.
+// Back closes it and changes nothing.
+void GuiShell::openRequestSheet(size_t i) {
+  if (_locked || _composing || i >= _nreq) return;
+  closeSheet();
+  _sheet = Sheet::Request;
+  _req_open = _reqs[i];
+  _sheet_obj = sheetBackdrop();
+  lv_obj_add_event_cb(
+      _sheet_obj,
+      [](lv_event_t* e) {
+        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSheet(); });
+        }
+      },
+      LV_EVENT_CLICKED, this);
+  lv_obj_t* sheet = sheetPanel(_sheet_obj);
+
+  char t[64], kl[24], wl[32];
+  introRequestTitle(_req_open.name, t, sizeof t);
+  introKeyLine(_req_open.key, kl, sizeof kl);
+  introWaitingLine(_req_open.held, wl, sizeof wl);
+  lv_obj_t* tl = label(sheet, FontRole::Body, _t.ink);
+  userText(tl, t);
+  lv_obj_set_width(tl, LV_PCT(100));
+  lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_pad_hor(tl, 12, 0);
+  lv_obj_set_style_pad_top(tl, 10, 0);
+  lv_obj_t* kk = label(sheet, FontRole::Meta, _t.flat ? _t.ink : _t.dim, kl);
+  lv_obj_set_style_pad_hor(kk, 12, 0);
+  lv_obj_t* ww = label(sheet, FontRole::Label, _t.flat ? _t.ink : _t.ink2, wl);
+  lv_obj_set_style_pad_hor(ww, 12, 0);
+  // Accept refused by a full contact list: said here, and the request stays.
+  _req_note = label(sheet, FontRole::Label, _t.flat ? _t.ink : _t.bad, "Contact list is full");
+  lv_obj_set_style_pad_hor(_req_note, 12, 0);
+  lv_obj_add_flag(_req_note, LV_OBJ_FLAG_HIDDEN);
+
+  lv_obj_t* br = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_hor(br, 12, 0);
+  lv_obj_set_style_pad_top(br, 6, 0);
+  lv_obj_set_flex_flow(br, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(br, 6, 0);
+  for (uint8_t k = 0; k < 2; k++) {
+    const bool accept = k == 0;
+    lv_obj_t* b = box(br, LV_PCT(100), 34);
+    lv_obj_set_style_radius(b, _look.radius, 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, c(accept ? _t.sig : _t.flat ? _t.ink : _t.bad), 0);
+    if (accept) {
+      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(b, c(_t.sig), 0);
+    }
+    lv_obj_t* bl = label(b, FontRole::Body, accept ? _t.sigInk : _t.flat ? _t.ink : _t.bad, accept ? "Accept" : "Decline");
+    lv_obj_center(bl);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_user_data(b, reinterpret_cast<void*>(intptr_t(k)));
+    lv_obj_add_event_cb(
+        b,
+        [](lv_event_t* e) {
+          GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
+          self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
+          self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
+        },
+        LV_EVENT_CLICKED, this);
+    _sheet_rows[k] = b;
+  }
+  _sheet_count = 2;
+  sheetHot(0);
+}
+
 void GuiShell::closeSheet() {
   if (!_sheet_obj) return;
   lv_obj_del(_sheet_obj);
   _sheet_obj = nullptr;
+  _req_note = nullptr;
   for (auto& r : _sheet_rows) r = nullptr;
   _sheet = Sheet::None;
 }
@@ -2820,6 +3064,32 @@ void GuiShell::sheetHot(int i) {
 
 void GuiShell::sheetPick(int i) {
   const Sheet kind = _sheet;
+  if (kind == Sheet::Request) {
+    uint8_t key[32];
+    memcpy(key, _req_open.key, sizeof key);
+    if (i == 0) {
+      // Accept: the client's add. The held messages land in their thread, which opens.
+      if (!_model->acceptIntro(key)) {
+        if (_req_note) lv_obj_clear_flag(_req_note, LV_OBJ_FLAG_HIDDEN);
+        return;   // the request stays; so does the sheet, saying why
+      }
+      closeSheet();
+      _req_dirty = true;
+      const int t = _model->openDm(key);
+      if (t >= 0) {
+        openThread(t);
+      } else {
+        rebuild();
+      }
+    } else {
+      // Decline: the client's 0x22. Their radio is told "declined". No confirm, as there.
+      closeSheet();
+      _model->declineIntro(key);
+      _req_dirty = true;
+      rebuild();
+    }
+    return;
+  }
   if (kind == Sheet::Notify) {
     _model->setThreadMode(_thread, NotifyMode(i));
     rebuild();   // closes the sheet; the header bell shows the new mode

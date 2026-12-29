@@ -300,6 +300,40 @@ TEST(IntroStatus, TheDeliveryMetaStaysBlankForBothStates) {
   EXPECT_STREQ(out, "");
 }
 
+TEST(IntroRequestText, TheClientsThreeLines) {
+  char out[64];
+  introRequestTitle("Wren", out, sizeof out);
+  EXPECT_STREQ(out, "Wren wants to message you");
+  const uint8_t key[32] = {0x3F, 0xA9, 0x1C, 0x07, 0xBE, 0x42, 0xFF};
+  introKeyLine(key, out, sizeof out);
+  EXPECT_STREQ(out, "Key 3fa91c07be42") << "the first 12 hex digits, lower case";
+  introWaitingLine(1, out, sizeof out);
+  EXPECT_STREQ(out, "1 message waiting");
+  introWaitingLine(2, out, sizeof out);
+  EXPECT_STREQ(out, "2 messages waiting");
+  introWaitingLine(255, out, sizeof out);
+  EXPECT_STREQ(out, "255 messages waiting");
+}
+
+TEST(IntroRequestText, NegativeANullNameAndAShortBufferAreSafe) {
+  char out[64];
+  introRequestTitle(nullptr, out, sizeof out);
+  EXPECT_STREQ(out, " wants to message you");
+  char small[8];
+  const uint8_t key[32] = {0x3F};
+  introKeyLine(key, small, sizeof small);
+  EXPECT_EQ(strlen(small), sizeof small - 1) << "cut to the buffer, terminated";
+}
+
+TEST(IntroStatus, AHeldOrRefusedDmStopsItsRetries) {
+  EXPECT_TRUE(dmSettled(Delivery::Delivered));
+  EXPECT_TRUE(dmSettled(Delivery::Waiting));       // the far radio holds it: no resend
+  EXPECT_TRUE(dmSettled(Delivery::NotAccepted));   // refused: a resend can't change that
+  EXPECT_FALSE(dmSettled(Delivery::Sending));      // still trying
+  EXPECT_FALSE(dmSettled(Delivery::None));
+  EXPECT_FALSE(dmSettled(Delivery::Failed));
+}
+
 // ------------------------------------------------------------------ banner
 
 TEST(BannerFor, DirectAndRoomMessagesAlwaysRaiseIt) {

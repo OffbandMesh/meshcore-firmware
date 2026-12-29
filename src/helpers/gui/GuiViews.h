@@ -183,6 +183,16 @@ constexpr uint32_t kIntroWaitSecs = 24UL * 60UL * 60UL;
 // (an unknown reason reads as none). nullptr for any other message.
 // *refused is set true for a not-accepted line, false for waiting.
 const char* introStatus(const MsgRecord& m, uint32_t now, bool* refused);
+// A DM's retries stop: it was delivered, or the far radio held it as a
+// request (Waiting) or refused it (NotAccepted). A held DM is not resent, as
+// the client doesn't: the far radio has it, and its accept ACKs it.
+bool dmSettled(Delivery d);
+// A message request's lines in DMs and its sheet (mockups 5 and 6), the client's words:
+// "{name} wants to message you"; "Key" and the key's first 12 hex digits, lower case;
+// "1 message waiting" / "{n} messages waiting".
+void introRequestTitle(const char* name, char* out, size_t n);
+void introKeyLine(const uint8_t* key, char* out, size_t n);
+void introWaitingLine(uint8_t held, char* out, size_t n);
 
 // The on-screen banner (Epic Z): what a newly arrived message raises.
 // A DM and a room message always do; a channel message does when its mode

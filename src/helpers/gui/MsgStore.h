@@ -165,6 +165,9 @@ public:
   // message (#1464).
   uint32_t findOwn(int t, const char* text, size_t len) const;
   bool setDelivery(uint32_t seq, Delivery d);
+  // Epic Z (#2633): an own DM the far radio refused, with its revoke reason
+  // (1-5, 0 none) kept in `echoes`, which only a channel send uses otherwise.
+  bool setNotAccepted(uint32_t seq, uint8_t reason);
   bool addEcho(uint32_t seq);   // an own channel send heard repeated; stops at 255
 
   // Thread t's messages, oldest first; the newest `max` when there are more.
