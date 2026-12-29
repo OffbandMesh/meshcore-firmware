@@ -1,0 +1,7 @@
+schema_version: 1
+issue: 2836
+impact: none
+reason: >-
+  Adds a bench-only build env, GAT562_30S_Mesh_Kit_hwprobe, that checks which pins
+  the GAT562 30S display, GPS power, buzzer, buttons and battery reading really use.
+  It is in no release and no flasher list, and changes no firmware a user runs.
