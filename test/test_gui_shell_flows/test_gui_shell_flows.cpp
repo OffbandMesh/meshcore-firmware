@@ -2016,6 +2016,42 @@ TEST_F(Requests, ANewRequestRedrawsTheBadgeAndTheList) {
   EXPECT_TRUE(labelOf("Wren wants to message you"));
 }
 
+// WR8 panicked at the Z5 bench (2026-12-29): the lock screen's rebuild kept the
+// badges pointing into the deleted tab bar, and a message arriving while locked
+// wrote through them. The lock screen holds no badge; unlocking draws them again.
+TEST_F(Requests, NegativeTheLockScreenKeepsNoBadgeToWriteThrough) {
+  shell->showTab(Tab::Home);
+  pump();
+  ASSERT_NE(shell->_tab_badge[uint8_t(Tab::Dms)], nullptr);
+  shell->showLock();
+  pump();
+  EXPECT_EQ(shell->_tab_badge[uint8_t(Tab::Dms)], nullptr);
+  EXPECT_EQ(shell->_tab_badge[uint8_t(Tab::Chat)], nullptr);
+  EXPECT_EQ(shell->_tab_strip, nullptr);
+  says(wren, "while locked");   // the store moves, as a message arriving does
+  wrenAsks();
+  shell->updateTabBadges();
+  shell->requestsTick(5000);
+  pump();
+  EXPECT_TRUE(shell->locked());
+  EXPECT_FALSE(shows("while locked"));
+}
+
+TEST_F(Requests, AfterTheLockScreenTheBadgeCountsWhatArrived) {
+  shell->showTab(Tab::Home);
+  pump();
+  shell->showLock();
+  pump();
+  says(wren, "while locked");
+  wrenAsks();
+  shell->updateTabBadges();
+  shell->requestsTick(5000);
+  shell->showTab(Tab::Home);
+  shell->requestsTick(6000);
+  pump();
+  EXPECT_STREQ(dmsBadge(), "2") << "Wren's DM and Wren's request";
+}
+
 TEST_F(Requests, ARequestAnsweredOnTheClientClosesItsSheet) {
   openWrensSheet();
   model->reqs.clear();

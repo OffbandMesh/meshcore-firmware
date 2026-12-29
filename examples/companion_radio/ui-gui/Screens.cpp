@@ -615,6 +615,16 @@ void GuiShell::rebuild() {
     lv_obj_del(_key_preview);
     _key_preview = nullptr;
   }
+  // Every path below, the lock screen's included, starts from a clean screen, so the
+  // tab bar and lists are gone here. The lock screen returning before this once left
+  // the badges pointing into the deleted bar, and a message arriving while locked
+  // wrote through them (WR8 panic, Z5 bench 2026-12-29).
+  _msg_list = _jump_newest = nullptr;
+  _focus_row = nullptr;
+  _node_count = nullptr;
+  _node_list = _node_clear = nullptr;
+  forgetTabs();
+  for (auto& r : _node_row_obj) r = nullptr;
 
   if (_locked) {
     _status.closePopover();
@@ -632,7 +642,6 @@ void GuiShell::rebuild() {
   if (own_screen) {
     _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
     RB_LAP(status);
-    forgetTabs();
     lv_obj_t* h = host(scr);
     if (_composing) buildCompose(h);
     else if (adding_channel) buildAddChannel(h);                 // Epic R: a channel, step by step
@@ -644,12 +653,6 @@ void GuiShell::rebuild() {
     RB_LAP(tabs);
     return;
   }
-  _msg_list = _jump_newest = nullptr;
-  _focus_row = nullptr;
-  _node_count = nullptr;
-  _node_list = _node_clear = nullptr;
-  forgetTabs();
-  for (auto& r : _node_row_obj) r = nullptr;
   _node_shown = 0;
   if (threadTab()) _shown_rev = _model->store().revision();
   _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
