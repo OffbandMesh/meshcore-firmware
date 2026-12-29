@@ -561,6 +561,12 @@ jobs:
       - name: GAT562 30S pin guard
         run: python scripts/test_gat562_30s_pins.py
 
+      # #2846: the Offband screen set on the four Wio L1 / L1 Pro 1W companion envs, and
+      # not on the E-ink L1 or the non-companion roles. Set per env, so a dropped line would
+      # ship the stock pages with every build still green.
+      - name: Wio L1 screen-set guard
+        run: python scripts/test_l1_screen_set.py
+
       # #1676: the R8 TFT GUI env's pins, from Heltec's Expansion Board V2.03 schematic.
       # GPIO21 resets the panel and touch together, touch shares the sensors' I2C bus,
       # and GPIO46 is an active-high KEY shared with the TX LED. Each is a one-line edit
