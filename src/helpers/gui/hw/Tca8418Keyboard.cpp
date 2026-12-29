@@ -51,6 +51,7 @@ bool Tca8418Keyboard::begin() {
   _state.reset();
   _overflow_pending = false;
   _bus_fail_run = 0;
+  _quiet_at = millis();
   _present = true;
   return true;
 }
@@ -69,6 +70,7 @@ void Tca8418Keyboard::service() {
   if (!_present) return;
   const uint32_t now = millis();
   const bool int_low = _int_pin >= 0 && digitalRead(_int_pin) == LOW;
+  if (_int_pin >= 0 && !int_low) _quiet_at = now;   // nothing waiting
   if (!int_low && now - _last_poll < kSafetyPollMs) return;
   _last_poll = now;
 
@@ -89,9 +91,10 @@ void Tca8418Keyboard::service() {
     if (e == 0) break;
     // A full queue lost this byte, perhaps a release: start clean, as for
     // the chip's own overflow.
-    if (!_queue.push(e)) _overflow_pending = true;
+    if (!_queue.push(e, now, _quiet_at)) _overflow_pending = true;
     taken++;
   }
+  _quiet_at = now;   // all taken: a key that moves from here on is later than this
   _bus_fail_run = 0;
   _stats.events += taken;
   if (taken && !int_low && _int_pin >= 0) _stats.int_missed++;
@@ -102,48 +105,44 @@ void Tca8418Keyboard::service() {
   if (stat & tca8418::kIntAll) writeReg(tca8418::kRegIntStat, stat & tca8418::kIntAll);
 }
 
+#ifdef OFFBAND_GUI_PERF
+// Diag builds: which matrix position each press came from, for the bench
+// press of every key (C2 #2150). Positions only, never what was typed, and
+// only the first 100 presses after boot, so a password typed later doesn't
+// reach the log.
+static void logKey(uint8_t row, uint8_t col) {
+  static uint8_t s_logged = 0;
+  if (s_logged >= 100) return;
+  s_logged++;
+  mesh_log_line(MLOG_BOOT, "[gui] key %u: row=%u col=%u (from left %u) kind=%u%s\n", unsigned(s_logged),
+                unsigned(row), unsigned(col), unsigned(proKeyPhysicalCol(col)), unsigned(proKeyAt(row, col).kind),
+                s_logged == 100 ? " (key log ends)" : "");
+}
+#else
+constexpr void (*logKey)(uint8_t, uint8_t) = nullptr;
+#endif
+
 uint8_t Tca8418Keyboard::read(bool* repeat, bool* tapped_shift) {
   if (repeat) *repeat = false;
   if (tapped_shift) *tapped_shift = false;
+  _replaces = 0;
   if (!_present) return 0;
-  if (!_queue.size()) service();
+  // Every time, not only with the queue empty: a key let go of just now must
+  // end its Backspace repeat or its hold before either can fire.
+  service();
   if (_overflow_pending) {
-    // The chip lost events, perhaps a release: start clean.
+    // Events were lost, perhaps a release: start clean, and again after the
+    // queue, which may hold the press that release was for.
     _overflow_pending = false;
     _state.reset();
-  }
-  const uint32_t now = millis();
-  uint8_t raw;
-  while (_queue.pop(&raw)) {
-    uint8_t row, col;
-    bool pressed;
-    if (!tca8418Decode(raw, &row, &col, &pressed)) continue;
-#ifdef OFFBAND_GUI_PERF
-    // Diag builds: which matrix position each press came from, for the
-    // bench press of every key (C2 #2150). Positions only, never what was
-    // typed, and only the first 100 presses after boot, so a password typed
-    // later doesn't reach the log.
-    static uint8_t s_logged = 0;
-    if (pressed && s_logged < 100) {
-      s_logged++;
-      const ProKeyCap cap = proKeyAt(row, col);
-      mesh_log_line(MLOG_BOOT, "[gui] key %u: row=%u col=%u (from left %u) kind=%u%s\n", unsigned(s_logged),
-                    unsigned(row), unsigned(col), unsigned(proKeyPhysicalCol(col)), unsigned(cap.kind),
-                    s_logged == 100 ? " (key log ends)" : "");
-    }
-#endif
-    ProKeyOut out;
-    if (_state.event(row, col, pressed, now, &out)) {
-      if (tapped_shift) *tapped_shift = out.tapped_shift;
-      return out.byte;
-    }
+    _queue.noteLost();
   }
   ProKeyOut out;
-  if (_state.repeat(now, &out)) {
-    if (repeat) *repeat = out.repeat;
-    return out.byte;
-  }
-  return 0;
+  if (!proNextKey(_queue, _state, millis(), &out, logKey)) return 0;
+  if (repeat) *repeat = out.repeat;
+  if (tapped_shift) *tapped_shift = out.tapped_shift;
+  _replaces = out.replaces;
+  return out.byte;
 }
 
 bool Tca8418Keyboard::setBacklight(uint8_t duty) {

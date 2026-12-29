@@ -28,7 +28,7 @@ void StickyMod::release(Tap tap) {
   if (_used || tap == Tap::Hold) return;   // a hold that typed was a hold, not a tap; or taps don't latch
   switch (_latch) {
     case Latch::Off: _latch = Latch::Once; break;
-    case Latch::Once: _latch = tap == Tap::Lock ? Latch::Locked : Latch::Off; break;
+    case Latch::Once: _latch = Latch::Locked; break;
     case Latch::Locked: _latch = Latch::Off; break;
   }
 }
@@ -43,6 +43,31 @@ bool BackspaceRepeat::take(uint32_t now, MatrixKeyOut* out) {
   _next = now + kKeyRepeatEveryMs;
   if (out) *out = MatrixKeyOut{0x08, true, false, false, 0};
   return true;
+}
+
+void HoldSymbol::typed(const MatrixKeyCap& cap, uint8_t byte, uint32_t now) {
+  _armed = _on && cap.kind == MatrixKey::Char && cap.sym && byte && byte != uint8_t(cap.sym);
+  if (!_armed) return;
+  _typed = byte;
+  _sym = uint8_t(cap.sym);
+  _at = now + kHoldSymbolMs;
+}
+
+bool HoldSymbol::take(uint32_t now, MatrixKeyOut* out) {
+  if (!_armed || !keyDue(now, _at)) return false;
+  _armed = false;
+  if (out) *out = MatrixKeyOut{_sym, false, false, false, _typed};
+  return true;
+}
+
+uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod& alt) {
+  const StickyMod* const mods[3] = {&shift, &sym, &alt};
+  uint8_t bits = 0;
+  for (uint8_t i = 0; i < 3; i++) {
+    if (mods[i]->latch() == Latch::Once) bits |= uint8_t(1u << i);
+    if (mods[i]->latch() == Latch::Locked) bits |= uint8_t(1u << (i + kModLockedShift));
+  }
+  return bits;
 }
 
 }  // namespace gui

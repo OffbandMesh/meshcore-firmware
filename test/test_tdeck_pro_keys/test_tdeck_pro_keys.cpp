@@ -259,12 +259,160 @@ TEST(ProKeyRepeat, ARepeatNeverReportsATappedShift) {
   EXPECT_FALSE(out.tapped_shift);
 }
 
-TEST(ProKeyState, SecondShiftTapCancels) {
+// #2860 (owner, 2026-12-29): as on the color T-Deck. It used to cancel.
+TEST(ProKeyState, SecondShiftTapLocksAndAThirdTurnsItOff) {
   ProKeyState s;
   tap(s, 3, kLShiftCol);
+  tap(s, 3, kRShiftCol);   // either Shift steps the same latch
+  EXPECT_EQ(tap(s, 1, 0), 'A');
+  EXPECT_EQ(tap(s, 1, 1), 'S') << "a lock isn't spent";
   tap(s, 3, kLShiftCol);
   EXPECT_FALSE(s.shiftActive());
   EXPECT_EQ(tap(s, 1, 0), 'a');
+}
+
+TEST(ProKeyState, AltAndSymStepOneLock) {
+  ProKeyState s;
+  tap(s, kAltRow, kAltCol);
+  tap(s, 3, kSymCol);
+  EXPECT_EQ(tap(s, 0, 1), '1');
+  EXPECT_EQ(tap(s, 0, 2), '2');
+  tap(s, kAltRow, kAltCol);
+  EXPECT_EQ(tap(s, 0, 1), 'w');
+}
+
+TEST(ProKeyState, NegativeALockedShiftIsNotATappedShift) {
+  ProKeyState s;
+  tap(s, 3, kLShiftCol);
+  tap(s, 3, kLShiftCol);
+  const ProKeyOut out = typed(s, 0, 5);
+  EXPECT_EQ(out.byte, 'Y');
+  EXPECT_FALSE(out.tapped_shift) << "locked means capitals, at a sentence start too";
+}
+
+TEST(ProKeyState, NegativeAltBIsItsSymbolNotTheBacklight) {
+  ProKeyState s;
+  press(s, kAltRow, kAltCol);
+  const ProKeyOut out = typed(s, 2, 5);
+  EXPECT_EQ(out.byte, '!');
+  EXPECT_FALSE(out.backlight);
+}
+
+TEST(ProKeyLatched, OnceAndLockedShowAndAltShowsAsSym) {
+  ProKeyState s;
+  EXPECT_EQ(s.latched(), 0);
+  tap(s, 3, kLShiftCol);
+  EXPECT_EQ(s.latched(), kModShift);
+  tap(s, 3, kLShiftCol);
+  tap(s, kAltRow, kAltCol);
+  EXPECT_EQ(s.latched(), uint8_t((kModShift << kModLockedShift) | kModSym));
+}
+
+TEST(ProKeyLatched, NegativeAHeldModifierShowsNothing) {
+  ProKeyState s;
+  press(s, 3, kLShiftCol);
+  press(s, kAltRow, kAltCol);
+  EXPECT_EQ(s.latched(), 0);
+}
+
+// ------------------------------------------- settings (Display › Keyboard) --
+
+TEST(ProKeySettings, NegativeStickyOffATapLatchesNothingAndAHoldStillWorks) {
+  ProKeyState s;
+  s.setSticky(false);
+  tap(s, 3, kLShiftCol);
+  tap(s, 3, kSymCol);
+  EXPECT_EQ(s.latched(), 0);
+  EXPECT_EQ(tap(s, 0, 0), 'q');
+  press(s, 3, kLShiftCol);
+  EXPECT_EQ(tap(s, 0, 0), 'Q');
+  release(s, 3, kLShiftCol);
+}
+
+TEST(ProKeySettings, TurningStickyOffDropsALock) {
+  ProKeyState s;
+  tap(s, 3, kLShiftCol);
+  tap(s, 3, kLShiftCol);
+  tap(s, kAltRow, kAltCol);
+  s.setSticky(false);
+  EXPECT_EQ(s.latched(), 0);
+  EXPECT_EQ(tap(s, 0, 0), 'q');
+}
+
+TEST(ProKeySettings, NegativeResetKeepsBothSettingsOff) {
+  ProKeyState s;
+  s.setSticky(false);
+  s.setHoldSymbols(false);
+  s.reset();   // an overflow, or a chip that stopped answering
+  tap(s, 3, kLShiftCol);
+  EXPECT_FALSE(s.shiftActive());
+  press(s, 0, 0);
+  EXPECT_FALSE(s.hold(5000, nullptr));
+}
+
+// ------------------------------------------------- hold a key for its symbol --
+
+TEST(ProKeyHold, ALetterHeldBecomesItsSymbolOnce) {
+  ProKeyState s;
+  press(s, 0, 0, 100);
+  ProKeyOut out;
+  EXPECT_FALSE(s.hold(100 + kHoldSymbolMs - 1, &out));
+  ASSERT_TRUE(s.hold(100 + kHoldSymbolMs, &out));
+  EXPECT_EQ(out.byte, '#');
+  EXPECT_EQ(out.replaces, 'q');
+  EXPECT_FALSE(s.hold(9000, &out));
+}
+
+TEST(ProKeyHold, EveryLetterSwapsToTheSymbolAltTypes) {
+  for (uint8_t r = 0; r < 3; r++) {
+    for (uint8_t c = 0; c < kProKeyCols; c++) {
+      const ProKeyCap cap = proKeyAt(r, c);
+      if (cap.kind != ProKey::Char || !cap.sym) continue;
+      ProKeyState s;
+      ProKeyOut out;
+      s.event(r, c, true, 0, &out);
+      ASSERT_TRUE(s.hold(kHoldSymbolMs, &out)) << cap.plain;
+      EXPECT_EQ(out.byte, matrixKeyByte(cap, false, true)) << cap.plain;
+      EXPECT_EQ(out.replaces, cap.plain);
+    }
+  }
+}
+
+TEST(ProKeyHold, ACapitalSwapsWithItsShiftLetGoOf) {
+  ProKeyState s;
+  press(s, 3, kLShiftCol);
+  press(s, 1, 0, 10);
+  release(s, 3, kLShiftCol, 50);
+  ProKeyOut out;
+  ASSERT_TRUE(s.hold(10 + kHoldSymbolMs, &out));
+  EXPECT_EQ(out.byte, '*');
+  EXPECT_EQ(out.replaces, 'A');
+}
+
+TEST(ProKeyHold, NegativeATapAnotherKeyOrASymbolNeverSwaps) {
+  {
+    ProKeyState s;
+    tap(s, 0, 0);
+    EXPECT_FALSE(s.hold(5000, nullptr)) << "let go of";
+  }
+  {
+    ProKeyState s;
+    press(s, 0, 0);
+    tap(s, 0, 1);
+    EXPECT_FALSE(s.hold(5000, nullptr)) << "another key typed since";
+  }
+  {
+    ProKeyState s;
+    press(s, 3, kSymCol);
+    press(s, 0, 0);
+    EXPECT_FALSE(s.hold(5000, nullptr)) << "already its symbol";
+  }
+  {
+    ProKeyState s;
+    s.setHoldSymbols(false);
+    press(s, 0, 0);
+    EXPECT_FALSE(s.hold(5000, nullptr)) << "turned off";
+  }
 }
 
 TEST(ProKeyState, ShiftLeavesSymbolsAlone) {
@@ -473,26 +621,173 @@ TEST(ProKeyQueue, KeepsOrderAndWraps) {
   ProKeyQueue q;
   uint8_t v;
   for (int round = 0; round < 3; round++) {
-    for (uint8_t i = 0; i < 20; i++) ASSERT_TRUE(q.push(uint8_t(i + 1)));
+    for (uint8_t i = 0; i < 20; i++) ASSERT_TRUE(q.push(uint8_t(i + 1), 0, 100u + i));
     for (uint8_t i = 0; i < 20; i++) {
-      ASSERT_TRUE(q.pop(&v));
+      uint32_t at;
+      ASSERT_TRUE(q.front(&v, &at));
       EXPECT_EQ(v, i + 1);
+      EXPECT_EQ(at, 100u + i) << "each byte keeps its own time";
+      ASSERT_TRUE(q.pop());
     }
   }
-  EXPECT_FALSE(q.pop(&v));
+  EXPECT_FALSE(q.front(&v, nullptr));
+  EXPECT_FALSE(q.pop());
   EXPECT_EQ(q.dropped(), 0u);
+}
+
+TEST(ProKeyQueue, APressHasTheTimeItWasTakenAReleaseTheLastQuietTime) {
+  ProKeyQueue q;
+  uint32_t at;
+  ASSERT_TRUE(q.push(0x80 | 1, 500, 300));
+  ASSERT_TRUE(q.push(1, 900, 700));
+  ASSERT_TRUE(q.front(nullptr, &at));
+  EXPECT_EQ(at, 500u);
+  q.pop();
+  ASSERT_TRUE(q.front(nullptr, &at));
+  EXPECT_EQ(at, 700u);
 }
 
 TEST(ProKeyQueue, FullDropsTheNewestAndCountsIt) {
   ProKeyQueue q;
-  for (uint8_t i = 0; i < ProKeyQueue::kCap; i++) ASSERT_TRUE(q.push(uint8_t(i + 1)));
-  EXPECT_FALSE(q.push(0xEE));
-  EXPECT_FALSE(q.push(0xEF));
+  for (uint8_t i = 0; i < ProKeyQueue::kCap; i++) ASSERT_TRUE(q.push(uint8_t(i + 1), 0, 0));
+  EXPECT_FALSE(q.push(0xEE, 0, 0));
+  EXPECT_FALSE(q.push(0xEF, 0, 0));
   EXPECT_EQ(q.dropped(), 2u);
   EXPECT_EQ(q.size(), ProKeyQueue::kCap);
   uint8_t v;
-  ASSERT_TRUE(q.pop(&v));
+  ASSERT_TRUE(q.front(&v, nullptr));
   EXPECT_EQ(v, 1) << "the oldest is kept";
+}
+
+// ------------------------------------------------------ the queue, typed --
+// An e-paper refresh holds the UI loop for most of a second, longer than a
+// hold: what was pressed and let go of inside it arrives all at once.
+
+namespace {
+
+// The FIFO byte for the key `phys_col` from the left in `row`.
+uint8_t fifo(uint8_t row, uint8_t phys_col, bool pressed) {
+  return uint8_t(row * 10 + chipCol(phys_col) + 1) | (pressed ? 0x80 : 0);
+}
+
+// Everything the queue types at `now`, a swap written as <was>was>now>.
+std::string drain(ProKeyQueue& q, ProKeyState& s, uint32_t now) {
+  std::string t;
+  ProKeyOut out;
+  for (int i = 0; i < 64 && proNextKey(q, s, now, &out); i++) {
+    if (out.replaces) t += std::string("<") + char(out.replaces) + ">" + char(out.byte) + ">";
+    else t += char(out.byte);
+  }
+  return t;
+}
+
+}  // namespace
+
+TEST(ProNextKey, AKeyHeldAndLetGoOfInsideOneRefreshGivesItsSymbol) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(0, 0, true), 100, 99);
+  q.push(fifo(0, 0, false), 800, 799);
+  q.push(fifo(0, 1, true), 850, 849);
+  EXPECT_EQ(drain(q, s, 900), "q<q>#>w") << "in the order it was typed";
+}
+
+TEST(ProNextKey, NegativeKeysTypedInsideOneRefreshAreOnlyLetters) {
+  ProKeyQueue q;
+  ProKeyState s;
+  uint32_t t = 100;
+  for (uint8_t col = 0; col < 5; col++, t += 200) {
+    q.push(fifo(0, col, true), t, t - 1);
+    q.push(fifo(0, col, false), t + 100, t + 99);
+  }
+  EXPECT_EQ(drain(q, s, 5000), "qwert");
+}
+
+TEST(ProNextKey, NegativeATapReadLateAfterAStallIsNotAHold) {
+  // The press was seen at once; then something held the loop with no BUSY
+  // wait to read the chip, so the release was read 1.4 s after it happened.
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(0, 0, true), 100, 99);
+  EXPECT_EQ(drain(q, s, 101), "q");
+  q.push(fifo(0, 0, false), 1600, 110);
+  EXPECT_EQ(drain(q, s, 1600), "");
+}
+
+TEST(ProNextKey, NegativeAPressAndReleaseReadTogetherAreNotAHold) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(0, 0, true), 2000, 100);
+  q.push(fifo(0, 0, false), 2000, 100);
+  EXPECT_EQ(drain(q, s, 5000), "q");
+}
+
+TEST(ProNextKey, NegativeANewPressReadLateCancelsTheHoldBeforeIt) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(0, 0, true), 100, 99);
+  EXPECT_EQ(drain(q, s, 101), "q");
+  q.push(fifo(0, 1, true), 1600, 110);
+  EXPECT_EQ(drain(q, s, 1600), "w") << "when W went down isn't known, so Q's hold isn't proven";
+}
+
+TEST(ProNextKey, StillHeldWhenTheRefreshEndsSwapsAtOnce) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(0, 0, true), 100, 99);
+  EXPECT_EQ(drain(q, s, 100 + kHoldSymbolMs - 1), "q");
+  EXPECT_EQ(drain(q, s, 100 + kHoldSymbolMs), "<q>#>");
+}
+
+TEST(ProNextKey, ABackspaceTapInsideARefreshDoesNotRepeat) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(kBspRow, kBspCol, true), 100, 99);
+  q.push(fifo(kBspRow, kBspCol, false), 200, 199);
+  EXPECT_EQ(drain(q, s, 900), "\x08");
+}
+
+TEST(ProNextKey, AHeldBackspaceRepeatsOncePerCallAfterTheQueue) {
+  ProKeyQueue q;
+  ProKeyState s;
+  q.push(fifo(kBspRow, kBspCol, true), 100, 99);
+  EXPECT_EQ(drain(q, s, 900), "\x08\x08") << "the press, then one repeat, not the backlog";
+}
+
+TEST(ProNextKey, NegativeAPressWhoseReleaseWasLostNeitherRepeatsNorSwaps) {
+  {
+    ProKeyQueue q;
+    ProKeyState s;
+    q.push(fifo(kBspRow, kBspCol, true), 100, 99);
+    q.noteLost();
+    EXPECT_EQ(drain(q, s, 5000), "\x08");
+    EXPECT_EQ(drain(q, s, 9000), "") << "it would delete the whole message";
+  }
+  {
+    ProKeyQueue q;
+    ProKeyState s;
+    q.push(fifo(0, 0, true), 100, 99);
+    q.noteLost();
+    EXPECT_EQ(drain(q, s, 5000), "q");
+    EXPECT_EQ(drain(q, s, 9000), "");
+    q.push(fifo(0, 1, true), 9100, 9099);
+    EXPECT_EQ(drain(q, s, 9100 + kHoldSymbolMs), "w<w>1>") << "one loss is let go of once";
+  }
+}
+
+TEST(ProNextKey, NegativeBytesThatAreNoKeyAreSkippedAndPressesAreReported) {
+  static int s_seen;
+  s_seen = 0;
+  ProKeyQueue q;
+  ProKeyState s;
+  ProKeyOut out;
+  q.push(0x80 | 97, 0, 0);   // a GPI event
+  q.push(0x80 | 41, 0, 0);   // outside the matrix
+  q.push(fifo(3, kLShiftCol, true), 0, 0);
+  q.push(fifo(3, kLShiftCol, false), 0, 0);
+  EXPECT_FALSE(proNextKey(q, s, 0, &out, [](uint8_t, uint8_t) { s_seen++; }));
+  EXPECT_EQ(q.size(), 0);
+  EXPECT_EQ(s_seen, 1) << "the Shift press, not its release";
 }
 
 int main(int argc, char** argv) {

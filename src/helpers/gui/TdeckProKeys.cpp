@@ -56,9 +56,10 @@ ProKeyCap proKeyAt(uint8_t row, uint8_t col) {
 
 bool ProKeyState::event(uint8_t row, uint8_t col, bool pressed, uint32_t now, ProKeyOut* out) {
   const ProKeyCap cap = proKeyAt(row, col);
-  if (cap.kind == ProKey::Shift || cap.kind == ProKey::Alt || cap.kind == ProKey::Sym) {
+  _hold.change(cap.kind, pressed);   // a press below may arm a new one
+  if (isModifierKey(cap.kind)) {
     StickyMod& m = cap.kind == ProKey::Shift ? _shift : _alt;
-    pressed ? m.press() : m.release(Tap::Once);
+    pressed ? m.press() : m.release(_sticky ? Tap::Lock : Tap::Hold);
     return false;
   }
   if (!pressed) {
@@ -71,30 +72,76 @@ bool ProKeyState::event(uint8_t row, uint8_t col, bool pressed, uint32_t now, Pr
   const bool tapped_shift = _shift.tapped();
   _shift.consume();   // a tapped modifier applies to one key
   _alt.consume();
+  _hold.typed(cap, b, now);
   if (out) *out = ProKeyOut{b, false, tapped_shift, false, 0};
   return true;
 }
 
 bool ProKeyState::repeat(uint32_t now, ProKeyOut* out) { return _bsp.take(now, out); }
 
-void ProKeyState::reset() { *this = ProKeyState(); }
+void ProKeyState::reset() {
+  ProKeyState fresh;
+  fresh._sticky = _sticky;
+  fresh._hold.setOn(_hold.on());
+  *this = fresh;
+}
 
-bool ProKeyQueue::push(uint8_t raw) {
+void ProKeyState::setSticky(bool on) {
+  _sticky = on;
+  if (on) return;
+  _shift.unlatch();   // a latch set while it was on would otherwise outlive it
+  _alt.unlatch();
+}
+
+bool ProKeyQueue::push(uint8_t raw, uint32_t now, uint32_t quiet) {
   if (_n >= kCap) {
     _dropped++;
     return false;
   }
-  _buf[uint8_t((_head + _n) % kCap)] = raw;
+  const uint8_t i = uint8_t((_head + _n) % kCap);
+  _buf[i] = raw;
+  _at[i] = (raw & 0x80) ? now : quiet;   // bit 7: a press
   _n++;
   return true;
 }
 
-bool ProKeyQueue::pop(uint8_t* raw) {
+bool ProKeyQueue::front(uint8_t* raw, uint32_t* at) const {
   if (!_n) return false;
   if (raw) *raw = _buf[_head];
+  if (at) *at = _at[_head];
+  return true;
+}
+
+bool ProKeyQueue::pop() {
+  if (!_n) return false;
   _head = uint8_t((_head + 1) % kCap);
   _n--;
   return true;
+}
+
+bool proNextKey(ProKeyQueue& q, ProKeyState& s, uint32_t now, ProKeyOut* out,
+                void (*seen)(uint8_t row, uint8_t col)) {
+  uint8_t raw;
+  uint32_t at;
+  while (q.front(&raw, &at)) {
+    uint8_t row, col;
+    bool pressed;
+    if (!tca8418Decode(raw, &row, &col, &pressed)) {
+      q.pop();
+      continue;
+    }
+    // Only a release's time is early enough to prove the hold (ProKeyQueue).
+    // The release stays queued: the swap goes out first.
+    if (!pressed && s.hold(at, out)) return true;
+    q.pop();
+    if (pressed && seen) seen(row, col);
+    if (s.event(row, col, pressed, at, out)) return true;
+  }
+  if (q.takeLost()) {
+    s.reset();   // what looks held may not be: no repeat and no swap from it
+    return false;
+  }
+  return s.repeat(now, out) || s.hold(now, out);
 }
 
 }  // namespace gui

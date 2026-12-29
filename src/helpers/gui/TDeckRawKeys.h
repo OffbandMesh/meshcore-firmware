@@ -94,21 +94,6 @@ RawVerdict tdeckRawVerdict(const uint8_t* buf, size_t len, RawProbe* probe);
 // (0 for none: key mode's idle byte, or a read with bit 7 set).
 uint8_t tdeckKeyModeChar(const uint8_t* buf, size_t len);
 
-// The latches as the compose foot line shows them (ShellModel::latchedMods):
-// bit 0 Shift, 1 Sym, 2 Alt for one key; bits 4, 5, 6 the same locked. A
-// held modifier with no latch sets nothing.
-constexpr uint8_t kModShift = 0x01, kModSym = 0x02, kModAlt = 0x04, kModLockedShift = 4;
-uint8_t latchBits(const StickyMod& shift, const StickyMod& sym, const StickyMod& alt);
-
-// Hold a key for its symbol (#1740, owner 2026-12-27): a key with a symbol on
-// its cap, held this long on its own, swaps the letter it typed for that
-// symbol. The letter goes out on the press as before, so typing gains no
-// delay; the swap is an output with `replaces` set, and the GUI makes it only
-// if that letter is still the last thing in the field. 600 ms: 400 (a phone's
-// long-press) felt quick on the bench and could catch a slow typist's press
-// (owner, 2026-12-27); a typed key is down for about 100.
-constexpr uint32_t kTDeckHoldSymbolMs = 600;
-
 // One output for the GUI. `backlight` is Alt+B, which key mode handled inside
 // the keyboard and raw mode leaves to us; `replaces` is a held key's letter,
 // for its symbol to take the place of.
@@ -127,11 +112,8 @@ public:
   uint8_t update(const uint8_t* buf, size_t len, uint32_t now, TDeckKeyOut* out, uint8_t cap);
   // A held Backspace's next repeat, when due. At most one per call.
   bool repeat(uint32_t now, TDeckKeyOut* out);
-  // A held key's symbol, once it has been down kTDeckHoldSymbolMs on its own.
-  // At most once per press. Only the key typed last can be swapped: any other
-  // key pressed or let go of in the meantime cancels it, except a modifier
-  // let go of. Call it after folding in the latest read, so a key let go of
-  // in that read is seen first.
+  // A held key's symbol, when due (HoldSymbol). Call it after folding in the
+  // latest read, so a key let go of in that read is seen first.
   bool hold(uint32_t now, TDeckKeyOut* out);
   // Forgets everything held or latched (a failed read run, or raw mode left).
   // The two settings below are kept.
@@ -155,12 +137,8 @@ private:
   uint8_t _prev[kTDeckRawLen] = {};
   StickyMod _shift, _sym, _alt;
   BackspaceRepeat _bsp;
-  bool _sticky = true, _hold_on = true;
-  // The key whose hold can still swap its letter: armed by its press, spent
-  // by the swap, cancelled by its release or any other key's change.
-  bool _hold_armed = false;
-  uint8_t _hold_typed = 0, _hold_sym = 0;
-  uint32_t _hold_at = 0;
+  HoldSymbol _hold;
+  bool _sticky = true;
 };
 
 }  // namespace gui

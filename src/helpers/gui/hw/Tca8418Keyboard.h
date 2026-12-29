@@ -32,6 +32,18 @@ public:
   // Backspace's repeat rather than a press; *tapped_shift that a tapped
   // Shift applied to it (ProKeyOut).
   uint8_t read(bool* repeat = nullptr, bool* tapped_shift = nullptr);
+  // For the byte read() last returned: the character it replaces (a held
+  // key's symbol standing in for the letter its press typed), or 0.
+  uint8_t replaces() const { return _replaces; }
+
+  // The Display › Keyboard settings (#2860). Either takes effect at once; the
+  // chip always reports its matrix, so there is no mode to change.
+  void configure(bool sticky, bool hold_symbols) {
+    _state.setSticky(sticky);
+    _state.setHoldSymbols(hold_symbols);
+  }
+  // The modifiers waiting for the next key, as latchBits() has them.
+  uint8_t latched() const { return _state.latched(); }
 
   // The keys' backlight: lit for any duty above 0. The LED is on a plain
   // GPIO, so there's no brightness.
@@ -59,7 +71,9 @@ private:
   bool _present = false;
   bool _overflow_pending = false;
   uint8_t _bus_fail_run = 0;
+  uint8_t _replaces = 0;
   uint32_t _last_poll = 0;
+  uint32_t _quiet_at = 0;   // when the chip last had nothing waiting (ProKeyQueue)
   offband::gui::ProKeyQueue _queue;
   offband::gui::ProKeyState _state;
   Stats _stats = {};
