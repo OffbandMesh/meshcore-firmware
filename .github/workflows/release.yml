@@ -22,20 +22,50 @@ permissions:
   contents: write
 
 jobs:
+  # The env list is emitted as GROUPS of envs, not one env per matrix entry.
+  #
+  # GitHub caps a matrix at 256 configurations per job. One entry per env hit that
+  # cap at 299 envs (#2833): the build job stopped expanding, release was skipped by
+  # its own needs:, and the run reported failure with ZERO failed jobs -- which reads
+  # exactly like a flake. Nothing had checked the set size against the platform limit,
+  # so it crossed silently when #2793 graduated the board set from 145.
+  #
+  # Grouping also removes ~286 runner spin-ups per release -- checkout and
+  # setup-build-environment are paid once per GROUP rather than once per env -- and
+  # leaves PlatformIO's package store warm for every env after the first in a group.
   list:
     runs-on: ubuntu-latest
     outputs:
-      envs: ${{ steps.read.outputs.envs }}
+      chunks: ${{ steps.read.outputs.chunks }}
+    env:
+      # Envs per build job. The ONLY knob: raise it if the set ever outgrows the
+      # guard below, lower it to trade runner setup cost for wall-clock parallelism.
+      CHUNK_SIZE: '20'
     steps:
       - uses: actions/checkout@v7
       - id: read
-        name: Read curated env list
+        name: Read curated env list and group it
         run: |
+          set -euo pipefail
           envs=$(grep -vE '^[[:space:]]*#' .github/release-envs.txt \
-                 | grep -vE '^[[:space:]]*$' \
-                 | jq -R . | jq -cs .)
-          echo "envs=$envs" >> "$GITHUB_OUTPUT"
-          echo "Selected $(echo "$envs" | jq 'length') env(s) for release."
+                 | grep -vE '^[[:space:]]*$')
+          count=$(printf '%s\n' "$envs" | grep -c . || true)
+          if [ "$count" -eq 0 ]; then
+            echo "::error::.github/release-envs.txt selected no envs" >&2
+            exit 1
+          fi
+          # Each group is one space-separated string of env names.
+          chunks=$(printf '%s\n' "$envs" | xargs -n "$CHUNK_SIZE" | jq -R . | jq -cs .)
+          groups=$(printf '%s' "$chunks" | jq 'length')
+          # The guard that was missing. Fail HERE, with a sentence that says what to
+          # do, rather than at matrix expansion where the error names no remedy and
+          # no job is marked failed.
+          if [ "$groups" -gt 256 ]; then
+            echo "::error::$count envs at CHUNK_SIZE=$CHUNK_SIZE needs $groups build jobs, over GitHub's 256-configuration cap. Raise CHUNK_SIZE in the list job." >&2
+            exit 1
+          fi
+          echo "chunks=$chunks" >> "$GITHUB_OUTPUT"
+          echo "Selected $count env(s) for release in $groups group(s) of up to $CHUNK_SIZE."
 
   build:
     needs: list
@@ -43,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: ${{ fromJSON(needs.list.outputs.envs) }}
+        chunk: ${{ fromJSON(needs.list.outputs.chunks) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -64,17 +94,61 @@ jobs:
           printf '[node_secrets]\nadmin_password = ci-dummy\n[wifi_secrets]\nssid = ci-dummy\npassword = ci-dummy\n[mqtt_secrets]\nhost = mqtt.example.com\nport = 1883\nuser = ci-dummy\npassword = ci-dummy\n[ota_secrets]\ntrigger_secret = ci-dummy\n[cmdrelay]\nurl = http://cmdrelay.example.com/cmd\n' > "$RUNNER_TEMP/ci-secrets.ini"
           echo "PIO_SECRETS_FILE=$RUNNER_TEMP/ci-secrets.ini" >> "$GITHUB_ENV"
 
-      - name: Build ${{ matrix.env }}
+      # One build.sh call PER ENV, collecting into an accumulator -- not one call with
+      # the whole group. Two reasons, both of which bite silently if ignored:
+      #
+      # 1. build.sh does `rm -rf out` at script start, before it parses its arguments.
+      #    It accepts several targets, so one call per group would work -- but anyone
+      #    later "simplifying" this to a loop of single-env calls would wipe out/ on
+      #    every iteration and upload only the last env's files. The job stays green
+      #    and the release ships a fraction of its binaries: a partial release of the
+      #    exact kind #1016 forbids, with nothing red anywhere. Collecting after each
+      #    call makes the accumulation explicit instead of a property of how build.sh
+      #    happens to be invoked.
+      #
+      # 2. build.sh runs under `set -e`, so the first failing env would abort the rest
+      #    of its group. With one job per env and fail-fast:false, a bad base change
+      #    used to name EVERY env it broke in a single run. Calling per env and
+      #    recording failures keeps that: the group still fails, and it says which.
+      - name: Build group
         env:
           FIRMWARE_VERSION: ${{ steps.ver.outputs.version }}
-        run: /usr/bin/env bash build.sh build-firmware ${{ matrix.env }}
+          # Via env, not direct ${{ }} interpolation into the script body.
+          CHUNK: ${{ matrix.chunk }}
+        run: |
+          set -uo pipefail
+          mkdir -p collected
+          built=0; failed=()
+          for e in $CHUNK; do
+            echo "::group::$e"
+            if /usr/bin/env bash build.sh build-firmware "$e"; then
+              # cp -n: an env must never overwrite another's artifact. Filenames carry
+              # the env name, so a collision means two envs claimed one output.
+              cp -n out/* collected/ 2>/dev/null || true
+              built=$((built + 1))
+            else
+              failed+=("$e")
+              echo "::error::build failed: $e"
+            fi
+            echo "::endgroup::"
+          done
+          rm -rf out && mv collected out
+          echo "Group: $built built, ${#failed[@]} failed, $(find out -type f | wc -l) file(s)."
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error::group failed for: ${failed[*]}" >&2
+            exit 1
+          fi
 
-      - name: Upload firmware artifact
+      - name: Upload firmware artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.env }}
+          # The release job collects with `find dist -type f`, with no name filter, so
+          # the artifact name is free. Indexed by group rather than by env.
+          name: release-group-${{ strategy.job-index }}
           path: out/*
-          if-no-files-found: warn
+          # error, not warn: a group that builds and produces nothing is a silent hole
+          # in the release, and the publish has no other way to notice.
+          if-no-files-found: error
           retention-days: 14
 
   # nRF52 erase images, so the web flasher can RECOVER an nRF52 board and not only
