@@ -86,7 +86,7 @@ There is one Epic and one PR. The code waits for SP0 ([#2800](https://github.com
 | **A7 · Epic verification:** the native suite; `check_wire_allocations.py`, `check_tone_engine_wired.py`, `check_client_reachable_settings.py` and `check_sound_switch.py`; builds of both X1 companion envs, both T1000-E companion envs and the full matrix; `ci-green` on the PR. | 1 |
 | **A8 · Bench run and OUTCOMES.md:** see section 4. The OUTCOMES.md beside this plan names the head commit the bench ran. | 3 |
 
-**Client counterpart:** an OffbandMesh/meshcore-client issue, filed with this plan:
+**Client counterpart:** [OffbandMesh/meshcore-client#1479](https://github.com/OffbandMesh/meshcore-client/issues/1479):
 
 - the alert-output control in the master notification settings, shown only when tag 0x0B is advertised
 - `ButtonAction.cycleAlertOutput(0x05)`
