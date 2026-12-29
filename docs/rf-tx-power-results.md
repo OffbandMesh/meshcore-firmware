@@ -404,7 +404,7 @@ run 2   +25.40 +26.40 +26.40 +27.40 +27.40 +27.90 +28.90 +28.40 +28.90 +28.90 +2
 - **Below that the dial works, unevenly.** Output climbs from +6.40 at tx −9 to +28.40/+28.90 at tx 17. The largest steps are +3.0 dB at tx 3 and again at tx 4; tx 0 to 2 are flat.
 - **Repeatability:** 25 of 32 levels identical between runs, and the other seven differ by 0.50 dB.
 - **Backward steps are 0.50 dB at most:** tx −2 in both runs, and tx −5, 18, 20 and 21 in one run each. It does not show the Photon's 3 dB drop at tx 5.
-- **Widest spread within a level was 2.5 dB** (tx −4, run 1). One capture, at tx 18 in run 1, read +30.4; the median there is +28.40.
+- **Widest spread within a level was 2.5 dB** (tx −4, run 1). Two single captures in run 1, one at tx 17 and one at tx 18, read +30.40; the median at both levels is +28.40.
 
 **Against the vendor's table**, which is for 869 MHz where this sweep is at 910.525 MHz. Measured values are the mean of the two runs:
 
