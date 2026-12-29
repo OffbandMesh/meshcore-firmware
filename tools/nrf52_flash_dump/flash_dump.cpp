@@ -23,6 +23,13 @@
 #include <Adafruit_TinyUSB.h>   // USB CDC Serial; named so the library finder links it
 #include <nrfx_qspi.h>
 
+// Some variant.h files name QSPI pins on a board that has no flash chip there. On
+// the GAT562 30S those pins are the joystick, and probing would drive them (#2829).
+// Such an env sets FLASHDUMP_NO_QSPI, and the ID line then reports qinit=1.
+#if defined(FLASHDUMP_NO_QSPI)
+  #undef PIN_QSPI_SCK
+#endif
+
 namespace {
 
 constexpr uint32_t kProtoVersion = 1;

@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 2829
+impact: none
+reason: >-
+  Adds a bench-only build env, GAT562_30S_Mesh_Kit_flashdump, for the read-only
+  nRF52840 flash dump image, and a switch that lets the image skip the external
+  flash probe on boards whose QSPI pins are wired to something else. It is a
+  backup tool used before a first flash, is in no release and no flasher list,
+  and changes no firmware a user runs.
