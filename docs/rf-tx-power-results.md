@@ -4,7 +4,7 @@
 
 Method: [`rf-bench-measurement.md`](./rf-bench-measurement.md). Every figure here was produced by that procedure — if you are adding a result, follow it, because numbers from a different method are not comparable to these.
 
-**Last updated:** 2026-12-11 (Photon-1W is now a canonical row in the fleet comparison, by owner ruling of 2026-12-11. It was swept a second time on the canonical method the same day, on Offband 1.7.1. Same curve as 2026-12-07: peak +29.30 dBm, and the two days' two-run means never differ by more than 1 dB. tx 0 read +15.30 in one run and +17.30 in the other. See its note.) Prior: 2026-12-07 (Photon-1W re-measured -- its first complete two-run canonical sweep, on Offband 1.7.1. Same curve as August within 1 dB, except tx 0, which reads 2 dB lower. See its note.)
+**Last updated:** 2026-12-28 (GAT562 30S added: first complete two-run canonical sweep, peak +28.90 dBm, on a 39.8 dB chain. See its note.) Prior: 2026-12-11 (Photon-1W is now a canonical row in the fleet comparison, by owner ruling of 2026-12-11. It was swept a second time on the canonical method the same day, on Offband 1.7.1. Same curve as 2026-12-07: peak +29.30 dBm, and the two days' two-run means never differ by more than 1 dB. tx 0 read +15.30 in one run and +17.30 in the other. See its note.) Prior: 2026-12-07 (Photon-1W re-measured -- its first complete two-run canonical sweep, on Offband 1.7.1. Same curve as August within 1 dB, except tx 0, which reads 2 dB lower. See its note.)
 
 ---
 
@@ -35,18 +35,19 @@ Conducted dBm at the antenna port. `SF7 / BW 62.5 kHz / CR 4:5 @ 910.525 MHz`, m
 
 ```
                       no FEM                          with FEM              1 W PA
-tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3   RAK3401   Photon
-16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30   +26.30   +27.30   +29.30
-17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30
-18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30
-19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30   +27.30   +28.30   +29.30
-20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30   +27.30   +29.30   +29.30
-21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30
-22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30
+tx     RC52     RC32     RCC6   RAK4631    T096     ST-P    HV4.3   RAK3401   Photon  GAT562-30S
+16    +13.30   +13.30   +13.30   +14.30   +26.30   +26.30   +26.30   +27.30   +29.30   +27.40
+17    +14.80   +14.30   +14.80   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30   +28.40
+18    +14.80   +14.30   +15.30   +18.30   +27.30   +27.30   +27.30   +28.30   +29.30   +28.40
+19    +17.30   +17.30   +17.30   +18.80   +27.30   +27.30   +27.30   +28.30   +29.30   +28.90
+20    +18.30   +18.30   +18.30   +19.30   +27.30   +27.30   +27.30   +29.30   +29.30   +28.40
+21    +19.30   +19.30   +19.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30   +28.40
+22    +20.30   +20.30   +20.30   +20.30   +27.30   +27.30   +27.30   +29.30   +29.30   +28.40
 ```
 
-RAK3401 and Photon were measured over wider ranges than the others; their full
-curves are in their notes below.
+RAK3401, Photon and GAT562 30S were measured over wider ranges than the others;
+their full curves are in their notes below. The GAT562 30S column was measured
+through a 39.8 dB chain, not the 40.2 dB one in the table above.
 
 - **RAK3401** below tx 16: 10 +23.30, 11 +23.30, 12 +24.30, 13 +25.30,
   14 +26.30, 15 +26.30.
@@ -70,7 +71,7 @@ provisional until it is — a post-repair sweep is what makes it trustworthy.
 
 *RC52 has a FEM but performs as though it does not — see [#858](https://github.com/OffbandMesh/meshcore-firmware/issues/858).*
 
-**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3**, **HV4.3 run 1** and **RAK3401 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step. The **Photon** column is the August sweep (run 1 of `photon-1w-beta6-full-postcycle-20260830.jsonl`); the 2026-12-07 canonical sweep reads the same +29.30 at all seven levels shown, in both of its runs.
+**Which run each column is.** The three FEM boards were each measured more than once; the columns above are **T096 run 2**, **ST-P run 3**, **HV4.3 run 1** and **RAK3401 run 1** — not averages, not best-of. Their other runs agree within one quantisation step at every level. Say which run a column is when you add one, otherwise a later reader cannot tell a real difference from a run-to-run step. The **Photon** column is the August sweep (run 1 of `photon-1w-beta6-full-postcycle-20260830.jsonl`); the 2026-12-07 canonical sweep reads the same +29.30 at all seven levels shown, in both of its runs. The **GAT562-30S** column is run 1 of `2831-gat562-30s-canonical-20261228.jsonl`.
 
 | Board | Silicon | FEM | Peak | At tx 22 | Tracks `set tx`? |
 |---|---|---|---|---|---|
@@ -83,6 +84,7 @@ provisional until it is — a post-repair sweep is what makes it trustworthy.
 | **HV4.3** | ESP32-S3 | KCT8103L (V4.3) | **+27.30** | **+5.30** | **no — saturated throughout** |
 | **RAK3401** | nRF52840 | SKY66122 (1 W) | **+29.30** | **+7.30** | partly — +6.0 dB over 12 steps, flat stretches |
 | **Photon-1W** | ESP32-C6 | E22-900M30S (1 W) | **+29.30** | **+7.30** | **no — 1.0 dB over 12 steps; dial is dead above drive 4** |
+| **GAT562 30S** | nRF52840 | 1 W PA | **+28.90** | **+6.40** | partly: rises to tx 17, flat above it |
 
 ---
 
@@ -376,6 +378,54 @@ Also −5 (+11.30, below −6's +11.80). Every dip is a config change, not a dri
 **⚠ CLI dropout under sustained TX.** On the first beta6 run the board accepted levels 10–12 normally, then at tx 13 seven of eleven sends went unacknowledged, and from tx 14 on `get tx` returned empty for every level — the runner refused to measure them rather than mis-attribute. Run 2 aborted at its calibration probe (4/4 unacknowledged). A power cycle cleared it completely and the full 13-level sweep then ran with no rejections. Not reproduced since; recorded because it cost a run and the board was left at the wrong tx.
 
 Data: `photon-1w-beta6-full-postcycle-20260830.jsonl`, `photon-1w-beta6-lowsweep-20260830.jsonl`, and the aborted `photon-1w-beta6-full-20260830.jsonl` (kept — its rejections are the dropout evidence).
+
+### GAT562 30S — usable dial up to tx 17, about 1 dB short of the vendor's 30 dBm
+
+`gat562-30s-1` (GAT562 30S Mesh Kit: nRF52840 + SX1262 with a 1 W PA). Measured 2026-12-28 on an Offband repeater build, `offband-v1.7.1-446-gfa132cf`, for [#2831](https://github.com/OffbandMesh/meshcore-firmware/issues/2831). Canonical method: tx −9..22, 2 runs, 11 captures per level, radio `910.525,62.5,7,5`. All 64 levels returned 11 of 11 captures, none stale, none flagged `contested`, and the run recorded no reset.
+
+**Chain: `wio-1w-bench-20261227`, 39.8 dB ±0.6 dB**, measured as an assembly. It is not the 40.2 dB chain most boards here used.
+
+```
+ tx         -9     -8     -7     -6     -5     -4     -3     -2     -1      0
+run 1    +6.40  +6.40  +7.90 +10.40  +9.90 +11.90 +12.40 +11.90 +13.40 +14.40
+run 2    +6.40  +6.90  +7.90 +10.40 +10.40 +11.90 +12.40 +11.90 +13.40 +14.40
+
+ tx          1      2      3      4      5      6      7      8      9     10
+run 1   +14.40 +14.40 +17.40 +20.40 +20.40 +21.40 +21.40 +22.90 +23.40 +25.40
+run 2   +14.40 +14.40 +17.40 +20.40 +20.40 +21.40 +21.40 +22.40 +23.40 +25.40
+
+ tx         11     12     13     14     15     16     17     18     19     20     21     22
+run 1   +25.40 +25.90 +26.40 +27.40 +27.40 +27.40 +28.40 +28.40 +28.90 +28.40 +28.40 +28.40
+run 2   +25.40 +26.40 +26.40 +27.40 +27.40 +27.90 +28.90 +28.40 +28.90 +28.90 +28.40 +28.40
+```
+
+- **Peak +28.90 dBm**, at tx 19 in both runs, and at tx 17 and 20 in run 2.
+- **Flat from tx 17 up.** Every level from 17 to 22 reads +28.40 or +28.90, one quantisation step apart. Settings above 17 buy nothing measurable.
+- **Below that the dial works, unevenly.** Output climbs from +6.40 at tx −9 to +28.40/+28.90 at tx 17. The largest steps are +3.0 dB at tx 3 and again at tx 4; tx 0 to 2 are flat.
+- **Repeatability:** 25 of 32 levels identical between runs, and the other seven differ by 0.50 dB.
+- **Backward steps are 0.50 dB at most:** tx −2 in both runs, and tx −5, 18, 20 and 21 in one run each. It does not show the Photon's 3 dB drop at tx 5.
+- **Widest spread within a level was 2.5 dB** (tx −4, run 1). One capture, at tx 18 in run 1, read +30.4; the median there is +28.40.
+
+**Against the vendor's table**, which is for 869 MHz where this sweep is at 910.525 MHz. Measured values are the mean of the two runs:
+
+| tx | Vendor | Measured | Difference |
+|---:|---:|---:|---:|
+| 0 | 13.6 | +14.40 | +0.80 |
+| 3 | 20.0 | +17.40 | −2.60 |
+| 5 | 22.6 | +20.40 | −2.20 |
+| 8 | 25.8 | +22.65 | −3.15 |
+| 10 | 27.4 | +25.40 | −2.00 |
+| 12 | 28.8 | +26.15 | −2.65 |
+| 14 | 29.8 | +27.40 | −2.40 |
+| 16 | 30.0 | +27.65 | −2.35 |
+| 19 | 30.0 | +28.90 | −1.10 |
+| 22 | 30.0 | +28.40 | −1.60 |
+
+The peak is 1.1 dB under the vendor's 30.0, which is outside the ±0.6 dB chain error. **Whether that comes from the frequency, this unit, its supply or the RadioLib PA table is not established.** The kit was on USB power with its battery fitted: 4153 mV before the sweep, 4167 mV after.
+
+**No control board was measured in this session**, so the caveat at the top of this page applies to these absolute values too.
+
+Data: `2831-gat562-30s-canonical-20261228.jsonl`.
 
 ### RAK4631
 
