@@ -407,6 +407,7 @@ void ThreadScreen::begin(int convo) {
   _entered_at = millis();
   _sel_seq = 0;
   _note_until = 0;
+  _kbd_open = false;   // #2847: a conversation opens on its messages
   if (!same) {
     _line.start(v->kind == Store::Channel ? compose::budget(true, strlen(the_mesh.getNodeName()), MAX_TEXT_LEN)
                                           : MAX_TEXT_LEN);
@@ -420,6 +421,7 @@ void ThreadScreen::note(const char* text) {
 }
 
 void ThreadScreen::leave() {
+  _kbd_open = false;
   the_mesh.badgeStore().setOpen(-1);
   _task->gotoHomeScreen();
 }
@@ -599,10 +601,16 @@ int ThreadScreen::render(DisplayDriver& d) {
   Store& store = the_mesh.badgeStore();
   const Store::Convo* v = store.convoAt(_convo);
   if (v == nullptr) {
+    _kbd_open = false;
     _task->gotoHomeScreen();
     return 100;
   }
   store.setOpen(_convo);   // on screen, so whatever arrives here is read
+
+  if (_kbd_open) {   // #2847
+    drawKeyboard(d);
+    return 500;   // the cursor blinks
+  }
 
   const bool channel = v->kind == Store::Channel;
   char shown[32], name[36];
@@ -763,8 +771,131 @@ void ThreadScreen::tuneHint(char* out, size_t cap) const {
 }
 #endif
 
+// #2847: the on-screen keyboard, over the whole screen. The compose line is on top, then
+// the 4 x 10 grid on a 13 px pitch in the display's own 6 x 8 face. The key under the
+// cursor is drawn dark on a lit block; Space spans five cells and is one key.
+void ThreadScreen::drawKeyboard(DisplayDriver& d) {
+  const Face& f = fixedFace();
+  constexpr int kGridTop = 12;
+  constexpr int kPitch = 13;
+
+  char buf[40];
+  if (before(millis(), _note_until)) {
+    snprintf(buf, sizeof(buf), "%s", _note);
+    textAt(d, f, 0, 0, buf);
+  } else {
+    snprintf(buf, sizeof(buf), ">%s", _line.tail(kKbdLineChars));
+    textAt(d, f, 0, 0, buf);
+    if ((millis() / 500) % 2 == 0) {
+      lit(d);
+      d.fillRect(textPx(f, buf), 0, 1, f.row_px - 1);
+    }
+    char room[6];
+    snprintf(room, sizeof(room), "%d", _line.remaining());
+    textAt(d, f, kScreenPx - textPx(f, room) - kEdgePx, 0, room);
+  }
+  dottedRule(d, 9);
+
+  const gridkbd::Page page = _kbd.page();
+  for (int r = 0; r < gridkbd::kRows; r++) {
+    const int y = kGridTop + r * kPitch;
+    for (int c = 0; c < gridkbd::kCols;) {
+      const gridkbd::Cell cell = gridkbd::cellAt(r, c);
+      int end = c + 1;
+      while (r == gridkbd::kActionRow && end < gridkbd::kCols && gridkbd::cellAt(r, end) == cell) end++;
+      char label[8] = "";
+      switch (cell) {
+        case gridkbd::Cell::Char:      label[0] = gridkbd::pageRow(page, r)[c]; label[1] = 0; break;
+        case gridkbd::Cell::Shift:     snprintf(label, sizeof(label), "^"); break;
+        case gridkbd::Cell::Sym:       snprintf(label, sizeof(label), page == gridkbd::Page::Symbols ? "ab" : "#1"); break;
+        case gridkbd::Cell::Space:     snprintf(label, sizeof(label), "space"); break;
+        case gridkbd::Cell::Backspace: snprintf(label, sizeof(label), "<-"); break;
+        case gridkbd::Cell::Send:      snprintf(label, sizeof(label), "OK"); break;
+        case gridkbd::Cell::Back:      snprintf(label, sizeof(label), "x"); break;
+      }
+      const int x0 = c * kScreenPx / gridkbd::kCols;
+      const int x1 = end * kScreenPx / gridkbd::kCols;
+      const bool here = _kbd.row() == r && _kbd.col() >= c && _kbd.col() < end;
+      if (here) {
+        lit(d);
+        d.fillRect(x0, y - 2, x1 - x0, f.row_px + 3);
+      }
+      textAt(d, f, x0 + (x1 - x0 - textPx(f, label)) / 2, y, label, here);
+      c = end;
+    }
+  }
+}
+
+// #2847: the joystick in a conversation. With the keyboard shut: up and down select a
+// message, a press resends a selected failed DM (as Enter does on the badge) or opens the
+// keyboard, Menu drops a selection and then leaves, and left and right keep their tune
+// and notify jobs. With it open, the joystick drives the keyboard and Menu shuts it.
+// Shutting it, either way, keeps the draft. Only a keyboard key ever reaches _line.
+bool ThreadScreen::joystickInput(uint8_t key) {
+  if (_kbd_open) {
+    switch (key) {
+      case KEY_UP:
+      case KEY_DOWN:
+      case KEY_LEFT:
+      case KEY_RIGHT:
+        _kbd.move(key);
+        return true;
+      case KEY_ENTER: {
+        const gridkbd::Press p = _kbd.press(_line.length());
+        if (p.kind == gridkbd::Kind::Key) {
+          if (_line.apply(p.key)) _note_until = 0;   // typing clears a note, as on the badge
+        } else if (p.kind == gridkbd::Kind::Send) {
+          send();
+          if (_line.length() == 0) _kbd_open = false;   // sent: back to the messages
+        } else if (p.kind == gridkbd::Kind::Close) {
+          _kbd_open = false;
+        }
+        return true;
+      }
+      case KEY_CANCEL:
+        _kbd_open = false;
+        return true;
+      default:
+        return true;
+    }
+  }
+  switch (key) {
+    case KEY_UP:
+      selectOlder();
+      return true;
+    case KEY_DOWN:
+      selectNewer();
+      return true;
+    case KEY_ENTER:
+      if (failedSelected()) {
+        resend();
+      } else {
+        _kbd.reset();
+        _kbd_open = true;
+      }
+      return true;
+    case KEY_CANCEL:
+      if (_sel_seq != 0) _sel_seq = 0; else leave();
+      return true;
+#ifdef PIN_BUZZER
+    case KEY_RIGHT:
+      openTunePicker();
+      return true;
+    case KEY_LEFT:
+      cycleNotify();
+      return true;
+#endif
+    default:
+      return true;
+  }
+}
+
 bool ThreadScreen::handleInput(char c) {
   const uint8_t key = (uint8_t)c;
+  if (keynav::effective(_task->keySource()) == keynav::KeySource::Joystick) return joystickInput(key);
+  // A plugged-in keyboard takes over from the grid, so its arrows never move a selection
+  // behind a grid still drawn over it. The draft is the same line either way.
+  if (_task->inputFromKeyboard()) _kbd_open = false;
   if (!_task->inputFromKeyboard()) {   // SW1: a click leaves. A hold does nothing here:
     // #1951: a triple click is Back on every other screen, so it leaves here too. It
     // arrives as KEY_CANCEL, and a keyboard's Esc takes the case below instead.

@@ -91,15 +91,52 @@ public:
     return r != nullptr ? r[_col] : 0;
   }
 
-  // #2844 stubs: A4 (#2847) fills these in.
-
   // Move the cursor one step for KEY_UP, KEY_DOWN, KEY_LEFT or KEY_RIGHT; any other
   // key is ignored. Every edge wraps.
-  void move(uint8_t) {}
+  void move(uint8_t key) {
+    switch (key) {
+      case KEY_UP:    _row = (_row + kRows - 1) % kRows; break;
+      case KEY_DOWN:  _row = (_row + 1) % kRows; break;
+      case KEY_LEFT:  _col = step(-1); break;
+      case KEY_RIGHT: _col = step(1); break;
+      default: break;
+    }
+  }
 
   // Press the key under the cursor. `line_len` is the compose line's length now: Send
   // with an empty line does nothing.
-  Press press(size_t) { return {Kind::None, 0}; }
+  Press press(size_t line_len) {
+    switch (current()) {
+      case Cell::Char: {
+        const char c = currentChar();
+        if (_page == Page::Upper) _page = Page::Lower;   // Shift is one-shot
+        return {Kind::Key, (uint8_t)c};
+      }
+      case Cell::Shift:
+        _page = _page == Page::Upper ? Page::Lower : Page::Upper;
+        return {Kind::None, 0};
+      case Cell::Sym:
+        _page = _page == Page::Symbols ? Page::Lower : Page::Symbols;
+        return {Kind::None, 0};
+      case Cell::Space:     return {Kind::Key, (uint8_t)' '};
+      case Cell::Backspace: return {Kind::Key, (uint8_t)KEY_BACKSPACE};
+      case Cell::Send:      return line_len > 0 ? Press{Kind::Send, 0} : Press{Kind::None, 0};
+      case Cell::Back:      return {Kind::Close, 0};
+    }
+    return {Kind::None, 0};
+  }
+
+private:
+  // The column one key along in `dir`, wrapping. On a character row that is the next
+  // cell; on the action row it skips the rest of a key that spans cells (Space).
+  int step(int dir) const {
+    const Cell from = cellAt(_row, _col);
+    int c = _col;
+    do {
+      c = (c + dir + kCols) % kCols;
+    } while (_row == kActionRow && cellAt(_row, c) == from && c != _col);
+    return c;
+  }
 };
 
 }  // namespace gridkbd

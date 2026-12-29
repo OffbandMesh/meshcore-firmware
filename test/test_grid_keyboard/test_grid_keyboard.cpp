@@ -11,11 +11,13 @@ using gridkbd::Press;
 
 namespace {
 
-// Put the cursor at (row, col) from a reset keyboard, the way a user would get there.
+// Put the cursor at (row, col) from a reset keyboard, the way a user would get there:
+// along the top row, where every move is one cell, then down, which keeps the column.
+// (Along the action row a move steps over the whole of Space.)
 void walkTo(Keyboard& k, int row, int col) {
   k.reset();
-  for (int r = 0; r < row; r++) k.move(KEY_DOWN);
   for (int c = 0; c < col; c++) k.move(KEY_RIGHT);
+  for (int r = 0; r < row; r++) k.move(KEY_DOWN);
 }
 
 // Press what is under the cursor and, if it is a key, hand it to the line.
