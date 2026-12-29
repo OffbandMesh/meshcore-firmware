@@ -362,7 +362,7 @@ features:
       - path: src/helpers/DefaultChannels.h
         contains: ['constexpr int kDefaultChannelMinTable = 9;', 'return !is_observer && table_size >= kDefaultChannelMinTable;', '{ "#offband", "zai/JZlzNvmZzoQ41CAapw==", kDefaultTuneInherit },', 'constexpr uint8_t kDefaultTuneSilent = encodeChannelTune(kTuneSilent);']
       - path: examples/companion_radio/MyMesh.cpp
-        contains: ['#if defined(MAX_GROUP_CHANNELS) && MAX_GROUP_CHANNELS > 8 && !defined(OFFBAND_OBSERVER)', 'static_assert(offband::defaultChannelsApply(MAX_GROUP_CHANNELS, false),', 'if (offband::defaultChannelHeld(held, MAX_GROUP_CHANNELS, key)) {']
+        contains: ['#if defined(MAX_GROUP_CHANNELS) && MAX_GROUP_CHANNELS > 8 && !defined(OFFBAND_OBSERVER)', 'static_assert(kOffbandBuildSeedsDefaults ==', 'held = offband::slotIsChannel(ch.name, ch.channel.secret, key);']
       - path: test/test_default_channels/test_default_channels.cpp
         contains: ['TEST(ScopeRules, TheBoundaryIsExactlyAtEight)', 'TEST(DefaultChannels, NoRegionalChannelIsInTheSet)', 'ASSERT_EQ(1u, would_seed.size()) << "a fresh badge must gain #bot and nothing else";']
   - id: repeater-flood-delivery
