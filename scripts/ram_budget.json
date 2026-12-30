@@ -34,6 +34,10 @@
       "max_bytes": 265268,
       "evidence": "MEASURED, through heltec_v4_r8_tft_companion_radio_ble_gui_diag, which it extends: a bench env for the same unit, WR8, so the unit's own ceiling applies (#2925). Fixed 242,200 B with Wi-Fi linked in, at 32fdbf16."
     },
+    "wr8_wifi_floor_probe": {
+      "max_bytes": 265268,
+      "evidence": "MEASURED, through heltec_v4_r8_tft_companion_radio_ble_gui_diag, which it extends: a bench env for the same unit, WR8, so the unit's own ceiling applies (#2925)."
+    },
     "wr8_wifi_switch": {
       "max_bytes": 265268,
       "evidence": "MEASURED, through heltec_v4_r8_tft_companion_radio_ble_gui_diag: a bench env for the same unit, WR8, so the unit's own ceiling applies (#2925)."
