@@ -145,8 +145,12 @@ def leave_failures(uitask, screens, chanscreens):
     sheet = body_of(code, r"void\s+GuiShell::openSheet\s*\(") or ""
     if not re.search(r"if\s*\(\s*held\s*&&\s*priv\s*\)\s*_menu_rows\[_sheet_count\+\+\]\s*=\s*MenuKey", sheet):
         out.append("a channel's menu must offer Channel key only for a private channel")
+    # Cancel is the first of the sheet's two buttons, and sheetButtons(), which draws every
+    # confirm sheet's pair (#2872), starts the cursor on the first.
     ls = body_of(strip_comments(chanscreens), r"void\s+GuiShell::openLeaveSheet\s*\(") or ""
-    if not re.search(r"sheetHot\(\s*0\s*\)", ls):
+    buttons = body_of(code, r"void\s+GuiShell::sheetButtons\s*\(") or ""
+    if not re.search(r'sheetButtons\(\s*sheet\s*,\s*\{\s*\{\s*"Cancel"', ls) or \
+            re.findall(r"sheetHot\(\s*([^)]*?)\s*\)", buttons) != ["0"] or "sheetHot(" in ls:
         out.append("Leave's confirmation must start on Cancel, so a held button never leaves by accident")
     return out
 
@@ -189,7 +193,23 @@ def test_negative_a_public_key_offered_to_share_is_caught():
 
 def test_negative_leave_defaulting_to_leave_is_caught():
     ch = CHANSCREENS.read_text(encoding="utf-8")
-    broken = ch.replace("sheetHot(0);   // Cancel", "sheetHot(1);   // Cancel")
+    cancel, leave = '{"Cancel", _t.ink, _t.line, false}', '{"Leave", _t.bad, _t.bad, false}'
+    broken = ch.replace("%s, %s" % (cancel, leave), "%s, %s" % (leave, cancel))
+    assert broken != ch
+    assert any("start on Cancel" in f for f in _leave(ch=broken)), "Leave first, under the cursor"
+
+
+def test_negative_a_sheet_starting_on_its_second_button_is_caught():
+    sc = SCREENS.read_text(encoding="utf-8")
+    broken = sc.replace("_sheet_count = 2;\n  sheetHot(0);", "_sheet_count = 2;\n  sheetHot(1);")
+    assert broken != sc
+    assert any("start on Cancel" in f for f in _leave(sc=broken))
+
+
+def test_negative_the_leave_sheet_moving_its_own_cursor_is_caught():
+    ch = CHANSCREENS.read_text(encoding="utf-8")
+    line = '{"Leave", _t.bad, _t.bad, false}}, 32);'
+    broken = ch.replace(line, line + "\n  sheetHot(1);")
     assert broken != ch
     assert any("start on Cancel" in f for f in _leave(ch=broken))
 

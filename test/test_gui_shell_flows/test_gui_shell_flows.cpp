@@ -2066,6 +2066,51 @@ TEST_F(Requests, AfterTheLockScreenTheBadgeCountsWhatArrived) {
   EXPECT_STREQ(dmsBadge(), "2") << "Wren's DM and Wren's request";
 }
 
+// Two wait and Wren's sheet is open when the client answers Moss. Wren's sheet stays, so
+// the list behind it isn't redrawn then; it must be once the sheet closes, or Moss's row
+// is still there and opens Wren's request (the Epic's review, #2728).
+TEST_F(Requests, NegativeARequestAnsweredBehindAnOpenSheetLeavesTheList) {
+  IntroReq moss_asks{};
+  moss_asks.key[0] = 0x55;
+  snprintf(moss_asks.name, sizeof moss_asks.name, "Moss");
+  moss_asks.held = 1;
+  model->reqs.push_back(moss_asks);   // Moss's row is the first
+  openWrensSheet();
+  model->reqs.erase(model->reqs.begin());
+  shell->requestsTick(5000);
+  pump();
+  ASSERT_EQ(shell->_sheet, GuiShell::Sheet::Request) << "Wren still waits: the sheet stays";
+  EXPECT_TRUE(shell->action(Action::Back));
+  pump();
+  shell->requestsTick(6000);
+  pump();
+  EXPECT_FALSE(shows("Moss wants to message you"));
+  EXPECT_TRUE(labelOf("Wren wants to message you"));
+  ASSERT_TRUE(tap("Wren wants to message you"));
+  ASSERT_EQ(shell->_sheet, GuiShell::Sheet::Request);
+  EXPECT_EQ(memcmp(shell->_req_open.key, kKey, 32), 0);
+}
+
+// A press opens the request that was pressed, not whichever took its place in the list
+// before the press was handled.
+TEST_F(Requests, NegativeAPressNeverOpensAnotherSendersRequest) {
+  IntroReq moss_asks{};
+  moss_asks.key[0] = 0x55;
+  snprintf(moss_asks.name, sizeof moss_asks.name, "Moss");
+  moss_asks.held = 1;
+  model->reqs.push_back(moss_asks);
+  wrenAsks();
+  shell->showTab(Tab::Dms);
+  pump();
+  lv_obj_t* row = pressable("Moss wants to message you");
+  ASSERT_NE(row, nullptr);
+  lv_event_send(row, LV_EVENT_CLICKED, nullptr);   // handled on the next pass
+  model->reqs.erase(model->reqs.begin());
+  shell->requestsTick(5000);
+  pump();
+  EXPECT_EQ(shell->_sheet, GuiShell::Sheet::None) << "Moss is gone; Wren wasn't pressed";
+}
+
 TEST_F(Requests, ARequestAnsweredOnTheClientClosesItsSheet) {
   openWrensSheet();
   model->reqs.clear();

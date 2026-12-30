@@ -541,15 +541,24 @@ void GuiShell::requestsTick(uint32_t now) {
   _req_dirty = false;
   const uint32_t before = _req_sig;
   readRequests();
-  if (_req_sig == before) return;
-  tabBadge(Tab::Dms);
-  // The sheet's request answered elsewhere (the client accepted or declined it): close it.
-  if (_sheet == Sheet::Request) {
-    bool still = false;
-    for (size_t i = 0; i < _nreq && !still; i++) still = memcmp(_reqs[i].key, _req_open.key, 32) == 0;
-    if (!still) closeSheet();
+  if (_req_sig != before) {
+    tabBadge(Tab::Dms);
+    // The sheet's request answered elsewhere (the client accepted or declined it): close it.
+    if (_sheet == Sheet::Request && requestIndex(_req_open.key) < 0) closeSheet();
   }
-  if (!_locked && _tab == Tab::Dms && _thread < 0 && _sheet == Sheet::None) rebuild();
+  // Against what is drawn, not what was last read: a change that came while a sheet was
+  // open is drawn once it closes.
+  if (_req_drawn != _req_sig && !_locked && _tab == Tab::Dms && _thread < 0 && _sheet == Sheet::None) {
+    _req_drawn = _req_sig;
+    rebuild();
+  }
+}
+
+int GuiShell::requestIndex(const uint8_t* key) const {
+  for (size_t i = 0; i < _nreq; i++) {
+    if (memcmp(_reqs[i].key, key, sizeof _reqs[i].key) == 0) return int(i);
+  }
+  return -1;
 }
 
 void GuiShell::hideBanner() {
@@ -980,9 +989,8 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
   // The strip scrolls inside the bar; the cues sit over it and stay put.
   lv_obj_t* strip = rail ? box(bar, _lay.rail_w - 1, rail_h) : box(bar, _lay.w, _lay.tab_h);
   lv_obj_set_flex_flow(strip, rail ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
-  lv_obj_add_flag(strip, LV_OBJ_FLAG_SCROLLABLE);
+  makeScrollable(strip);
   lv_obj_set_scroll_dir(strip, rail ? LV_DIR_VER : LV_DIR_HOR);
-  lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_OFF);
   lv_obj_clear_flag(strip, LV_OBJ_FLAG_SCROLL_ELASTIC);
   _tab_strip = strip;
 
@@ -1548,7 +1556,10 @@ void GuiShell::buildChats(lv_obj_t* content) {
   n = kept;
   lv_obj_t* list = box(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(list, 1);
-  if (dms) readRequests();   // drawn as they are now, not as at the last poll
+  if (dms) {
+    readRequests();   // drawn as they are now, not as at the last poll
+    _req_drawn = _req_sig;
+  }
   if (n == 0 && dms && _nreq == 0) {   // Epic Z mockup 5: nothing to press, Nodes is where one starts
     emptyState(list, _t, EmptyIcon::Bubbles, "No direct messages yet", "Open a node in Nodes to send one.",
                nullptr);
@@ -1671,8 +1682,15 @@ void GuiShell::requestRow(lv_obj_t* list, size_t i) {
       row,
       [](lv_event_t* e) {
         GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
-        self->_pending_thread = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
-        self->later([](GuiShell* g) { g->openRequestSheet(size_t(g->_pending_thread)); });
+        // Held by key: the list can change before the press is handled. A row that no
+        // longer matches the list opens nothing; the next tick redraws it.
+        const size_t i = size_t(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
+        if (self->_req_drawn != self->_req_sig || i >= self->_nreq) return;
+        self->_req_open = self->_reqs[i];
+        self->later([](GuiShell* g) {
+          const int at = g->requestIndex(g->_req_open.key);
+          if (at >= 0) g->openRequestSheet(size_t(at));
+        });
       },
       LV_EVENT_CLICKED, this);
   if (_req_focus && memcmp(r.key, _req_focus_key, 32) == 0) _focus_row = row;
