@@ -73,6 +73,34 @@ def main():
     n, f = run(env("a", ["-I ./variants/tdeck", "-D OFFBAND_TABLES_IN_PSRAM=1"]))
     expect(f == [], "a ./variants/ include path names the same variant")
 
+    print("when the tables are allocated (#2862)")
+    header = "class M {\n  offband::TableStorage<Info, MAX+ANON> contacts;\n  M() { n = 0; }\n  void begin();\n};\n"
+    good = 'void M::begin() {\n  if (x) { y(); }\n  contacts.begin("contacts");\n}\n'
+    n, f = chk.check_timing({"m.h": header, "m.cpp": good})
+    expect(n == 1 and f == [], "a table allocated in its owner's begin() is clean")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": good + "void M::loop() { gui.contacts.begin(3); }\n"})
+    expect(f == [], "another object's member of the same name is not this table")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": "void M::begin(bool a) { s(\"}\"); /* } */ // }\n"
+                                                     '  contacts.begin("c"); }\n'})
+    expect(f == [], "braces in strings and comments don't end the function")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": 'M::M() {\n  contacts.begin("contacts");\n}\n'})
+    expect(len(f) == 1 and "outside" in f[0], "a table allocated in a constructor fails")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": good + 'M::M(int) { contacts.begin("contacts"); }\n'})
+    expect(len(f) == 1 and "m.cpp" in f[0], "one good call doesn't excuse a constructor's")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": "void M::begin() { }\n"})
+    expect(len(f) == 1 and "never" in f[0], "a table nothing allocates fails")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": 'void M::begin() { // contacts.begin("contacts");\n}\n'})
+    expect(len(f) == 1 and "never" in f[0], "a commented-out call doesn't count")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": "void M::begin() { gui.contacts.begin(3); }\n"})
+    expect(len(f) == 1 and "never" in f[0], "another object's call doesn't count for this table")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": good, "z.cpp": "void z() { sort(contacts.begin(), e); }\n"})
+    expect(f == [], "the same name in an unrelated file is not this table")
+    n, f = chk.check_timing({"m.h": header, "m.cpp": "", "z.cpp": good})
+    expect(len(f) == 1 and "never" in f[0], "and doesn't stand in for its call")
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    n, f = chk.check_timing(chk.load_sources([os.path.join(root, r) for r in chk.SOURCE_ROOTS]))
+    expect(n == 3 and f == [], "the real tree: three tables, each allocated in a begin()")
+
     print("the real list")
     expect(len(chk.ALLOWED) == 7 and all(chk.ALLOWED.values()),
            "seven variants, each with its evidence written down")

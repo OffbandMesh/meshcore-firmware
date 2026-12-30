@@ -2790,6 +2790,7 @@ void MyMesh::begin(bool has_display) {
   // variants do not have.
   _has_display = has_display;
   BaseChatMesh::begin();
+  offline_queue.begin("offline_queue");   // #2862: before anything can queue a message
 #ifdef OFFBAND_GUI
   // Before contacts load, so an overwrite during the load can forget its entry.
   // ~7 KB at 350 contacts; large allocations go to PSRAM where there is one.

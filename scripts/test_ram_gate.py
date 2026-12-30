@@ -46,34 +46,18 @@ def raises(fn):
     return None
 
 
-def make_elf(sections, symbols=None):
-    """A 32-bit little-endian ELF with a section table and nothing else, plus a
-    symbol table (.symtab and its .strtab) when symbols is a list of names."""
-    extra = [".strtab", ".symtab"] if symbols is not None else []
+def make_elf(sections):
+    """A 32-bit little-endian ELF with a section table and nothing else."""
     names = b"\0"
     offsets = []
-    for name in list(sections) + extra + [".shstrtab"]:
+    for name in list(sections) + [".shstrtab"]:
         offsets.append(len(names))
         names += name.encode("ascii") + b"\0"
     ehsize, shentsize = 52, 40
     str_off = ehsize
     blob = names + b"\0" * ((-(ehsize + len(names))) % 4)
-    tables = []  # (type, offset, size, link, entsize) for .strtab and .symtab
-    if symbols is not None:
-        strings, entries = b"\0", b"\0" * 16  # symbol 0 is the null symbol
-        for sym in symbols:
-            sym, shndx = sym if isinstance(sym, tuple) else (sym, 1)  # 0 = an undefined reference
-            entries += struct.pack("<IIIBBH", len(strings), 0, 0, 0x12, 0, shndx)  # global function
-            strings += sym.encode("ascii") + b"\0"
-        strings += b"\0" * ((-len(strings)) % 4)
-        strtab_off = ehsize + len(blob)
-        blob += strings
-        symtab_off = ehsize + len(blob)
-        blob += entries
-        strtab_index = len(sections) + 1
-        tables = [(3, strtab_off, len(strings), 0, 0), (2, symtab_off, len(entries), strtab_index, 16)]
     shoff = ehsize + len(blob)
-    count = len(sections) + len(extra) + 2  # the null section, the sections, extras, .shstrtab
+    count = len(sections) + 2  # the null section, the sections, .shstrtab
     header = bytearray(ehsize)
     header[0:4] = b"\x7fELF"
     header[4], header[5], header[6] = 1, 1, 1
@@ -83,8 +67,6 @@ def make_elf(sections, symbols=None):
     table = b"\0" * shentsize
     for (name, size), name_off in zip(sections.items(), offsets):
         table += struct.pack("<IIIIIIIIII", name_off, 8, 3, 0, 0, size, 0, 0, 4, 0)
-    for (kind, off, size, link, entsize), name_off in zip(tables, offsets[len(sections):]):
-        table += struct.pack("<IIIIIIIIII", name_off, kind, 0, 0, off, size, link, 0, 4, entsize)
     table += struct.pack("<IIIIIIIIII", offsets[-1], 3, 0, 0, str_off, len(names), 0, 0, 1, 0)
     return bytes(header) + blob + table
 
@@ -173,69 +155,10 @@ def main():
                              ("entry not an object", 265268)):
             expect(raises(lambda: core.load_entry("r8", s.budget({"r8": entry}))), "an entry with %s" % label)
 
-        print("the quad-PSRAM add-to-heap step (#2747)")
-        tables = [("OFFBAND_TABLES_IN_PSRAM", "1"), "ESP32"]
-        alloc = core.TABLE_ALLOC_PREFIX + "jPNS_10TablePlaceE"   # offband::tableAlloc on ESP32
-        hooked = s.write("hooked.elf", make_elf(TODAY, ["loopTask", alloc, core.PSRAM_HOOK]))
-        unhooked = s.write("unhooked.elf", make_elf(TODAY, ["loopTask", alloc, "psramAddToHeap"]))
-        # A repeater or room server: quad, tables define set, but no table is ever built.
-        tableless = s.write("tableless.elf", make_elf(TODAY, ["loopTask", "psramAddToHeap"]))
-        ok, line = core.check_psram_hook(tables, "qio_qspi", tableless)
-        expect(ok and "no tables" in line, "a quad build that builds no tables is skipped: %s" % line)
-        with_only = s.write("with-only.elf", make_elf(TODAY, ["_ZN7offband14tableAllocWithERKNS_9TableHeapEjPNS_10TablePlaceE"]))
-        ok, _ = core.check_psram_hook(tables, "qio_qspi", with_only)
-        expect(ok, "tableAllocWith alone (a host test image) is not the allocator")
-        ref_alloc = s.write("ref-alloc.elf", make_elf(TODAY, [(alloc, 0)]))
-        ok, _ = core.check_psram_hook(tables, "qio_qspi", ref_alloc)
-        expect(ok, "an allocator the image only refers to is not one it carries")
-        expect(core.carries_tables({alloc}) and not core.carries_tables({"tableAlloc", "x"}),
-               "only the mangled offband::tableAlloc counts as the allocator")
-        stripped = s.write("stripped.elf", make_elf(TODAY))
-        expect(core.symbol_names(make_elf(TODAY, ["a", "bb"])) == {"a", "bb"}, "symbol names are read back")
-        ok, line = core.check_psram_hook(tables, "qio_qspi", hooked)
-        expect(ok and line.startswith("OK"), "a quad build with the step passes: %s" % line)
-        ok, line = core.check_psram_hook(tables, "qio_qspi", unhooked)
-        expect(not ok and core.PSRAM_HOOK in line,
-               "a quad build without the step fails, even with Arduino's own psramAddToHeap: %s" % line)
-        expect(raises(lambda: core.check_psram_hook(tables, "qio_qspi", stripped)),
-               "a quad build whose ELF has no symbol table fails")
-        expect(raises(lambda: core.check_psram_hook(tables, "qio_qspi", os.path.join(s.dir, "none.elf"))),
-               "a quad build with no ELF fails")
-        ok, line = core.check_psram_hook(tables, "qio_opi", unhooked)
-        expect(ok and line.startswith("skip"), "an octal build is skipped: %s" % line)
-        ok, line = core.check_psram_hook(["ESP32"], "qio_qspi", "missing.elf")
-        expect(ok and line.startswith("skip"), "a quad build with tables in internal RAM is skipped, even with no ELF")
-        ok, _ = core.check_psram_hook([("OFFBAND_TABLES_IN_PSRAM", "0")], "qio_qspi", "missing.elf")
-        expect(ok, "OFFBAND_TABLES_IN_PSRAM=0 is skipped")
-        for shape in ([("OFFBAND_TABLES_IN_PSRAM", "1")], ["OFFBAND_TABLES_IN_PSRAM=1"],
-                      ["OFFBAND_TABLES_IN_PSRAM"], [("OFFBAND_TABLES_IN_PSRAM", 1)]):
-            expect(core.define_value(shape, "OFFBAND_TABLES_IN_PSRAM") == "1",
-                   "the tables define reads 1 in the shape %r" % (shape,))
-        referenced = s.write("referenced.elf", make_elf(TODAY, ["loopTask", alloc, (core.PSRAM_HOOK, 0)]))
-        ok, line = core.check_psram_hook(tables, "qio_qspi", referenced)
-        expect(not ok, "a quad build that only refers to the step, without defining it, fails: %s" % line)
-        expect(core.symbol_names(make_elf(TODAY, ["a", ("b", 0)])) == {"a"}, "undefined references are not names")
-        ok, line = core.check_psram_hook(tables, "qio_qspi", unhooked, boot_init=True)
-        expect(ok and "BOOT_INIT" in line, "a quad build whose sdkconfig adds PSRAM at boot is skipped: %s" % line)
-        ok, _ = core.check_psram_hook(tables, "qio_qspi", unhooked, boot_init=False)
-        expect(not ok, "the same build without boot-init still fails")
-        for text, on in (("#define CONFIG_SPIRAM_BOOT_INIT 1\n", True),
-                         ("#define CONFIG_SPIRAM 1\n#define CONFIG_SPIRAM_BOOT_INIT_X 1\n", False),
-                         ("#define CONFIG_SPIRAM_BOOT_INIT 0\n", False),
-                         ("// #define CONFIG_SPIRAM_BOOT_INIT 1\n", False), ("", False), (None, False)):
-            expect(core.sdkconfig_boot_init(text) == on, "sdkconfig %r reads boot-init %s" % (text, on))
-        for shape in ({"OFFBAND_TABLES_IN_PSRAM": 1}, [{"OFFBAND_TABLES_IN_PSRAM": "1"}, "ESP32"],
-                      [{"OFFBAND_TABLES_IN_PSRAM": None}], "OFFBAND_TABLES_IN_PSRAM=1",
-                      [("OFFBAND_TABLES_IN_PSRAM", None)]):
-            expect(core.define_value(shape, "OFFBAND_TABLES_IN_PSRAM") == "1",
-                   "the tables define reads 1 in the shape %r" % (shape,))
-        expect(core.define_value([{"OTHER": 1}], "OFFBAND_TABLES_IN_PSRAM") is None, "an absent define reads None")
+        print("the shapes a define arrives in")
         expect(core.is_gui({"OFFBAND_GUI": 1}) and core.is_gui([{"OFFBAND_GUI": None}]),
                "OFFBAND_GUI is found in dict shapes")
         expect(not core.is_gui({"OFFBAND_GUI_PERF": 1}), "OFFBAND_GUI_PERF alone is not a GUI build")
-        for kind, quad in (("qio_qspi", True), ("QIO_QSPI", True), ("opi_opi", False), ("qio_opi", False),
-                           ("", False), (None, False)):
-            expect(core.is_quad_psram(kind) == quad, "memory type %r is %squad" % (kind, "" if quad else "not "))
 
         print("the committed budget")
         real = core.BUDGET_FILE

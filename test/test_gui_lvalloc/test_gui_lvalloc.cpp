@@ -6,10 +6,10 @@
 
 #include <gtest/gtest.h>
 
-#include "helpers/gui/LvAlloc.h"
+#include "helpers/AllocPreferring.h"
 
-using offband::gui::allocPreferring;
-using offband::gui::reallocPreferring;
+using offband::allocPreferring;
+using offband::reallocPreferring;
 
 namespace {
 

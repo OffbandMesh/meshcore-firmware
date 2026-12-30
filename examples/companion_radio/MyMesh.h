@@ -954,7 +954,7 @@ private:
   };
   int offline_queue_len;
   // #2665: PSRAM on boards that have it (TableStorage.h); read as an array.
-  offband::TableStorage<Frame, OFFLINE_QUEUE_SIZE> offline_queue{"offline_queue"};
+  offband::TableStorage<Frame, OFFLINE_QUEUE_SIZE> offline_queue;
 
   struct AckTableEntry {
     unsigned long msg_sent;

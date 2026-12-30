@@ -77,9 +77,10 @@ class BaseChatMesh : public mesh::Mesh {
   friend class ContactsIterator;
 
   // Offband #2665: PSRAM on boards that have it (TableStorage.h); read as arrays.
-  offband::TableStorage<ContactInfo, MAX_CONTACTS+MAX_ANON_CONTACTS> contacts{"contacts"};
+  // They have no elements before begin() (#2862).
+  offband::TableStorage<ContactInfo, MAX_CONTACTS+MAX_ANON_CONTACTS> contacts;
   int num_contacts;
-  offband::TableStorage<int, MAX_CONTACTS+MAX_ANON_CONTACTS> sort_array{"sort_array"};
+  offband::TableStorage<int, MAX_CONTACTS+MAX_ANON_CONTACTS> sort_array;
   int matching_peer_indexes[MAX_SEARCH_RESULTS];
   unsigned long txt_send_timeout;
 #ifdef MAX_GROUP_CHANNELS
@@ -102,7 +103,7 @@ protected:
   BaseChatMesh(mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc, mesh::PacketManager& mgr, mesh::MeshTables& tables)
       : mesh::Mesh(radio, ms, rng, rtc, mgr, tables)
   {
-    resetContacts();
+    num_contacts = MAX_ANON_CONTACTS;   // the table itself is cleared in begin()
 
   #ifdef MAX_GROUP_CHANNELS
     memset(channels, 0, sizeof(channels));
@@ -182,6 +183,9 @@ protected:
   void checkConnections();
 
 public:
+  // Offband #2862: allocates the tables, then starts the mesh. A subclass calls this
+  // from its own begin(), before anything reads or loads contacts.
+  void begin();
   mesh::Packet* createSelfAdvert(const char* name);
   mesh::Packet* createSelfAdvert(const char* name, double lat, double lon);
   // delay_millis: hold the DM back, e.g. behind a DMK1 introduction (#2483). The timeout counts from now.
