@@ -563,16 +563,14 @@ void UITask::pollKeys(uint32_t now) {
   // last one is read can be lost: poll every 10 ms (a one-byte read is about
   // 0.3 ms of the bus). A few per pass, so a stuck bus can't hold the loop.
   if (!_kb_ok) {
-    // The keyboard's own chip may still be booting when the GUI starts: look
-    // again every 2 s until it answers.
-    if (now - _kb_polled >= 2000) {
-      _kb_polled = now;
-      if ((_kb_ok = s_keyboard.begin())) {   // begin() re-asks for raw mode if Sticky keys is on
-        mesh_log_line(MLOG_BOOT, "[gui] keyboard ok (late)\n");
-        _shell.setHardwareKeyboard(true);
-        s_keyboard.setBacklight(keyboardBacklightFor(_screen == ScreenState::On));
-        applyStickyKeys();
-      }
+    // Its own chip may still be booting when the GUI starts, or it stopped
+    // answering (#2861): the driver looks again every 2 s until it answers.
+    if ((_kb_ok = s_keyboard.retry(now))) {   // re-asks for raw mode if Sticky keys is on
+      mesh_console_line(MLOG_BOOT, "[gui] keyboard found\n");
+      _shell.setHardwareKeyboard(true);
+      s_keyboard.setBacklight(keyboardBacklightFor(_screen == ScreenState::On));
+      applyStickyKeys();
+      _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
     }
   } else if (now - _kb_polled >= 10) {
     _kb_polled = now;
@@ -609,6 +607,12 @@ void UITask::pollKeys(uint32_t now) {
              : k == KeyKind::Backspace ? InputEvent::KeyBackspace
                                        : InputEvent::KeyOther,
              now);
+    }
+    if (!s_keyboard.present()) {   // a read above got no answer (#2861)
+      _kb_ok = false;
+      mesh_console_line(MLOG_BOOT, "[gui] keyboard lost: no answer, looking for it every 2 s\n");
+      _shell.setHardwareKeyboard(false);   // the on-screen keys, until it's back
+      _shell.keyboardModeChanged();
     }
   #ifdef TDECK_KEYBOARD
     // Epic Q (#1740): a fallback to key mode happens inside a read, so it's

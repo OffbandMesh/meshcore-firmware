@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 2861
+impact: none
+reason: >-
+  A color T-Deck keyboard that stops answering is now noticed and looked for
+  every 2 seconds, with the on-screen keys back until it returns. In normal use
+  nothing changes: the same keys type the same things, and no setting or
+  documented step is different. The badge's and T-Deck Pro's keyboards work as
+  before.

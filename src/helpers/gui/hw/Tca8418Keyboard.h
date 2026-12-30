@@ -12,6 +12,7 @@
 
 #include <Wire.h>
 
+#include "../../ui/I2cPresence.h"
 #include "../TdeckProKeys.h"
 
 class Tca8418Keyboard {
@@ -22,7 +23,9 @@ public:
 
   // Finds the chip, puts the 4x10 matrix in key-scan mode, empties its FIFO.
   bool begin();
-  bool present() const { return _present; }
+  bool present() const { return _presence.present(); }
+  // While absent: begin() again, every 2 s. True when it answered.
+  bool retry(uint32_t now) { return _presence.due(now) && begin(); }
 
   // Takes what the chip's FIFO holds into a queue. Cheap when the interrupt
   // line is idle, so the panel's BUSY wait can call it on every pass.
@@ -64,11 +67,12 @@ public:
 private:
   bool readReg(uint8_t reg, uint8_t* v);
   bool writeReg(uint8_t reg, uint8_t v);
+  bool setUp();   // begin(), once the chip has answered
   void busError();
 
   TwoWire& _wire;
   int _int_pin, _led_pin;
-  bool _present = false;
+  I2cPresence _presence{offband::gui::kTca8418Addr};
   bool _overflow_pending = false;
   uint8_t _bus_fail_run = 0;
   uint8_t _replaces = 0;
