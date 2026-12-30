@@ -61,15 +61,7 @@ void GuiShell::openLeaveSheet() {
   closeSheet();
   _sheet = Sheet::Leave;
   _leave_thread = _thread;   // what Leave acts on is what the sheet named
-  _sheet_obj = sheetBackdrop();
-  lv_obj_add_event_cb(
-      _sheet_obj,
-      [](lv_event_t* e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSheet(); });
-        }
-      },
-      LV_EVENT_CLICKED, this);
+  _sheet_obj = sheetBackdrop([](GuiShell* g) { g->closeSheet(); });
   lv_obj_t* sheet = sheetPanel(_sheet_obj);
   char title[64], raw[64];
   textf(raw, sizeof raw, "Leave %s?", th->name);
@@ -86,33 +78,8 @@ void GuiShell::openLeaveSheet() {
   lv_obj_set_style_pad_hor(sl, 12, 0);
   lv_obj_set_style_pad_bottom(sl, 6, 0);
 
-  lv_obj_t* br = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_style_pad_hor(br, 12, 0);
-  lv_obj_set_style_pad_top(br, 6, 0);
-  lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_column(br, 6, 0);
-  for (uint8_t i = 0; i < 2; i++) {
-    const bool go = i == 1;
-    lv_obj_t* b = box(br, 0, 32);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_radius(b, _look.radius, 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, c(go ? _t.bad : _t.line), 0);
-    lv_obj_center(label(b, FontRole::Body, go ? _t.bad : _t.ink, go ? "Leave" : "Cancel"));
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_user_data(b, reinterpret_cast<void*>(intptr_t(i)));
-    lv_obj_add_event_cb(
-        b,
-        [](lv_event_t* e) {
-          GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
-          self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
-          self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
-        },
-        LV_EVENT_CLICKED, this);
-    _sheet_rows[i] = b;
-  }
-  _sheet_count = 2;
-  sheetHot(0);   // Cancel: a held button never leaves by accident
+  // The cursor starts on Cancel: a held button never leaves by accident.
+  sheetButtons(sheet, {{"Cancel", _t.ink, _t.line, false}, {"Leave", _t.bad, _t.bad, false}}, 32);
 }
 
 void GuiShell::openAddChannel() {
@@ -393,30 +360,15 @@ void GuiShell::buildAddChannel(lv_obj_t* scr) {
 
   // A list row (mockups 3 and 5): a tile, the name, a one-line explainer.
   auto row = [&](lv_obj_t* list, const char* glyph, const char* name, const char* sub, int id, bool dim) {
-    lv_obj_t* r = box(list, LV_PCT(100), landscape() ? 32 : 40);
-    lv_obj_set_style_pad_hor(r, 8, 0);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 8, 0);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(r, 1, 0);
-    lv_obj_set_style_border_color(r, c(_t.line2), 0);
+    lv_obj_t* r = listRow(list, landscape() ? 32 : 40, 8);
     lv_obj_t* tile = box(r, 22, 22);
     lv_obj_set_style_radius(tile, _look.radius, 0);
     lv_obj_set_style_bg_opa(tile, lv_opa_t(_t.wash >> 24), 0);
     lv_obj_set_style_bg_color(tile, c(_t.wash), 0);
     lv_obj_center(label(tile, FontRole::Body, dim ? _t.dim : _t.sig, glyph));
-    lv_obj_t* col = box(r, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t* nl = label(col, FontRole::Body, dim ? _t.dim : _t.ink, name);
-    lv_obj_set_width(nl, LV_PCT(100));
-    oneLine(nl, FontRole::Body);
-    if (_lay.hints) {
-      lv_obj_t* sl = label(col, FontRole::Label, _t.dim, sub);
-      lv_obj_set_width(sl, LV_PCT(100));
-      oneLine(sl, FontRole::Label);
-    }
+    lv_obj_t* col = rowText(r);
+    rowLine(col, FontRole::Body, dim ? _t.dim : _t.ink, name);
+    if (_lay.hints) rowLine(col, FontRole::Label, _t.dim, sub);
     label(r, FontRole::Body, _t.dim, "›");
     lv_obj_set_user_data(r, reinterpret_cast<void*>(intptr_t(id)));
     if (!dim) {

@@ -259,12 +259,22 @@ lv_obj_t* GuiShell::host(lv_obj_t* scr) {
 // A sheet's backdrop (dims the screen below the status strip; a tap on it
 // closes the sheet) and the sheet panel, whose top corners take the Look's
 // radius. Class B starts the panel right of the rail (ObScreen landscape).
-lv_obj_t* GuiShell::sheetBackdrop() {
+lv_obj_t* GuiShell::sheetBackdrop(void (*close)(GuiShell*)) {
   lv_obj_t* b = box(lv_layer_top(), _lay.w, _lay.h - kStatusH);
   lv_obj_set_pos(b, 0, kStatusH);
   lv_obj_set_style_bg_opa(b, scrimOpa(LV_OPA_50), 0);
   lv_obj_set_style_bg_color(b, lv_color_black(), 0);
   lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_user_data(b, reinterpret_cast<void*>(close));
+  lv_obj_add_event_cb(
+      b,
+      [](lv_event_t* e) {
+        lv_obj_t* o = lv_event_get_current_target(e);
+        if (lv_event_get_target(e) != o) return;   // a tap on something in the sheet
+        static_cast<GuiShell*>(lv_event_get_user_data(e))
+            ->later(reinterpret_cast<void (*)(GuiShell*)>(lv_obj_get_user_data(o)));
+      },
+      LV_EVENT_CLICKED, this);
   return b;
 }
 
@@ -282,6 +292,65 @@ lv_obj_t* GuiShell::sheetPanel(lv_obj_t* backdrop) {
   lv_obj_set_flex_flow(sheet, LV_FLEX_FLOW_COLUMN);
   lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);   // a tap on the sheet isn't a backdrop tap
   return sheet;
+}
+
+lv_obj_t* GuiShell::sheetButtonRow(lv_obj_t* sheet, bool stacked) {
+  lv_obj_t* row = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_hor(row, 12, 0);
+  lv_obj_set_style_pad_top(row, 6, 0);
+  lv_obj_set_flex_flow(row, stacked ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  if (stacked) lv_obj_set_style_pad_row(row, 6, 0);
+  else lv_obj_set_style_pad_column(row, 6, 0);
+  return row;
+}
+
+lv_obj_t* GuiShell::sheetButton(lv_obj_t* row, const SheetButton& b, lv_coord_t h) {
+  const bool stacked = lv_obj_get_style_flex_flow(row, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN;
+  lv_obj_t* o = box(row, stacked ? LV_PCT(100) : 0, h);
+  if (!stacked) lv_obj_set_flex_grow(o, 1);
+  lv_obj_set_style_radius(o, _look.radius, 0);
+  lv_obj_set_style_border_width(o, 1, 0);
+  lv_obj_set_style_border_color(o, c(b.edge), 0);
+  if (b.fill) {
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(o, c(b.edge), 0);
+  }
+  lv_obj_center(label(o, FontRole::Body, b.ink, b.text));
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  return o;
+}
+
+void GuiShell::sheetItem(lv_obj_t* o, uint8_t i) {
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_user_data(o, reinterpret_cast<void*>(intptr_t(i)));
+  lv_obj_add_event_cb(
+      o,
+      [](lv_event_t* e) {
+        GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
+        self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
+        self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
+      },
+      LV_EVENT_CLICKED, this);
+  _sheet_rows[i] = o;
+}
+
+void GuiShell::sheetButtons(lv_obj_t* sheet, const SheetButton (&b)[2], lv_coord_t h, bool stacked) {
+  lv_obj_t* row = sheetButtonRow(sheet, stacked);
+  for (uint8_t i = 0; i < 2; i++) sheetItem(sheetButton(row, b[i], h), i);
+  _sheet_count = 2;
+  sheetHot(0);
+}
+
+lv_obj_t* GuiShell::listRow(lv_obj_t* parent, lv_coord_t h, lv_coord_t gap) {
+  lv_obj_t* row = box(parent, LV_PCT(100), h);
+  lv_obj_set_style_pad_hor(row, 8, 0);
+  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_width(row, 1, 0);
+  lv_obj_set_style_border_color(row, c(_t.line2), 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, gap, 0);
+  return row;
 }
 
 // The SD copy notice (Epic I #1705, owner-approved mockup 6): on the top
@@ -1515,26 +1584,20 @@ void GuiShell::buildChats(lv_obj_t* content) {
     const int t = order[i];
     const Thread* th = s.threadAt(t);
     // 44 px as drawn: 5 + 17 (name) + 1 + 15 (preview) + 5 + the hairline.
-    lv_obj_t* row = box(list, LV_PCT(100), 44);
-    lv_obj_set_style_pad_hor(row, 8, 0);
+    lv_obj_t* row = listRow(list, 44);
     lv_obj_set_style_pad_ver(row, 5, 0);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, c(_t.line2), 0);
     lv_obj_set_user_data(row, reinterpret_cast<void*>(intptr_t(t + 1)));
     // DMs: the person's or room's type tile, left of both lines (mockup 5).
-    lv_obj_t* lines = row;
-    if (dms) {
-      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-      lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_set_style_pad_column(row, 6, 0);
-      typeTile(row, ThreadKind(th->kind) == ThreadKind::Room ? NodeKind::Room : NodeKind::Chat);
-      lines = box(row, 0, LV_SIZE_CONTENT);
-      lv_obj_set_flex_grow(lines, 1);
-    }
+    // A channel has no tile, so its row is the text column itself.
     // The two lines stack: neither can be drawn over the other, whatever
     // it holds (bench, #1501: a wrapped preview grew up over the name).
-    lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t* lines = row;
+    if (dms) {
+      typeTile(row, ThreadKind(th->kind) == ThreadKind::Room ? NodeKind::Room : NodeKind::Chat);
+      lines = rowText(row);
+    } else {
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    }
     lv_obj_set_style_pad_row(lines, 1, 0);
 
     // Line 1: name, the muted bell, and the unread badge on the right.
@@ -1557,10 +1620,7 @@ void GuiShell::buildChats(lv_obj_t* content) {
 
     // Line 2: the newest message.
     chatPreview(s, t, preview, sizeof preview);
-    lv_obj_t* pv = label(lines, FontRole::BodySmall, _t.ink2);
-    userText(pv, preview);
-    lv_obj_set_width(pv, LV_PCT(100));
-    oneLine(pv, FontRole::BodySmall);
+    rowLine(lines, FontRole::BodySmall, _t.ink2, preview);
 
     focusable(row);
     if (t == _focus_thread) _focus_row = row;
@@ -1581,33 +1641,19 @@ void GuiShell::buildChats(lv_obj_t* content) {
 // first 12 hex digits with how many messages wait, the client's words.
 void GuiShell::requestRow(lv_obj_t* list, size_t i) {
   const IntroReq& r = _reqs[i];
-  lv_obj_t* row = box(list, LV_PCT(100), 44);
-  lv_obj_set_style_pad_hor(row, 8, 0);
+  lv_obj_t* row = listRow(list, 44);
   lv_obj_set_style_pad_ver(row, 5, 0);
-  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_width(row, 1, 0);
-  lv_obj_set_style_border_color(row, c(_t.line2), 0);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 6, 0);
   requestTile(row);
-  lv_obj_t* lines = box(row, 0, LV_SIZE_CONTENT);
-  lv_obj_set_flex_grow(lines, 1);
-  lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
+  lv_obj_t* lines = rowText(row);
   lv_obj_set_style_pad_row(lines, 1, 0);
   char t1[64], kl[24], wl[32], t2[64];
   introRequestTitle(r.name, t1, sizeof t1);
   introKeyLine(r.key, kl, sizeof kl);
   introWaitingLine(r.held, wl, sizeof wl);
   textf(t2, sizeof t2, "%s \xC2\xB7 %s", kl, wl);   // "Key 3fa91c07be42 · 2 messages waiting"
-  lv_obj_t* nl = label(lines, FontRole::Body, _t.ink);
-  userText(nl, t1);
-  lv_obj_set_width(nl, LV_PCT(100));
-  oneLine(nl, FontRole::Body);
+  rowLine(lines, FontRole::Body, _t.ink, t1);
   // Label, not Meta: the mono face cuts the key and count to "…" on a 240 px row.
-  lv_obj_t* sl = label(lines, FontRole::Label, _t.flat ? _t.ink : _t.dim, t2);
-  lv_obj_set_width(sl, LV_PCT(100));
-  oneLine(sl, FontRole::Label);
+  rowLine(lines, FontRole::Label, _t.flat ? _t.ink : _t.dim, t2);
   label(row, FontRole::Body, _t.dim, "\xE2\x80\xBA");   // "›"
   focusable(row);
   lv_obj_set_user_data(row, reinterpret_cast<void*>(intptr_t(i)));
@@ -2764,16 +2810,7 @@ void GuiShell::openSheet(Sheet kind) {
   _sheet = kind;
   const NotifyMode mode = _model->threadMode(_thread);
 
-  _sheet_obj = sheetBackdrop();
-  lv_obj_add_event_cb(
-      _sheet_obj,
-      [](lv_event_t* e) {
-        // A tap on the backdrop (not a row) closes it.
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSheet(); });
-        }
-      },
-      LV_EVENT_CLICKED, this);
+  _sheet_obj = sheetBackdrop([](GuiShell* g) { g->closeSheet(); });
 
   // Modern: the radius rounds the top corners; the sheet runs past the
   // screen's bottom by that much, so its bottom corners stay square.
@@ -2860,31 +2897,11 @@ void GuiShell::openSheet(Sheet kind) {
       }
     }
     const bool leave_row = kind == Sheet::Menu && _menu_rows[i] == MenuLeave;
-    lv_obj_t* col = box(row, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t* nl = label(col, FontRole::Body, leave_row ? _t.bad : ink, name);   // mockup 8: Leave in red
-    lv_obj_set_width(nl, LV_PCT(100));
-    oneLine(nl, FontRole::Body);
-    if (_lay.hints) {
-      lv_obj_t* sl = label(col, FontRole::Label, _t.dim);
-      userText(sl, sub);
-      lv_obj_set_width(sl, LV_PCT(100));
-      oneLine(sl, FontRole::Label);
-    }
+    lv_obj_t* col = rowText(row);
+    rowLine(col, FontRole::Body, leave_row ? _t.bad : ink, name);   // mockup 8: Leave in red
+    if (_lay.hints) rowLine(col, FontRole::Label, _t.dim, sub);
     if (chosen) label(row, FontRole::Body, _t.sig, "✓");
-
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_user_data(row, reinterpret_cast<void*>(intptr_t(i)));
-    lv_obj_add_event_cb(
-        row,
-        [](lv_event_t* e) {
-          GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
-          self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
-          self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
-        },
-        LV_EVENT_CLICKED, this);
-    _sheet_rows[i] = row;
+    sheetItem(row, i);
   }
   sheetHot(kind == Sheet::Notify ? int(mode) : 0);
 }
@@ -2899,15 +2916,7 @@ bool GuiShell::offerZone(int zone) {
   _model->guiPrefs().zone_asked = 1;
   _model->prefsChanged();
 
-  _sheet_obj = sheetBackdrop();
-  lv_obj_add_event_cb(
-      _sheet_obj,
-      [](lv_event_t* e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSheet(); });
-        }
-      },
-      LV_EVENT_CLICKED, this);
+  _sheet_obj = sheetBackdrop([](GuiShell* g) { g->closeSheet(); });
   lv_obj_t* sheet = sheetPanel(_sheet_obj);
 
   const char* name = offband::tz::zone(zone).name;
@@ -2924,39 +2933,8 @@ bool GuiShell::offerZone(int zone) {
   lv_obj_set_style_pad_hor(sl, 12, 0);
   lv_obj_set_style_pad_bottom(sl, 6, 0);
 
-  lv_obj_t* br = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_style_pad_hor(br, 12, 0);
-  lv_obj_set_style_pad_top(br, 6, 0);
-  lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_column(br, 6, 0);
   textf(t, sizeof t, "Use %s", name);
-  for (uint8_t i = 0; i < 2; i++) {
-    const bool pri = i == 1;
-    lv_obj_t* b = box(br, 0, 32);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_radius(b, _look.radius, 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, c(pri ? _t.sig : _t.line), 0);
-    if (pri) {
-      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(b, c(_t.sig), 0);
-    }
-    lv_obj_t* bl = label(b, FontRole::Body, pri ? _t.sigInk : _t.ink, pri ? t : "Not now");
-    lv_obj_center(bl);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_user_data(b, reinterpret_cast<void*>(intptr_t(i)));
-    lv_obj_add_event_cb(
-        b,
-        [](lv_event_t* e) {
-          GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
-          self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
-          self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
-        },
-        LV_EVENT_CLICKED, this);
-    _sheet_rows[i] = b;
-  }
-  _sheet_count = 2;
-  sheetHot(0);
+  sheetButtons(sheet, {{"Not now", _t.ink, _t.line, false}, {t, _t.sigInk, _t.sig, true}}, 32);
   // Written now, not when idle: an RST soon after must not bring it back.
   _model->savePrefsNow();
   mesh_log_line(MLOG_BOOT, "[gui] zone prompt: %s\n", name);
@@ -2971,15 +2949,7 @@ void GuiShell::openRequestSheet(size_t i) {
   closeSheet();
   _sheet = Sheet::Request;
   _req_open = _reqs[i];
-  _sheet_obj = sheetBackdrop();
-  lv_obj_add_event_cb(
-      _sheet_obj,
-      [](lv_event_t* e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSheet(); });
-        }
-      },
-      LV_EVENT_CLICKED, this);
+  _sheet_obj = sheetBackdrop([](GuiShell* g) { g->closeSheet(); });
   lv_obj_t* sheet = sheetPanel(_sheet_obj);
 
   char t[64], kl[24], wl[32];
@@ -3001,37 +2971,8 @@ void GuiShell::openRequestSheet(size_t i) {
   lv_obj_set_style_pad_hor(_req_note, 12, 0);
   lv_obj_add_flag(_req_note, LV_OBJ_FLAG_HIDDEN);
 
-  lv_obj_t* br = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_style_pad_hor(br, 12, 0);
-  lv_obj_set_style_pad_top(br, 6, 0);
-  lv_obj_set_flex_flow(br, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(br, 6, 0);
-  for (uint8_t k = 0; k < 2; k++) {
-    const bool accept = k == 0;
-    lv_obj_t* b = box(br, LV_PCT(100), 34);
-    lv_obj_set_style_radius(b, _look.radius, 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, c(accept ? _t.sig : _t.flat ? _t.ink : _t.bad), 0);
-    if (accept) {
-      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(b, c(_t.sig), 0);
-    }
-    lv_obj_t* bl = label(b, FontRole::Body, accept ? _t.sigInk : _t.flat ? _t.ink : _t.bad, accept ? "Accept" : "Decline");
-    lv_obj_center(bl);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_user_data(b, reinterpret_cast<void*>(intptr_t(k)));
-    lv_obj_add_event_cb(
-        b,
-        [](lv_event_t* e) {
-          GuiShell* self = static_cast<GuiShell*>(lv_event_get_user_data(e));
-          self->_sheet_hot = int(intptr_t(lv_obj_get_user_data(lv_event_get_current_target(e))));
-          self->later([](GuiShell* g) { g->sheetPick(g->_sheet_hot); });
-        },
-        LV_EVENT_CLICKED, this);
-    _sheet_rows[k] = b;
-  }
-  _sheet_count = 2;
-  sheetHot(0);
+  const uint32_t no = _t.flat ? _t.ink : _t.bad;
+  sheetButtons(sheet, {{"Accept", _t.sigInk, _t.sig, true}, {"Decline", no, no, false}}, 34, true);
 }
 
 void GuiShell::closeSheet() {
@@ -3222,28 +3163,13 @@ lv_obj_t* GuiShell::typeTile(lv_obj_t* parent, NodeKind kind) {
 
 lv_obj_t* GuiShell::nodeRow(lv_obj_t* list, const NodeRow& r) {
   char buf[32];
-  lv_obj_t* row = box(list, LV_PCT(100), 38);
-  lv_obj_set_style_pad_hor(row, 8, 0);
-  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_width(row, 1, 0);
-  lv_obj_set_style_border_color(row, c(_t.line2), 0);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 6, 0);
-
+  lv_obj_t* row = listRow(list, 38);
   typeTile(row, r.kind);
 
-  lv_obj_t* tx = box(row, 0, LV_SIZE_CONTENT);
-  lv_obj_set_flex_grow(tx, 1);
-  lv_obj_set_flex_flow(tx, LV_FLEX_FLOW_COLUMN);
-  lv_obj_t* nm = label(tx, FontRole::Body, _t.ink);
-  userText(nm, r.name);
-  lv_obj_set_width(nm, LV_PCT(100));
-  oneLine(nm, FontRole::Body);
+  lv_obj_t* tx = rowText(row);
+  rowLine(tx, FontRole::Body, _t.ink, r.name);
   rowSub(r, buf, sizeof buf);
-  lv_obj_t* sub = label(tx, FontRole::Meta, _t.dim, buf);
-  lv_obj_set_width(sub, LV_PCT(100));
-  oneLine(sub, FontRole::Meta);
+  rowLine(tx, FontRole::Meta, _t.dim, buf);
 
   if (r.unread) {
     badgeText(r.unread, buf, sizeof buf);

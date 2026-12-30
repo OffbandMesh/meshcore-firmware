@@ -97,7 +97,8 @@ public:
   void threadOpened(int) override {}
   void routeMeta(int, char* out, size_t n) override { snprintf(out, n, "1 hop"); }
   int zone() override { return 0; }
-  void setZone(int) override {}
+  int zone_set = -1;   // the last zone picked
+  void setZone(int z) override { zone_set = z; }
   int gpsZone() override { return 0; }
   bool gpsLiveFix() override { return false; }
   uint32_t utcNow() override { return 1763400000; }
@@ -207,7 +208,8 @@ public:
   bool setLogLevel(int) override { return true; }
   bool advertNow() override { return true; }
   bool syncTimeFromGps() override { return false; }
-  void reboot() override {}
+  int reboots = 0;
+  void reboot() override { reboots++; }
   uint16_t deleteAllPaths() override { return 0; }
   int channelSlots(ChannelSlot* out, int max) override {
     const int n = max < 8 ? max : 8;
@@ -316,10 +318,34 @@ bool fits(lv_obj_t* l) {
   return size.x <= lv_obj_get_content_width(l);
 }
 
-// A tap on what holds `text`: the nearest clickable object above its label.
-bool tap(const char* text) {
+// The whole screen as drawn now, written to `dir`/`name`.ppm.
+bool writeShot(const char* dir, const std::string& name) {
+  lv_obj_invalidate(lv_scr_act());
+  lv_refr_now(nullptr);
+  const std::string path = std::string(dir) + "/" + name + ".ppm";
+  FILE* f = fopen(path.c_str(), "wb");
+  if (!f) return false;
+  const int w = lv_disp_get_hor_res(nullptr), h = lv_disp_get_ver_res(nullptr);
+  fprintf(f, "P6\n%d %d\n255\n", w, h);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      const uint32_t p = lv_color_to32(g_fb[y * kFbSide + x]);
+      const unsigned char rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
+      fwrite(rgb, 1, 3, f);
+    }
+  return fclose(f) == 0;
+}
+
+// The nearest clickable object above the label showing `text`, or null.
+lv_obj_t* pressable(const char* text) {
   lv_obj_t* o = labelOf(text);
   while (o && !lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) o = lv_obj_get_parent(o);
+  return o;
+}
+
+// A tap on what holds `text`.
+bool tap(const char* text) {
+  lv_obj_t* o = pressable(text);
   if (!o) return false;
   lv_event_send(o, LV_EVENT_CLICKED, nullptr);
   pump();
@@ -1532,20 +1558,7 @@ TEST_F(Gui, Screenshots) {
     pump();
     if (s.tab == Tab::Home) shell->updateHome(d);
     pump();
-    lv_obj_invalidate(lv_scr_act());
-    lv_refr_now(nullptr);
-    std::string path = std::string(dir) + "/" + s.name + ".ppm";
-    FILE* f = fopen(path.c_str(), "wb");
-    ASSERT_NE(f, nullptr) << path;
-    const int w = lv_disp_get_hor_res(nullptr), h = lv_disp_get_ver_res(nullptr);
-    fprintf(f, "P6\n%d %d\n255\n", w, h);
-    for (int y = 0; y < h; y++)
-      for (int x = 0; x < w; x++) {
-        const uint32_t p = lv_color_to32(g_fb[y * kFbSide + x]);
-        const unsigned char rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
-        fwrite(rgb, 1, 3, f);
-      }
-    fclose(f);
+    ASSERT_TRUE(writeShot(dir, s.name));
   }
 }
 
@@ -2149,6 +2162,329 @@ TEST_F(Requests, TheRequestTileFollowsLookAsTypeTilesDo) {
         << (look == Look::Modern ? "Modern" : "Classic");
     lv_obj_del(req);
     lv_obj_del(node);
+  }
+}
+
+// ------------------------------------------- #2872 (Z5c): sheets and list rows
+
+// Every sheet and every list, whichever file builds it.
+class Widgets : public Requests {
+protected:
+  using Sheet = GuiShell::Sheet;
+  using SetSheet = GuiShell::SetSheet;
+  // Rows of SetupScreens.cpp's pages, by their place in its enums.
+  static constexpr uint8_t kReboot = 2, kPaths = 3;            // ActRow
+  static constexpr uint8_t kFreq = 1, kBw = 2, kTx = 5;        // RadioRow
+  static constexpr uint8_t kPinRow = 1;                        // ConnRow
+  static constexpr int kZone = 3;
+
+  void TearDown() override {
+    lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+    Requests::TearDown();
+  }
+
+  void home() {
+    shell->closeSheet();
+    shell->closeSetSheet();
+    if (shell->_chan != GuiShell::ChanStep::None) shell->closeAddChannel();
+    shell->_thread = -1;
+    shell->showTab(Tab::Home);
+    pump();
+  }
+  void openChannel() {
+    shell->showTab(Tab::Chat);
+    shell->openThread(hikers);
+    pump();
+  }
+  // A conversation-side sheet, open.
+  void openIt(Sheet kind) {
+    home();
+    switch (kind) {
+      case Sheet::Notify:
+      case Sheet::Menu:
+        openChannel();
+        shell->openSheet(kind);
+        break;
+      case Sheet::Leave:
+        openChannel();
+        shell->openLeaveSheet();
+        break;
+      case Sheet::Zone:
+        ASSERT_TRUE(shell->offerZone(kZone));
+        break;
+      default:
+        shell->showTab(Tab::Dms);
+        shell->openRequestSheet(0);
+        break;
+    }
+    pump();
+    ASSERT_EQ(shell->_sheet, kind);
+  }
+  // A Settings sheet, open.
+  void openSet(SetPage page, SetSheet kind, uint8_t row) {
+    home();
+    shell->showTab(Tab::Setup);
+    shell->setOpen(page);
+    if (page == SetPage::Radio && kind == SetSheet::Confirm) shell->_radio_now.freq_khz += 125;
+    shell->openSetSheet(kind, row);
+    pump();
+    ASSERT_EQ(shell->_ss, kind);
+  }
+  void nodes() {
+    static const uint8_t keys[4][32] = {{1}, {2}, {3}, {4}};
+    const NodeKind kinds[4] = {NodeKind::Chat, NodeKind::Repeater, NodeKind::Room, NodeKind::Sensor};
+    const char* const names[4] = {"Wren", "Summit Repeater with a long name", "Ridge Room", "Creek Gauge"};
+    for (int i = 0; i < 4; i++) {
+      NodeRow r{};
+      snprintf(r.name, sizeof r.name, "%s", names[i]);
+      r.key = keys[i];
+      r.kind = kinds[i];
+      r.out_path_len = uint8_t(i);
+      r.heard = true;
+      r.heard_age_s = 60u * uint32_t(i + 1);
+      r.snr_known = i != 3;
+      r.snr_db = 6.5f - 5 * i;
+      r.unread = i == 0 ? 3 : 0;
+      model->rows.push_back(r);
+    }
+  }
+  static lv_coord_t outline(lv_obj_t* o) { return lv_obj_get_style_outline_width(o, LV_PART_MAIN); }
+};
+
+TEST_F(Widgets, ATapOnTheBackdropClosesEverySheetAndPicksNothing) {
+  wrenAsks();
+  for (Sheet kind : {Sheet::Notify, Sheet::Menu, Sheet::Leave, Sheet::Zone, Sheet::Request}) {
+    ASSERT_NO_FATAL_FAILURE(openIt(kind));
+    lv_event_send(shell->_sheet_obj, LV_EVENT_CLICKED, nullptr);
+    pump();
+    EXPECT_EQ(shell->_sheet, Sheet::None) << int(kind);
+    EXPECT_EQ(shell->_sheet_obj, nullptr) << int(kind);
+  }
+  const struct {
+    SetPage page;
+    SetSheet kind;
+    uint8_t row;
+  } set[] = {{SetPage::Radio, SetSheet::Pick, kBw},
+             {SetPage::Radio, SetSheet::Step, kTx},
+             {SetPage::Radio, SetSheet::Pad, kFreq},
+             {SetPage::Radio, SetSheet::Confirm, 0},
+             {SetPage::Actions, SetSheet::Confirm, kReboot}};
+  for (const auto& s : set) {
+    ASSERT_NO_FATAL_FAILURE(openSet(s.page, s.kind, s.row));
+    lv_event_send(shell->_ss_obj, LV_EVENT_CLICKED, nullptr);
+    pump();
+    EXPECT_EQ(shell->_ss, SetSheet::None) << int(s.kind);
+    EXPECT_EQ(shell->_ss_obj, nullptr) << int(s.kind);
+  }
+  EXPECT_EQ(model->leaves, 0);
+  EXPECT_EQ(model->zone_set, -1);
+  EXPECT_EQ(model->reboots, 0);
+  EXPECT_TRUE(model->accepted.empty());
+  EXPECT_TRUE(model->declined.empty());
+}
+
+TEST_F(Widgets, NegativeATapOnTheSheetItselfDoesNotCloseIt) {
+  wrenAsks();
+  for (Sheet kind : {Sheet::Notify, Sheet::Menu, Sheet::Leave, Sheet::Zone, Sheet::Request}) {
+    ASSERT_NO_FATAL_FAILURE(openIt(kind));
+    lv_obj_t* panel = lv_obj_get_child(shell->_sheet_obj, 0);
+    // What a finger on the sheet's top edge hits: the sheet, not the backdrop.
+    lv_point_t p = {lv_coord_t((panel->coords.x1 + panel->coords.x2) / 2), lv_coord_t(panel->coords.y1 + 2)};
+    EXPECT_EQ(lv_indev_search_obj(lv_layer_top(), &p), panel) << int(kind);
+    // And a tap the backdrop hears of from the sheet isn't its own.
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_event_send(panel, LV_EVENT_CLICKED, nullptr);
+    pump();
+    EXPECT_EQ(shell->_sheet, kind) << int(kind);
+  }
+}
+
+TEST_F(Widgets, EachSheetButtonDoesItsOwnJob) {
+  wrenAsks();
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Leave));
+  ASSERT_TRUE(tap("Cancel"));
+  EXPECT_EQ(model->leaves, 0);
+  EXPECT_EQ(shell->_sheet, Sheet::None);
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Leave));
+  ASSERT_TRUE(tap("Leave"));
+  EXPECT_EQ(model->leaves, 1);
+
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Zone));
+  ASSERT_TRUE(tap("Not now"));
+  EXPECT_EQ(model->zone_set, -1);
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Zone));
+  shell->action(Action::Next);
+  shell->action(Action::Open);
+  pump();
+  EXPECT_EQ(model->zone_set, kZone);
+
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Request));
+  ASSERT_TRUE(tap("Decline"));
+  EXPECT_EQ(model->declined.size(), 1u);
+  EXPECT_TRUE(model->accepted.empty());
+
+  ASSERT_NO_FATAL_FAILURE(openSet(SetPage::Actions, SetSheet::Confirm, kReboot));
+  ASSERT_TRUE(tap("Cancel"));
+  EXPECT_EQ(shell->_ss, SetSheet::None);
+  EXPECT_EQ(model->reboots, 0);
+
+  ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Menu));
+  ASSERT_TRUE(tap("Leave channel"));
+  EXPECT_EQ(shell->_sheet, Sheet::Leave) << "the menu's last row opens Leave's confirmation";
+}
+
+// A held button never leaves, reboots or erases by accident.
+TEST_F(Widgets, TheCursorStartsOnTheSafeButtonAndMovesToTheOther) {
+  wrenAsks();
+  for (Sheet kind : {Sheet::Leave, Sheet::Zone, Sheet::Request}) {
+    ASSERT_NO_FATAL_FAILURE(openIt(kind));
+    ASSERT_EQ(shell->_sheet_count, 2) << int(kind);
+    EXPECT_GT(outline(shell->_sheet_rows[0]), 0) << int(kind);
+    EXPECT_EQ(outline(shell->_sheet_rows[1]), 0) << int(kind);
+    shell->action(Action::Next);
+    EXPECT_EQ(outline(shell->_sheet_rows[0]), 0) << int(kind);
+    EXPECT_GT(outline(shell->_sheet_rows[1]), 0) << int(kind);
+  }
+  ASSERT_NO_FATAL_FAILURE(openSet(SetPage::Actions, SetSheet::Confirm, kPaths));
+  EXPECT_EQ(shell->_ss_cur, 0);
+}
+
+// One frame under every list: the same side margins and the same hairline.
+TEST_F(Widgets, EveryListRowHasTheSameFrame) {
+  wrenAsks();
+  everyThreadSays();
+  nodes();
+  shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), Look::Classic);   // Settings as a list
+  auto framed = [this](const char* text) {
+    lv_obj_t* row = pressable(text);
+    ASSERT_NE(row, nullptr) << text;
+    EXPECT_EQ(lv_obj_get_style_pad_left(row, LV_PART_MAIN), 8) << text;
+    EXPECT_EQ(lv_obj_get_style_pad_right(row, LV_PART_MAIN), 8) << text;
+    EXPECT_EQ(lv_obj_get_style_border_side(row, LV_PART_MAIN), LV_BORDER_SIDE_BOTTOM) << text;
+    EXPECT_EQ(lv_obj_get_style_border_width(row, LV_PART_MAIN), 1) << text;
+    EXPECT_EQ(lv_obj_get_style_border_color(row, LV_PART_MAIN).full, shell::c(shell->_t.line2).full) << text;
+  };
+  shell->showTab(Tab::Chat);
+  pump();
+  framed("#hikers");
+  shell->showTab(Tab::Dms);
+  pump();
+  framed("Ridge Room");
+  framed("Wren wants to message you");
+  shell->showTab(Tab::Nodes);
+  pump();
+  framed("Creek Gauge");
+  shell->showTab(Tab::Setup);
+  pump();
+  framed("Radio");
+  shell->setOpen(SetPage::Radio);
+  pump();
+  framed("TX power");
+  home();
+  openAddChannel();
+  framed("Create a Private Channel");
+}
+
+// The fonts have no en dash, and a row's hint drew an empty box for it. A row
+// line's text takes the same stand-ins the mesh's does.
+TEST_F(Widgets, ARowsHintDrawsNoEmptyBoxForADash) {
+  shell->showTab(Tab::Setup);
+  shell->setOpen(SetPage::Radio);
+  pump();
+  EXPECT_TRUE(labelOf("150.0-2500.0 MHz"));
+  EXPECT_FALSE(shows("150.0\xE2\x80\x93"));
+}
+
+// Not a check: with OFFBAND_GUI_SHOTS naming a folder, writes every sheet and
+// list in both orientations and five theme and Look pairs. Two folders written
+// before and after a change to the shared widgets should hold the same bytes.
+TEST_F(Widgets, Screenshots) {
+  const char* dir = getenv("OFFBAND_GUI_SHOTS");
+  if (!dir || !*dir) GTEST_SKIP() << "set OFFBAND_GUI_SHOTS to a folder to write screenshots";
+  wrenAsks();
+  everyThreadSays();
+  nodes();
+  const struct {
+    const char* name;
+    ThemeId theme;
+    Look look;
+  } looks[] = {{"offband-modern", ThemeId::Offband, Look::Modern},
+               {"offband-classic", ThemeId::Offband, Look::Classic},
+               {"tinted-modern", ThemeId::Tinted, Look::Modern},
+               {"monohc-modern", ThemeId::MonoHC, Look::Modern},
+               {"monohc-classic", ThemeId::MonoHC, Look::Classic}};
+  for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+    shell->setLayout(layoutFor(rot));
+    lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+    for (const auto& l : looks) {
+      shell->setTheme(themeTokens(l.theme, kDefaultAccentRgb), l.look);
+      const std::string tail = std::string("-") + l.name + (rot ? "-land" : "-port");
+      auto shot = [&](const char* what) {
+        pump();
+        ASSERT_TRUE(writeShot(dir, std::string(what) + tail)) << what;
+      };
+      home();
+      shell->showTab(Tab::Chat);
+      shot("list-chat");
+      model->mode = NotifyMode::Off;
+      shell->showTab(Tab::Chat);
+      shot("list-chat-muted");
+      model->mode = NotifyMode::All;
+      shell->showTab(Tab::Dms);
+      shot("list-dms");
+      shell->showTab(Tab::Nodes);
+      shot("list-nodes");
+      shell->showTab(Tab::Setup);
+      shot("list-settings");
+      for (SetPage p : {SetPage::Radio, SetPage::Node, SetPage::Conn, SetPage::Display, SetPage::Actions}) {
+        home();
+        shell->showTab(Tab::Setup);
+        shell->setOpen(p);
+        shot((std::string("page-") + std::to_string(int(p))).c_str());
+      }
+      home();
+      openAddChannel();
+      shot("list-addchannel");
+      for (int i = 1; i < 8; i++) model->slots[i].used = true;
+      shell->chanGo(GuiShell::ChanStep::Kinds);
+      shot("list-addchannel-full");
+      for (int i = 1; i < 8; i++) model->slots[i].used = false;
+
+      const struct {
+        const char* name;
+        Sheet kind;
+      } sheets[] = {{"sheet-notify", Sheet::Notify}, {"sheet-menu", Sheet::Menu}, {"sheet-leave", Sheet::Leave},
+                    {"sheet-zone", Sheet::Zone},     {"sheet-request", Sheet::Request}};
+      for (const auto& s : sheets) {
+        ASSERT_NO_FATAL_FAILURE(openIt(s.kind));
+        shot(s.name);
+        shell->action(Action::Next);
+        shot((std::string(s.name) + "-next").c_str());
+      }
+      model->accept_ok = false;
+      ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Request));
+      shell->action(Action::Open);
+      shot("sheet-request-full");
+      model->accept_ok = true;
+
+      const struct {
+        const char* name;
+        SetPage page;
+        SetSheet kind;
+        uint8_t row;
+      } sets[] = {{"set-pick", SetPage::Radio, SetSheet::Pick, kBw},
+                  {"set-step", SetPage::Radio, SetSheet::Step, kTx},
+                  {"set-pad", SetPage::Radio, SetSheet::Pad, kFreq},
+                  {"set-pin", SetPage::Conn, SetSheet::Pad, kPinRow},
+                  {"set-discard", SetPage::Radio, SetSheet::Confirm, 0},
+                  {"set-format", SetPage::Sd, SetSheet::Confirm, 0},
+                  {"set-reboot", SetPage::Actions, SetSheet::Confirm, kReboot},
+                  {"set-paths", SetPage::Actions, SetSheet::Confirm, kPaths}};
+      for (const auto& s : sets) {
+        ASSERT_NO_FATAL_FAILURE(openSet(s.page, s.kind, s.row));
+        shot(s.name);
+      }
+    }
   }
 }
 

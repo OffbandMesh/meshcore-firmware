@@ -183,6 +183,13 @@ After the Z5 bench the owner asked whether Epic Z had rewritten anything the cod
 | G5 | FNV-1a was hand-coded three times | `helpers/gui/Fnv1a.h` |
 | — | `nextTab` and `prevTab` had no caller but their tests | Removed |
 
-**Shared widgets, Z5c ([#2872](https://github.com/OffbandMesh/meshcore-firmware/issues/2872)):** G6, the sheet buttons and backdrop close, repeated in the request sheet, `offerZone`, `openLeaveSheet` and `openSheet`; G7, the list-row frame, repeated in the request row, the DM row, `nodeRow` and the channel screens. These reach screens that were on `firmware-base` before Epic Z, so they come after Z5a and Z5b and are bench-checked on the V4 TFT and the T-Deck Pro.
+**Shared widgets, Z5c ([#2872](https://github.com/OffbandMesh/meshcore-firmware/issues/2872)):** these reach screens that were on `firmware-base` before Epic Z, so they come after Z5a and Z5b and are bench-checked on the V4 TFT and the T-Deck Pro.
+
+| # | Found | Fix |
+|---|---|---|
+| G6 | The backdrop close, the button row and each button's press wiring, repeated in the request sheet, `offerZone`, `openLeaveSheet` and `openSheet`; and, found while fixing it, in Settings' `openSetSheet` | `sheetBackdrop(close)`, `sheetButtonRow()`, `sheetButton()`, `sheetItem()` and `sheetButtons()`. Settings keeps its own cursor, so it shares how a button looks and not what a press does |
+| G7 | The list-row frame and its text column, repeated in the chat and DM rows, the request row, `nodeRow` and the channel screens; and, found while fixing it, in `setRow` and the Classic Settings list | `listRow()`, `rowText()` and `rowLine()` |
+
+One thing looks different: `rowLine()` passes every line through `userText()`, so the Frequency and TX power hints on the Radio page show "-" where the fonts' missing en dash drew an empty box. `OFFBAND_GUI_SHOTS` writes every sheet and list for a before-and-after comparison.
 
 **Reused correctly, no change:** the 0x22 decline and the GUI's Decline run one `declineIntro`; `bannerBar` is shared by both banners; `TabStrip` duplicates nothing.

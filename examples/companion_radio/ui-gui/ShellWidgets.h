@@ -155,6 +155,23 @@ inline void oneLine(lv_obj_t* l, FontRole role) {
   lv_obj_set_height(l, lv_font_get_line_height(offband::gui::font(role)));
 }
 
+// A row's text (#2872): the column that takes the width the row's other
+// children leave, and one line in it, cut with "…". The line goes through
+// userText(), so a character the fonts lack (an en dash) gets its stand-in.
+inline lv_obj_t* rowText(lv_obj_t* row) {
+  lv_obj_t* col = box(row, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(col, 1);
+  lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+  return col;
+}
+inline lv_obj_t* rowLine(lv_obj_t* col, FontRole role, uint32_t ink, const char* text) {
+  lv_obj_t* l = label(col, role, ink);
+  userText(l, text);
+  lv_obj_set_width(l, LV_PCT(100));
+  oneLine(l, role);
+  return l;
+}
+
 inline lv_obj_t* line(lv_obj_t* parent, const lv_point_t* pts, uint16_t n, uint32_t rgb) {
   lv_obj_t* l = lv_line_create(parent);
   lv_line_set_points(l, pts, n);
