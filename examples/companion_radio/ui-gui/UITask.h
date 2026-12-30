@@ -216,7 +216,7 @@ private:
   bool _gui_ok = false;
   bool _touch_ok = false;
   uint32_t _touch_probed = 0;       // the last late look for the touch chip
-  bool _kb_ok = false;              // a T-Deck keyboard answered at boot
+  bool _kb_ok = false;              // a T-Deck keyboard is answering
   uint32_t _kb_polled = 0;
   // Epic Q (#1740): the keyboard mode last logged and the latches last shown,
   // so a change is logged once and the compose marks redraw only on a change.

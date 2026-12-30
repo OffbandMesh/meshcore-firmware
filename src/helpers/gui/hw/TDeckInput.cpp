@@ -2,19 +2,33 @@
 
 #include <Arduino.h>
 
-#include "../KeyInput.h"
-
 using offband::gui::TDeckKeyOut;
 using offband::gui::TDeckRawKeys;
 
 bool TDeckKeyboard::begin() {
-  _wire.beginTransmission(offband::gui::kTDeckKeyboardAddr);
-  _present = _wire.endTransmission() == 0;
-  if (_present && _want_raw) {
+  if (!_presence.probe(_wire)) return false;
+  if (_want_raw) {
     _raw_asks = 0;   // a late answer is a keyboard that just booted: in key mode
     enterRaw();
+  } else if (_mode != Mode::Key) {
+    // The settings went to key mode while it was away. It may not have
+    // rebooted, so it's told.
+    command(offband::gui::kTDeckKbKeyModeCmd);
+    _mode = Mode::Key;
+    _bl_user_off = false;   // raw mode's, as in configure()
+    letGo();
   }
-  return _present;
+  return true;
+}
+
+void TDeckKeyboard::letGo() {
+  _keys.reset();
+  _qn = _qi = 0;
+}
+
+void TDeckKeyboard::lost() {
+  _presence.lost(millis());
+  letGo();
 }
 
 bool TDeckKeyboard::command(uint8_t cmd) {
@@ -24,8 +38,7 @@ bool TDeckKeyboard::command(uint8_t cmd) {
 }
 
 void TDeckKeyboard::enterRaw() {
-  _keys.reset();
-  _qn = _qi = 0;
+  letGo();
   _probe = offband::gui::RawProbe{};
   _raw_asks++;
   command(offband::gui::kTDeckKbRawModeCmd);
@@ -41,7 +54,7 @@ void TDeckKeyboard::configure(bool sticky, bool hold_symbols) {
   const bool on = sticky || hold_symbols;
   const bool changed = on != _want_raw;
   _want_raw = on;
-  if (!_present || !changed) return;   // begin() applies it when the keyboard answers
+  if (!present() || !changed) return;   // begin() applies it when the keyboard answers
   if (on) {
     if (_mode == Mode::Raw) return;
     _raw_asks = 0;   // turned on by hand: worth asking again, even after NoRaw
@@ -50,8 +63,7 @@ void TDeckKeyboard::configure(bool sticky, bool hold_symbols) {
   }
   if (_mode == Mode::Raw) command(offband::gui::kTDeckKbKeyModeCmd);
   _mode = Mode::Key;
-  _keys.reset();
-  _qn = _qi = 0;
+  letGo();
   if (_bl_user_off) {   // Alt+B's "off" was raw mode's; key mode's keyboard keeps its own
     _bl_user_off = false;
     setBacklight(_bl_duty);
@@ -62,19 +74,21 @@ uint8_t TDeckKeyboard::read(bool* repeat, bool* tapped_shift) {
   if (repeat) *repeat = false;
   if (tapped_shift) *tapped_shift = false;
   _replaces = 0;
-  if (!_present) return 0;
+  if (!present()) return 0;
   return _mode == Mode::Raw ? readRaw(repeat, tapped_shift) : readKeyMode();
 }
 
 uint8_t TDeckKeyboard::readKeyMode() {
-  if (_wire.requestFrom(offband::gui::kTDeckKeyboardAddr, uint8_t(1)) != 1) return 0;
+  if (_wire.requestFrom(offband::gui::kTDeckKeyboardAddr, uint8_t(1)) != 1) {
+    lost();
+    return 0;
+  }
   const int b = _wire.read();
   return b < 0 ? 0 : uint8_t(b);
 }
 
 uint8_t TDeckKeyboard::keyModeAnswer(uint8_t byte) {
-  _keys.reset();
-  _qn = _qi = 0;
+  letGo();
   if (_raw_asks < offband::gui::kTDeckMaxRawAsks) {
     enterRaw();
   } else {
@@ -97,6 +111,10 @@ uint8_t TDeckKeyboard::readRaw(bool* repeat, bool* tapped_shift) {
     const uint32_t now = millis();
     uint8_t buf[kTDeckRawLen] = {};
     const uint8_t got = _wire.requestFrom(kTDeckKeyboardAddr, uint8_t(kTDeckRawLen));
+    if (got == 0) {
+      lost();
+      return 0;
+    }
     for (uint8_t i = 0; i < got; i++) {
       const int b = _wire.read();
       if (i < kTDeckRawLen) buf[i] = b < 0 ? 0 : uint8_t(b);
@@ -134,7 +152,7 @@ uint8_t TDeckKeyboard::readRaw(bool* repeat, bool* tapped_shift) {
 }
 
 bool TDeckKeyboard::setBacklight(uint8_t duty) {
-  if (!_present) return false;
+  if (!present()) return false;
   _bl_duty = duty;
   uint8_t cmd[offband::gui::kKeyboardBacklightCmdLen];
   offband::gui::keyboardBacklightCommand(_bl_user_off ? 0 : duty, cmd);

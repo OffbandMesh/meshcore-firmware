@@ -24,10 +24,13 @@ bool Tca8418Keyboard::writeReg(uint8_t reg, uint8_t v) {
 }
 
 bool Tca8418Keyboard::begin() {
-  _present = false;
-  _wire.beginTransmission(kTca8418Addr);
-  if (_wire.endTransmission() != 0) return false;
+  if (!_presence.probe(_wire)) return false;
+  if (setUp()) return true;
+  _presence.lost(millis());   // it answered but isn't usable: looked for again
+  return false;
+}
 
+bool Tca8418Keyboard::setUp() {
   const MatrixSelect m = tca8418MatrixSelect(kProKeyRows, kProKeyCols);
   if (!writeReg(tca8418::kRegKpGpio1, m.rows) || !writeReg(tca8418::kRegKpGpio2, m.cols_lo) ||
       !writeReg(tca8418::kRegKpGpio3, m.cols_hi)) {
@@ -52,7 +55,6 @@ bool Tca8418Keyboard::begin() {
   _overflow_pending = false;
   _bus_fail_run = 0;
   _quiet_at = millis();
-  _present = true;
   return true;
 }
 
@@ -67,7 +69,7 @@ void Tca8418Keyboard::busError() {
 }
 
 void Tca8418Keyboard::service() {
-  if (!_present) return;
+  if (!present()) return;
   const uint32_t now = millis();
   const bool int_low = _int_pin >= 0 && digitalRead(_int_pin) == LOW;
   if (_int_pin >= 0 && !int_low) _quiet_at = now;   // nothing waiting
@@ -126,7 +128,7 @@ uint8_t Tca8418Keyboard::read(bool* repeat, bool* tapped_shift) {
   if (repeat) *repeat = false;
   if (tapped_shift) *tapped_shift = false;
   _replaces = 0;
-  if (!_present) return 0;
+  if (!present()) return 0;
   // Every time, not only with the queue empty: a key let go of just now must
   // end its Backspace repeat or its hold before either can fire.
   service();

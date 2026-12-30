@@ -8,6 +8,8 @@
 
 #include <Wire.h>
 
+#include "../../ui/I2cPresence.h"
+#include "../KeyInput.h"
 #include "../TDeckRawKeys.h"
 
 // The keyboard: an ESP32-C3 on the board I2C bus, polled. It needs the
@@ -23,13 +25,21 @@
 // keyboard may have rebooted), and then settles in key mode for this boot:
 // mode() says NoRaw, and the GUI logs it. A key typed in the reply that
 // gave key mode away is still delivered.
+//
+// A read that gets no answer, in either mode, marks the keyboard absent
+// (#2861): present() goes false, the held keys and latches are let go, and
+// retry() looks for it again. An idle keyboard does answer, with 0.
 class TDeckKeyboard {
 public:
   enum class Mode : uint8_t { Key, Raw, NoRaw };
 
   explicit TDeckKeyboard(TwoWire& wire = Wire) : _wire(wire) {}
+  // Looks for the keyboard, and puts one that answers in the mode the settings
+  // ask for. The caller sets the backlight.
   bool begin();
-  bool present() const { return _present; }
+  bool present() const { return _presence.present(); }
+  // While absent: begin() again, every 2 s. True when it answered.
+  bool retry(uint32_t now) { return _presence.due(now) && begin(); }
   // The Display › Keyboard settings. Either on needs raw mode; both off is
   // key mode, as the keyboard ships. Takes effect at once, and again after a
   // late begin().
@@ -62,9 +72,11 @@ private:
   // A raw read gave key mode away: ask again or settle in key mode. Returns
   // the key-mode character, for read() to deliver.
   uint8_t keyModeAnswer(uint8_t byte);
+  void letGo();   // no key held, latched or waiting to be read
+  void lost();    // a read got no answer
 
   TwoWire& _wire;
-  bool _present = false;
+  I2cPresence _presence{offband::gui::kTDeckKeyboardAddr};
   bool _want_raw = false;
   uint8_t _replaces = 0;
   Mode _mode = Mode::Key;
