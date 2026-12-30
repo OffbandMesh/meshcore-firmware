@@ -126,16 +126,17 @@ private:
   bool _sticky = true;
 };
 
-// Raw FIFO bytes taken in the panel's BUSY wait, kept until the UI loop
+// Raw FIFO bytes taken during an e-paper refresh, kept until the UI loop
 // reads them. A full queue drops the newest and counts it, and push()
 // returns false, so the caller can let go of anything held: the dropped
 // byte may have been a release.
 //
-// Each byte carries a time, since a refresh can hold the loop for longer than
-// a key is held for its symbol (#2860). The chip doesn't say when a key moved,
-// so the time errs toward a shorter hold: a press has the time it was taken
-// from the chip, a release the last time the chip was seen with nothing
-// waiting. A tap read late, after a stall, is then never taken for a hold.
+// Each byte carries a time, since the UI loop reads none until the refresh
+// ends, longer than a key is held for its symbol (#2860). The chip doesn't say
+// when a key moved, so the time errs toward a shorter hold: a press has the
+// time it was taken from the chip, a release the last time the chip was seen
+// with nothing waiting. A tap read late, after a stall, is then never taken
+// for a hold.
 class ProKeyQueue {
 public:
   static constexpr uint8_t kCap = 32;
