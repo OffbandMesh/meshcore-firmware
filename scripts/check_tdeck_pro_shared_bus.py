@@ -9,16 +9,16 @@ ESP-IDF device on SPI2 corrupt each other's transfers. The owner ruled the fix o
 same model as the color T-Deck (Epic J #1434). This check is that rule for the GUI env:
 
     1. the GUI env sets PIN_SD_CS=48, the card's chip select, and only the GUI env
-       does: the text UI env stays as it is (plan §9 choice 4)
+       does: the text UI env stays as it is (plan §9 choice 4). It is the same GPIO
+       as TDECK_PRO_SD_CS, which the board drives high at boot: were they to differ,
+       the card would be selected while another device talks
     2. target.cpp builds the GUI radio on EspSharedSpiHal on SPI2_HOST, and
        radio_init() calls std_init(nullptr) in the GUI build, since std_init(&spi)
        begins an Arduino SPIClass
     3. no source the GUI env builds begins an Arduino SPIClass, and the panel driver
        does not use GxEPD2, whose transfers go through one
 
-Today's tree breaks all three. That is deliberate: Epic A pins the "before", and the
-tests (test_check_tdeck_pro_shared_bus.py) assert it. Epics B and C make the tree pass,
-and Epic C adds this check itself to ci-green.
+The tree has passed since Epics B and C (#2699, #2700), and ci-green runs this check.
 
 Out of scope: SafeBoot's low-battery screen (#2648). It runs GxEPD2 on Arduino SPI
 before board.begin(), with the radio and card deselected, then deep-sleeps; nothing
@@ -113,6 +113,10 @@ def card_failures(ini):
         out.append("the GUI env must set PIN_SD_CS=%s: without it the card driver is not built" % CARD_CS)
     elif got != CARD_CS:
         out.append("the GUI env sets PIN_SD_CS=%s; the card's chip select is GPIO %s" % (got, CARD_CS))
+    parked = flag(secs[HW], "TDECK_PRO_SD_CS")
+    if got is not None and parked != got:
+        out.append("[%s] parks TDECK_PRO_SD_CS=%s at boot but the GUI env's card is on PIN_SD_CS=%s: "
+                   "they must be the same GPIO" % (HW, parked, got))
     for name in (HW, TEXT_ENV):
         if flag(secs[name], "PIN_SD_CS") is not None:
             out.append("[%s] sets PIN_SD_CS: only the GUI env joins the card to the bus "

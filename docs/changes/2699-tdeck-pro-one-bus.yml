@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 2699
+impact: none
+reason: >-
+  Epics B, C and D of Feature #2674, on the T-Deck Pro GUI image only. The e-paper panel
+  gets our own driver and shares one SPI bus with the radio and the micro-SD card, the card
+  is turned on, and a screen refresh no longer holds the main loop. The T-Deck Pro images
+  are bring-up diagnostic images in no release, so no published guide changes; the
+  unpublished draft, docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, gains an
+  SD card section and says when a tap made during a redraw acts. The shared GUI code gains
+  calls that do nothing on a color screen, so the released GUI images behave as before.
