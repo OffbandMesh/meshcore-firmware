@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 2866
+impact: none
+reason: >-
+  In an open conversation on a GUI board with a keyboard, typing 1, 2, 3 or 4
+  now starts a reply with that digit. It used to put in a canned reply. The
+  canned replies are still the buttons under the message field. On the color
+  T-Deck, Alt with a key printed 1 to 4 puts one in too, while Sticky keys or
+  Hold for symbols is on (both are on by default). The reply goes in the
+  message field and Enter sends it, as before. The T-Deck Pro's Alt types the
+  key's symbol, so there the replies are the buttons only. Neither board has a
+  published guide (docs/user has none, and docs/user/features.yml has no entry
+  for them). The T-Deck Pro's draft,
+  docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, is updated in
+  this change. Nothing on the wire changes.

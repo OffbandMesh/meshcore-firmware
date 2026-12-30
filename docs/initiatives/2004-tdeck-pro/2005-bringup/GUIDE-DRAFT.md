@@ -129,8 +129,9 @@ The BOOT button works as well.
   as usual. The hint at the foot reads "Enter mention" while names are showing.
 - When no text field is open, **Enter** opens the highlighted item and **Backspace** goes
   back. Use touch to move between items.
-- In an open conversation, the digits 1 to 4 (Alt then W, E, R or S) start one of the four
-  quick replies.
+- In an open conversation, any letter, digit or symbol starts a reply with it. The four quick
+  replies are the buttons under the message: tap one and its text goes in the message, then
+  Enter sends it.
 - **Keys aren't lost while the screen is redrawing.** What you type during an update is
   kept and appears when the update finishes.
 - A key that types wakes a dark screen; that key only wakes it, and types nothing. Shift,

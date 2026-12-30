@@ -7,6 +7,7 @@ KeyKind classifyKey(uint8_t b) {
   if (b == 0x0D || b == 0x0A) return KeyKind::Enter;
   if (b == 0x08 || b == 0x7F) return KeyKind::Backspace;
   if (b >= 0x20 && b <= 0x7E) return KeyKind::Char;
+  if (cannedSlotForKey(b) >= 0) return KeyKind::Canned;
   return KeyKind::None;
 }
 
@@ -43,10 +44,6 @@ void keyboardBacklightCommand(uint8_t duty, uint8_t out[kKeyboardBacklightCmdLen
   out[0] = 0x01;
   out[1] = duty;
   out[2] = duty;
-}
-
-int cannedSlotForKey(uint8_t b) {
-  return b >= '1' && b < '1' + kCannedReplies ? int(b - '1') : -1;
 }
 
 uint8_t trackballSteps(uint32_t pulses, uint8_t per_step, uint8_t* carry) {

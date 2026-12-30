@@ -1674,6 +1674,54 @@ TEST_F(TypeToReply, NegativeEnterAndBackspaceDoNotOpenTheReply) {
   EXPECT_FALSE(shell->composing());
 }
 
+// #2866 (owner, 2026-12-30): a digit types itself, and Alt+1-4 is the canned
+// reply. The digit used to be taken for one, so "2 miles out" lost its "2".
+TEST_F(TypeToReply, ADigitOpensTheReplyWithTheDigit) {
+  for (const char* text : {"1", "2 miles out", "3", "4", "5"}) {
+    openThreadOnly();
+    ASSERT_FALSE(shell->composing());
+    type(text);
+    EXPECT_TRUE(shell->composing());
+    EXPECT_STREQ(shell->_draft.text(), text);
+    shell->leaveCompose();
+    pump();
+  }
+}
+
+TEST_F(TypeToReply, ACannedKeyOpensTheReplyWithItsTextAndSendsNothing) {
+  const char* const want[kCannedReplies] = {"On my way", "Copy that", "Check-in OK", "Need help"};
+  for (int i = 0; i < kCannedReplies; i++) {
+    openThreadOnly();
+    EXPECT_TRUE(shell->typeKey(KeyKind::Canned, char(cannedKeyFor(char('1' + i)))));
+    pump();
+    EXPECT_TRUE(shell->composing()) << "it waits in the draft: Enter sends it";
+    EXPECT_STREQ(shell->_draft.text(), want[i]);
+    shell->leaveCompose();
+    pump();
+  }
+}
+
+TEST_F(TypeToReply, ACannedKeyInADraftGoesInAfterWhatIsTypedAsItsButtonDoes) {
+  openThreadOnly();
+  type("ok");
+  EXPECT_TRUE(shell->typeKey(KeyKind::Canned, char(cannedKeyFor('1'))));
+  EXPECT_STREQ(shell->_draft.text(), "ok On my way");
+}
+
+TEST_F(TypeToReply, TouchingACannedReplyPutsItInTheDraft) {
+  openCompose();
+  ASSERT_TRUE(tap("Copy that"));
+  pump();
+  EXPECT_STREQ(shell->_draft.text(), "Copy that");
+}
+
+TEST_F(TypeToReply, NegativeOnTheChatListACannedKeyOpensNothing) {
+  shell->showTab(Tab::Chat);
+  pump();
+  EXPECT_FALSE(shell->typeKey(KeyKind::Canned, char(cannedKeyFor('1'))));
+  EXPECT_FALSE(shell->composing());
+}
+
 TEST_F(TypeToReply, NegativeOnTheChatListALetterOpensNothing) {
   shell->showTab(Tab::Chat);
   pump();

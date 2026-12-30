@@ -445,6 +445,60 @@ TEST(TDeckRawKeys, NegativeAHeldAltThatToggledLatchesNothingOnRelease) {
   EXPECT_EQ(kb.typed, "b");
 }
 
+// --- Alt with the keys printed 1-4: a canned reply (#2866, owner 2026-12-30) ---
+
+namespace {
+constexpr Pos kW{1, 0}, kR{0, 2}, kS{1, 1}, kD{2, 1};
+}  // namespace
+
+TEST(TDeckAltCanned, HeldAltAndTheKeysPrintedOneToFourPickTheirReplies) {
+  const Pos keys[kCannedReplies] = {kW, kE, kR, kS};
+  for (int i = 0; i < kCannedReplies; i++) {
+    Kb kb;
+    kb.down(kAlt);
+    kb.tap(keys[i]);
+    kb.up(kAlt);
+    ASSERT_EQ(kb.typed.size(), 1u) << i;
+    EXPECT_EQ(cannedSlotForKey(uint8_t(kb.typed[0])), i);
+    EXPECT_EQ(kb.keys.alt().latch(), Latch::Off) << "a used hold latches nothing";
+  }
+}
+
+TEST(TDeckAltCanned, TappedAltThenTheKeyPicksOneReplyAndIsSpent) {
+  Kb kb;
+  kb.tap(kAlt);
+  kb.tap(kW);
+  kb.tap(kW);
+  ASSERT_EQ(kb.typed.size(), 2u);
+  EXPECT_EQ(cannedSlotForKey(uint8_t(kb.typed[0])), 0);
+  EXPECT_EQ(kb.typed[1], 'w');
+}
+
+TEST(TDeckAltCanned, NegativeWithoutAltTheKeysTypeTheirLetterAndDigit) {
+  Kb kb;
+  kb.tap(kW);
+  kb.down(kSym);
+  kb.tap(kW);
+  kb.tap(kS);
+  kb.up(kSym);
+  EXPECT_EQ(kb.typed, "w14");
+}
+
+TEST(TDeckAltCanned, NegativeAltWithFiveIsNoReply) {
+  Kb kb;
+  kb.down(kAlt);
+  kb.tap(kD);
+  EXPECT_EQ(kb.typed, "d");
+}
+
+TEST(TDeckAltCanned, NegativeHoldingTheKeySwapsNothing) {
+  Kb kb;
+  kb.down(kAlt);
+  kb.down(kW);
+  TDeckKeyOut o;
+  EXPECT_FALSE(kb.keys.hold(kb.now + 5000, &o)) << "no letter was typed, so there is none to swap for 1";
+}
+
 TEST(TDeckLatchBits, OnceAndLockedEachHaveTheirBit) {
   Kb kb;
   kb.tap(kLShift);   // Shift once
