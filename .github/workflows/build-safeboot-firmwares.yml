@@ -54,7 +54,8 @@ jobs:
           # ===== F20: LilyGo ESP32 expansion =====
           - LilyGo_T3S3_sx1262_repeater  # ESP32-S3
           - LilyGo_T3S3_sx1276_repeater  # ESP32-S3
-          - LilyGo_TBeam_1W_repeater     # ESP32
+          # LilyGo_TBeam_1W_repeater removed (#2901): SafeBoot is off on that board
+          # until a unit validates its battery reading and 2S thresholds.
           - LilyGo_TDeck_repeater        # ESP32-S3
           - LilyGo_TLora_V2_1_1_6_repeater  # ESP32
 
