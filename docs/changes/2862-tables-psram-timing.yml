@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 2862
+impact: none
+reason: >-
+  When and how the contact table, its sort index and the offline queue get their
+  memory changes; what they hold, how many entries fit and how they are saved does
+  not. They are now allocated as the mesh starts, after PSRAM is ready, through the
+  same PSRAM-first rule the GUI uses. The early PSRAM step from #2747 is removed,
+  and with it a false "PSRAM could not be added to the heap!" line in the serial
+  boot log of quad-PSRAM boards, which no published page mentions. The build check
+  for that step is replaced by one that fails a table allocated in a constructor.

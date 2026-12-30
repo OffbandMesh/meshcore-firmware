@@ -28,15 +28,25 @@ base section.
 The RESOLVED config is checked (not the .ini text), as check_no_exceptions.py
 does, because flags arrive through `extends` and ${...} chains.
 
+It also checks when the tables are allocated (#2862). A table takes its memory in
+TableStorage::begin(). Called from a constructor, that runs before Arduino puts
+quad PSRAM on the heap, so the table lands in internal RAM and BLE runs short, as
+the V4-R2 did (#2747). Never called, the table is a null pointer at run time. So
+every TableStorage member in src/ and examples/ must have its begin() call, and
+every such call must sit inside a function named begin().
+
 Run from the repo root:  python scripts/check_psram_tables.py
 Exit: 0 clean, 1 on any finding, 2 if the config could not be read.
 """
 
 import json
+import os
+import re
 import subprocess
 import sys
 
 FLAG = "OFFBAND_TABLES_IN_PSRAM"
+SOURCE_ROOTS = ("src", "examples")
 
 # Variant directory -> where its PSRAM was confirmed.
 ALLOWED = {
@@ -148,6 +158,69 @@ def evaluate(config, allowed=None):
     return checked, findings
 
 
+_NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'', re.S)
+_MEMBER = re.compile(r"\bTableStorage\s*<[^;{}]*>\s*(\w+)\s*(?:\{[^{};]*\})?\s*;")
+_BEGIN_BODY = re.compile(r"\bbegin\s*\([^(){};]*\)\s*(?:override\s*)?\{")
+
+
+def code_only(text):
+    """The source with comments and literals blanked, so braces in them don't count."""
+    return _NOT_CODE.sub(lambda m: " " if m.group(0)[0] == "/" else '""', text)
+
+
+def begin_bodies(code):
+    """(start, end) of the body of every function named begin."""
+    spans = []
+    for m in _BEGIN_BODY.finditer(code):
+        depth = 0
+        for i in range(m.end() - 1, len(code)):
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if depth == 0:
+                spans.append((m.end(), i))
+                break
+    return spans
+
+
+def check_timing(sources):
+    """Return (tables, findings) for {path: text}: each TableStorage member must be
+    allocated, and only from inside a begin(). The members are private, so the calls
+    are looked for in the declaring class's own .h and .cpp; the same name in another
+    file is something else."""
+    code = {path: code_only(text) for path, text in sources.items()}
+    members = [(path, name) for path in sorted(code) for name in _MEMBER.findall(code[path])]
+    findings = []
+    for path, name in members:
+        # Not "x.contacts.begin(": that is some other object's member of the same name.
+        call = re.compile(r"(?<![\w.>])%s\s*\.\s*begin\s*\(" % re.escape(name))
+        calls = 0
+        own = [p for p in sorted(code) if os.path.splitext(p)[0] == os.path.splitext(path)[0]]
+        for where in own:
+            spans = begin_bodies(code[where])
+            for m in call.finditer(code[where]):
+                calls += 1
+                if not any(a <= m.start() < b for a, b in spans):
+                    findings.append(
+                        "%s: %s.begin() is called outside a begin() function. Before setup(), quad "
+                        "PSRAM isn't on the heap and the table lands in internal RAM (#2747)."
+                        % (where, name))
+        if not calls:
+            findings.append("%s: the table %s never gets its %s.begin() call, so it has no memory."
+                            % (path, name, name))
+    return len(members), findings
+
+
+def load_sources(roots=SOURCE_ROOTS):
+    out = {}
+    for root in roots:
+        for folder, _, files in os.walk(root):
+            for f in files:
+                if f.endswith((".h", ".cpp")):
+                    path = os.path.join(folder, f).replace("\\", "/")
+                    with open(path, encoding="utf-8", errors="replace") as fh:
+                        out[path] = fh.read()
+    return out
+
+
 def load_config():
     raw = subprocess.check_output(["pio", "project", "config", "--json-output"],
                                   stderr=subprocess.STDOUT)
@@ -167,6 +240,11 @@ def main():
     if checked == 0:
         print("FAIL: no ESP32 env found, so nothing was checked.")
         return 1
+    tables, late = check_timing(load_sources())
+    if tables == 0:
+        print("FAIL: no TableStorage member found, so their allocation wasn't checked.")
+        return 1
+    findings += late
     if findings:
         for f in findings:
             print("FAIL  " + f)
@@ -174,6 +252,7 @@ def main():
         return 1
     print("OK: %d ESP32 env(s); PSRAM tables only on the %d confirmed variants, and on all their envs."
           % (checked, len(ALLOWED)))
+    print("OK: %d table(s), each allocated inside a begin()." % tables)
     return 0
 
 

@@ -46,7 +46,8 @@ const TableRecord& lastRecord() {
 
 TEST(TableStorage, StaticFormIsAMemberArray) {
   const int before = recordCount();
-  TableStorage<Plain, 16, false> t("static_plain");
+  TableStorage<Plain, 16, false> t;
+  t.begin("static_plain");
   EXPECT_EQ(sizeof(t), sizeof(Plain) * 16);   // no pointer, no bookkeeping
   EXPECT_EQ(t.place(), TablePlace::Static);
   EXPECT_EQ(t.size(), 16u);
@@ -57,7 +58,8 @@ TEST(TableStorage, StaticFormIsAMemberArray) {
 }
 
 TEST(TableStorage, HeapFormStartsZeroedLikeStaticStorage) {
-  TableStorage<Plain, 64, true> t("heap_plain");
+  TableStorage<Plain, 64, true> t;
+  t.begin("heap_plain");
   ASSERT_NE(t.data(), nullptr);
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(t.data());
   for (size_t i = 0; i < sizeof(Plain) * 64; i++) ASSERT_EQ(bytes[i], 0u) << "byte " << i;
@@ -68,13 +70,39 @@ TEST(TableStorage, HeapFormStartsZeroedLikeStaticStorage) {
 }
 
 TEST(TableStorage, HeapFormRunsEachElementsConstructor) {
-  TableStorage<Marked, 10, true> t("heap_marked");
+  TableStorage<Marked, 10, true> t;
+  t.begin("heap_marked");
   for (size_t i = 0; i < 10; i++) EXPECT_EQ(t[i].mark, 0xC0FFEEu) << "element " << i;
 }
 
+// #2862: a global's constructor runs before quad PSRAM is on the heap, so it must
+// not allocate. Only begin() does.
+TEST(TableStorage, ConstructingAHeapTableAllocatesNothing) {
+  const int before = recordCount();
+  TableStorage<Plain, 16, true> t;
+  EXPECT_EQ(t.data(), nullptr);
+  EXPECT_EQ(recordCount(), before);
+  t.begin("late");
+  EXPECT_NE(t.data(), nullptr);
+  EXPECT_EQ(recordCount(), before + 1);
+}
+
+TEST(TableStorage, ASecondBeginKeepsTheTableAndItsContents) {
+  TableStorage<int, 4, true> t;
+  t.begin("twice");
+  t[2] = 42;
+  int* const where = t.data();
+  const int records = recordCount();
+  t.begin("twice");
+  EXPECT_EQ(t.data(), where);
+  EXPECT_EQ(t[2], 42);
+  EXPECT_EQ(recordCount(), records);
+}
+
 TEST(TableStorage, IndexingAndDataAgreeInBothForms) {
-  TableStorage<int, 8, false> s("idx_static");
-  TableStorage<int, 8, true> h("idx_heap");
+  TableStorage<int, 8, false> s;
+  TableStorage<int, 8, true> h;
+  h.begin("idx_heap");
   for (int i = 0; i < 8; i++) {
     s[i] = i * 3;
     h[i] = i * 3;
@@ -90,8 +118,10 @@ TEST(TableStorage, IndexingAndDataAgreeInBothForms) {
 
 TEST(TableStorage, BytesAreSummedPerPlace) {
   const uint32_t before = offband::tableBytes(TablePlace::Internal);
-  TableStorage<uint32_t, 100, true> a("sum_a");
-  TableStorage<uint8_t, 7, true> b("sum_b");
+  TableStorage<uint32_t, 100, true> a;
+  TableStorage<uint8_t, 7, true> b;
+  a.begin("sum_a");
+  b.begin("sum_b");
   EXPECT_EQ(offband::tableBytes(TablePlace::Internal), before + 400u + 7u);
 }
 
@@ -104,113 +134,77 @@ TEST(TableStorage, PlaceNamesAreTheLoggedWords) {
 // ---- negative ----
 
 TEST(TableStorageDeathTest, AnAllocationThatCantBeMetStopsInsteadOfRunningOnNull) {
-  // ~1 PiB: no host can calloc it, so the constructor must stop, not hand out nullptr.
+  // ~1 PiB: no host can calloc it, so begin() must stop, not leave nullptr behind.
   struct Huge {
     uint8_t b[1u << 20];
   };
   using TooBig = TableStorage<Huge, (size_t(1) << 30), true>;
-  EXPECT_DEATH({ TooBig t("too_big"); (void)t; }, "");
+  EXPECT_DEATH({ TooBig t; t.begin("too_big"); }, "");
 }
 
-// #2747: the heap tableAlloc() sees during global construction. On quad-PSRAM
-// boards the chip is up but not yet on the heap; the PSRAM attempt only succeeds
-// once it has been added. The log records the order the hooks were called in.
+// Two heaps with room for a fixed size each. The log records which were asked, in order.
 namespace fake {
-bool up = false;
-bool in_heap = false;
-int adds = 0;
+size_t psram_room = 0;
 char log[16];
 size_t log_n = 0;
 uint8_t psram_block[64];
 uint8_t internal_block[64];
 
-void reset(bool chip_up, bool on_heap) {
-  up = chip_up;
-  in_heap = on_heap;
-  adds = 0;
+void reset(size_t room) {
+  psram_room = room;
   log_n = 0;
   memset(log, 0, sizeof log);
 }
 void note(char c) {
   if (log_n < sizeof log - 1) log[log_n++] = c;
 }
-bool psramUp() { note('u'); return up; }
-bool psramInHeap() { note('h'); return in_heap; }
-bool addPsram() {
-  note('A');
-  adds++;
-  if (up) in_heap = true;
-  return up;
-}
 void* allocPsram(size_t n) {
   note('P');
-  return (in_heap && n <= sizeof psram_block) ? psram_block : nullptr;
+  return n <= psram_room ? psram_block : nullptr;
 }
 void* allocInternal(size_t n) {
   note('I');
   return n <= sizeof internal_block ? internal_block : nullptr;
 }
-const offband::TableHeap kQuad = {psramUp, psramInHeap, addPsram, allocPsram, allocInternal};
+const offband::TableHeap kHeap = {allocPsram, allocInternal};
 }  // namespace fake
 
-TEST(TableAlloc, QuadPsramIsPutOnTheHeapBeforeTheTableAsksForIt) {
-  fake::reset(true, false);   // WR2 during global construction
+TEST(TableAlloc, PsramServesAndInternalRamIsNotAsked) {
+  fake::reset(sizeof fake::psram_block);
   TablePlace place = TablePlace::Static;
-  void* p = offband::tableAllocWith(fake::kQuad, 32, &place);
-  EXPECT_EQ(p, fake::psram_block);
+  EXPECT_EQ(offband::tableAllocWith(fake::kHeap, 32, &place), fake::psram_block);
   EXPECT_EQ(place, TablePlace::Psram);
-  EXPECT_EQ(fake::adds, 1);
-  EXPECT_STREQ(fake::log, "uhAP");   // added before the PSRAM attempt, not after
+  EXPECT_STREQ(fake::log, "P");
 }
 
-TEST(TableAlloc, PsramAlreadyOnTheHeapIsNotAddedAgain) {
-  fake::reset(true, true);    // octal: CONFIG_SPIRAM_BOOT_INIT did it
+TEST(TableAlloc, NoPsramFallsBackToInternalAndSaysSo) {
+  fake::reset(0);   // no chip, or it wasn't found
   TablePlace place = TablePlace::Static;
-  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 32, &place), fake::psram_block);
-  EXPECT_EQ(place, TablePlace::Psram);
-  EXPECT_EQ(fake::adds, 0);
-  // A second table finds it on the heap too.
-  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 16, &place), fake::psram_block);
-  EXPECT_EQ(fake::adds, 0);
-}
-
-TEST(TableAlloc, OnlyTheFirstTableAddsPsram) {
-  fake::reset(true, false);
-  TablePlace place = TablePlace::Static;
-  offband::tableAllocWith(fake::kQuad, 32, &place);   // contacts
-  offband::tableAllocWith(fake::kQuad, 8, &place);    // sort_array
-  offband::tableAllocWith(fake::kQuad, 16, &place);   // offline_queue
-  EXPECT_EQ(fake::adds, 1);
-  EXPECT_EQ(place, TablePlace::Psram);
-}
-
-TEST(TableAlloc, NoPsramChipFallsBackToInternalWithoutAddingAnything) {
-  fake::reset(false, false);  // the chip wasn't found
-  TablePlace place = TablePlace::Static;
-  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 32, &place), fake::internal_block);
+  EXPECT_EQ(offband::tableAllocWith(fake::kHeap, 32, &place), fake::internal_block);
   EXPECT_EQ(place, TablePlace::Internal);
-  EXPECT_EQ(fake::adds, 0);
-  EXPECT_STREQ(fake::log, "uPI");
+  EXPECT_STREQ(fake::log, "PI");
 }
 
 TEST(TableAlloc, PsramTooSmallFallsBackToInternal) {
-  fake::reset(true, false);
+  fake::reset(16);
   TablePlace place = TablePlace::Static;
-  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, 48 + sizeof fake::psram_block, &place), nullptr);
-  EXPECT_EQ(place, TablePlace::Internal);   // neither fits: the caller stops the boot
-  fake::reset(true, false);
-  EXPECT_EQ(offband::tableAllocWith(fake::kQuad, sizeof fake::psram_block, &place), fake::psram_block);
+  EXPECT_EQ(offband::tableAllocWith(fake::kHeap, 32, &place), fake::internal_block);
+  EXPECT_EQ(place, TablePlace::Internal);
 }
 
-TEST(TableAlloc, OctalAndNoPsramBuildsHaveNoAddHooks) {
-  // The shape kHeap takes on CONFIG_SPIRAM_BOOT_INIT builds and builds without PSRAM.
-  fake::reset(true, false);
-  const offband::TableHeap no_hooks = {nullptr, nullptr, nullptr, fake::allocPsram, fake::allocInternal};
+TEST(TableAlloc, NeitherHeapFitsIsNull) {
+  fake::reset(sizeof fake::psram_block);
   TablePlace place = TablePlace::Static;
-  EXPECT_EQ(offband::tableAllocWith(no_hooks, 32, &place), fake::internal_block);
-  EXPECT_EQ(place, TablePlace::Internal);
-  EXPECT_EQ(fake::adds, 0);
+  EXPECT_EQ(offband::tableAllocWith(fake::kHeap, 1000, &place), nullptr);   // the caller stops the boot
   EXPECT_STREQ(fake::log, "PI");
+}
+
+TEST(TableAlloc, AMissingHeapIsSkipped) {
+  fake::reset(0);
+  TablePlace place = TablePlace::Static;
+  EXPECT_EQ(offband::tableAllocWith({nullptr, fake::allocInternal}, 32, &place), fake::internal_block);
+  EXPECT_EQ(place, TablePlace::Internal);
+  EXPECT_EQ(offband::tableAllocWith({nullptr, nullptr}, 32, &place), nullptr);
 }
 
 TEST(TableAlloc, TheHostHeapStillServesTablesThroughTableAlloc) {
@@ -229,7 +223,8 @@ TEST(TableStorage, TheRecordListStopsAtItsCapacityWithoutOverrunning) {
   EXPECT_EQ(recordCount(), offband::kTableRecordsMax);
   EXPECT_STRNE(lastRecord().name, "one_too_many");
   // A table built after the list is full still works; it just isn't listed.
-  TableStorage<int, 4, true> t("unlisted");
+  TableStorage<int, 4, true> t;
+  t.begin("unlisted");
   t[3] = 9;
   EXPECT_EQ(t[3], 9);
 }

@@ -10,6 +10,13 @@
   #define TXT_ACK_DELAY     200
 #endif
 
+void BaseChatMesh::begin() {
+  contacts.begin("contacts");
+  sort_array.begin("sort_array");
+  resetContacts();
+  mesh::Mesh::begin();
+}
+
 void BaseChatMesh::sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis) {
   sendFlood(pkt, delay_millis);
 }

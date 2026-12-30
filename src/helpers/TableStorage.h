@@ -8,9 +8,16 @@
 // alone took most of it, and the GUI's second draw buffer stopped fitting.
 //
 // TableStorage<T, N> holds the same N elements, read the same way (t[i],
-// t.data()), but on variants that opt in (below) it takes them from PSRAM when
-// the object is constructed. The framework puts PSRAM on the heap before global
-// constructors run, so a global the_mesh gets PSRAM tables.
+// t.data()), but on variants that opt in (below) it takes them from PSRAM in
+// begin().
+//
+// begin() is called once, from the owner's own begin(), and never from a
+// constructor (#2862). Global constructors run before Arduino puts quad PSRAM on
+// the heap (V4-R2, T-Deck Pro), so a table allocated there lands in internal RAM
+// and leaves BLE short (#2747). setup() runs after it on every board. Until
+// begin(), the PSRAM form has no elements: touching one is a null access, which
+// panics rather than going unnoticed. scripts/check_psram_tables.py checks that
+// every table has its begin() call, inside a begin().
 //
 // What doesn't change: capacity, element layout, element construction (each
 // element is constructed in place exactly as a member array's would be, on
@@ -56,25 +63,14 @@ constexpr int kTableRecordsMax = 8;
 // if neither can. *place says which.
 void* tableAlloc(size_t bytes, TablePlace* place);
 
-// What tableAlloc() reaches the heap through, so the order is host-tested (#2747).
-//
-// Tables are allocated during global construction. With octal PSRAM the
-// framework's config sets CONFIG_SPIRAM_BOOT_INIT, and PSRAM is on the heap by
-// then. With quad PSRAM (V4-R2, T-Deck Pro) it doesn't: Arduino 3 brings the chip
-// up in a core init function, before constructors, but adds it to the heap only
-// in initArduino(), after them. So the tables found no PSRAM, fell back to
-// internal RAM, and left BLE unable to allocate. When PSRAM is up but not yet on
-// the heap, tableAllocWith() puts it there first. Any hook may be null.
+// The two heaps tableAlloc() asks, so the choice is host-tested. Either may be null.
 struct TableHeap {
-  bool (*psram_up)();             // the chip was found and initialized
-  bool (*psram_in_heap)();        // and is already on the heap
-  bool (*add_psram)();            // put it on the heap now
   void* (*alloc_psram)(size_t);   // zeroed, or nullptr
   void* (*alloc_internal)(size_t);
 };
 void* tableAllocWith(const TableHeap& heap, size_t bytes, TablePlace* place);
 void tableFree(void* p);
-// Notes where a table landed, for tableRecords(). Safe during static init.
+// Notes where a table landed, for tableRecords().
 void tableNote(const char* name, size_t bytes, TablePlace place);
 int tableRecords(const TableRecord** out);
 // Bytes held by the noted tables in one place.
@@ -93,9 +89,12 @@ class TableStorage;
 template <typename T, size_t N>
 class TableStorage<T, N, false> {
 public:
-  explicit TableStorage(const char* name) { tableNote(name, sizeof(_a), TablePlace::Static); }
+  TableStorage() {}   // user-provided, so T needs no value-initialization
   TableStorage(const TableStorage&) = delete;
   TableStorage& operator=(const TableStorage&) = delete;
+
+  // Nothing to allocate: lists the table in the placement report.
+  void begin(const char* name) { tableNote(name, sizeof(_a), TablePlace::Static); }
 
   T* data() { return _a; }
   const T* data() const { return _a; }
@@ -108,22 +107,27 @@ private:
   T _a[N];
 };
 
-// Taken from the heap when constructed: PSRAM where there is any.
+// Taken from the heap in begin(): PSRAM where there is any.
 template <typename T, size_t N>
 class TableStorage<T, N, true> {
   static_assert(std::is_trivially_destructible<T>::value,
                 "TableStorage frees its memory without running element destructors");
 
 public:
-  explicit TableStorage(const char* name) {
-    _p = static_cast<T*>(tableAlloc(sizeof(T) * N, &_place));
-    if (!_p) tableFatal(name, sizeof(T) * N);
-    for (size_t i = 0; i < N; i++) new (&_p[i]) T;   // default-init, as a member array is
-    tableNote(name, sizeof(T) * N, _place);
-  }
+  TableStorage() {}
   ~TableStorage() { tableFree(_p); }
   TableStorage(const TableStorage&) = delete;
   TableStorage& operator=(const TableStorage&) = delete;
+
+  // A second call keeps the table and its contents.
+  void begin(const char* name) {
+    if (_p) return;
+    T* p = static_cast<T*>(tableAlloc(sizeof(T) * N, &_place));
+    if (!p) tableFatal(name, sizeof(T) * N);
+    for (size_t i = 0; i < N; i++) new (&p[i]) T;   // default-init, as a member array is
+    _p = p;
+    tableNote(name, sizeof(T) * N, _place);
+  }
 
   T* data() { return _p; }
   const T* data() const { return _p; }

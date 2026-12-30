@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-// The ESP32 implementation is in hw/LvAlloc.cpp.
+// The ESP32 implementation is in hw/LvAlloc.cpp; the policy is ../AllocPreferring.h.
 void* offband_lv_alloc(size_t size);
 void offband_lv_free(void* p);
 void* offband_lv_realloc(void* p, size_t size);
@@ -29,28 +29,4 @@ unsigned offband_lv_fallbacks(void);
 
 #ifdef __cplusplus
 }
-
-namespace offband {
-namespace gui {
-
-// The policy, apart from the heap it runs on so the host tests can drive it:
-// the preferred heap first, the fallback only if that fails.
-template <class Prefer, class Fallback>
-void* allocPreferring(size_t size, Prefer prefer, Fallback fallback) {
-  void* p = prefer(size);
-  return p ? p : fallback(size);
-}
-
-// A realloc moves the block to the preferred heap when it can, and falls back
-// in place. Size 0 frees the block, and no fallback is tried: a null return
-// there is the answer, not a failure.
-template <class Prefer, class Fallback>
-void* reallocPreferring(void* p, size_t size, Prefer prefer, Fallback fallback) {
-  void* q = prefer(p, size);
-  if (q || size == 0) return q;
-  return fallback(p, size);
-}
-
-}  // namespace gui
-}  // namespace offband
 #endif
