@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2839
+impact: none
+reason: >-
+  Restores behaviour the user documentation already describes rather than changing it.
+  The flasher catalog has always offered a Flash button for the ikoka_nano_nrf and
+  wio_wm1110 families, and the guides describe flashing them the same way as every
+  other nRF52 board; the DFU package behind that button was simply never built, so the
+  button 404'd. Making the build produce the promised .zip makes reality match the
+  existing docs, so no guide text changes. The SafeBoot power guard going from silently
+  compiled-out to actually present is likewise the documented behaviour, not new
+  behaviour. The two new CI guards are repository tooling with no user-facing surface.

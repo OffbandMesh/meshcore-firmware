@@ -375,6 +375,17 @@ jobs:
           find dist -type f -exec cp {} out/ \;
           echo "Collected $(find out -type f | wc -l) firmware file(s)."
 
+      # #2839: the catalog must not promise a file this release does not carry. Every
+      # `github.files` pattern in flasher-config.json is the asset the Flash or Download
+      # button fetches; until now nothing checked one existed. Fifteen envs shipped a
+      # .uf2 and no DFU .zip, so the Flash button 404'd on four board families, and the
+      # erase images fell into the same hole earlier. Runs HERE, on the complete set,
+      # because that is the only point where every env's output is visible at once --
+      # and before the publish, so a catalog hole blocks the release rather than
+      # reaching users. Same principle as #1016: complete or not at all.
+      - name: Verify the flasher catalog's assets all exist
+        run: python scripts/check_release_assets.py --assets-dir out
+
       - name: Purge stale assets from a prior run of this tag (#706)
         env:
           GH_TOKEN: ${{ github.token }}

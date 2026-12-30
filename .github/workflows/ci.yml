@@ -468,6 +468,22 @@ jobs:
       - name: Built-artifact symbol-presence guard self-test
         run: python scripts/test_check_symbol_presence.py
 
+      # #2839: the "builds clean, doesn't work" class again, one layer lower -- in the
+      # config rather than the code. PlatformIO continues a value onto any indented line,
+      # so a block of -D defines appended one line too low lands inside the PRECEDING
+      # key and never reaches the compiler. Two variants shipped that way for months:
+      # ikoka put seven SafeBoot defines under `upload_protocol`, which made its value
+      # "nrfutil\n-D ..." instead of "nrfutil" -- the nordicnrf52 builder compares that
+      # literally, so it never packaged a DFU image and all twelve ikoka release envs
+      # shipped with no .zip for the web flasher to fetch. me25ls01 put five under
+      # `lib_ignore`. In both the SafeBoot power guard was silently compiled out.
+      # Runs on every ini in the tree, so a new variant cannot repeat it.
+      - name: Misplaced compiler-flag guard
+        run: python scripts/check_ini_flags.py
+
+      - name: Misplaced compiler-flag guard self-test
+        run: python scripts/test_check_ini_flags.py
+
       # #1824: PR CI caches `.pio/build/<env>` so a leg rebuilds only what
       # changed. That must never reach a release workflow -- a stale object
       # linking into a tagged image would build, flash and boot while not being
