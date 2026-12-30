@@ -307,7 +307,7 @@ features:
     roles: [companion]
     boards: [gat562_30s_mesh_kit]
     availability: {channel: development, verified_releases: []}
-    verification: The joystick and Menu key mapping, the keyboard and the arrow-key list model are checked by native tests (test_joystick_keys, test_grid_keyboard, test_keynav). Both companion images are built in CI, and scripts/test_gat562_30s_screens.py checks that the screen set is on for them and that all six controls have a pull-up. The display, buzzer and control wiring were checked on one kit with a test build (#2836), GPS on and off with the repeater image (#2850), and the TX power table with a spectrum analyzer (#2831). The screens and keyboard have not been checked on a kit yet (#2884); they passed on a Wio Tracker L1 Pro 1W (#2849).
+    verification: The joystick and Menu key mapping, the keyboard and the arrow-key list model are checked by native tests (test_joystick_keys, test_grid_keyboard, test_keynav). Both companion images are built in CI, and scripts/test_gat562_30s_screens.py checks that the screen set is on for them and that all six controls have a pull-up. On one kit, the owner checked the Bluetooth image on 2026-12-30 (#2884). All joystick keys and Menu reached the screens, a DM and a channel message typed on the kit arrived on a stock client, OK on an empty line sent nothing, the buzzer turned off and on, and GPS on or off did not sound it. No kit has run the USB image. GPS power was measured with the repeater image (#2850), and the TX power table with a spectrum analyzer (#2831).
     evidence:
       - path: variants/gat562_30s_mesh_kit/platformio.ini
         contains: ['-D OFFBAND_SCREEN_UI=1', '-D UI_HAS_JOYSTICK=1', '-D PIN_BUZZER=33', '-D LORA_TX_POWER=22']
