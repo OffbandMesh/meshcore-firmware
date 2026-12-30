@@ -302,26 +302,32 @@ void UITask::renderCurrScreen() {
 }
 
 #ifdef STATUS_LED_RGB
-static void statusLedWrite(uint8_t r, uint8_t g, uint8_t b) {
-  // #2074: an RGB status LED is still an LED the operator can switch off, so it honors the
-  // same flag as every other. Gated HERE rather than at each caller because this is the one
-  // place the three channels are written -- a caller-side gate would leave whichever colour
-  // path someone adds next still lit.
-  if (!board.isLedEnabled()) { r = g = b = 0; }
-  analogWrite(PIN_STATUS_LED_R, r);
-  analogWrite(PIN_STATUS_LED_G, g);
-  analogWrite(PIN_STATUS_LED_B, b);
+// #2874: UITask writes none of the three pins. It asks NRF52Board's RGB driver for a color, and
+// the driver dips it to dark in the heartbeat window, blinks plain green when no color is lit,
+// and applies #2074's "LED off" in one place (owner, #2819). Writing the pins here took the
+// heartbeat pin onto PWM and the blink never showed.
+#if !defined(OFFBAND_RGB_STATUS_LED)
+  #error "STATUS_LED_RGB needs NRF52Board's RGB driver (OFFBAND_RGB_STATUS_LED); see #2874"
+#endif
+static void statusLedSteady(uint8_t r, uint8_t g, uint8_t b) {
+  board.setStatusLed(offband::LedRequest::steady(offband::LedRgb{r, g, b}));
 }
+
+static void statusLedFlash(uint8_t r, uint8_t g, uint8_t b, int ms) {
+  board.setStatusLed(offband::LedRequest::flash(offband::LedRgb{r, g, b}, (uint16_t)ms));
+}
+
+static void statusLedNone() { board.setStatusLed(offband::LedRequest::none()); }
 
 static void statusLedWheel(uint8_t pos) {   // smooth hue sweep, 0..255
   if (pos < 85) {
-    statusLedWrite(255 - pos * 3, pos * 3, 0);
+    statusLedSteady(255 - pos * 3, pos * 3, 0);
   } else if (pos < 170) {
     pos -= 85;
-    statusLedWrite(0, 255 - pos * 3, pos * 3);
+    statusLedSteady(0, 255 - pos * 3, pos * 3);
   } else {
     pos -= 170;
-    statusLedWrite(pos * 3, 0, 255 - pos * 3);
+    statusLedSteady(pos * 3, 0, 255 - pos * 3);
   }
 }
 #endif
@@ -361,7 +367,7 @@ void UITask::userLedHandler() {
       statusLedWheel((cur_time % 1200) * 255 / 1200);
       return;
     }
-    statusLedWrite(0, 0, 0);
+    statusLedNone();
     flourish_active = false;
     state = 0;
     next_change = cur_time;
@@ -388,9 +394,9 @@ void UITask::userLedHandler() {
       int ph = cur_time % 2000;
       int v = ph < 1000 ? ph : 2000 - ph;
       uint8_t lvl = (uint8_t)(v * 255 / 1000);
-      statusLedWrite(lvl, (uint8_t)(lvl * 35 / 100), 0);
+      statusLedSteady(lvl, (uint8_t)(lvl * 35 / 100), 0);   // a zero level is still lit
     } else {
-      statusLedWrite(0, 40, 0);   // dim solid green: charge complete
+      statusLedSteady(0, 40, 0);   // dim solid green: charge complete
     }
     state = 0;
     next_change = cur_time;
@@ -403,19 +409,22 @@ void UITask::userLedHandler() {
       state = 1;
       last_increment = (_msgcount > 0) ? LED_ON_MSG_MILLIS : LED_ON_MILLIS;
       next_change = cur_time + last_increment;
+      // A flash, not a steady color: the driver holds one that would start inside a heartbeat
+      // dip until the dip ends, then shows its full length (plan R5). The 4 s cycle is a whole
+      // number of heartbeat periods, so without that a color could keep landing in the dip.
       if (low_batt) {
-        statusLedWrite(255, 0, 0);      // red: battery low
+        statusLedFlash(255, 0, 0, last_increment);      // red: battery low
       } else if (_msgcount > 0) {
-        statusLedWrite(255, 90, 0);     // amber: unread messages
+        statusLedFlash(255, 90, 0, last_increment);     // amber: unread messages
       } else if (_connected) {
-        statusLedWrite(0, 0, 255);      // blue: app connected
+        statusLedFlash(0, 0, 255, last_increment);      // blue: app connected
       } else {
-        statusLedWrite(0, 255, 0);      // green: heartbeat
+        statusLedFlash(0, 255, 0, last_increment);      // green: heartbeat
       }
     } else {
       state = 0;
       next_change = cur_time + LED_CYCLE_MILLIS - last_increment;
-      statusLedWrite(0, 0, 0);
+      statusLedNone();   // ends no flash: the driver times the flash it was given
     }
   }
 #elif defined(PIN_STATUS_LED) && !defined(NRF52_PLATFORM)
