@@ -1,46 +1,79 @@
-// #1924: Wi-Fi must not be started without the memory a session was measured to
-// need. A start that runs out loses memory until reboot.
+// #1924, #2925: Wi-Fi must not be started without the memory a session was measured to
+// need. The first start since boot needs more than later ones: about 18 KB of it stays
+// allocated when Wi-Fi goes off. The readings are from the Heltec V4 R8, 2026-12-30.
 
 #include <gtest/gtest.h>
 
 #include "helpers/WifiStartGuard.h"
 
-using offband::kWifiStartMinFreeB;
-using offband::kWifiStartMinLargestB;
-using offband::wifiStartHasMemory;
+using namespace offband;
 
-TEST(WifiStartGuard, AllowsANormalBoot) {
-  EXPECT_TRUE(wifiStartHasMemory(146976, 131060));
+namespace {
+
+constexpr bool kFirst = false;
+constexpr bool kLater = true;
+
+constexpr uint32_t kSessionPeakB = 50040;      // a first session, sending, with the malloc limit set
+constexpr uint32_t kKeptB = 18240;             // of which this stays after Wi-Fi goes off
+constexpr uint32_t kSaveAndPhoneB = 4652 + 2048;
+
+TEST(WifiStartGuard, AllowsTheFirstStartOfANormalBoot) {
+  EXPECT_TRUE(wifiStartHasMemory(83552, 42996, kFirst));
 }
 
-TEST(WifiStartGuard, AllowsARestartAfterASession) {
-  EXPECT_TRUE(wifiStartHasMemory(130212, 98292));
+TEST(WifiStartGuard, AllowsALaterStartAfterASession) {
+  EXPECT_TRUE(wifiStartHasMemory(65400, 30708, kLater));
+}
+
+TEST(WifiStartGuard, AllowsALaterStartWhileContactsAreBeingSaved) {
+  EXPECT_TRUE(wifiStartHasMemory(60708, 24564, kLater));
 }
 
 TEST(WifiStartGuard, AllowsExactlyTheMinimum) {
-  EXPECT_TRUE(wifiStartHasMemory(kWifiStartMinFreeB, kWifiStartMinLargestB));
+  EXPECT_TRUE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiFirstStartMinLargestB, kFirst));
+  EXPECT_TRUE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiLaterStartMinLargestB, kLater));
 }
 
 TEST(WifiStartGuard, RefusesOneByteUnderEitherLimit) {
-  EXPECT_FALSE(wifiStartHasMemory(kWifiStartMinFreeB - 1, kWifiStartMinLargestB));
-  EXPECT_FALSE(wifiStartHasMemory(kWifiStartMinFreeB, kWifiStartMinLargestB - 1));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB - 1, kWifiFirstStartMinLargestB, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiFirstStartMinLargestB - 1, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB - 1, kWifiLaterStartMinLargestB, kLater));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiLaterStartMinLargestB - 1, kLater));
+}
+
+// What is enough for a later start is not enough for the first one.
+TEST(WifiStartGuard, RefusesAFirstStartOnALaterStartsMemory) {
+  EXPECT_FALSE(wifiStartHasMemory(60708, 42996, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(83552, 30708, kFirst));
 }
 
 TEST(WifiStartGuard, RefusesTheLevelThatFailedOnTheBoard) {
-  EXPECT_FALSE(wifiStartHasMemory(40944, 32756));
+  EXPECT_FALSE(wifiStartHasMemory(44624, 31732, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(44624, 31732, kLater));
 }
 
-TEST(WifiStartGuard, RefusesTheLevelThatWorkedWithTooLittleLeft) {
-  EXPECT_FALSE(wifiStartHasMemory(46064, 36852));
+// It started, and had 1,484 B left before it had even joined a network.
+TEST(WifiStartGuard, RefusesTheLevelThatStartedWithAlmostNothingLeft) {
+  EXPECT_FALSE(wifiStartHasMemory(50868, 31732, kFirst));
 }
 
 TEST(WifiStartGuard, RefusesPlentyOfFreeRamInSmallPieces) {
-  EXPECT_FALSE(wifiStartHasMemory(146976, 7668));
+  EXPECT_FALSE(wifiStartHasMemory(146976, 7668, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(146976, 7668, kLater));
 }
 
 TEST(WifiStartGuard, RefusesNoMemoryAtAll) {
-  EXPECT_FALSE(wifiStartHasMemory(0, 0));
+  EXPECT_FALSE(wifiStartHasMemory(0, 0, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(0, 0, kLater));
 }
+
+// The lowest start each limit allows still has 8 KB left with everything happening at once.
+TEST(WifiStartGuard, TheLimitsLeaveEightKilobytesAtThePeak) {
+  EXPECT_GE(kWifiFirstStartMinFreeB, kSessionPeakB + kSaveAndPhoneB + 8192);
+  EXPECT_GE(kWifiLaterStartMinFreeB, kSessionPeakB - kKeptB + kSaveAndPhoneB + 8192);
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);

@@ -397,7 +397,8 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 
 **Design**
 - One lifecycle (`WifiLifecycle.h`) decides every start and stop. It is pure and host-tested, and no Wi-Fi call is made outside it.
-- A start needs enough free internal memory and a large enough single block (`WifiStartGuard.h`). Below either, Wi-Fi stays off and the screen says why. The two limits are measured, per framework, not estimated.
+- A start needs enough free internal memory and a large enough single block (`WifiStartGuard.h`). Below either, Wi-Fi stays off and the screen says why. The limits come from readings on the board, taken per framework. The first start since boot has its own, higher limits, because about 18 KB of it stays allocated after Wi-Fi goes off.
+- While Wi-Fi is on, the network stack's send buffers go to PSRAM. On the V4 R8 that leaves about 33 KB of internal RAM free at the lowest point while sending, up from under 9 KB (#2925).
 - Each GUI build takes Wi-Fi from one shared section in `platformio.ini`, and `check_esp32_helper_files.py` fails a build that has only part of it.
 - Message-request notices go to each client that opted in, and to no other.
 - If a board can't meet the memory rule, memory is freed for it. The rule isn't loosened.

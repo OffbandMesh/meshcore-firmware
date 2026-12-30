@@ -40,11 +40,13 @@ LINK = """\
 void WifiLink::perform(WifiAction action) {
   switch (action) {
     case WifiAction::Start:
+      heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);
       WiFi.mode(WIFI_STA);
       WiFi.begin(_ssid, _password);
       return;
     case WifiAction::Shutdown:
       WiFi.mode(WIFI_OFF);
+      heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
       return;
   }
 }
@@ -165,6 +167,18 @@ def main():
     link = LINK.replace("    case WifiAction::Start:\n", "    case WifiAction::Listen:\n")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "no `case WifiAction::Start:`"), "a WifiLink with no Start case fails")
+
+    lower = "      heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);\n"
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace(lower, "")})
+    expect(has(p, "before the malloc limit is lowered"), "a start without the malloc limit lowered fails")
+
+    link = LINK.replace(lower, "").replace("      WiFi.mode(WIFI_STA);\n", "      WiFi.mode(WIFI_STA);\n" + lower)
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "before the malloc limit is lowered"), "lowering the malloc limit after the start fails")
+
+    link = LINK.replace("      heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);\n", "")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "doesn't put the malloc limit back"), "a shutdown that leaves the malloc limit lowered fails")
 
     life = LIFECYCLE.replace("wifiStartHasMemory(in.internal_free, in.internal_largest)", "true")
     p = run({"src/helpers/WifiLifecycle.h": life})
