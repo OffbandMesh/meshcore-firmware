@@ -1,0 +1,20 @@
+schema_version: 1
+issue: 2900
+impact: updated
+guides:
+  - docs/user/guides/install-update.md
+reason: >-
+  The Station G2 and Station G3 move from the core's 4 MB partition table to
+  default_16MB.csv, so they use their whole 16 MB of flash. That is what lets the
+  repeater and room server ship for them (#2911). An over-the-air update can't
+  change a layout, so each owner does one USB flash of the full -merged.bin image
+  with full erase, and that flash erases everything the node stores. The owner
+  ruled the erase acceptable on 2026-12-30, since these boards are run as
+  repeaters and no repeater image was ever released for them. The install guide
+  gains a section for these two boards, pointing at the 4 MB boards' list of
+  what is erased and what to write down first, and step 4's full-erase exception
+  names them. A unit still on its old layout prints the same old-table line on
+  its serial console (OFFBAND_16MB_TABLE). The LilyGo T-Beam 1W moves too, but
+  Offband has never released an image for it, so no owner has an Offband install
+  to erase and the guide does not name it. The wire protocol and the client are
+  unchanged.

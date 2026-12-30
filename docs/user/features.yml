@@ -5,7 +5,7 @@ features:
     coverage: documented
     guide: guides/install-update.md
     roles: [companion-observer, companion, repeater]
-    boards: [heltec_v3, heltec_v4, xiao_s3_wio, xiao_c3, xiao_c6, meshsmith_photon_esp32c6]
+    boards: [heltec_v3, heltec_v4, xiao_s3_wio, xiao_c3, xiao_c6, meshsmith_photon_esp32c6, station_g2, station_g3_esp32]
     availability: {channel: beta, verified_releases: [offband-v1.6.0-beta1]}
     verification: Current release-format and flashing implementation checked; no hardware flash performed and no blanket older-release compatibility claim. The boot-screen lines, hold times and per-board color/monochrome arrangement are read from current source, not from a device photograph.
     evidence:
@@ -34,6 +34,11 @@ features:
         contains: ['board_build.partitions = offband_4MB.csv', '-D OFFBAND_4MB_TABLE']
       - path: variants/meshsmith_photon_esp32c6/platformio.ini
         contains: ['board_build.partitions = offband_4MB.csv', '-D OFFBAND_4MB_TABLE']
+      # #2900: the Station G2 and G3's one-time move from the 4 MB default to default_16MB.csv.
+      - path: variants/station_g2/platformio.ini
+        contains: ['board_build.partitions = default_16MB.csv', '-D OFFBAND_16MB_TABLE']
+      - path: variants/station_g3_esp32/platformio.ini
+        contains: ['board_build.partitions = default_16MB.csv', '-D OFFBAND_16MB_TABLE']
       - path: src/helpers/ESP32Board.cpp
         contains: ["old partition table: a USB flash is needed, which erases this node's identity and contacts"]
       - path: src/helpers/CommonCLI.cpp

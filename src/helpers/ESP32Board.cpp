@@ -6,7 +6,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <MeshLog.h>
-#include "esp32/Offband4MBTable.h"   // #2297: the layout a 4 MB build expects
+#include "esp32/ExpectedTable.h"   // #2297, #2900: the table a build expects
 #include <nvs.h>
 #include <nvs_flash.h>
 #include <target.h>
@@ -801,9 +801,9 @@ const char* const kOldTableText =
 // mesh_log_line writes only into capture, so this warning reached nobody.
 void logOldTable() {
   const partition_fit::Layout r = runningLayout();
-  mesh_console_line(MLOG_BOOT, "[partition] %s (app %luK, spiffs %luK at 0x%06lx; build expects offband_4MB)\n",
+  mesh_console_line(MLOG_BOOT, "[partition] %s (app %luK, spiffs %luK at 0x%06lx; build expects %s)\n",
                 kOldTableText, (unsigned long)(r.app_size / 1024), (unsigned long)(r.spiffs_size / 1024),
-                (unsigned long)r.spiffs_offset);
+                (unsigned long)r.spiffs_offset, partition_fit::nameOf(partition_fit::expectedTable()));
 }
 
 // A boot line on a native-USB board goes out before the host reopens the port,
@@ -842,7 +842,8 @@ void ESP32Board::getPartitionTableState(char* buf, size_t buflen) {
     snprintf(buf, buflen, "%s (app %luK, spiffs %luK)", kOldTableText,
              (unsigned long)(r.app_size / 1024), (unsigned long)(r.spiffs_size / 1024));
   } else {
-    snprintf(buf, buflen, "table: offband_4MB, as this build expects (app %luK, spiffs %luK)",
+    snprintf(buf, buflen, "table: %s, as this build expects (app %luK, spiffs %luK)",
+             partition_fit::nameOf(partition_fit::expectedTable()),
              (unsigned long)(r.app_size / 1024), (unsigned long)(r.spiffs_size / 1024));
   }
 }

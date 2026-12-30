@@ -121,7 +121,7 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "offband_4MB.csv"), encoding="utf-8") as fh:
         real_csv = fh.read()
-    with open(os.path.join(root, "src", "helpers", "esp32", "Offband4MBTable.h"), encoding="utf-8") as fh:
+    with open(os.path.join(root, "src", "helpers", "esp32", "ExpectedTable.h"), encoding="utf-8") as fh:
         real_hdr = fh.read()
     expect(chk.compare_layouts(real_csv, real_hdr) == [], "the repo's CSV and header match")
 

@@ -21,7 +21,7 @@ Every env named in .github/release-envs.txt or in ci.yml, on an ESP32 platform,
 whose flash is 4 MB, must resolve board_build.partitions = offband_4MB.csv and
 define OFFBAND_4MB_TABLE, which tells the firmware the layout it should find at
 boot (#2297). The firmware's copy of that layout, src/helpers/esp32/
-Offband4MBTable.h, must match offband_4MB.csv.
+ExpectedTable.h, must match offband_4MB.csv.
 
 The flash size comes from, in order: the env's own board_upload.flash_size; the
 repo's boards/<board>.json; PLATFORM_BOARD_FLASH below, for boards that come from
@@ -197,11 +197,11 @@ def csv_layout(csv_text):
 
 
 def header_layout(header_text):
-    """The three constants from src/helpers/esp32/Offband4MBTable.h."""
+    """The three constants from src/helpers/esp32/ExpectedTable.h."""
     def grab(name):
         m = re.search(r"\b%s\s*=\s*(0x[0-9A-Fa-f]+|\d+)" % name, header_text)
         if not m:
-            raise ValueError("%s not found in Offband4MBTable.h" % name)
+            raise ValueError("%s not found in ExpectedTable.h" % name)
         return int(m.group(1), 0)
     return (grab("kOffband4MBAppSize"), grab("kOffband4MBSpiffsOffset"),
             grab("kOffband4MBSpiffsSize"))
@@ -214,7 +214,7 @@ def compare_layouts(csv_text, header_text):
     except (KeyError, ValueError, IndexError) as exc:
         return ["could not read the layout: %s" % exc]
     names = ("app0 size", "spiffs offset", "spiffs size")
-    return ["%s: %s says %#x, Offband4MBTable.h says %#x. They must match (#2297)." % (
+    return ["%s: %s says %#x, ExpectedTable.h says %#x. They must match (#2297)." % (
         n, TABLE, a, b) for n, a, b in zip(names, c, h) if a != b]
 
 
@@ -242,7 +242,7 @@ def main():
         release_text = read_text(".github", "release-envs.txt")
         ci_text = read_text(".github", "workflows", "ci.yml")
         csv_text = read_text(TABLE)
-        header_text = read_text("src", "helpers", "esp32", "Offband4MBTable.h")
+        header_text = read_text("src", "helpers", "esp32", "ExpectedTable.h")
     except OSError as exc:
         print("ERROR: %s" % exc)
         return 2
