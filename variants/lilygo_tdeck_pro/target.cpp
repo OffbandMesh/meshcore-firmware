@@ -34,13 +34,26 @@
 
 TDeckProBoard board;
 
-// The radio and the e-paper panel are on the same SPI pins, and a pin routes
-// to one SPI peripheral at a time. So the radio uses the panel driver's own
-// SPIClass (FSPI; GxEPDDisplay.cpp, or EinkPanel.cpp in the GUI build) rather
-// than a second one: whichever of the two begins it first, the other's
-// begin() returns early and both share one bus.
-extern SPIClass SPI1;
-RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI1);
+#if defined(OFFBAND_GUI)
+  // #2674 (owner, 2026-12-26): the e-paper panel, the micro-SD and the radio
+  // are three devices on SPI2 under ESP-IDF's bus lock, as on the color T-Deck
+  // (Epic J #1434). RadioLib reaches the bus through an ESP-IDF device. The
+  // SPIClass is only there because ArduinoHal wants one: it is never begun, so
+  // it never takes the pins. scripts/check_tdeck_pro_shared_bus.py holds this.
+  #include <helpers/radiolib/EspSharedSpiHal.h>
+  static SPIClass s_unbegun_spi(FSPI);
+  static EspSharedSpiHal s_radio_hal(s_unbegun_spi, SPI2_HOST, P_LORA_SCLK, P_LORA_MISO, P_LORA_MOSI,
+                                     kEinkBusMaxTransfer);   // EinkPanel.h: one size, whoever starts the bus
+  RADIO_CLASS radio = new Module(&s_radio_hal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY);
+#else
+  // The text UI (owner, 2026-12-26: it stays on Arduino SPI, with the card held
+  // off). The radio and the panel are on the same SPI pins, and a pin routes to
+  // one SPI peripheral at a time, so the radio uses the panel driver's own
+  // SPIClass (FSPI; GxEPDDisplay.cpp) rather than a second one: whichever of
+  // the two begins it first, the other's begin() returns early.
+  extern SPIClass SPI1;
+  RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI1);
+#endif
 
 WRAPPER_CLASS radio_driver(radio, board);
 
@@ -71,7 +84,11 @@ EnvironmentSensorManager sensors;
 bool radio_init() {
   fallback_clock.begin();
   rtc_clock.begin(Wire);
+#if defined(OFFBAND_GUI)
+  return radio.std_init(nullptr);   // no Arduino SPI to begin: the HAL joins SPI2
+#else
   return radio.std_init(&SPI1);
+#endif
 }
 
 mesh::LocalIdentity radio_new_identity() {

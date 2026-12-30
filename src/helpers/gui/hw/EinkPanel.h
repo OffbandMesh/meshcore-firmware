@@ -5,8 +5,8 @@
 // set, so UITask and the LVGL port use one name for either panel.
 //
 // LVGL draws into the panel's frame buffer through setInk(); push() sends it
-// to the glass. GxEPD2 stays inside EinkPanel.cpp, so nothing that includes
-// this header pulls in its templates.
+// to the glass. The controller is ../Uc8253.h; this class is its bus, its pins
+// and its memory (#2674).
 
 #include <helpers/RefCountedDigitalPin.h>
 #include <helpers/ui/DisplayDriver.h>
@@ -25,13 +25,20 @@
   #define GUI_PANEL_MADCTL 0x00
 #endif
 
+// The largest single transfer on the SPI bus the panel, the radio and the
+// micro-SD share. ESP-IDF fixes it when the bus starts, so whichever of the
+// panel and the radio (target.cpp) starts it uses this one value. It is the
+// panel's bounce buffer, and covers the card's 512-byte sectors.
+constexpr int kEinkBusMaxTransfer = 4096;
+
 class GuiPanel : public DisplayDriver {
 public:
   explicit GuiPanel(RefCountedDigitalPin* peripher_power = nullptr)
       : DisplayDriver(GUI_PANEL_WIDTH, GUI_PANEL_HEIGHT), _peripher_power(peripher_power) {}
 
-  // Brings up the panel and clears it with a full refresh. The size is the
-  // TFT's DMA limit, which e-paper doesn't have.
+  // Brings up the panel and clears it with a full refresh. False, with the
+  // reason logged, if its bus or its memory can't be had. The size is the
+  // TFT's DMA limit; e-paper has its own, above.
   bool begin();
   bool begin(size_t max_transfer) { (void)max_transfer; return begin(); }
   bool ready() const { return _ready; }
@@ -53,13 +60,14 @@ public:
   void push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2);
   // Called over and over while push() waits for the panel, in the caller's
   // task (#2110: touch is read here during a refresh). The hook must pace
-  // itself: GxEPD2 waits 1 ms between passes only when no hook is set.
+  // itself: push() waits 1 ms between passes only when no hook is set.
   void setBusyHook(void (*hook)(const void*));
   // 0, 90 or 270, as the GUI's Rotation setting gives it.
   void setRotation(uint16_t rotation);
   // The panel starts in display.begin(), before the companion turns log
   // capture on (DataStore, at the prefs load), so its init line reaches only
-  // UART0. This logs the measured init time again once capture is on.
+  // UART0. This logs the measured init time, or what went wrong, again once
+  // capture is on.
   void replayInitTiming();
   // True once after a wake: the next refresh has to be full.
   bool takeNeedFull() {
@@ -83,7 +91,10 @@ public:
   void endFrame() override {}
 
 private:
+  void noteInit();
+
   RefCountedDigitalPin* _peripher_power;
+  const char* _init_fault = nullptr;   // why the first refresh didn't finish, if it didn't
   bool _ready = false;
   bool _on = false;
   bool _need_full = false;

@@ -6,8 +6,8 @@
 // OFFBAND_BUS_BASELINE (set only in the T-Deck Pro GUI diag env):
 //
 // - How much of a refresh is data on the bus, and how much is the panel's own
-//   waveform with the bus idle? RefreshSplit adds up the time the panel held
-//   BUSY from GxEPD2's busy-hook calls; the rest of the refresh is data.
+//   waveform with the bus idle? RefreshMeter adds up the time spent inside the
+//   panel driver, which is data; the rest of the refresh is the panel's.
 // - How long does a received packet wait for the loop to read it, and was a
 //   refresh running meanwhile? RxWaitStats.
 // - Does the radio take packets the firmware never reads? RxWindow compares the
@@ -20,15 +20,6 @@
 namespace offband {
 namespace busbase {
 
-// The gap from the end of one busy-hook call to the start of the next, at or
-// under which both belong to one BUSY wait. Each call is timed from its entry
-// to its exit, so the hook's own work (the GUI's touch and keyboard reads, or
-// the 1 ms delay) is inside a call, however long it takes. Between two calls of
-// one wait GxEPD2 1.6.2 reads the BUSY pin twice and yield()s: microseconds,
-// unless yield() hands the core to another task, which this allows for. A data
-// phase shorter than this merges into BUSY, so the split errs by at most this
-// much per wait. GxEPD2's 1 ms delay before each wait counts as data.
-constexpr uint32_t kBusyGapUs = 500;
 // A packet that waits longer than this for the loop gets its own log line.
 constexpr uint32_t kRxWaitLogMs = 100;
 // How often the chip's counters are read and the window's line is logged.
@@ -43,49 +34,41 @@ constexpr uint32_t kMaxChipGrowth = 6000;
 inline volatile bool g_refreshing = false;
 inline volatile uint32_t g_refresh_seq = 0;
 
-// One refresh, split into BUSY time and the rest. Each hook call counts as
-// BUSY from entry to exit, and so does a gap of up to kBusyGapUs between two
-// calls. The time before the first call and after the last one, and each
-// longer gap, count as data. A wait that ends before the first hook call shows
-// as no BUSY at all.
-class RefreshSplit {
+// One refresh, split into data and the panel's own time. Each call into the
+// panel driver is a pass: what it takes is data (and the driver's short fixed
+// waits), and the caller can do nothing else meanwhile. Everything between
+// passes is the panel changing by itself. The longest gap between two passes
+// is the longest the caller was away: with the refresh off the main loop
+// (Epic D) that is the slowest loop pass while the panel was busy.
+class RefreshMeter {
 public:
   void start(uint32_t now_us) {
+    *this = RefreshMeter();
     _t0 = now_us;
-    _last_exit = 0;
-    _busy_us = 0;
-    _waits = 0;
-    _calls = 0;
-  }
-  void busyEnter(uint32_t now_us) {
-    if (_calls && now_us - _last_exit <= kBusyGapUs) {
-      _busy_us += now_us - _last_exit;
-    } else {
-      _waits++;
-    }
-    _enter = now_us;
-    _calls++;
-  }
-  void busyExit(uint32_t now_us) {
-    _busy_us += now_us - _enter;
     _last_exit = now_us;
   }
-  uint32_t totalUs(uint32_t end_us) const { return end_us - _t0; }
-  uint32_t busyUs() const { return _busy_us; }
-  uint32_t dataUs(uint32_t end_us) const {
-    const uint32_t t = totalUs(end_us);
-    return t > _busy_us ? t - _busy_us : 0;
+  void pass(uint32_t enter_us, uint32_t exit_us) {
+    const uint32_t gap = enter_us - _last_exit;
+    if (gap > _longest_gap_us) _longest_gap_us = gap;
+    _data_us += exit_us - enter_us;
+    _last_exit = exit_us;
+    _passes++;
   }
-  uint32_t waits() const { return _waits; }
-  uint32_t calls() const { return _calls; }
+  uint32_t totalUs(uint32_t end_us) const { return end_us - _t0; }
+  uint32_t dataUs() const { return _data_us; }
+  uint32_t busyUs(uint32_t end_us) const {
+    const uint32_t t = totalUs(end_us);
+    return t > _data_us ? t - _data_us : 0;
+  }
+  uint32_t longestGapUs() const { return _longest_gap_us; }
+  uint32_t passes() const { return _passes; }
 
 private:
   uint32_t _t0 = 0;
-  uint32_t _enter = 0;
   uint32_t _last_exit = 0;
-  uint32_t _busy_us = 0;
-  uint32_t _waits = 0;
-  uint32_t _calls = 0;
+  uint32_t _data_us = 0;
+  uint32_t _longest_gap_us = 0;
+  uint32_t _passes = 0;
 };
 
 // The packets read in one stats window: how many, how many waited over
