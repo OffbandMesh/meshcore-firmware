@@ -60,4 +60,7 @@ public:
   // Is the transport a reply to that source goes to too busy to take one? A drain
   // asks this, not isWriteBusy(), so one slow client can't stall another's stream.
   virtual bool isSourceWriteBusy(int /*source*/) const { return isWriteBusy(); }
+  // #2924: a frame for one particular client, whatever the reply target is. For what
+  // the radio sends on its own to the clients that asked for it.
+  virtual size_t writeFrameTo(int /*source*/, const uint8_t src[], size_t len) { return writeFrame(src, len); }
 };

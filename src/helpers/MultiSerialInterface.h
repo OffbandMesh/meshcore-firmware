@@ -226,6 +226,15 @@ public:
     }
   }
 
+  // #2924: only to that source's transport. A source with no transport, or one that's
+  // off, gets nothing, and nobody else gets it instead.
+  size_t writeFrameTo(int source, const uint8_t src[], size_t len) override {
+    if (!_enabled || len == 0 || source < 0 || source >= MAX_INTERFACES) return 0;
+    BaseSerialInterface* target = _interfaces[source].instance;
+    if (!target || !target->isEnabled()) return 0;
+    return target->writeFrame(src, len) == len ? len : 0;
+  }
+
   size_t writeFrame(const uint8_t src[], size_t len) override {
     // don't write when disabled or nothing provided
     if(!_enabled || len == 0){
@@ -235,9 +244,7 @@ public:
     // #1917: a reply goes only to the client whose command it answers. If that
     // client's transport is off, the reply has nowhere to go.
     if (_reply_to != kAllSources && !isPushCode(src[0])) {
-      BaseSerialInterface* target = _interfaces[_reply_to].instance;
-      if (!target || !target->isEnabled()) return 0;
-      return target->writeFrame(src, len) == len ? len : 0;
+      return writeFrameTo(_reply_to, src, len);
     }
 
     // write frame to all enabled interfaces

@@ -8,7 +8,10 @@ target right, which a later edit could quietly undo:
 - each command aims its replies at its sender before it is handled;
 - each stream records the client that started it, and its drain replies there;
 - a connecting client ends only the streams it owns;
-- a signing session belongs to the client that started it.
+- a signing session belongs to the client that started it;
+- the message-request notices, which carry a reply code, go through
+  writeIntroNotice to the clients that opted in, and a connecting client ends
+  only its own opt-in (#2924).
 
 Run: python scripts/test_multiclient_routing_wiring.py
 """
@@ -25,6 +28,7 @@ REPLY_CONTEXT = {
     "handleCmdFrame", "handleOffbandConfigCmd", "writeOffbandConfigScalar",
     "writeOKFrame", "writeErrFrame", "writeDisabledFrame", "writeContactRespFrame",
     "offbandStreamDrain", "blockListDrain", "caplogDrain", "checkSerialInterface",
+    "addContactAndRelease",   # writes OK only for AddReply::Ok; see add_reply_failures
 }
 WRITE = re.compile(r"_serial->writeFrame\(|\bwriteOKFrame\(|\bwriteErrFrame\(|\bwriteDisabledFrame\(")
 
@@ -69,6 +73,39 @@ def callback_failures(fns):
             out.append("MyMesh::%s writes an OK/ERR reply outside a command; no client asked for it" % name)
         if re.search(r"\bRESP_CODE_\w+", body) and not re.search(r"\bPUSH_CODE_\w+", body):
             out.append("MyMesh::%s writes a RESP_CODE frame outside a command; it must be a PUSH_CODE" % name)
+    return out
+
+
+NOTICE = re.compile(r"\bOFFBAND_UI_INTRO_(?:HELD|REVOKED|INBOUND)\b")
+
+
+def notice_failures(fns):
+    """The message-request notices reach every client that opted in, and no other (#2924)."""
+    out = []
+    seen = 0
+    for name, body in fns.items():
+        if NOTICE.search(body):
+            seen += 1
+            if "_serial->writeFrame(" in body or "writeIntroNotice(" not in body:
+                out.append("MyMesh::%s sends an introduction notice as a reply; use writeIntroNotice" % name)
+        if "_serial->writeFrameTo(" in body and name != "writeIntroNotice":
+            out.append("MyMesh::%s calls writeFrameTo; only writeIntroNotice picks its clients" % name)
+    if not seen:
+        out.append("no introduction notice found; this check no longer sees them")
+    app_start = re.search(r"CMD_APP_START\s*&&.*?RESP_CODE_SELF_INFO", fns.get("handleCmdFrame", ""), re.S)
+    if not app_start or "_intro_clients.set(_cmd_src, false);" not in app_start.group(0):
+        out.append("CMD_APP_START does not end the connecting client's own notice opt-in")
+    if not re.search(r"_intro_clients\.prune\(.*?isSourceConnected\(source\)", fns.get("loop", ""), re.S):
+        out.append("loop does not drop the notice opt-in of a client that left")
+    return out
+
+
+def add_reply_failures(fns):
+    """addContactAndRelease(..., AddReply::Ok) answers a client's add, so only a command may ask for it."""
+    out = []
+    for name, body in fns.items():
+        if name != "handleCmdFrame" and re.search(r"addContactAndRelease\([^;]*AddReply::Ok\b", body):
+            out.append("MyMesh::%s asks addContactAndRelease for an OK reply outside a command" % name)
     return out
 
 
@@ -148,7 +185,8 @@ def failures(mesh):
     code = strip_comments(mesh)
     fns = functions(code)
     return (callback_failures(fns) + stream_failures(code) + dispatch_failures(fns) +
-            app_start_failures(fns) + sign_failures(fns) + alias_failures(code))
+            app_start_failures(fns) + sign_failures(fns) + alias_failures(code) +
+            notice_failures(fns) + add_reply_failures(fns))
 
 
 def _real():
@@ -234,6 +272,45 @@ def test_negative_sign_data_from_anyone_is_caught():
     bad = _real().replace("&& sign_data\n             && !ownedByCaller(_sign_owner)", "&& false")
     assert bad != _real()
     assert any("SIGN_DATA" in f for f in failures(bad))
+
+
+def _broken(old, new):
+    bad = _real().replace(old, new, 1)
+    assert bad != _real(), "the line this test breaks is gone: %s" % old
+    return failures(bad)
+
+
+def test_negative_a_held_notice_sent_as_a_reply_is_caught():
+    got = _broken("writeIntroNotice(6);", "_serial->writeFrame(out_frame, 6);")
+    assert any("handleIntroReceipt sends an introduction notice as a reply" in f for f in got), got
+
+
+def test_negative_an_inbound_notice_sent_as_a_reply_is_caught():
+    # introOfferDrain also writes a PUSH_CODE, which used to hide its reply-coded frames.
+    got = _broken("return writeIntroNotice(n) ?", "return _serial->writeFrame(out_frame, n) != 0 ?")
+    assert any("introOfferDrain sends an introduction notice as a reply" in f for f in got), got
+
+
+def test_negative_a_frame_to_a_chosen_client_elsewhere_is_caught():
+    got = _broken("void MyMesh::onContactPathUpdated(const ContactInfo &contact) {",
+                  "void MyMesh::onContactPathUpdated(const ContactInfo &contact) {\n"
+                  "  _serial->writeFrameTo(0, out_frame, 1);")
+    assert any("onContactPathUpdated calls writeFrameTo" in f for f in got), got
+
+
+def test_negative_app_start_keeping_or_clearing_all_opt_ins_is_caught():
+    got = _broken("    _intro_clients.set(_cmd_src, false);", "    _intro_clients = offband::ClientSet();")
+    assert any("own notice opt-in" in f for f in got), got
+
+
+def test_negative_a_client_that_left_keeping_its_opt_in_is_caught():
+    got = _broken("_intro_clients.prune(", "_intro_clients.anyOf(")
+    assert any("client that left" in f for f in got), got
+
+
+def test_negative_an_ok_reply_for_an_add_made_on_the_radio_is_caught():
+    got = _broken("AddIntent::Introduction, AddReply::PushContact", "AddIntent::Introduction, AddReply::Ok")
+    assert any("OK reply outside a command" in f for f in got), got
 
 
 if __name__ == "__main__":
