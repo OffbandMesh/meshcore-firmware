@@ -510,6 +510,23 @@ TEST(Lock, ItemText) {
   EXPECT_STREQ(b, "Moving the node");
 }
 
+// #2871: the lock item, the chat preview and the banner all show one line.
+TEST(Lock, ItemTextIsTheFirstLineOnly) {
+  MsgRecord m = {};
+  strcpy(m.sender, "Wren");
+  memcpy(m.text, "Moving\nthe node", 15);
+  m.text_len = 15;
+  char b[48];
+  lockText(m, ThreadKind::Channel, b, sizeof b);
+  EXPECT_STREQ(b, "Wren: Moving");
+  lockText(m, ThreadKind::Direct, b, sizeof b);
+  EXPECT_STREQ(b, "Moving");
+  memcpy(m.text, "\nlater", 6);   // a blank first line shows as blank, not the second
+  m.text_len = 6;
+  lockText(m, ThreadKind::Direct, b, sizeof b);
+  EXPECT_STREQ(b, "");
+}
+
 TEST(Home, KeySummary) {
   uint8_t k[32] = {0xa3, 0xf1, 0x7e, 0x0c};
   k[30] = 0x9c;

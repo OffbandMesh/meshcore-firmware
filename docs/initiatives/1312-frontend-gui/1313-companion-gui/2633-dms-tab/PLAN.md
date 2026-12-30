@@ -102,6 +102,9 @@ What the client shows with an Offband radio and what the GUI shows stay in step:
 | **Z3** [#2725](https://github.com/OffbandMesh/meshcore-firmware/issues/2725) | The DMs tab (DMs and rooms) and Chat narrowed to channels. The banner, new. A node's DM and a tapped banner open under DMs | 3 |
 | **Z4** [#2726](https://github.com/OffbandMesh/meshcore-firmware/issues/2726) | Requests on the GUI: the `MyMesh` methods (the 0x22 body moved into `declineIntro`), the Requests section, the Waiting and Not accepted states, and `notifyIntro` | 3 |
 | **Z5** [#2727](https://github.com/OffbandMesh/meshcore-firmware/issues/2727) | Epic verification on the V4 TFT, the R8, the T-Deck and the T-Deck Pro, with the owner. Every tab reachable by touch and by buttons or keys. An introduction both ways between a GUI radio and a second radio: request shown, accepted, messages delivered; and declined, the sender seeing "They declined your message request." The client connected to the same radio stays in step. Heltec V2 builds with unchanged RAM | 2 |
+| **Z5a** [#2870](https://github.com/OffbandMesh/meshcore-firmware/issues/2870) | The radio-side duplicates the audit found (section 9): one add-and-release, one sender name, one hold time | 1 |
+| **Z5b** [#2871](https://github.com/OffbandMesh/meshcore-firmware/issues/2871) | The GUI shell duplicates the audit found (section 9): the banner line from `lockText`, one banner-blocked check, one tile frame, one count badge that follows Look, one FNV-1a. `nextTab` and `prevTab` removed | 2 |
+| **Z5c** [#2872](https://github.com/OffbandMesh/meshcore-firmware/issues/2872) | Shared sheet buttons and list rows across every screen (section 9, G6 and G7), after Z5a and Z5b | 2 |
 | **Z6** [#2728](https://github.com/OffbandMesh/meshcore-firmware/issues/2728) | Push, the Epic PR, and merge | — |
 
 **Stops:** the mockups' yes before Z2, and the bench at Z5. Merge: one PR, approved by the owner's merge token.
@@ -156,3 +159,30 @@ What the client shows with an Offband radio and what the GUI shows stay in step:
 | # | Question | Ruling |
 |---|---|---|
 | 4 | The GUI has no on-screen notification today, only the sound and the unread counts (`UITask::newMsg` stores the count and nothing more). Ruling 6 and request parity both need one, so this Epic adds a banner. Do channel messages raise it too? | **B: channels too**, when the channel's notification mode is All, or Mentions and the message mentions you. Muted channels (Off) raise nothing. Tapping a channel's banner opens the channel under Chat |
+
+## 9. Duplicate-code audit (2026-12-29)
+
+After the Z5 bench the owner asked whether Epic Z had rewritten anything the codebase already had. Two read-only reviews swept every file Epic Z touches, one on the radio side and one on the GUI side. Each finding below was checked by hand against the source before an issue was filed. Fixed before Z6, in the order below.
+
+**Radio side, Z5a ([#2870](https://github.com/OffbandMesh/meshcore-firmware/issues/2870)):**
+
+| # | Found | Fix |
+|---|---|---|
+| R1 | The `dm.intro auto` path repeated `addContactAndRelease` step by step | It calls `addContactAndRelease`. The order moved to `intro_dm::addAndRelease` in `IntroHold.h`, so it is host-tested |
+| R2 | `intro-XXYYZZ` was built in `introRequestName` and again in `MyMesh`'s `introContactFor` | Both take `intro_dm::introSenderName` |
+| R3 | `kIntroWaitSecs` repeated the 24 h of `intro_dm::kDefaultHoldSecs` | The constant moved to `IntroHoldSecs.h`, which has no mesh headers, and `kIntroWaitSecs` is defined from it |
+
+**GUI shell, Z5b ([#2871](https://github.com/OffbandMesh/meshcore-firmware/issues/2871)):**
+
+| # | Found | Fix |
+|---|---|---|
+| G1 | The banner built "sender: text" by hand instead of calling `lockText` | It calls `lockText`, which now stops at the first line for every caller. A DM's line no longer names its sender, as the lock screen's never did |
+| G2 | The banner-blocked test was written four times | `GuiShell::bannerBlocked()` |
+| G3 | The request "?" tile and the banner's "#" tile repeated `typeTile`'s frame | `tileFrame()` and `glyphTile()`; `typeTile` uses `tileFrame` |
+| G4 | The tab badge was a third copy of the count badge, with a fixed radius that ignored Look | `countBadge()` for all three; the tab badge is square under Classic, as the others are |
+| G5 | FNV-1a was hand-coded three times | `helpers/gui/Fnv1a.h` |
+| — | `nextTab` and `prevTab` had no caller but their tests | Removed |
+
+**Shared widgets, Z5c ([#2872](https://github.com/OffbandMesh/meshcore-firmware/issues/2872)):** G6, the sheet buttons and backdrop close, repeated in the request sheet, `offerZone`, `openLeaveSheet` and `openSheet`; G7, the list-row frame, repeated in the request row, the DM row, `nodeRow` and the channel screens. These reach screens that were on `firmware-base` before Epic Z, so they come after Z5a and Z5b and are bench-checked on the V4 TFT and the T-Deck Pro.
+
+**Reused correctly, no change:** the 0x22 decline and the GUI's Decline run one `declineIntro`; `bannerBar` is shared by both banners; `TabStrip` duplicates nothing.

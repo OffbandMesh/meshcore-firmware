@@ -3,17 +3,6 @@
 namespace offband {
 namespace gui {
 
-// A tab out of range (a stale index) goes back to the first, either way.
-uint8_t nextTab(uint8_t cur, uint8_t count) {
-  if (cur >= count) return 0;
-  return uint8_t((cur + 1u) % count);
-}
-
-uint8_t prevTab(uint8_t cur, uint8_t count) {
-  if (cur >= count) return 0;
-  return uint8_t((cur + count - 1u) % count);
-}
-
 namespace {
 // How far the strip can scroll: its length past the window, or 0 when it fits.
 int32_t maxOffset(uint8_t count, int16_t tab_px, int16_t window_px) {

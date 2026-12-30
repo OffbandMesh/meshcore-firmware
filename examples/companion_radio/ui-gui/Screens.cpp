@@ -6,6 +6,7 @@
 #include <helpers/ChannelKeys.h>
 #include <helpers/TimeZones.h>
 #include <helpers/gui/BottomStack.h>
+#include <helpers/gui/Fnv1a.h>
 #include <helpers/gui/LabelWrap.h>
 #include <helpers/gui/LookMap.h>
 #include <helpers/gui/LvRestyle.h>
@@ -333,9 +334,13 @@ constexpr uint32_t kBannerMs = 4000;   // mockup 9: "about 4 seconds"
 constexpr lv_coord_t kBannerH = 40;
 }   // namespace
 
+// Never on the lock screen (#2218), and never over something being typed.
+bool GuiShell::bannerBlocked() {
+  return _locked || _composing || _set_text || _login || _searching || chanTyping();
+}
+
 void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
-  // Never on the lock screen (#2218), and never over something being typed.
-  if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  if (bannerBlocked()) return;
   const MsgStore& s = _model->store();
   const MsgRecord* m = s.msg(seq);
   if (!m || m->own) return;
@@ -349,11 +354,8 @@ void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
   bannerBar(_t.line);
 
   if (kind == ThreadKind::Channel) {
-    lv_obj_t* tile = box(_banner, 22, 22);
-    lv_obj_set_style_border_width(tile, 1, 0);
-    lv_obj_set_style_border_color(tile, c(_t.line), 0);
-    lv_obj_set_style_radius(tile, _look.pill_chips ? 6 : 0, 0);
-    lv_obj_center(label(tile, FontRole::BodySmall, _t.ink2, "#"));
+    lv_obj_t* tile = glyphTile(_banner, "#", _t.ink2);
+    lv_obj_set_style_border_color(tile, c(_t.line), 0);   // a quieter edge than its glyph
   } else {
     typeTile(_banner, kind == ThreadKind::Room ? NodeKind::Room : NodeKind::Chat);
   }
@@ -364,13 +366,10 @@ void GuiShell::offerBanner(uint32_t seq, bool mentions_self, uint32_t now) {
   userText(name, th->name);
   lv_obj_set_width(name, LV_PCT(100));
   oneLine(name, FontRole::Body);
-  // The first line of the message; a channel's or room's carries who wrote it.
+  // The first line of the message, as the lock screen shows it: a channel's or
+  // room's carries who wrote it; a DM's doesn't, the name above already does.
   char line1[kMsgTextMax + kMsgSenderLen + 3];
-  size_t len = 0;
-  if (m->sender[0]) len = size_t(snprintf(line1, sizeof line1, "%s: ", m->sender));
-  if (len >= sizeof line1) len = sizeof line1 - 1;
-  for (size_t i = 0; i < m->text_len && len + 1 < sizeof line1 && m->text[i] != '\n'; i++) line1[len++] = m->text[i];
-  line1[len] = '\0';
+  lockText(*m, kind, line1, sizeof line1);
   lv_obj_t* pv = label(col, FontRole::BodySmall, _t.ink2);
   userText(pv, line1);
   lv_obj_set_width(pv, LV_PCT(100));
@@ -412,17 +411,12 @@ void GuiShell::bannerBar(uint32_t edge) {
 
 // A request's "?" tile, in the warning color (mockups 5 and 10); ink on e-paper.
 lv_obj_t* GuiShell::requestTile(lv_obj_t* parent) {
-  lv_obj_t* tile = box(parent, 22, 22);
-  lv_obj_set_style_border_width(tile, 1, 0);
-  lv_obj_set_style_border_color(tile, c(_t.flat ? _t.ink : _t.warn), 0);
-  lv_obj_set_style_radius(tile, _look.pill_chips ? 6 : 0, 0);
-  lv_obj_center(label(tile, FontRole::BodySmall, _t.flat ? _t.ink : _t.warn, "?"));
-  return tile;
+  return glyphTile(parent, "?", _t.flat ? _t.ink : _t.warn);
 }
 
 void GuiShell::offerRequestBanner(const char* name, uint32_t now) {
   _req_dirty = true;   // the list changed, whether or not a banner can show
-  if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  if (bannerBlocked()) return;
   if (!name || !name[0]) return;
   bannerBar(_t.warn);
   requestTile(_banner);
@@ -452,13 +446,12 @@ void GuiShell::readRequests() {
   // a radio with no requests never redraws for them.
   uint32_t h = 0;
   if (_nreq) {
-    h = 2166136261u;
-    auto mix = [&h](uint8_t b) { h = (h ^ b) * 16777619u; };
+    offband::gui::Fnv1a f;
     for (size_t i = 0; i < _nreq; i++) {
-      for (uint8_t b : _reqs[i].key) mix(b);
-      mix(_reqs[i].held);
+      for (uint8_t b : _reqs[i].key) f.mix(b);
+      f.mix(_reqs[i].held);
     }
-    if (!h) h = 1;
+    h = f.h ? f.h : 1;
   }
   _req_sig = h;
 }
@@ -491,7 +484,7 @@ void GuiShell::openBanner() {
   const bool req = _banner_req;
   hideBanner();
   if (req) {   // mockup 10: DMs, Requests on top, that sender's row in focus
-    if (_locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+    if (bannerBlocked()) return;
     readRequests();
     _req_focus = false;
     for (size_t i = 0; i < _nreq; i++) {
@@ -515,7 +508,7 @@ void GuiShell::openBanner() {
   }
   const Thread* th = _model->store().threadAt(t);
   // Typing began while it showed: the draft is kept, the banner just goes.
-  if (!th || _locked || _composing || _set_text || _login || _searching || chanTyping()) return;
+  if (!th || bannerBlocked()) return;
   showTab(tabFor(ThreadKind(th->kind)));
   openThread(t);
 }
@@ -936,18 +929,16 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
     label(t, FontRole::Label, rgb, kTabName[i]);
     if (Tab(i) == Tab::Chat || Tab(i) == Tab::Dms) {
       // The unread pill, top right of the icon (mockup 1). Hidden at zero.
-      lv_obj_t* b = box(t, LV_SIZE_CONTENT, 12);
+      // On e-paper the selected tab is inked black, so its pill inverts.
+      const bool inv = kEinkPanel && on;
+      lv_obj_t* b = countBadge(t, inv ? _t.sigInk : _t.sig, inv ? _t.sig : _t.sigInk, "");
+      // Smaller than a row's, to sit on the icon's corner.
+      lv_obj_set_height(b, 12);
       lv_obj_add_flag(b, LV_OBJ_FLAG_IGNORE_LAYOUT);
       lv_obj_set_pos(b, (rail ? _lay.rail_w - 1 : tab_px) / 2 + 3, 3);
       lv_obj_set_style_min_width(b, 14, 0);
       lv_obj_set_style_pad_hor(b, 3, 0);
-      lv_obj_set_style_radius(b, 6, 0);
-      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-      // On e-paper the selected tab is inked black, so its pill inverts.
-      const bool inv = kEinkPanel && on;
-      lv_obj_set_style_bg_color(b, c(inv ? _t.sigInk : _t.sig), 0);
-      lv_obj_t* num = label(b, FontRole::Meta, inv ? _t.sig : _t.sigInk);
-      lv_obj_center(num);
+      lv_obj_center(lv_obj_get_child(b, 0));
       _tab_badge[i] = b;
       tabBadge(Tab(i));
     }
@@ -1559,13 +1550,9 @@ void GuiShell::buildChats(lv_obj_t* content) {
     oneLine(name, FontRole::Body);
     if (_model->threadMode(t) == NotifyMode::Off) bellIcon(top, NotifyMode::Off, _t.dim);
     if (th->unread) {
-      lv_obj_t* badge = box(top, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-      lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(badge, c(_t.sig), 0);
-      lv_obj_set_style_radius(badge, _look.pill_chips ? 8 : 0, 0);
-      lv_obj_set_style_pad_hor(badge, 5, 0);
-      lv_obj_t* num = label(badge, FontRole::Meta, _t.sigInk);
-      lv_label_set_text_fmt(num, "%u", unsigned(th->unread));
+      char num[12];
+      snprintf(num, sizeof num, "%u", unsigned(th->unread));
+      countBadge(top, _t.sig, _t.sigInk, num);
     }
 
     // Line 2: the newest message.
@@ -3190,14 +3177,35 @@ void colorBars(lv_obj_t** bar, bool known, float snr, uint8_t sf, const ThemeTok
 // them (Epic Look #2623). The older themes keep the bright type color at 14%;
 // Tinted is the category fill at 45% (owner's choice 4). Flat themes outline
 // the tile in the tint and draw the one-color glyph, as before.
+lv_obj_t* GuiShell::tileFrame(lv_obj_t* parent, bool round) {
+  lv_obj_t* tile = box(parent, 22, 22);
+  lv_obj_set_style_radius(tile, !_look.pill_chips ? 0 : round ? LV_RADIUS_CIRCLE : 6, 0);
+  return tile;
+}
+
+lv_obj_t* GuiShell::glyphTile(lv_obj_t* parent, const char* glyph, uint32_t color) {
+  lv_obj_t* tile = tileFrame(parent);
+  lv_obj_set_style_border_width(tile, 1, 0);
+  lv_obj_set_style_border_color(tile, c(color), 0);
+  lv_obj_center(label(tile, FontRole::BodySmall, color, glyph));
+  return tile;
+}
+
+lv_obj_t* GuiShell::countBadge(lv_obj_t* parent, uint32_t bg, uint32_t ink, const char* text) {
+  lv_obj_t* b = box(parent, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(b, c(bg), 0);
+  // LVGL caps a radius at half the shorter side, so 8 is a full pill at any height.
+  lv_obj_set_style_radius(b, _look.pill_chips ? 8 : 0, 0);
+  lv_obj_set_style_pad_hor(b, 5, 0);
+  label(b, FontRole::Meta, ink, text);
+  return b;
+}
+
 lv_obj_t* GuiShell::typeTile(lv_obj_t* parent, NodeKind kind) {
   const uint32_t tint = kindTint(_t, kind);
   const uint8_t type = kindType(kind);
-  lv_obj_t* tile = box(parent, 22, 22);
-  lv_obj_set_style_radius(tile, kind == NodeKind::Chat && _look.pill_chips ? LV_RADIUS_CIRCLE
-                                : _look.pill_chips                         ? 6
-                                                                           : 0,
-                          0);
+  lv_obj_t* tile = tileFrame(parent, kind == NodeKind::Chat);
   if (_t.flat) {
     lv_obj_set_style_border_width(tile, 1, 0);
     lv_obj_set_style_border_color(tile, c(tint), 0);
@@ -3238,13 +3246,8 @@ lv_obj_t* GuiShell::nodeRow(lv_obj_t* list, const NodeRow& r) {
   oneLine(sub, FontRole::Meta);
 
   if (r.unread) {
-    lv_obj_t* badge = box(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(badge, c(_t.sig), 0);
-    lv_obj_set_style_radius(badge, _look.pill_chips ? 8 : 0, 0);
-    lv_obj_set_style_pad_hor(badge, 5, 0);
     badgeText(r.unread, buf, sizeof buf);
-    label(badge, FontRole::Meta, _t.sigInk, buf);
+    countBadge(row, _t.sig, _t.sigInk, buf);
   }
   lv_obj_t* bars[4];
   rowBars(row, bars);
@@ -4073,8 +4076,8 @@ void GuiShell::actPressed(NodeAct a) {
 
 // What the detail's body shows: a result landing, or the node heard anew.
 uint32_t GuiShell::detailSignature() {
-  uint32_t h = 2166136261u;
-  auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+  offband::gui::Fnv1a f;
+  auto mix = [&f](uint32_t v) { f.mix(v); };
   for (NodeAct a : {NodeAct::Ping, NodeAct::Trace}) {
     ActView v;
     _model->nodeActState(a, &v);
@@ -4090,7 +4093,7 @@ uint32_t GuiShell::detailSignature() {
   } else {
     mix(0xDEAD);
   }
-  return h;
+  return f.h;
 }
 
 // The login sheet (mockup 5) over the detail: the title, the masked
@@ -4594,17 +4597,17 @@ void GuiShell::radarOpen() {
 // What the radar draws: your position to ~10 m, the scale, the selection,
 // and each shown node's place to ~1% of the ring.
 uint32_t GuiShell::radarSignature() {
-  uint32_t h = 2166136261u;
-  auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+  offband::gui::Fnv1a f;
+  auto mix = [&f](uint32_t v) { f.mix(v); };
   mix(uint32_t(_radar_step));
   mix(_radar_sel_set ? (uint32_t(_radar_sel[0]) << 8 | _radar_sel[1]) + 1 : 0);
   GeoPos own;
-  if (!_model->ownPos(&own)) return h ^ 0xDEAD;
+  if (!_model->ownPos(&own)) return f.h ^ 0xDEAD;
   mix(uint32_t(own.lat_e6 / 100));
   mix(uint32_t(own.lon_e6 / 100));
   size_t total = 0;
   const NodeRow* rows = _model->nodeRows(&total);
-  if (!rows) return h;
+  if (!rows) return f.h;
   const size_t n = radarItems(rows, total, own);
   const uint32_t outer = radarStepM(_radar_step);
   uint16_t shown[kRadarPins];
@@ -4617,7 +4620,7 @@ uint32_t GuiShell::radarSignature() {
     mix(s_radar_items[shown[i]].dist_m * 100 / outer);
     mix(s_radar_bearing[shown[i]] / 4);
   }
-  return h;
+  return f.h;
 }
 
 // Every 2 s while the radar is up: a redraw only if something it shows moved.
