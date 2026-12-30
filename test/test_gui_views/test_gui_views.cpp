@@ -982,6 +982,9 @@ TEST(DisplayText, CharactersTheFontsLackGetTheNearestTheyHave) {
   const char big[] = "\xE2\x97\x8F";   // ●
   displayText(big, strlen(big), b, sizeof b);
   EXPECT_STREQ(b, "\xC2\xB7");
+  const char arrow[] = "910.525 \xE2\x86\x92 910.650";   // #2891: "Discard changes?"
+  displayText(arrow, strlen(arrow), b, sizeof b);
+  EXPECT_STREQ(b, "910.525 -> 910.650");
 }
 
 // What the fonts do carry is never swapped: the em dash, the ellipsis, Latin-1

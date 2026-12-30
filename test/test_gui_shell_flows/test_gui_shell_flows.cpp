@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -2176,6 +2177,7 @@ protected:
   static constexpr uint8_t kReboot = 2, kPaths = 3;            // ActRow
   static constexpr uint8_t kFreq = 1, kBw = 2, kTx = 5;        // RadioRow
   static constexpr uint8_t kPinRow = 1;                        // ConnRow
+  static constexpr uint8_t kPosRow = 3;                        // NodeRowId
   static constexpr int kZone = 3;
 
   void TearDown() override {
@@ -2249,6 +2251,7 @@ protected:
     }
   }
   static lv_coord_t outline(lv_obj_t* o) { return lv_obj_get_style_outline_width(o, LV_PART_MAIN); }
+  void everyScreen(const std::function<void(const std::string&)>& visit);
 };
 
 TEST_F(Widgets, ATapOnTheBackdropClosesEverySheetAndPicksNothing) {
@@ -2395,12 +2398,95 @@ TEST_F(Widgets, ARowsHintDrawsNoEmptyBoxForADash) {
   EXPECT_FALSE(shows("150.0\xE2\x80\x93"));
 }
 
+// Three keys across and a fourth row under them, in both orientations: a pad a
+// pixel too narrow for its row wraps the last key.
+TEST_F(Widgets, TheNumberPadsKeepTheirKeysAcross) {
+  const struct {
+    SetPage page;
+    uint8_t row;
+    int across;
+  } pads[] = {{SetPage::Radio, kFreq, 3}, {SetPage::Conn, kPinRow, 3}, {SetPage::Node, kPosRow, 4}};
+  for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+    shell->setLayout(layoutFor(rot));
+    lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+    for (const auto& p : pads) {
+      SCOPED_TRACE(std::string("page ") + std::to_string(int(p.page)) + " at " + std::to_string(rot));
+      ASSERT_NO_FATAL_FAILURE(openSet(p.page, SetSheet::Pad, p.row));
+      lv_obj_update_layout(lv_layer_top());
+      for (int i = 0; i < 12; i++) {
+        lv_obj_t* first = shell->_ss_item[i - i % p.across];
+        lv_obj_t* k = shell->_ss_item[i];
+        if (!first || !k) continue;   // the PIN pad's empty slot
+        EXPECT_EQ(k->coords.y1, first->coords.y1) << "key " << i << " left its row";
+        EXPECT_LE(k->coords.x2, lv_obj_get_parent(k)->coords.x2) << "key " << i << " runs past the pad";
+      }
+      EXPECT_GT(shell->_ss_item[p.across]->coords.y1, shell->_ss_item[0]->coords.y1);
+      if (lv_obj_t* wide = shell->_ss_item[12]) {   // the Position pad's ±, a row of its own
+        lv_area_t in;
+        lv_obj_get_content_coords(lv_obj_get_parent(wide), &in);
+        EXPECT_LE(wide->coords.x2, in.x2) << "the wide key runs past the pad";
+      }
+    }
+  }
+}
+
+// On a button filled in the signal color, a cursor in that color, or in Mono
+// HC's white, can't be seen.
+TEST_F(Widgets, TheCursorShowsOnAFilledButtonInEveryTheme) {
+  wrenAsks();
+  auto seen = [](lv_obj_t* o, const char* what) {
+    ASSERT_NE(o, nullptr) << what;
+    ASSERT_GT(outline(o), 0) << what << ": the cursor isn't on it";
+    ASSERT_EQ(lv_obj_get_style_bg_opa(o, LV_PART_MAIN), LV_OPA_COVER) << what << " isn't filled";
+    const uint32_t edge = lv_obj_get_style_outline_color(o, LV_PART_MAIN).full;
+    EXPECT_NE(edge, lv_obj_get_style_bg_color(o, LV_PART_MAIN).full) << what;
+    EXPECT_EQ(edge, lv_obj_get_style_text_color(lv_obj_get_child(o, 0), LV_PART_MAIN).full)
+        << what << ": its text's color is the one known to show on the fill";
+  };
+  for (uint8_t t = 0; t < kThemeCount; t++) {
+    SCOPED_TRACE(std::string("theme ") + std::to_string(t));
+    shell->setTheme(themeTokens(ThemeId(t), kDefaultAccentRgb), Look::Modern);
+    ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Request));
+    seen(shell->_sheet_rows[0], "Accept");
+    ASSERT_NO_FATAL_FAILURE(openIt(Sheet::Zone));
+    shell->action(Action::Next);
+    seen(shell->_sheet_rows[1], "Use <zone>");
+    ASSERT_NO_FATAL_FAILURE(openSet(SetPage::Radio, SetSheet::Pad, kFreq));
+    seen(shell->_ss_item[shell->_ss_cur], "Set");
+  }
+}
+
+// LVGL draws an empty box for a character the font lacks (#1761, #2891).
+TEST_F(Widgets, NoSheetOrListShowsACharacterItsFontLacks) {
+  size_t read = 0;
+  everyScreen([&](const std::string& name) {
+    for (lv_obj_t* l : labels()) {
+      const char* text = lv_label_get_text(l);
+      const lv_font_t* f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+      for (uint32_t i = 0; text[i];) {
+        const uint32_t cp = _lv_txt_encoded_next(text, &i);
+        lv_font_glyph_dsc_t g;
+        if (cp >= 0x20 && (!lv_font_get_glyph_dsc(f, &g, cp, 0) || g.is_placeholder)) {
+          ADD_FAILURE() << name << ": U+" << std::hex << cp << " in \"" << text << "\"";
+        }
+        read++;
+      }
+    }
+  });
+  EXPECT_GT(read, 10000u) << "the walk read almost nothing";
+}
+
 // Not a check: with OFFBAND_GUI_SHOTS naming a folder, writes every sheet and
-// list in both orientations and five theme and Look pairs. Two folders written
-// before and after a change to the shared widgets should hold the same bytes.
+// list as an image. Two folders written before and after a change to the
+// shared widgets should hold the same bytes.
 TEST_F(Widgets, Screenshots) {
   const char* dir = getenv("OFFBAND_GUI_SHOTS");
   if (!dir || !*dir) GTEST_SKIP() << "set OFFBAND_GUI_SHOTS to a folder to write screenshots";
+  everyScreen([&](const std::string& name) { EXPECT_TRUE(writeShot(dir, name)) << name; });
+}
+
+// Every sheet and list, in both orientations and five theme and Look pairs.
+void Widgets::everyScreen(const std::function<void(const std::string&)>& visit) {
   wrenAsks();
   everyThreadSays();
   nodes();
@@ -2421,7 +2507,7 @@ TEST_F(Widgets, Screenshots) {
       const std::string tail = std::string("-") + l.name + (rot ? "-land" : "-port");
       auto shot = [&](const char* what) {
         pump();
-        ASSERT_TRUE(writeShot(dir, std::string(what) + tail)) << what;
+        visit(std::string(what) + tail);
       };
       home();
       shell->showTab(Tab::Chat);
@@ -2476,6 +2562,7 @@ TEST_F(Widgets, Screenshots) {
                   {"set-step", SetPage::Radio, SetSheet::Step, kTx},
                   {"set-pad", SetPage::Radio, SetSheet::Pad, kFreq},
                   {"set-pin", SetPage::Conn, SetSheet::Pad, kPinRow},
+                  {"set-position", SetPage::Node, SetSheet::Pad, kPosRow},
                   {"set-discard", SetPage::Radio, SetSheet::Confirm, 0},
                   {"set-format", SetPage::Sd, SetSheet::Confirm, 0},
                   {"set-reboot", SetPage::Actions, SetSheet::Confirm, kReboot},

@@ -91,6 +91,8 @@ static const char* fontStandIn(uint32_t cp) {
     case 0x2013:
     case 0x2043:
       return "-";
+    case 0x2192:   // → "910.525 → 910.650"
+      return "->";
     default:
       return nullptr;
   }

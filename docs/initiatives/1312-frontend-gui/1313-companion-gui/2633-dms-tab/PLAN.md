@@ -105,6 +105,7 @@ What the client shows with an Offband radio and what the GUI shows stay in step:
 | **Z5a** [#2870](https://github.com/OffbandMesh/meshcore-firmware/issues/2870) | The radio-side duplicates the audit found (section 9): one add-and-release, one sender name, one hold time | 1 |
 | **Z5b** [#2871](https://github.com/OffbandMesh/meshcore-firmware/issues/2871) | The GUI shell duplicates the audit found (section 9): the banner line from `lockText`, one banner-blocked check, one tile frame, one count badge that follows Look, one FNV-1a. `nextTab` and `prevTab` removed | 2 |
 | **Z5c** [#2872](https://github.com/OffbandMesh/meshcore-firmware/issues/2872) | Shared sheet buttons and list rows across every screen (section 9, G6 and G7), after Z5a and Z5b | 2 |
+| **Z5d** [#2891](https://github.com/OffbandMesh/meshcore-firmware/issues/2891) | Three display bugs Z5c's screenshots showed (section 9): the number pads' keys, the cursor on a filled button, characters the fonts lack | 1 |
 | **Z6** [#2728](https://github.com/OffbandMesh/meshcore-firmware/issues/2728) | Push, the Epic PR, and merge | — |
 
 **Stops:** the mockups' yes before Z2, and the bench at Z5. Merge: one PR, approved by the owner's merge token.
@@ -191,5 +192,13 @@ After the Z5 bench the owner asked whether Epic Z had rewritten anything the cod
 | G7 | The list-row frame and its text column, repeated in the chat and DM rows, the request row, `nodeRow` and the channel screens; and, found while fixing it, in `setRow` and the Classic Settings list | `listRow()`, `rowText()` and `rowLine()` |
 
 One thing looks different: `rowLine()` passes every line through `userText()`, so the Frequency and TX power hints on the Radio page show "-" where the fonts' missing en dash drew an empty box. `OFFBAND_GUI_SHOTS` writes every sheet and list for a before-and-after comparison.
+
+**Display bugs, Z5d ([#2891](https://github.com/OffbandMesh/meshcore-firmware/issues/2891)):** Z5c's screenshots showed three bugs that were there before it. The owner asked on 2026-12-30 for them to be fixed in this Epic.
+
+| Bug | Cause | Fix |
+|---|---|---|
+| The Frequency and PIN pads put two keys across, not three; the Position pad lost its fourth in landscape | LVGL takes the sheet's 1 px top border off both sides, so each row was 2 px too wide for the pad | The pad's width allows for the border |
+| The cursor can't be seen on Accept, "Use <zone>" or, in Mono HC, a filled Settings button | It is drawn in the fill's color | `sheetCursor()`, for both kinds of sheet: on a filled button the cursor takes the button's text color |
+| An empty box for the en dash in the number sheets' ranges and the arrow in "Discard changes?" | The fonts have neither, and `label()` set its text as given | `label()` goes through `userText()`, and the arrow gets the stand-in "->" |
 
 **Reused correctly, no change:** the 0x22 decline and the GUI's Decline run one `declineIntro`; `bannerBar` is shared by both banners; `TabStrip` duplicates nothing.

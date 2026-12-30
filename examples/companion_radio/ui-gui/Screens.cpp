@@ -341,6 +341,16 @@ void GuiShell::sheetButtons(lv_obj_t* sheet, const SheetButton (&b)[2], lv_coord
   sheetHot(0);
 }
 
+void GuiShell::sheetCursor(lv_obj_t* o, bool on, uint32_t rgb, lv_coord_t pad) {
+  // On the signal color, that color can't be seen, nor can ink in Mono HC,
+  // where both are white. The inset keeps the outline inside the fill.
+  const bool filled = lv_obj_get_style_bg_opa(o, LV_PART_MAIN) == LV_OPA_COVER &&
+                      lv_obj_get_style_bg_color(o, LV_PART_MAIN).full == c(_t.sig).full;
+  lv_obj_set_style_outline_width(o, on ? 2 : 0, 0);
+  lv_obj_set_style_outline_color(o, c(filled ? _t.sigInk : rgb), 0);
+  lv_obj_set_style_outline_pad(o, filled ? -4 : pad, 0);
+}
+
 lv_obj_t* GuiShell::listRow(lv_obj_t* parent, lv_coord_t h, lv_coord_t gap) {
   lv_obj_t* row = box(parent, LV_PCT(100), h);
   lv_obj_set_style_pad_hor(row, 8, 0);
@@ -2987,9 +2997,7 @@ void GuiShell::closeSheet() {
 // The button cursor: a signal outline on the row it rests on.
 void GuiShell::sheetHot(int i) {
   for (uint8_t k = 0; k < _sheet_count; k++) {
-    if (_sheet_rows[k]) lv_obj_set_style_outline_width(_sheet_rows[k], k == i ? 2 : 0, 0);
-    if (_sheet_rows[k]) lv_obj_set_style_outline_pad(_sheet_rows[k], -2, 0);
-    if (_sheet_rows[k]) lv_obj_set_style_outline_color(_sheet_rows[k], c(_t.sig), 0);
+    if (_sheet_rows[k]) sheetCursor(_sheet_rows[k], k == i, _t.sig, -2);
   }
   _sheet_hot = i;
 }

@@ -698,6 +698,9 @@ private:
   void sheetItem(lv_obj_t* o, uint8_t i);
   // A confirm sheet's two buttons, wired, the cursor on the first.
   void sheetButtons(lv_obj_t* sheet, const SheetButton (&b)[2], lv_coord_t h, bool stacked = false);
+  // The cursor on a sheet's item (#2891): an outline in `rgb`, `pad` from the
+  // item's edge; on a button filled in the signal color, in its text's color.
+  void sheetCursor(lv_obj_t* o, bool on, uint32_t rgb, lv_coord_t pad);
   // A list row's frame (#2872): full width, 8 px side margins, the hairline
   // under it, its children centered in a row `gap` apart. The text goes in
   // ShellWidgets.h's rowText() and rowLine().
