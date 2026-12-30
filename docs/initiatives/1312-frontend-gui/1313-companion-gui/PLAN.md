@@ -376,6 +376,57 @@ Epic S left the color T-Deck silent: it has no buzzer, and its speaker sits behi
 
 A sixth tab for direct messages and rooms, with Chat narrowed to channels, on a tab bar that scrolls so tabs keep their size. Message requests (single-key DM introductions, #2327) reach the GUI at parity with the Offband client: start one by sending a DM, see and accept or decline pending requests, and see on your own message whether it is waiting or was not accepted, and why. A new on-screen banner carries DMs, rooms, requests and notifying channels. It builds on Epic F (#2490, merged in #2717). Epic Z has its own plan of record and grant: [2633-dms-tab/PLAN.md](2633-dms-tab/PLAN.md), with the owner's rulings of 2026-12-25 and 2026-12-27 and the approved mockups.
 
+### Epic W: Wi-Fi beside Bluetooth (#1891)
+
+GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs beside Bluetooth, turns on and off without a reboot, carries a TCP companion client, and comes up on demand for a map download (Epic O, O4f). It supersedes decision 10 for GUI builds (owner, 2026-10-28).
+
+**What we started from**
+- W1–W4 are built and closed: replies per client, the memory rule for a start, and live on and off. On the V4 R8 TFT, Wi-Fi and Bluetooth ran together through 10 cycles with the phone connected, and 95 cycles ran without a crash.
+- Those measurements were taken in November on Arduino 2.0.17. The base now builds on Arduino 3.3.11, so each board is measured again before its limits are set.
+- Faults still open: about 42 B of memory lost per start, failed joins that don't say why, background scans that sometimes find nothing, and the V4 R8 TFT's field reboots of 2026-11-04, whose cause was never found.
+
+**Rulings (owner)**
+
+| # | Question | Ruling | Date |
+|---|---|---|---|
+| 1 | Boards | T-Deck Plus and T-Deck Pro are required. V4 R8 TFT and V4 TFT are wanted, for parity with Wadamesh and for maps. | 2026-12-30 |
+| 2 | Several clients | Each reply goes only to the client that asked. Pushes go to all. One TCP client first. | 2026-10-30 |
+| 3 | Restarts | The switch survives a reboot. After an unclean reset with Wi-Fi on, it comes back off and says so. | 2026-11-11 |
+| 4 | On demand | On and Off are the only choices shown until something uses "On demand". | 2026-11-11 |
+| 5 | Release builds | **Open.** Recommended: in release builds as well, off until someone turns it on. | |
+
+**Design**
+- One lifecycle (`WifiLifecycle.h`) decides every start and stop. It is pure and host-tested, and no Wi-Fi call is made outside it.
+- A start needs enough free internal memory and a large enough single block (`WifiStartGuard.h`). Below either, Wi-Fi stays off and the screen says why. The two limits are measured, per framework, not estimated.
+- Each GUI build takes Wi-Fi from one shared section in `platformio.ini`, and `check_esp32_helper_files.py` fails a build that has only part of it.
+- Message-request notices go to each client that opted in, and to no other.
+- If a board can't meet the memory rule, memory is freed for it. The rule isn't loosened.
+
+| Task | Issue | Content |
+|---|---|---|
+| W1–W4 | #1917, #1918, #1924, #1942 | Replies per client, the memory measurements and rule, live on and off (done) |
+| W5 | #1979 | The bench run on the V4 TFT, with the phone |
+| W6 | #1980 | The memory lost per start, and the driver's shutdown timeout |
+| W7 | #1981 | Say why a join failed or dropped |
+| W8 | #1982 | Scans that find nothing |
+| W9 | #2117 | The switch in Settings › Connectivity |
+| W10 | #2924 | Message-request notices per client |
+| W11 | #2925 | Wi-Fi on all four boards, each one's memory measured on Arduino 3.3.11 |
+| | #2165 | Each boot's crash record on the SD card, for reboots away from a computer |
+| To file | | Entering, storing and forgetting a network on the radio; Bluetooth off and on without a reboot; Wi-Fi on demand for O4f; the 100-cycle test of both radios |
+
+**Stops**
+- The owner's yes on mockups before the network-entry screen is built.
+- A go per flash.
+- The owner's bench result on all four boards before the push.
+
+**Done when**
+- All four boards run Wi-Fi and Bluetooth together, with 64 KB of internal memory free after boot and the start limits measured on each.
+- 100 on and off cycles of each radio, interleaved, end with the memory where it started, both radios working, and the state shown matching the radio.
+- The effect on the phone's link, LoRa receive and the screen's frame rate during a Wi-Fi transfer is measured and recorded on #1891.
+
+**Merges:** one PR, on the owner's approval. O4f follows it.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time. Epic O (#1700) comes after Epic I's SD layer and Epic W (#1891). Its T-Deck Pro task also follows Feature #2674.

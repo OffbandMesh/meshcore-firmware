@@ -52,6 +52,8 @@ def main():
         ble = BASE + "+<helpers/esp32/SerialBLEInterface.cpp>\n" + COMP
         wifi_src = ble + "+<helpers/esp32/SerialWifiInterface.cpp>\n"
         wifi_flags = "-I variants/board_x\n-D WIFI_SSID='\"x\"'"
+        link_src = wifi_src + "+<helpers/esp32/WifiLink.cpp>\n"
+        link_flags = "-I variants/board_x\n-D OFFBAND_WIFI_LINK"
 
         print("positive: the patterns that must pass")
         n, f = run(env("ble", ble), ["esp32_base", [["build_src_filter", "+<helpers/esp32/*.cpp>"]]])
@@ -68,7 +70,17 @@ def main():
         n, f = run(env("rep", BASE + "+<../examples/simple_repeater>\n", wifi_flags))
         expect(f == [], "a repeater with WIFI_SSID is not required to compile the companion transport")
 
+        n, f = run(env("link", link_src, link_flags))
+        expect(f == [], "a companion with Wi-Fi beside Bluetooth (OFFBAND_WIFI_LINK) and both files is clean")
+
         print("negative: the defects that must fail")
+        n, f = run(env("linkbare", ble, link_flags))
+        expect(len(f) == 2 and "only the flag" in f[0] and "SerialWifiInterface" in f[1],
+               "OFFBAND_WIFI_LINK without its files is a finding for each")
+        n, f = run(env("linkstray", link_src))
+        expect(any("only the file" in x for x in f), "WifiLink.cpp without OFFBAND_WIFI_LINK is a finding")
+        n, f = run(env("linkcycle", ble, "-I variants/board_x\n-D OFFBAND_WIFI_LINK_CYCLE"))
+        expect(f == [], "OFFBAND_WIFI_LINK_CYCLE alone is not taken for OFFBAND_WIFI_LINK")
         n, f = run(env("wild", BASE + "+<helpers/esp32/*.cpp>\n" + COMP))
         expect(any("wildcard" in x for x in f), "the wildcard is a finding")
         n, f = run(env("wild2", BASE + "+<helpers/esp32/*.cpp>\n" + COMP, "-I variants/board_x"))
