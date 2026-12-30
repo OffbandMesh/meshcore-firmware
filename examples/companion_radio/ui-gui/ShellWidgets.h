@@ -67,11 +67,22 @@ inline lv_obj_t* box(lv_obj_t* parent, lv_coord_t w, lv_coord_t h) {
   return o;
 }
 
+// Text as the fonts can draw it (displayText): emoji-steering characters
+// dropped, and a stand-in for a character the fonts lack.
+inline void userText(lv_obj_t* l, const char* s, size_t len) {
+  static char buf[offband::gui::kMsgTextMax * 2 + 1];   // off the stack; the GUI is single-threaded
+  offband::gui::displayText(s, len, buf, sizeof buf);
+  lv_label_set_text(l, buf);
+}
+inline void userText(lv_obj_t* l, const char* s) { userText(l, s, strlen(s)); }
+
+// The GUI's own words go through userText() too: an en dash or an arrow in
+// them drew an empty box (#2891).
 inline lv_obj_t* label(lv_obj_t* parent, FontRole role, uint32_t rgb, const char* text = "") {
   lv_obj_t* l = lv_label_create(parent);
   lv_obj_set_style_text_font(l, offband::gui::font(role), 0);
   lv_obj_set_style_text_color(l, c(rgb), 0);
-  lv_label_set_text(l, text);
+  userText(l, text);
   return l;
 }
 
@@ -119,14 +130,6 @@ inline lv_obj_t* iconView(lv_obj_t* parent, const offband::gui::ThemeTokens& t, 
   return label(parent, role, ink, g ? g : "");
 }
 
-// Text from the mesh, with emoji-steering characters dropped (displayText).
-inline void userText(lv_obj_t* l, const char* s, size_t len) {
-  static char buf[offband::gui::kMsgTextMax * 2 + 1];   // off the stack; the GUI is single-threaded
-  offband::gui::displayText(s, len, buf, sizeof buf);
-  lv_label_set_text(l, buf);
-}
-inline void userText(lv_obj_t* l, const char* s) { userText(l, s, strlen(s)); }
-
 // userText() into a one-line label, sized from one measure of the text: a
 // label with a fixed size is never asked its size during layout (#2168).
 // Call after the label's font is set.
@@ -156,8 +159,7 @@ inline void oneLine(lv_obj_t* l, FontRole role) {
 }
 
 // A row's text (#2872): the column that takes the width the row's other
-// children leave, and one line in it, cut with "…". The line goes through
-// userText(), so a character the fonts lack (an en dash) gets its stand-in.
+// children leave, and one line in it, cut with "…".
 inline lv_obj_t* rowText(lv_obj_t* row) {
   lv_obj_t* col = box(row, 0, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(col, 1);
@@ -165,8 +167,7 @@ inline lv_obj_t* rowText(lv_obj_t* row) {
   return col;
 }
 inline lv_obj_t* rowLine(lv_obj_t* col, FontRole role, uint32_t ink, const char* text) {
-  lv_obj_t* l = label(col, role, ink);
-  userText(l, text);
+  lv_obj_t* l = label(col, role, ink, text);
   lv_obj_set_width(l, LV_PCT(100));
   oneLine(l, role);
   return l;

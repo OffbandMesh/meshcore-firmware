@@ -1648,9 +1648,12 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
       lv_obj_set_flex_flow(pad, LV_FLEX_FLOW_ROW_WRAP);
       lv_obj_set_style_pad_row(pad, 3, 0);
       lv_obj_set_style_pad_column(pad, 3, 0);
-      // The pad's inner width: the sheet less its margins (228 in class A), or
-      // what the left column leaves (class B).
-      const lv_coord_t pw = beside ? lv_coord_t(sheet_w - 2 * 10 - kLeftW - 8) : lv_coord_t(sheet_w - 12);
+      // The pad's inner width: the sheet less its margins (226 in class A), or
+      // what the left column leaves (class B). LVGL takes the sheet's border
+      // off both sides, though only the top is drawn: without that the last
+      // key of each row wrapped (#2891).
+      const lv_coord_t in_w = lv_coord_t(sheet_w - 2 * lv_obj_get_style_border_width(sheet, LV_PART_MAIN));
+      const lv_coord_t pw = beside ? lv_coord_t(in_w - 2 * 10 - kLeftW - 8) : lv_coord_t(in_w - 12);
       for (int i = 0; i < (pos ? 13 : 12); i++) {
         const int key = pos ? kPosOrder[i] : i;   // slot i shows this key
         const lv_coord_t w = pos ? (i == 12 ? pw : (pw - 9) / 4) : (pw - 6) / 3;
@@ -1810,11 +1813,7 @@ void GuiShell::setSheetCursor(int i) {
   }
   for (int j = 0; j < _ss_count && j < int(kSheetItems); j++) {
     lv_obj_t* o = _ss_item[j];
-    if (!o) continue;
-    const bool hot = j == i;
-    lv_obj_set_style_outline_width(o, hot ? 2 : 0, 0);
-    lv_obj_set_style_outline_color(o, c(_t.ink), 0);
-    lv_obj_set_style_outline_pad(o, -4, 0);
+    if (o) sheetCursor(o, j == i, _t.ink, -4);
   }
 }
 
