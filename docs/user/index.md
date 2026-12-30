@@ -7,29 +7,47 @@ title: Offband firmware manual
 Offband adds observer, safety and diagnostic capabilities to MeshCore firmware.
 Use this manual to configure your radio and check whether a feature is working.
 
-## Start here
+## Install and update
 
 - [Choose an image, install or update](guides/install-update.md).
+- [Download firmware](https://github.com/OffbandMesh/meshcore-firmware/releases).
+
+## Your device
+
+- [Use your GAT562 30S Mesh Kit](guides/gat562-30s.md).
+- [Use your MeshSmith Photon-1W](guides/photon-1w.md).
+- [Use your QCC badge](guides/qcc-badge.md).
+- [Find the QCC badge's parts](guides/qcc-badge-parts.md).
+- [Use your SenseCAP MeshTracker X1](guides/meshtracker-x1.md).
+- [Use your SenseCAP T1000-E](guides/t1000e.md).
+- [Use your Wio Tracker L1 Pro](guides/wio-tracker-l1.md).
+- [Use your Wio Tracker L1 Pro 1W](guides/wio-tracker-l1-1w.md).
+
+## Companions
+
+- [See the channels your radio starts with](guides/companion-default-channels.md).
+- [Message someone who doesn't have you as a contact yet](guides/companion-dm-introductions.md).
+- [Let a companion relay other nodes' traffic](guides/companion-off-grid-repeat.md).
+
+## Observers
+
 - [Connect an observer to WiFi](guides/observer-wifi.md).
 - [Connect an observer to MQTT](guides/observer-mqtt.md).
 - [Choose time and location sharing](guides/observer-location.md).
+- [Report the repeaters an observer hears and their regions](guides/observer-neighbors.md).
+
+## Repeaters
+
+- [Get more messages past a busy repeater](guides/repeater-flood-delivery.md).
+- [Report a repeater's own regions to CoreScope](guides/repeater-neighbors.md).
+
+## Power, recovery and help
+
 - [Understand low-power boot and recovery](guides/power-and-recovery.md).
 - [Collect useful support evidence](guides/support-logs.md).
-- [Report the repeaters an observer hears and their regions](guides/observer-neighbors.md).
-- [Report a repeater's own regions to CoreScope](guides/repeater-neighbors.md).
-- [Get more messages past a busy repeater](guides/repeater-flood-delivery.md).
-- [Let a companion relay other nodes' traffic](guides/companion-off-grid-repeat.md).
-- [Message someone who doesn't have you as a contact yet](guides/companion-dm-introductions.md).
-- [See the channels your radio starts with](guides/companion-default-channels.md).
-- [Use your QCC badge](guides/qcc-badge.md).
-- [Use your SenseCAP T1000-E](guides/t1000e.md).
-- [Use your SenseCAP MeshTracker X1](guides/meshtracker-x1.md).
-- [Use your MeshSmith Photon-1W](guides/photon-1w.md).
-- [Use your Wio Tracker L1 Pro](guides/wio-tracker-l1.md).
-- [Use your Wio Tracker L1 Pro 1W](guides/wio-tracker-l1-1w.md).
-- [Use your GAT562 30S Mesh Kit](guides/gat562-30s.md).
-- [Download firmware](https://github.com/OffbandMesh/meshcore-firmware/releases).
 - [Report a problem](https://github.com/OffbandMesh/meshcore-firmware/issues/new/choose).
+
+## Before you follow a guide
 
 Check each guide's **Applies to** section before following it. A feature available
 in a beta or development build is not automatically available in a stable image.
