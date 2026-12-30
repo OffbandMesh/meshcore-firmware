@@ -160,3 +160,16 @@ Two of the review's line citations were wrong (`NRF52Board::powerOff()` at `:333
 | **Owner steps** | The mint; watching the LED and unplugging the USB cable during L8; the verify. | Everything else runs over USB. |
 | **Stops** | Any build or test fails. The driver's counter line disagrees with what the owner sees. The blink doesn't stop on the forced hang. The X1 doesn't boot after a flash. A budget runs out. | Each means an assumption here is wrong. Report and wait. |
 | **Expiry** | 168 hours. | |
+| **Mint command** | From `C:\Dev\meshcore-firmware`: `python .claude/hooks/dw-approve.py plan OffbandMesh/meshcore-firmware#2873 --session a0fe66ff-959c-4a26-bc93-ef2f9ef6bc91` | `dw-approve` isn't on the PATH; it's the repo's copy of the standards script. |
+
+```grant-terms
+{
+  "epic_chain": [2874],
+  "chain": true,
+  "verification": { "mode": "owner" },
+  "merge": { "budget": 1, "basis": "one PR for Epic #2874, held to the end; the plan PR is merged by the owner outside the grant" },
+  "flash": { "device": "meshtracker-x1-1", "budget": 6, "basis": "diag companion 1, hang image 1, repeater 1, room server 1, back to diag companion 1, one retry or fix" },
+  "reset": null,
+  "expires_after_hours": 168
+}
+```
