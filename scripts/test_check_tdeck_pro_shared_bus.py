@@ -1,9 +1,8 @@
 """Tests for check_tdeck_pro_shared_bus.py (#2674, A2 #2714).
 
-The panel and the radio pass since Epic B (#2699); the card rule still fails, until Epic C
-turns the card on and changes its tests here. A conforming tree, built
-on the color T-Deck's model (Epic J #1434), must pass, and each rule has its own
-negative case so a check that passes everything cannot slip through.
+The real tree must pass, and so must a conforming one built on the color T-Deck's model
+(Epic J #1434). Each rule has its own negative case so a check that passes everything
+cannot slip through.
 
 Run: python scripts/test_check_tdeck_pro_shared_bus.py
 """
@@ -77,12 +76,8 @@ def _in_section(ini, section, old, new):
     return ini[:start] + body.replace(old, new, 1) + ini[end:]
 
 
-def _good_ini():
-    return _in_section(_real()[0], chk.GUI_ENV, "-D OFFBAND_GUI=1", "-D OFFBAND_GUI=1\n  -D PIN_SD_CS=48")
-
-
 def _good():
-    return {"ini": _good_ini(), "target": GOOD_TARGET, "board": _real()[2], "panel": GOOD_PANEL}
+    return {"ini": _real()[0],"target": GOOD_TARGET, "board": _real()[2], "panel": GOOD_PANEL}
 
 
 def _fails_with(fragment, **swap):
@@ -92,11 +87,10 @@ def _fails_with(fragment, **swap):
     assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
 
 
-# --- the pinned "before" -----------------------------------------------------
+# --- the real tree -----------------------------------------------------------
 
-def test_todays_tree_breaks_the_card_rule():
-    got = chk.card_failures(_real()[0])
-    assert any("must set PIN_SD_CS" in f for f in got), got
+def test_the_real_gui_env_has_the_card():
+    assert chk.card_failures(_real()[0]) == []
 
 
 def test_the_real_radio_is_on_the_shared_bus():
@@ -108,8 +102,8 @@ def test_the_real_gui_begins_no_arduino_spi():
     assert chk.arduino_spi_failures(target, board, panel) == []
 
 
-def test_the_main_entry_fails_on_todays_tree():
-    assert chk.real_failures(), "today's tree must fail until Epics B and C land"
+def test_the_main_entry_passes_on_the_real_tree():
+    assert chk.real_failures() == []
 
 
 # --- positive ----------------------------------------------------------------
@@ -155,29 +149,40 @@ def test_comments_do_not_count():
 # --- rule 1: the card's chip select -----------------------------------------
 
 def test_negative_no_card_cs_is_caught():
-    _fails_with("must set PIN_SD_CS", ini=_real()[0])
+    _fails_with("must set PIN_SD_CS", ini=_in_section(_real()[0], chk.GUI_ENV, "-D PIN_SD_CS=48", ""))
 
 
 def test_negative_the_wrong_card_cs_is_caught():
-    _fails_with("sets PIN_SD_CS=47", ini=_good_ini().replace("-D PIN_SD_CS=48", "-D PIN_SD_CS=47"))
+    _fails_with("sets PIN_SD_CS=47",
+                ini=_in_section(_real()[0], chk.GUI_ENV, "-D PIN_SD_CS=48", "-D PIN_SD_CS=47"))
 
 
 def test_negative_the_card_cs_only_in_a_comment_is_caught():
-    _fails_with("must set PIN_SD_CS", ini=_good_ini().replace("-D PIN_SD_CS=48", "; -D PIN_SD_CS=48"))
+    _fails_with("must set PIN_SD_CS",
+                ini=_in_section(_real()[0], chk.GUI_ENV, "-D PIN_SD_CS=48", "; -D PIN_SD_CS=48"))
+
+
+def test_negative_a_parked_pin_that_is_not_the_cards_is_caught():
+    _fails_with("must be the same GPIO",
+                ini=_in_section(_real()[0], chk.HW, "-D TDECK_PRO_SD_CS=48", "-D TDECK_PRO_SD_CS=47"))
+
+
+def test_negative_no_parked_pin_is_caught():
+    _fails_with("must be the same GPIO", ini=_in_section(_real()[0], chk.HW, "-D TDECK_PRO_SD_CS=48", ""))
 
 
 def test_negative_the_card_cs_on_the_text_env_is_caught():
-    ini = _in_section(_good_ini(), chk.TEXT_ENV, "build_flags =", "build_flags =\n  -D PIN_SD_CS=48")
+    ini = _in_section(_real()[0], chk.TEXT_ENV, "build_flags =", "build_flags =\n  -D PIN_SD_CS=48")
     _fails_with("[%s] sets PIN_SD_CS" % chk.TEXT_ENV, ini=ini)
 
 
 def test_negative_the_card_cs_in_the_hw_section_is_caught():
-    ini = _in_section(_good_ini(), chk.HW, "-D TDECK_PRO_SD_CS=48", "-D TDECK_PRO_SD_CS=48\n  -D PIN_SD_CS=48")
+    ini = _in_section(_real()[0], chk.HW,"-D TDECK_PRO_SD_CS=48", "-D TDECK_PRO_SD_CS=48\n  -D PIN_SD_CS=48")
     _fails_with("[%s] sets PIN_SD_CS" % chk.HW, ini=ini)
 
 
 def test_negative_a_renamed_gui_env_is_not_a_silent_pass():
-    ini = _good_ini().replace("[%s]" % chk.GUI_ENV, "[env:LilyGo_TDeck_Pro_gui_renamed]")
+    ini = _real()[0].replace("[%s]" % chk.GUI_ENV, "[env:LilyGo_TDeck_Pro_gui_renamed]")
     _fails_with("is missing from platformio.ini", ini=ini)
 
 

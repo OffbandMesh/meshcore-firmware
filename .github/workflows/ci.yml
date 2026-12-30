@@ -629,18 +629,18 @@ jobs:
       - name: T-Deck GUI env pins and shared bus
         run: python scripts/test_tdeck_gui_env.py
 
-      # #2035: the T-Deck Pro diag env. Panel, SD and radio share one SPI bus, so the
-      # radio uses the panel driver's SPIClass. Pins from LilyGo's V1.1 schematic (#2015);
+      # #2035: the T-Deck Pro diag envs. Pins from LilyGo's V1.1 schematic (#2015);
       # every env is a _diag env with the fleet diag surface.
       - name: T-Deck Pro env pins, shared bus and diag surface
         run: python scripts/test_tdeck_pro_env.py
 
-      # #2674 (A2 #2714): the T-Deck Pro GUI build's bus rule, owner-ruled 2026-12-26.
-      # Panel, card and radio go through ESP-IDF's bus lock, as on the color T-Deck.
-      # These tests pin today's tree as failing all three rules. Epic C adds the
-      # check itself (check_tdeck_pro_shared_bus.py) here once the tree passes.
-      - name: T-Deck Pro shared-bus rule (tests; today's tree pinned as failing)
+      # #2674: the T-Deck Pro GUI build's bus rule, owner-ruled 2026-12-26. Panel, card
+      # and radio go through ESP-IDF's bus lock, as on the color T-Deck. The text build
+      # keeps Arduino SPI, with the card held off.
+      - name: T-Deck Pro shared-bus rule (tests)
         run: python scripts/test_check_tdeck_pro_shared_bus.py
+      - name: T-Deck Pro shared-bus rule
+        run: python scripts/check_tdeck_pro_shared_bus.py
 
       # #1704: the SD archive's call sites. The archive's rules are host-tested; this
       # checks the firmware uses them: every stored message whose delivery or echo

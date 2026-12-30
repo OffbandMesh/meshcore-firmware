@@ -37,6 +37,7 @@ What has been checked, and how:
 | GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
 | GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
+| Micro-SD card, and receiving while the screen redraws | Tested in CI. Not yet checked on a radio. |
 | Battery level and size | On a T-Deck Pro V1.1 with the stock battery: the gauge took 1,400 mAh at the first start and kept it across a restart; the screen showed the gauge's 96% and 1,400 mAh; with the cable pulled it ran on, reported battery power and drew about 0.1 A, and plugged back in it reported charging. |
 
 ## Before you start
@@ -81,7 +82,8 @@ when the screen wakes, to set a clean image; after that it only redraws what cha
 - **Tap** a tab or a row to open it. The new screen takes about a second to appear, because
   the e-paper has to redraw first.
 - **Taps are not lost while the screen is redrawing.** A tap made during an update counts,
-  and acts as soon as the update finishes.
+  and acts as soon as the update finishes. If what you tapped has changed meanwhile, the
+  screen shows the change first, then the tap acts.
 - **Drag** a list to scroll it. The screen redraws once your finger lifts, where the drag
   ended, and does not keep gliding. A drag held longer than about a second and a half
   also redraws partway, so you can see where you are.
@@ -238,10 +240,32 @@ side-port log stays dark until the GPS is turned on again.
        ruling. The screen and the charge-to-start recovery were checked on the bench in D1
        #2568 (#2648), at test thresholds. -->
 
+### 9. Keep more messages on a micro-SD card
+
+The GUI image keeps your message history on a micro-SD card if one is in the slot. Without
+a card it works as before, from its own memory.
+
+- **What goes on the card:** your channel and direct messages, up to the newest 5,000. The
+  radio's own memory holds the newest 1,000 either way. The diagnostic image also writes
+  its log to the card.
+- **Put a card in** at any time, on or off. The radio finds it and copies the messages it
+  already has. If that takes more than a moment, the screen says **Copying messages to the
+  SD card**; leave the card in until it finishes.
+- **Take it out** at any other time. New messages are kept in the radio's memory until the
+  card is back, then copied to it.
+- **Settings › SD card** shows the free space, or what is wrong: **No card**, **Can't read
+  card** or **Unavailable**. **Messages on card** is how many it holds.
+- **Format card** erases everything on the card and sets it up for the radio. Use it when a
+  card can't be read. It asks first.
+- **A card from another radio** is not mixed with yours: its messages are set aside on the
+  card, and yours start a new history.
+  <!-- DRAFT: not yet checked on a T-Deck Pro; bench task #2919. The text build doesn't use
+       the card. -->
+
 ## Not yet supported
 
-A charging indicator, the motion sensor, the light sensor, the SD
-card, 4G and audio are not used by this image. Each is planned as its own
+A charging indicator, the motion sensor, the light sensor, 4G and audio are not used by
+this image. Each is planned as its own
 feature. Touch works only on units with the CST3530 touch chip; V1.1 also shipped with a
 CST328, which this image does not drive.
 
