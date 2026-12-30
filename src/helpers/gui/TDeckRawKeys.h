@@ -126,9 +126,10 @@ public:
 
   const StickyMod& shift() const { return _shift; }
   const StickyMod& sym() const { return _sym; }
-  // Alt does one thing on this keyboard, Alt+B for the keys' backlight (the
-  // only Alt chord LilyGo's firmware gives a meaning the GUI uses). Sticky
-  // like the others, owner 2026-12-27: Alt, then B, with no two keys held.
+  // Alt does two things on this keyboard: Alt+B for the keys' backlight (the
+  // only Alt chord LilyGo's firmware gives a meaning the GUI uses), and Alt
+  // with the keys printed 1-4 for a canned reply (#2866). Sticky like the
+  // others, owner 2026-12-27: Alt, then the key, with no two keys held.
   const StickyMod& alt() const { return _alt; }
 
 private:

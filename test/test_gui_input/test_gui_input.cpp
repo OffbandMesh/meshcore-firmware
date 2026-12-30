@@ -190,15 +190,28 @@ TEST(TDeckKeyboard, TheBacklightCommandCarriesTheBrightnessTwice) {
   EXPECT_EQ(0, cmd[2]);
 }
 
-TEST(TDeckKeyboard, DigitsOneToFourPickTheCannedReplies) {
-  EXPECT_EQ(0, cannedSlotForKey('1'));
-  EXPECT_EQ(3, cannedSlotForKey('4'));
+// #2866: Alt with the keys printed 1-4 picks a canned reply.
+TEST(TDeckKeyboard, TheFourCannedKeysPickTheirReplies) {
+  for (int i = 0; i < kCannedReplies; i++) {
+    const uint8_t b = cannedKeyFor(char('1' + i));
+    EXPECT_EQ(KeyKind::Canned, classifyKey(b)) << i;
+    EXPECT_EQ(i, cannedSlotForKey(b));
+  }
 }
 
-TEST(TDeckKeyboard, OtherKeysPickNoCannedReply) {
-  for (uint8_t b : {uint8_t('0'), uint8_t('5'), uint8_t('9'), uint8_t('a'), uint8_t(' '), uint8_t(0x0D),
-                    uint8_t(0)}) {
+TEST(TDeckKeyboard, NegativeAPlainDigitIsACharacterAndPicksNoReply) {
+  for (uint8_t b = '0'; b <= '9'; b++) {
+    EXPECT_EQ(KeyKind::Char, classifyKey(b)) << char(b);
+    EXPECT_EQ(-1, cannedSlotForKey(b)) << char(b);
+  }
+}
+
+TEST(TDeckKeyboard, NegativeOtherKeysPickNoCannedReply) {
+  for (char c : {'0', '5', '9', 'a', '#', ' ', '\0'}) EXPECT_EQ(0, cannedKeyFor(c)) << int(c);
+  for (uint8_t b : {uint8_t(0), uint8_t(0x0D), uint8_t('a'), uint8_t(kCannedKeyBase - 1),
+                    uint8_t(kCannedKeyBase + kCannedReplies), uint8_t(0xFF)}) {
     EXPECT_EQ(-1, cannedSlotForKey(b)) << int(b);
+    EXPECT_NE(KeyKind::Canned, classifyKey(b)) << int(b);
   }
 }
 

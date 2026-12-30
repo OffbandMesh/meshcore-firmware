@@ -2569,27 +2569,26 @@ bool GuiShell::replaceTyped(char was, char now) {
 bool GuiShell::typeKey(KeyKind k, char ch, bool tapped_shift) {
   _kb_typed_buf = nullptr;   // any key ends the last letter's chance of a swap
   if (_locked || _sheet != Sheet::None) return false;
-  // In an open conversation, 1-4 start a reply with that canned text in the
-  // draft; Enter sends it, or it can be edited first (owner, 2026-10-21).
-  const int canned = k == KeyKind::Char ? cannedSlotForKey(uint8_t(ch)) : -1;
-  if (canned >= 0 && threadTab() && _thread >= 0 && !_composing && !_set_text && !_login && !_searching &&
-      _chan == ChanStep::None) {
-    openCompose(_thread);
-    if (!_composing) return false;   // the thread is gone: not taken
-    insertText(cannedFor(canned));
-    return true;
-  }
-  // Any other typed character in an open conversation starts the reply with
-  // it, so typing before tapping the field loses nothing (owner, 2026-12-27).
-  // Enter and Backspace keep their meaning there.
-  if (k == KeyKind::Char && threadTab() && _thread >= 0 && !_composing && !_set_text && !_login &&
-      !_searching && _chan == ChanStep::None) {
+  // A typed character in an open conversation, a digit included, starts the
+  // reply with it, so typing before tapping the field loses nothing (owner,
+  // 2026-12-27). A canned reply's key starts one too. Enter and Backspace keep
+  // their meaning there.
+  if ((k == KeyKind::Char || k == KeyKind::Canned) && threadTab() && _thread >= 0 && !_composing && !_set_text &&
+      !_login && !_searching && _chan == ChanStep::None) {
     openCompose(_thread);
     if (!_composing) return false;   // the thread is gone: not taken
   }
   ComposeBuffer* field_buf = keyField();
   if (!field_buf) return false;
   ComposeBuffer& buf = *field_buf;
+  // Alt+1-4 (#2866) does what touching that reply's button does: its text goes
+  // in the draft, and Enter sends it. Any other field has no canned replies:
+  // the key is spent.
+  if (k == KeyKind::Canned) {
+    const int slot = cannedSlotForKey(uint8_t(ch));
+    if (&buf == &_draft && slot >= 0) insertText(cannedFor(slot));
+    return true;
+  }
   // Only the message draft keeps an empty field's Backspace (#2166).
   const FieldKind field = &buf == &_draft ? FieldKind::Message : FieldKind::Other;
   if (!fieldTakesKey(k, field, buf.length() == 0)) return false;   // empty, not a message: Back

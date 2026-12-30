@@ -1,5 +1,7 @@
 #include "TDeckRawKeys.h"
 
+#include "KeyInput.h"
+
 namespace offband {
 namespace gui {
 
@@ -111,6 +113,12 @@ bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
     if (out) *out = o;
     return true;
   }
+  if (_alt.active() && cap.kind == TKey::Char && cannedKeyFor(cap.sym)) {   // Alt+1-4: a canned reply (#2866)
+    o.byte = cannedKeyFor(cap.sym);
+    _alt.consume();   // only Alt, as for Alt+B
+    if (out) *out = o;
+    return true;
+  }
   o.byte = matrixKeyByte(cap, _shift.active(), _sym.active());
   if (!o.byte) return false;   // Mic without Sym: a latch waits for a key that types
   if (cap.kind == TKey::Backspace) _bsp.press(now);
@@ -120,7 +128,7 @@ bool TDeckRawKeys::typeKey(const TKeyCap& cap, uint32_t now, TDeckKeyOut* out) {
   // latch never lingers past the next character.
   _shift.consume();
   _sym.consume();
-  _alt.consume();   // Alt has no meaning on a key that types: a latch is spent, as Shift's is on a digit
+  _alt.consume();   // Alt has no meaning on any other key: a latch is spent, as Shift's is on a digit
   if (out) *out = o;
   return true;
 }
@@ -159,7 +167,8 @@ uint8_t TDeckRawKeys::update(const uint8_t* buf, size_t len, uint32_t now, TDeck
         TDeckKeyOut o;
         if (!typeKey(k, now, &o)) continue;
         typed_here++;
-        _hold.typed(k, o.byte, now);   // Alt+B's backlight has byte 0: nothing to swap
+        // Alt+B's backlight and a canned reply typed no letter: nothing to swap.
+        _hold.typed(k, cannedSlotForKey(o.byte) >= 0 ? 0 : o.byte, now);
         if (out && n < cap) out[n++] = o;
       }
     }

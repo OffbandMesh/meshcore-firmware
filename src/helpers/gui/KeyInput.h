@@ -3,9 +3,10 @@
 // The T-Deck's keyboard and trackball (Epic J #1434, J4 #1727), as plain
 // values the GUI can act on. Arduino-free so the native tests cover it.
 //
-// The keyboard is an ESP32-C3 at I2C 0x55. Each one-byte read is the next
-// key as ASCII, or 0 when none is waiting. Shift and Sym are applied on the
-// keyboard itself; Alt is never sent (LilyGo's keyboard firmware, #1724).
+// The keyboard is an ESP32-C3 at I2C 0x55. In its key mode each one-byte read
+// is the next key as ASCII, or 0 when none is waiting. Shift and Sym are
+// applied on the keyboard itself; Alt is never sent (LilyGo's keyboard
+// firmware, #1724). Raw mode reports all three: TDeckRawKeys.h.
 //
 // Each trackball direction is a line that flips once per notch as the ball
 // rolls. Its edges, rising and falling, are counted as pulses and turned
@@ -19,11 +20,27 @@ namespace gui {
 
 constexpr uint8_t kTDeckKeyboardAddr = 0x55;
 
-enum class KeyKind : uint8_t { None, Char, Enter, Backspace };
+enum class KeyKind : uint8_t { None, Char, Enter, Backspace, Canned };
+
+// The canned replies, on Alt and the keys printed 1-4 (owner, 2026-12-30: a
+// plain digit types itself; #2866). A keyboard that reports Alt sends one as
+// a byte above ASCII, kCannedKeyBase plus the reply's slot. The T-Deck does in
+// raw mode. The T-Deck Pro's Alt types the keycap's symbol, so there and in the
+// T-Deck's key mode the replies are the buttons in Compose.
+constexpr int kCannedReplies = 4;
+constexpr uint8_t kCannedKeyBase = 0x81;
+// The byte for the key printed `digit`, or 0 if it has no canned reply.
+constexpr uint8_t cannedKeyFor(char digit) {
+  return digit >= '1' && digit < '1' + kCannedReplies ? uint8_t(kCannedKeyBase + (digit - '1')) : 0;
+}
+// The reply slot (0-3) such a byte picks; -1 for every other key.
+constexpr int cannedSlotForKey(uint8_t b) {
+  return b >= kCannedKeyBase && b < kCannedKeyBase + kCannedReplies ? int(b - kCannedKeyBase) : -1;
+}
 
 // What one keyboard byte is. Printable ASCII is a character; anything else
-// that isn't Enter or Backspace (Shift on a symbol gives a control code,
-// Alt+C gives 0x0C) is ignored.
+// that isn't Enter, Backspace or a canned reply (Shift on a symbol gives a
+// control code, Alt+C gives 0x0C) is ignored.
 KeyKind classifyKey(uint8_t b);
 
 // The keyboard's backlight follows the screen: lit while the screen is on,
@@ -38,12 +55,6 @@ uint8_t keyboardBacklightFor(bool screen_on);
 // afterwards toggles to the same level.
 constexpr size_t kKeyboardBacklightCmdLen = 3;
 void keyboardBacklightCommand(uint8_t duty, uint8_t out[kKeyboardBacklightCmdLen]);
-
-// The canned replies a digit picks in an open conversation (owner,
-// 2026-10-21: the keyboard never sends Alt, so Alt+digit can't be the
-// shortcut). 1-4 are the four replies; anything else is -1.
-constexpr int kCannedReplies = 4;
-int cannedSlotForKey(uint8_t b);
 
 // The text field a keyboard key would go to.
 enum class FieldKind : uint8_t {
