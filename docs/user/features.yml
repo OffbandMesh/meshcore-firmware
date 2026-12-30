@@ -207,14 +207,18 @@ features:
     roles: [companion, repeater, room-server]
     boards: [meshtracker_x1]
     availability: {channel: development, verified_releases: []}
-    verification: Bring-up under plan #2739. Bluetooth and USB companion, repeater and room-server images, with diagnostic twins of both companions, all built in CI. The battery reading is one conversion shared by the board and SafeBoot, at the 3.0 V reference both now select, with a native test over every ADC count and a CI check that no nRF52 SafeBoot variant reads at a reference its math doesn't assume. SafeBoot and the running cutoff are one low-voltage policy on every role, with the button as the wake; host-tested only, and the bench unit's case is sealed, so no cell will be run down on it. GPS power save is the T1000-E's rules, not run on an X1. Hardware results come from plan #2739 Epic C on one unit. The guide is published when a release carries the non-diagnostic images. Its draft is docs/initiatives/standalone/2739-meshtracker-x1/GUIDE-DRAFT.md.
+    verification: Bring-up under plan #2739. Bluetooth and USB companion, repeater and room-server images, with diagnostic twins of both companions, all built in CI. The battery reading is one conversion shared by the board and SafeBoot, at the 3.0 V reference both now select, with a native test over every ADC count and a CI check that no nRF52 SafeBoot variant reads at a reference its math doesn't assume. SafeBoot and the running cutoff are one low-voltage policy on every role, with the button as the wake; host-tested only, and the bench unit's case is sealed, so no cell will be run down on it. GPS power save is the T1000-E's rules, not run on an X1. The RGB status LED has one driver, owned by the board, that dips any lit color to dark once a second for the heartbeat and blinks plain green when no color is lit (plan #2873); the rule and the driver are host-tested and a config-lint check keeps any other code from writing the heartbeat pin. Hardware results come from plan #2739 Epic C and plan #2873's bench run, on one unit. The guide is published when a release carries the non-diagnostic images. Its draft is docs/initiatives/standalone/2739-meshtracker-x1/GUIDE-DRAFT.md.
     evidence:
       - path: variants/meshtracker_x1/platformio.ini
         contains: ['[env:MeshTracker_X1_companion_radio_ble_diag]', '[env:MeshTracker_X1_companion_radio_usb_diag]', '-D SAFEBOOT_PIN_VBAT_READ=BATTERY_PIN', '-D DEFAULT_SAFE_BOOT_WAKE_MV=3700', '-D DEFAULT_SAFE_BOOT_SLEEP_MV=3400', '-D AUTO_SHUTDOWN_MILLIVOLTS=3400', '-D OFFBAND_LOW_BATT_HANDOFF=1', '-D OFFBAND_GPS_POWER_SAVE=1']
       - path: variants/meshtracker_x1/variant.h
         contains: ['#define VBAT_AR_INTERNAL        AR_INTERNAL_3_0']
       - path: examples/companion_radio/ui-orig/UITask.cpp
-        contains: ['offband::lowBattHandoffTick(*_board);']
+        contains: ['offband::lowBattHandoffTick(*_board);', 'board.setStatusLed(offband::LedRequest::steady(offband::LedRgb{r, g, b}));']
+      - path: src/helpers/NRF52Board.cpp
+        contains: ['_rgb.render(now, _hb_on, _led_enabled);']
+      - path: src/helpers/ui/StatusLedFrame.h
+        contains: ['return hb_window ? kLedDark : effective.color;']
   - id: t1000e
     title: Use your SenseCAP T1000-E
     coverage: documented

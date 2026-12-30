@@ -68,9 +68,23 @@ the rescue console over USB instead of turning it off.
 
 ### 4. Read the LED
 
-In this image the LEDs show only one thing: the green LED stays lit while you hold the
-button to turn the radio off. They don't blink while it runs, so a dark LED doesn't mean
-the radio is off. Check from the client.
+The LED blinks once a second for as long as the radio is running. If it stops blinking and
+stays lit or stays dark, the radio has stopped responding. The watchdog restarts it within
+about 30 seconds.
+
+| What you see | What it means |
+|---|---|
+| A short green blink, once a second | Running, with nothing else to show. |
+| Amber, slowly brightening and dimming, with a short dark gap once a second | Charging over USB. |
+| Dim green, with a short dark gap once a second | Charged, still on USB. |
+| A short colored flash every 4 seconds, between the green blinks | On battery. Blue: the app is connected. Green: no app connected. Amber: unread messages. Red: the battery is low. |
+| A color sweep | The radio has just started, or a message has just arrived. |
+| Dark | The LED is switched off in the client, or the radio is off. |
+
+The client's LED switch turns the whole LED off, the once-a-second blink included. The radio
+keeps running, and the watchdog still restarts it if it stops responding.
+
+On a repeater, the LED shows only the green blink.
 
 ### 5. Save power with GPS
 
