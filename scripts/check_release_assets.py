@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     release_envs = load_release_envs(Path(args.envs))
 
     missing: list[tuple[str, str, str, str]] = []  # device, env, purpose, pattern
+    bad_patterns: list[tuple[str, str, str, str, str]] = []  # ..., regex error
     skipped: set[str] = set()
     checked = 0
 
@@ -84,7 +85,14 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             for purpose, pattern in files.items():
                 checked += 1
-                rx = re.compile(pattern)
+                # A bad pattern is a catalog defect, not a crash: report it with the
+                # device and purpose that own it so it is actionable, and keep going
+                # so one typo does not hide every other gap in the same run.
+                try:
+                    rx = re.compile(pattern)
+                except re.error as exc:
+                    bad_patterns.append((did, env, purpose, pattern, str(exc)))
+                    continue
                 if not any(rx.search(n) for n in names):
                     missing.append((did, env, purpose, pattern))
 
@@ -100,6 +108,22 @@ def main(argv: list[str] | None = None) -> int:
             f"note: {len(skipped)} catalog env(s) are not in {args.envs} and were not "
             f"checked (a catalog may describe boards this release does not build)."
         )
+
+    for did, env, purpose, pattern, err in bad_patterns:
+        print(
+            f"BAD PATTERN: device '{did}' env '{env}' purpose '{purpose}' is not a "
+            f"valid regex: {err}",
+            file=sys.stderr,
+        )
+        print(f"    pattern: {pattern}", file=sys.stderr)
+
+    if bad_patterns:
+        print(
+            f"\ncheck_release_assets: FAIL -- {len(bad_patterns)} catalog pattern(s) "
+            f"do not compile. Fix them in .github/flasher-devices.yml and regenerate.",
+            file=sys.stderr,
+        )
+        return 1
 
     if missing:
         envs_hit = sorted({m[1] for m in missing})

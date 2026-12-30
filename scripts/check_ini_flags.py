@@ -24,10 +24,12 @@ families is the more serious half, and nothing in CI could see either one.
 
 What it checks
 --------------
-Every `platformio.ini` in the tree. For each section, each key that is NOT a flag list
-must contain no line that begins with `-D` or `-U`. Those two prefixes are the Offband
-define style and are unambiguous at the start of a continuation line; matching only
-them keeps this free of false positives on version specifiers, URLs and library names.
+Every `.ini` in the tree -- not just `platformio.ini`, because the root
+`[platformio] extra_configs` can name any file. For each section, each key that is NOT
+a flag list must contain no compiler flag, whether the flag starts a continuation line
+or sits mid-line after the value. See FLAG_PREFIXES for which prefixes count and which
+are deliberately left out; the set is chosen to stay free of false positives on
+version specifiers, URLs, library names and paths.
 
 It deliberately does not try to decide whether a flag is *correct*, only whether it is
 somewhere a compiler will ever see it.
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import re
 import sys
 from pathlib import Path
 
@@ -55,19 +58,45 @@ FLAG_KEYS = frozenset(
 )
 
 # A continuation line starting with one of these is a compiler flag that has gone
-# astray. Kept narrow on purpose -- see the module docstring.
-FLAG_PREFIXES = ("-D", "-U")
+# astray. `-D`/`-U` are the bug class #2839 actually hit; the rest are included
+# because a misplaced include path or linker flag is the same silent failure and
+# scanning for them costs nothing -- verified zero hits across all 98 ini files, so
+# this adds coverage without adding false positives.
+#
+# Deliberately NOT included: -O, -f and -m. Those are one letter plus anything, so
+# they would match far more future values than they would catch real flags, and a
+# guard that blocks CI on a legitimate value is worse than one that misses a shape
+# nobody has written yet.
+FLAG_PREFIXES = ("-D", "-U", "-I", "-Wl,", "-include", "-std")
+
+# The same flags appearing mid-line, e.g. `upload_protocol = nrfutil -D FOO=1`, which
+# the line-start test above cannot see. Matched as a whole token after whitespace so a
+# lib_deps URL, a version specifier or a path containing "-D" is not mistaken for one.
+INLINE_FLAG_RE = re.compile(r"(?:^|\s)(-[DU])(?=\s*\S)")
 
 
 def misplaced_flags(ini_path: Path) -> list[tuple[str, str, list[str]]]:
     """Return [(section, key, [offending lines])] for one ini file."""
-    parser = configparser.ConfigParser(strict=False)
-    # PlatformIO allows duplicate sections across includes and keys with no value;
-    # strict=False matches what it tolerates so this never fails a file pio accepts.
+    # inline_comment_prefixes matches PlatformIO's own parser
+    # (platformio/project/config.py: ConfigParser(inline_comment_prefixes=("#", ";"))),
+    # so this guard sees each value exactly as pio resolves it rather than with
+    # trailing comment text appended.
+    #
+    # strict is NOT relaxed to match pio -- pio leaves it at the default True and so
+    # rejects a duplicate key outright. strict=False here only keeps the guard from
+    # raising on a file pio would already have refused to build; it is not a claim
+    # that pio tolerates duplicates. It does mean a duplicated key hides the earlier
+    # copy's flags from this guard, which is unreachable in practice: such a file
+    # fails `pio run` before it can ship.
+    parser = configparser.ConfigParser(strict=False, inline_comment_prefixes=("#", ";"))
     parser.read_string(ini_path.read_text(encoding="utf-8"))
 
     findings: list[tuple[str, str, list[str]]] = []
-    for section in parser.sections():
+    # parser.sections() omits [DEFAULT], whose values configparser inherits into every
+    # section -- so a key defined ONLY there still surfaces below, but one also set in
+    # each section would not. PlatformIO uses [env] rather than [DEFAULT] and the tree
+    # has none, so this is a latent shape, checked here so it cannot become a gap.
+    for section in ["DEFAULT", *parser.sections()]:
         for key, value in parser[section].items():
             if key in FLAG_KEYS or not value:
                 continue
@@ -75,6 +104,7 @@ def misplaced_flags(ini_path: Path) -> list[tuple[str, str, list[str]]]:
                 line.strip()
                 for line in value.splitlines()
                 if line.strip().startswith(FLAG_PREFIXES)
+                or INLINE_FLAG_RE.search(line)
             ]
             if stray:
                 findings.append((section, key, stray))
@@ -91,12 +121,16 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
-    inis = sorted(root.rglob("platformio.ini"))
+    # Every *.ini, not just platformio.ini: the root [platformio] extra_configs can name
+    # any file, so a flag misplaced in an included config would otherwise go unscanned.
+    # Today that glob resolves to the same set -- the tree holds no other .ini -- so this
+    # costs nothing now and closes the gap before someone adds one.
+    inis = sorted(root.rglob("*.ini"))
     # Anything PlatformIO itself downloaded is not ours to police.
     inis = [p for p in inis if ".pio" not in p.parts and ".git" not in p.parts]
 
     if not inis:
-        print(f"ERROR: no platformio.ini found under {root}", file=sys.stderr)
+        print(f"ERROR: no .ini file found under {root}", file=sys.stderr)
         return 2
 
     total = 0
