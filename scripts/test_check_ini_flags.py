@@ -162,6 +162,79 @@ build_src_filter = ${nrf52_base.build_src_filter}
     expect_flagged=False,
 )
 
+# configparser omits [DEFAULT] from sections(), so a guard that iterated only
+# sections() would never look at it. PlatformIO uses [env], not [DEFAULT], and the
+# tree has none -- this pins the shape so it cannot silently become a gap.
+check(
+    "a flag misplaced under [DEFAULT] is still caught",
+    """
+[DEFAULT]
+upload_protocol = nrfutil
+  -D SAFEBOOT_PIN_VBAT_READ=PIN_VBAT
+
+[env:x]
+build_flags = -D FOO=1
+""",
+    expect_flagged=True,
+    expect_key="upload_protocol",
+)
+
+# A misplaced include path or linker flag is the same silent failure as a misplaced
+# define: the compiler never sees it and nothing says so.
+check(
+    "a misplaced include path or linker flag is caught too",
+    """
+[env:x]
+lib_ignore = BluetoothOTA
+  -I lib/nrf52/s140_nrf52_7.3.0_API/include
+  -Wl,--gc-sections
+build_flags = -D FOO=1
+""",
+    expect_flagged=True,
+    expect_key="lib_ignore",
+)
+
+# The line-start test alone cannot see a flag pasted onto the assignment line itself,
+# because that line begins with the key's real value.
+check(
+    "a flag on the same line as the value is caught",
+    """
+[env:x]
+upload_protocol = nrfutil -D SAFEBOOT_PIN_VBAT_READ=PIN_VBAT
+build_flags = -D FOO=1
+""",
+    expect_flagged=True,
+    expect_key="upload_protocol",
+)
+
+# The inline test must not fire on a dash-D that is part of a longer token.
+check(
+    "a hyphen-D inside a name or path is not a flag",
+    """
+[env:x]
+lib_deps = someone/Lib-Driver @ ^1.0.0
+  https://github.com/example/my-Device-lib.git
+board_build.ldscript = boards/nrf52840-D-variant.ld
+build_src_filter = +<helpers/x-D.cpp>
+""",
+    expect_flagged=False,
+)
+
+# PlatformIO parses with inline_comment_prefixes=("#", ";"); this guard now matches it.
+# Without that, the trailing comment text would be carried inside the value, and a
+# commented-out flag on its own line would read as part of the key above it.
+check(
+    "inline and full-line comments are not flags",
+    """
+[env:x]
+upload_protocol = nrfutil  ; the builder compares this literally
+lib_ignore = BluetoothOTA  # not a flag
+build_flags = -D FOO=1
+  ; -D DISABLED_FLAG=1
+""",
+    expect_flagged=False,
+)
+
 # --- report -------------------------------------------------------------------------
 
 print()
