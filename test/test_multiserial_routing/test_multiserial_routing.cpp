@@ -207,6 +207,41 @@ TEST(MultiSerialRouting, BusyWithoutASourceAsksEveryTransport) {
   EXPECT_TRUE(r.multi.isWriteBusy());
 }
 
+// #2924: the radio's own message-request notices carry a reply code (0xC5). They go to
+// the client named, not to whichever one sent the last command.
+constexpr uint8_t kOffbandUi = 0xC5;   // RESP_CODE_OFFBAND_DEVICE_UI
+
+TEST(MultiSerialRouting, AFrameForOneClientIgnoresTheReplyTarget) {
+  Rig r;
+  r.receiveFrom(r.tcp);   // the PC spoke last
+  const uint8_t f[2] = {kOffbandUi, 0x20};
+  EXPECT_EQ(2u, r.multi.writeFrameTo(0, f, 2));
+  EXPECT_EQ(1u, r.ble.sent.size());
+  EXPECT_TRUE(r.tcp.sent.empty());
+  EXPECT_EQ(1, r.multi.replyTarget());   // and the next reply still goes to the PC
+}
+
+// Negative: the defect. Written as an ordinary frame, the phone's notice goes to the PC.
+TEST(MultiSerialRouting, NegativeANoticeWrittenAsAReplyMissesThePhone) {
+  Rig r;
+  r.receiveFrom(r.tcp);
+  r.write(kOffbandUi);
+  EXPECT_TRUE(r.ble.sent.empty());
+  EXPECT_EQ(1u, r.tcp.sent.size());
+}
+
+TEST(MultiSerialRouting, NegativeAFrameForAMissingClientGoesNowhere) {
+  Rig r;
+  const uint8_t f[2] = {kOffbandUi, 0x20};
+  r.tcp.disable();
+  EXPECT_EQ(0u, r.multi.writeFrameTo(1, f, 2));    // off
+  EXPECT_EQ(0u, r.multi.writeFrameTo(3, f, 2));    // an empty slot
+  EXPECT_EQ(0u, r.multi.writeFrameTo(99, f, 2));   // beyond the table
+  EXPECT_EQ(0u, r.multi.writeFrameTo(BaseSerialInterface::kAllSources, f, 2));   // nobody in particular
+  EXPECT_TRUE(r.ble.sent.empty());
+  EXPECT_TRUE(r.tcp.sent.empty());
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

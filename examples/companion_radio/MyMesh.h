@@ -72,6 +72,7 @@
 #include <helpers/BaseSerialInterface.h>
 #include <helpers/IdentityStore.h>
 #include <helpers/BlockStore.h>   // #241: portable pubkey block list (receive-side)
+#include <helpers/ClientSet.h>    // #2924: which clients opted in to introduction notices
 #include <helpers/IntroHold.h>    // #2330: held single-key DM introductions
 #include <helpers/IntroOffer.h>   // #2493: when and how a held sender is offered to the client
 #include <helpers/SimpleMeshTables.h>
@@ -701,9 +702,12 @@ private:
   offband::intro_dm::HeldIntros<> _held_intros;
   unsigned long _next_intro_expiry_check = 0;
   offband::intro_dm::UptimeSecs _intro_clock;   // wrap-safe hold timing (IntroHold.h)
-  // The sender-side opt-in (0xC5 0x1F signal). Per connection: reset on every CMD_APP_START,
-  // so a stock client after an Offband one is never sent 0xC5 0x20/0x21.
-  bool _intro_signal = false;
+  // The clients that opted in to 0xC5 0x20/0x21/0x23 (0xC5 0x1F signal). Per connection: a
+  // client's CMD_APP_START, or its leaving, takes out that client only (#2924), so a stock
+  // client after an Offband one is never sent them.
+  offband::ClientSet _intro_clients;
+  bool introNoticeBusy() const;
+  bool writeIntroNotice(size_t len);   // out_frame, to each of them
   void sendIntroReceipt(const mesh::Identity& to, const uint8_t* path, uint8_t path_len,
                         uint32_t value, int reason);
   void revokeHeld(const offband::intro_dm::HeldIntro& h, offband::intro_dm::RevokeReason why);

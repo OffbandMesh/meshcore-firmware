@@ -1,0 +1,4 @@
+schema_version: 1
+issue: 2924
+impact: none
+reason: With more than one companion client connected at once, each client now has its own opt-in to message-request notices, and the notices reach every client that opted in and no other. Builds with a single client transport behave as before, and no frame changes. The behavior is written up for client developers in docs/companion_protocol.md. The public manual will cover connecting several clients when Wi-Fi clients ship in Epic W.

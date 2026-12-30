@@ -1441,11 +1441,11 @@ bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
       const uint32_t stale = supersededAttempts(expected_ack_table, EXPECTED_ACK_TABLE_SIZE, i);
       for (int j = 0; j < EXPECTED_ACK_TABLE_SIZE; j++)
         if (stale & (1u << j)) { expected_ack_table[j].ack = 0; expected_ack_table[j].pinned = false; }
-      if (_intro_signal && _serial->isConnected()) {
+      if (_intro_clients.any()) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
         out_frame[1] = offband::OFFBAND_UI_INTRO_HELD;
         memcpy(&out_frame[2], &e.ack, 4);
-        _serial->writeFrame(out_frame, 6);
+        writeIntroNotice(6);
       }
       MESH_DEBUG_PRINTLN("[intro] held, ack=%08X", (unsigned)e.ack);
 #ifdef OFFBAND_GUI
@@ -1457,12 +1457,12 @@ bool MyMesh::handleIntroReceipt(uint32_t value, uint8_t reason) {
       }
 #endif
     } else {
-      if (_intro_signal && _serial->isConnected()) {
+      if (_intro_clients.any()) {
         out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
         out_frame[1] = offband::OFFBAND_UI_INTRO_REVOKED;
         memcpy(&out_frame[2], &e.ack, 4);
         out_frame[6] = reason;
-        _serial->writeFrame(out_frame, 7);
+        writeIntroNotice(7);
       }
       MESH_DEBUG_PRINTLN("[intro] revoked, ack=%08X reason=%u", (unsigned)e.ack, (uint32_t)reason);
 #ifdef OFFBAND_GUI
@@ -3726,15 +3726,18 @@ void MyMesh::handleCmdFrame(size_t len) {
           _prefs.dm_intro_mode = mode;
           savePrefs();
         }
-        _intro_signal = (cmd_frame[3] == 1);
+        const bool signal = (cmd_frame[3] == 1);
+        _intro_clients.set(_cmd_src, signal);
         // #2494: every set with signal=1 sweeps INTRO_INBOUND (the complete list, then the
         // end marker) after this echo; signal=0 stops it. The drain runs on later idle passes.
-        _intro_inbound.setSignal(_intro_signal);
+        // #2924: the sweep goes to every opted-in client. It's the complete list, so one that
+        // has it already loses nothing. signal=0 stops it only when nobody else wants it.
+        if (signal || !_intro_clients.any()) _intro_inbound.setSignal(signal);
       }
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
       out_frame[2] = _prefs.dm_intro_mode;
-      out_frame[3] = _intro_signal ? 1 : 0;
+      out_frame[3] = _intro_clients.has(_cmd_src) ? 1 : 0;
       _serial->writeFrame(out_frame, 4);
       return;
     }
@@ -4791,9 +4794,10 @@ void MyMesh::handleCmdFrame(size_t len) {
     MESH_DEBUG_PRINTLN("App %s connected", app_name);
     // #2330: the 0xC5 0x20/0x21 opt-in belongs to a connection. A new session starts with
     // it off, so a stock client connecting after an Offband one is never sent them.
-    _intro_signal = false;
-    _intro_inbound.setSignal(false);   // #2494: nothing queued for the last client is sent
-    _intro_sync_reoffer.reset();       // #2493: this connection's first sync re-offers
+    // #2924: only this client's. Another one that opted in keeps its notices.
+    _intro_clients.set(_cmd_src, false);
+    if (!_intro_clients.any()) _intro_inbound.setSignal(false);   // #2494: nothing queued for the last client is sent
+    _intro_sync_reoffer.reset();      // #2493: this connection's first sync re-offers
 
     // #178: a reconnect (the client's connect-thrash) can land here mid-stream.
     // Emit the in-flight stream's terminator BEFORE clearing it, so the client's
@@ -5867,6 +5871,24 @@ void MyMesh::loadBlocks() {
 // Uses the live count()/keyAt() each pass; a concurrent REMOVE mid-stream can only
 // shift indices (eventually-consistent snapshot, never a read past the array since
 // the index is re-checked against count() here) -- the app re-syncs if it matters.
+
+// #2924: 0xC5 0x20/0x21/0x23 are sent by the radio on its own, but their code is in the reply
+// range, so writeFrame() would hand them to whichever client sent the last command. These go
+// to each client that opted in, and to no other.
+bool MyMesh::introNoticeBusy() const {
+  return _intro_clients.anyOf([this](int source) {
+    return _serial->isSourceConnected(source) && _serial->isSourceWriteBusy(source);
+  });
+}
+
+// False if a connected one refused it. A retry reaches the others twice, which is harmless:
+// a notice states the current count, and a sweep the whole list.
+bool MyMesh::writeIntroNotice(size_t len) {
+  return _intro_clients.writeAll([this, len](int source) {
+    return !_serial->isSourceConnected(source) || _serial->writeFrameTo(source, out_frame, len) != 0;
+  });
+}
+
 // #2493 (Epic F, F1): write the queued and swept offers of held introductions, while the link
 // accepts. A refusal leaves that sender where it is for the next idle pass, so a room of
 // held senders can't overflow the BLE send queue and lose the overflow (IntroOffer.h).
@@ -5881,7 +5903,7 @@ void MyMesh::introOfferDrain() {
   }
   // One frame at most per pass, offers before notices: introDrainPass (IntroOffer.h), which
   // is where the pacing lives and is tested. These callbacks only write.
-  auto frame = [this](size_t n) { return _serial->writeFrame(out_frame, n) != 0 ? Wrote::Sent : Wrote::Busy; };
+  auto frame = [this](size_t n) { return writeIntroNotice(n) ? Wrote::Sent : Wrote::Busy; };
   auto offer = [this](const uint8_t* key) -> Wrote {
     // Accepted, declined or blocked since it was queued: nothing left to offer.
     if (_pending_intros.get(key) == nullptr && _held_intros.countFrom(key) == 0) return Wrote::Skipped;
@@ -5895,13 +5917,13 @@ void MyMesh::introOfferDrain() {
   };
   // #2494: INTRO_INBOUND, the count read now, after whatever changed it.
   auto head = [this, &frame]() -> Wrote {
-    if (_serial->isWriteBusy()) return Wrote::Busy;
+    if (introNoticeBusy()) return Wrote::Busy;
     return frame(offband::intro_dm::encodeInboundStart(out_frame, sizeof(out_frame),
                                                        offband::RESP_CODE_OFFBAND_DEVICE_UI,
                                                        offband::OFFBAND_UI_INTRO_INBOUND));
   };
   auto notice = [this, &frame](const uint8_t* key) -> Wrote {
-    if (_serial->isWriteBusy()) return Wrote::Busy;
+    if (introNoticeBusy()) return Wrote::Busy;
     const size_t held = _held_intros.countFrom(key);
     ContactInfo ci;
     const offband::intro_dm::PendingSender* p = _pending_intros.get(key);
@@ -5913,7 +5935,7 @@ void MyMesh::introOfferDrain() {
     return n == 0 ? Wrote::Skipped : frame(n);   // unencodable: skip, never stall
   };
   auto end = [this, &frame]() -> Wrote {
-    if (_serial->isWriteBusy()) return Wrote::Busy;
+    if (introNoticeBusy()) return Wrote::Busy;
     return frame(offband::intro_dm::encodeInboundEnd(out_frame, sizeof(out_frame),
                                                      offband::RESP_CODE_OFFBAND_DEVICE_UI,
                                                      offband::OFFBAND_UI_INTRO_INBOUND));
@@ -6308,9 +6330,9 @@ void MyMesh::checkSerialInterface() {
         _intro_offer_sweep.start();
       }
     }
-  } else if (introOfferPending()      // #2493: paced offers of held introductions, one
-             && !_serial->isWriteBusy()) {  // write per idle pass, after any contacts sync
-    introOfferDrain();
+  } else if (introOfferPending()) {   // #2493: paced offers of held introductions, one
+    introOfferDrain();                // write per idle pass, after any contacts sync. It asks
+                                      // before each write whether the clients it's for are busy.
   //} else if (!_serial->isWriteBusy()) {
   //  checkConnections();    // TODO - deprecate the 'Connections' stuff
   }
@@ -6394,10 +6416,10 @@ void MyMesh::loop() {
   // an Offband client dropped (an expiry, say) went to the next client before its APP_START,
   // and that client may be a stock one. USB never reports a disconnect, so there it ends at
   // the next APP_START, as before.
-  if ((_intro_signal || _intro_inbound.on()) && _serial != nullptr && !_serial->isConnected()) {
-    _intro_signal = false;
-    _intro_inbound.setSignal(false);
-  }
+  // #2924: per client, so a phone's notices don't outlive it because a PC is connected.
+  if (_serial != nullptr && _intro_clients.any())
+    _intro_clients.prune([this](int source) { return _serial->isSourceConnected(source); });
+  if (_intro_inbound.on() && !_intro_clients.any()) _intro_inbound.setSignal(false);
   if (_serial != nullptr && !_serial->isConnected()) _intro_sync_reoffer.reset();   // #2493
 #if OFFBAND_SCREEN_UI
   badgeSendTick();   // #1227
@@ -6458,8 +6480,7 @@ void MyMesh::loop() {
   // #1463: the message store writes a slice per tick too, never in the same
   // tick as a contacts slice.
   _gui_store_flash.loop(_ms->getMillis(), _contacts_save.active(), _gui_screen_idle);
-  #ifdef PIN_SD_CS
-    #ifdef OFFBAND_SD_BOOT_RECORD
+  #if defined(PIN_SD_CS) && defined(OFFBAND_SD_BOOT_RECORD)
   {
     // #2165: the battery for the card's minute line, read every 30 s so the
     // line written is never more than half a minute stale.
@@ -6472,7 +6493,8 @@ void MyMesh::loop() {
       _gui_sd.noteBattery(board.getBattMilliVolts());
     }
   }
-    #endif
+  #endif
+  #ifdef PIN_SD_CS
   _gui_sd.loop(_ms->getMillis(), _gui_store);   // #1433: the card catches up, a slice per tick
   #endif
 #else
