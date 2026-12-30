@@ -4,9 +4,9 @@
 // GuiPanel.h includes this in place of the TFT class when GUI_PANEL_EINK is
 // set, so UITask and the LVGL port use one name for either panel.
 //
-// LVGL draws into the panel's frame buffer through setInk(); push() sends it
-// to the glass. The controller is ../Uc8253.h; this class is its bus, its pins
-// and its memory (#2674).
+// LVGL draws into the panel's frame buffer through setInk(); start() and
+// service() send it to the glass. The controller is ../Uc8253.h; this class is
+// its bus, its pins and its memory (#2674).
 
 #include <helpers/RefCountedDigitalPin.h>
 #include <helpers/ui/DisplayDriver.h>
@@ -45,8 +45,9 @@ public:
 
   bool isOn() override { return _on; }
   // The image stays on the glass with no power. Off puts the controller to
-  // sleep and the front-light out; on wakes it, and its next refresh is full
-  // because a sleeping controller forgets the image it diffs against.
+  // sleep and the front-light out, once a refresh still running has ended; on
+  // wakes it, and its next refresh is full because a sleeping controller
+  // forgets the image it diffs against.
   void turnOn() override;
   void turnOff() override;
 
@@ -55,13 +56,16 @@ public:
 
   // One pixel into the frame buffer, in the coordinates LVGL draws in.
   void setInk(int16_t x, int16_t y, bool ink);
-  // Sends the frame buffer to the glass: the whole panel, or the rectangle
-  // given (inclusive). Blocks until the panel is done.
-  void push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2);
-  // Called over and over while push() waits for the panel, in the caller's
-  // task (#2110: touch is read here during a refresh). The hook must pace
-  // itself: push() waits 1 ms between passes only when no hook is set.
-  void setBusyHook(void (*hook)(const void*));
+  // Starts sending the frame buffer to the glass: the whole panel, or the
+  // rectangle given (inclusive). The image is copied, so drawing may go on at
+  // once. False when there was nothing to start. Then call service() on every
+  // pass of the main loop until it stops saying Running (#2674 D1): most of a
+  // refresh is the panel changing by itself, with nothing on the bus.
+  enum class Refresh : uint8_t { Idle, Running, Done, Failed };
+  bool start(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2);
+  // One step of the refresh, if the panel is ready for it. Done and Failed are
+  // each said once. After Failed the next refresh resets the panel and is full.
+  Refresh service();
   // 0, 90 or 270, as the GUI's Rotation setting gives it.
   void setRotation(uint16_t rotation);
   // The panel starts in display.begin(), before the companion turns log

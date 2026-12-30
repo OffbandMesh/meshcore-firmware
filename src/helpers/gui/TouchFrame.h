@@ -184,6 +184,13 @@ public:
   bool offer(const TouchPoint& p, uint32_t ms);
   // The oldest read, and when it was taken. False when empty.
   bool take(TouchPoint* p, uint32_t* ms);
+  // The oldest read, left where it is. False when empty.
+  bool peek(TouchPoint* p, uint32_t* ms) const {
+    if (_count == 0) return false;
+    if (p) *p = _q[_head];
+    if (ms) *ms = _ms[_head];
+    return true;
+  }
   bool empty() const { return _count == 0; }
   uint8_t size() const { return _count; }
   // When the oldest read is a release whose press was also caught, how long

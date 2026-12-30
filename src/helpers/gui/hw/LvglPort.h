@@ -21,17 +21,30 @@ void lvglAttachTouch(TouchSource& touch, const TouchMapping& mapping);
 // The last mapped touch point, for the test screen's calibration readout.
 bool lvglLastTouch(uint16_t* x, uint16_t* y);
 
-// #2430: whether the current (or last) press was made while an e-paper refresh held the
-// loop, and replayed to LVGL after it. Such a press lands on whatever the refresh drew,
+// #2430: whether the current (or last) press was made while the e-paper panel refreshed,
+// and replayed to LVGL after it. Such a press lands on whatever the refresh drew,
 // not on what the finger was aimed at, so a control that must only act on a deliberate
 // choice ignores it. Always false on a TFT panel.
 bool lvglPressCaughtInRefresh();
 
-// Something else on the board bus to read while an e-paper refresh holds the
-// loop (the T-Deck Pro keyboard, #2149). Called on every pass of the panel's
-// BUSY wait, in the UI loop's task like every other bus read, so it never
-// contends with touch. It must return quickly. Nothing on a TFT panel.
+// Whether the e-paper panel is refreshing (#2674). The main loop runs through
+// it, and LVGL goes on drawing for the next one, but input waits: a key or
+// button acts once the glass shows the screen it was pressed against. Touch is
+// kept and replayed by the port itself. Always false on a TFT panel.
+bool lvglRefreshing();
+
+// Something else on the board bus to read during an e-paper refresh, so what
+// it holds isn't lost (the T-Deck Pro keyboard, #2149). Called on every pass,
+// in the UI loop's task like every other bus read, so it never contends with
+// touch. It must return quickly. Nothing on a TFT panel.
 void lvglSetBusyClient(void (*client)());
+
+// Keys and touches from a refresh go to the GUI in the order they were made
+// (EinkInput.h). The port asks `waiting` for the oldest key not yet taken, and
+// when it was read; lvglTouchWaiting() says the same of touch. Nothing, and
+// false, on a TFT panel.
+void lvglSetKeyWaiting(bool (*waiting)(uint32_t* at));
+bool lvglTouchWaiting(uint32_t* at);
 
 // A key was pressed, so the e-paper refresh that shows it waits the short key
 // gap rather than the full one (#2164). Nothing on a TFT panel.

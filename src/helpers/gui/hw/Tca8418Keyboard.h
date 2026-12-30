@@ -28,8 +28,11 @@ public:
   bool retry(uint32_t now) { return _presence.due(now) && begin(); }
 
   // Takes what the chip's FIFO holds into a queue. Cheap when the interrupt
-  // line is idle, so the panel's BUSY wait can call it on every pass.
+  // line is idle, so it can be called on every pass of an e-paper refresh.
   void service();
+
+  // Whether a key event waits to be read, and when the oldest was taken.
+  bool waiting(uint32_t* at) const { return present() && _queue.front(nullptr, at); }
 
   // The next key byte, or 0 when none is waiting. *repeat says it is a held
   // Backspace's repeat rather than a press; *tapped_shift that a tapped

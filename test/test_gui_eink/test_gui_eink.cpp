@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "helpers/gui/EinkFrame.h"
+#include "helpers/gui/EinkInput.h"
 #include "helpers/gui/GuiTheme.h"
 
 using namespace offband::gui;
@@ -454,6 +455,157 @@ TEST(EinkPacer, TheDefaultKeyGapIsShorterThanTheFullGap) {
   p.keyed();
   p.mark(0, 0, 1, 1);
   EXPECT_EQ(p.due(EINK_KEY_GAP_MS), EinkPush::Partial);
+}
+
+// --- #2674 D1: a refresh the main loop runs through --------------------------
+
+TEST(EinkPacerSteps, NothingIsDueWhileARefreshRuns) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  ASSERT_EQ(p.due(1000), EinkPush::Partial);
+  p.started(EinkPush::Partial);
+  EXPECT_TRUE(p.busy());
+  p.mark(30, 30, 40, 40);
+  p.requestFull();
+  p.keyed();
+  EXPECT_EQ(p.due(60000), EinkPush::None);
+}
+
+TEST(EinkPacerSteps, TheGapRunsFromTheEndOfTheRefresh) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.started(EinkPush::Partial);
+  p.mark(10, 10, 20, 20);
+  p.finished(1700);
+  EXPECT_FALSE(p.busy());
+  EXPECT_EQ(p.due(2699), EinkPush::None);
+  EXPECT_EQ(p.due(2700), EinkPush::Partial);
+}
+
+TEST(EinkPacerSteps, WhatIsDrawnDuringARefreshIsKeptForTheNext) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.started(EinkPush::Partial);
+  p.mark(100, 200, 110, 210);
+  p.finished(1700);
+  ASSERT_EQ(p.due(2700), EinkPush::Partial);
+  EXPECT_EQ(p.dirty().x1, 100);   // and not what already went out
+  EXPECT_EQ(p.dirty().y2, 210);
+}
+
+TEST(EinkPacerSteps, AFailedRefreshMakesTheNextOneFullAndTheWholeScreen) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.started(EinkPush::Partial);
+  p.failed(11000, 240, 320);
+  EXPECT_FALSE(p.busy());
+  EXPECT_EQ(p.due(11999), EinkPush::None);   // still paced, so a dead panel can't take the loop
+  ASSERT_EQ(p.due(12000), EinkPush::Full);
+  EXPECT_EQ(p.dirty().x1, 0);
+  EXPECT_EQ(p.dirty().y1, 0);
+  EXPECT_EQ(p.dirty().x2, 239);
+  EXPECT_EQ(p.dirty().y2, 319);
+  EXPECT_EQ(p.beforeSleep(), EinkPush::Full);   // sleeping now sends it too
+}
+
+TEST(EinkPacerSteps, AFullAskedForDuringARefreshStillComes) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.started(EinkPush::Full);
+  p.requestFull();   // the screen turned meanwhile
+  p.mark(0, 0, 319, 239);
+  p.finished(1700);
+  EXPECT_EQ(p.due(2700), EinkPush::Full);
+}
+
+TEST(EinkPacerSteps, AKeyDuringARefreshTakesTheShortGapAfterIt) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.started(EinkPush::Partial);
+  p.keyed();
+  p.mark(30, 30, 40, 40);
+  p.finished(1700);
+  EXPECT_EQ(p.due(1899), EinkPush::None);
+  EXPECT_EQ(p.due(1900), EinkPush::Partial);
+}
+
+TEST(EinkPacerSteps, AnEndWithNoStartChangesNothing) {
+  EinkPacer p = keyPacerAfterFirst();
+  p.mark(10, 10, 20, 20);
+  p.finished(900);
+  p.failed(950, 240, 320);
+  EXPECT_EQ(p.due(1000), EinkPush::Partial);
+  EXPECT_EQ(p.dirty().x2, 20);
+}
+
+TEST(EinkArea, ContainsItsEdgesAndNothingWhenEmpty) {
+  EinkArea a;
+  EXPECT_FALSE(a.contains(0, 0));
+  a.add(10, 20, 30, 40);
+  EXPECT_TRUE(a.contains(10, 20));
+  EXPECT_TRUE(a.contains(30, 40));
+  EXPECT_FALSE(a.contains(9, 20));
+  EXPECT_FALSE(a.contains(30, 41));
+}
+
+// --- #2674 D2: input from a refresh, and when it goes back in ----------------
+
+TEST(EinkInput, KeysAndTouchesGoInTheOrderTheyWereMade) {
+  EXPECT_TRUE(keyGoesFirst(true, 100, true, 200));    // typed, then tapped Send
+  EXPECT_FALSE(keyGoesFirst(true, 200, true, 100));   // tapped the field, then typed
+  EXPECT_TRUE(keyGoesFirst(true, 150, true, 150));    // a tie can't block both
+  EXPECT_TRUE(keyGoesFirst(true, 500, false, 0));
+  EXPECT_FALSE(keyGoesFirst(false, 0, true, 100));
+  EXPECT_FALSE(keyGoesFirst(false, 0, false, 0));
+  EXPECT_TRUE(keyGoesFirst(true, 0xFFFFFFF0u, true, 0x10u));   // across the wrap
+  EXPECT_FALSE(keyGoesFirst(true, 0x10u, true, 0xFFFFFFF0u));
+}
+
+TEST(GlassHold, APressOnAnUnseenSpotWaitsForTheNextRefresh) {
+  GlassHold h;
+  EXPECT_TRUE(h.keepBack(true, 1000));
+  EXPECT_TRUE(h.holding());
+  EXPECT_TRUE(h.keepBack(false, 1030));   // still kept, whatever the spot says now
+  h.refreshEnded();
+  EXPECT_FALSE(h.holding());
+  EXPECT_FALSE(h.keepBack(true, 2000)) << "one refresh is all it waits for";
+}
+
+TEST(GlassHold, APressOnWhatTheGlassShowsGoesAtOnce) {
+  GlassHold h;
+  EXPECT_FALSE(h.keepBack(false, 1000));
+  EXPECT_FALSE(h.holding());
+}
+
+TEST(GlassHold, OnceDrainedTheNextPressMayBeKeptAgain) {
+  GlassHold h;
+  ASSERT_TRUE(h.keepBack(true, 1000));
+  h.refreshEnded();
+  h.drained();
+  EXPECT_TRUE(h.keepBack(true, 3000));
+}
+
+TEST(GlassHold, ARefreshThatNeverStartsCannotKeepAPressForGood) {
+  GlassHold h;
+  ASSERT_TRUE(h.keepBack(true, 0xFFFFFF00u));
+  h.tick(0xFFFFFF00u + GlassHold::kStartMs - 1);
+  EXPECT_TRUE(h.holding());
+  h.tick(0xFFFFFF00u + GlassHold::kStartMs);   // across the wrap
+  EXPECT_FALSE(h.holding());
+  EXPECT_FALSE(h.keepBack(true, 1000));
+}
+
+TEST(HeldEvents, ComeBackInOrderAndSayWhenFull) {
+  HeldEvents<int> h;
+  int e = -1;
+  EXPECT_FALSE(h.take(&e));
+  for (int i = 0; i < HeldEvents<int>::kCap; i++) EXPECT_TRUE(h.add(i));
+  EXPECT_FALSE(h.add(99));
+  for (int i = 0; i < HeldEvents<int>::kCap; i++) {
+    ASSERT_TRUE(h.take(&e));
+    EXPECT_EQ(e, i);
+  }
+  EXPECT_FALSE(h.take(&e));
 }
 
 int main(int argc, char** argv) {
