@@ -2,6 +2,9 @@
 #include "NRF52Board.h"
 #include "ui/HeartbeatCadence.h"   // #1960
 #include <target.h>
+#ifdef OFFBAND_RGB_LED_DIAG
+#include <MeshLog.h>               // #2874: the driver's [led] counter line
+#endif
 
 #include <bluefruit.h>
 #include <nrf_soc.h>
@@ -87,8 +90,14 @@ static void loop_wake_cb(TimerHandle_t) {
 void NRF52Board::startHeartbeat() {
   if (_hb_started) return;
 #ifdef PIN_STATUS_LED
+#ifdef OFFBAND_RGB_STATUS_LED
+  // #2874: all three pins on PWM from the start, on every role, so the heartbeat pin is never
+  // driven by digitalWrite on one path and PWM on another.
+  _rgb.begin();
+#else
   pinMode(PIN_STATUS_LED, OUTPUT);
   digitalWrite(PIN_STATUS_LED, !LED_STATE_ON);   // start off
+#endif
   _hb_on = false;
   _hb_next_ms = millis();
 #endif
@@ -116,7 +125,10 @@ void NRF52Board::heartbeatTick() {
     // that keeps an idle loop cycling has an empty callback. #275 forbids this LED being
     // gated by INCIDENTAL state -- UI, display, connection, the power-save nap, traffic --
     // and a deliberate request from the operator is none of those.
-#ifdef OFFBAND_LED_NOT_DISABLEABLE
+#if defined(OFFBAND_RGB_STATUS_LED)
+    // #2874: the driver writes the pins, below, on every pass -- not only on an edge, because a
+    // breathing color changes between heartbeat edges.
+#elif defined(OFFBAND_LED_NOT_DISABLEABLE)
     // This board opted out of LED control (owner decision in its variant), so it also
     // never reports the capability and nothing can have set the flag. Written
     // unconditionally so the opt-out cannot be defeated by a stray write to the flag.
@@ -139,6 +151,27 @@ void NRF52Board::heartbeatTick() {
                                                          OFFBAND_HEARTBEAT_MSG_ON_MS)
                                 : OFFBAND_HEARTBEAT_OFF_MS);
   }
+#ifdef OFFBAND_RGB_STATUS_LED
+  // #2874: the heartbeat window is _hb_on. The driver dips a lit status color to dark in it, or
+  // blinks plain green when no color is lit. Loop-driven like the rest of this tick, so a hung
+  // loop freezes the LED. #2074's switch is applied by the driver, in one place.
+#ifdef OFFBAND_LED_NOT_DISABLEABLE
+  _rgb.render(now, _hb_on, true);
+#else
+  _rgb.render(now, _hb_on, _led_enabled);
+#endif
+#ifdef OFFBAND_RGB_LED_DIAG
+  // Bench evidence for plan section 4: the case is sealed and the agent can't see the LED, so the
+  // capture shows the driver running before the owner is asked to look.
+  if (_rgb_diag_ms == 0 || (uint32_t)(now - _rgb_diag_ms) >= 10000UL) {
+    _rgb_diag_ms = now;
+    const offband::RgbLedCounters c = _rgb.counters();
+    mesh_log_line(MLOG_BOOT, "[led] frames=%lu dips=%lu flashes=%lu deferred=%lu released=%d en=%d\n",
+                  (unsigned long)c.frames, (unsigned long)c.dips, (unsigned long)c.flashes,
+                  (unsigned long)c.deferred, c.released ? 1 : 0, _led_enabled ? 1 : 0);
+  }
+#endif
+#endif
 #endif
 }
 
