@@ -47,6 +47,9 @@ Not in any release yet.
   They don't need to have you.
 - The message states below come from the Offband client. A stock MeshCore app still
   sends and receives, but shows only its usual message states.
+- A touchscreen build needs no app for any of this. In this guide that means the Offband
+  touchscreen images for the Heltec V4 TFT, Heltec V4 R8 TFT, LilyGo T-Deck and LilyGo
+  T-Deck Pro.
 
 ## Steps
 
@@ -60,6 +63,13 @@ shown yet.
 - Add them, and the message appears.
 - Decline them, and the message is dropped and they are told.
 
+**On a touchscreen build,** open the **DMs** tab. Senders who are waiting are listed at
+the top, under **Requests**, with their name, the start of their key and how many messages
+are waiting. It lists eight at a time, and the next one appears as you answer them. Tap
+one, then choose **Accept** or **Decline**. Accept adds them as a contact and opens the
+conversation. If you answer in a connected app instead, the request leaves the radio's
+screen too.
+
 When the first message from a new sender is waiting, your radio tells you:
 
 - **It sounds** the same alert as a new direct message, on any radio with a buzzer,
@@ -68,12 +78,14 @@ When the first message from a new sender is waiting, your radio tells you:
   sound again.
 - **Radios with a small screen**, including the QCC badge, show **Request:** and
   the sender's name for a few seconds, cut short with ".." if it is too long for the screen. The screen turns on for it only when no app
-  is connected, the same as for a direct message. Touchscreen builds sound the alert but
-  don't show the request yet.
+  is connected, the same as for a direct message.
+- **Touchscreen builds** show a banner with the sender's name and "wants to message you"
+  for a few seconds. Tap it to go to the request. The number on the DMs tab counts waiting
+  requests as well as unread messages. No banner shows while the screen is locked.
 - **The Offband client** shows who is waiting and how many messages they've sent. A
   stock MeshCore app shows only the new contact offer.
 
-Your radio can't accept a sender by itself yet. Add or decline them from your app.
+On a radio that isn't a touchscreen build, add or decline the sender from your app.
 
 **To change how your radio handles introductions,** set `dm.intro` from the Offband
 client:
@@ -96,6 +108,19 @@ On the sending side, the Offband client shows:
   reason is shown when the message went by flood; a message sent along a known route
   can't carry one.
 
+A touchscreen build shows the same states under your own message in the conversation, in
+its own words:
+
+| On the radio's screen | What happened |
+|---|---|
+| Waiting for them to accept your message request. | Their radio is holding it |
+| They declined your message request. | They declined |
+| The request expired before anyone answered. | 24 hours passed |
+| Their radio could not take the request right now. | Their queue was full |
+| You are blocked on their radio. | They blocked you |
+| They do not accept message requests. | They turned introductions off |
+| Not accepted. They may not have seen the request. | No reason came back |
+
 On the receiving side, the message is in your conversation with the new contact as soon
 as you add them.
 
@@ -108,7 +133,8 @@ as you add them.
 - **Not accepted: queue full.** Their radio holds **32** messages at once. When it's
   full, a new one replaces the oldest, and whoever sent the oldest sees this. It also
   shows if you already have **2** waiting with them. Wait for them to deal with those.
-- **Adding the sender fails with "contacts full".** When your contact list is full,
+- **Adding the sender fails with "contacts full"**, or a touchscreen build says "Contact
+  list is full". When your contact list is full,
   adding someone whose message is waiting replaces your oldest repeater that isn't a
   favorite. It never replaces a person. If you have no such repeater, the add fails
   and the message stays waiting. Remove a contact, then add the sender again.
