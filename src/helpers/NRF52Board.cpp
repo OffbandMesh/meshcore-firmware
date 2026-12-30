@@ -289,6 +289,7 @@ void NRF52Board::initiateShutdown(uint8_t reason) {
 
 void NRF52Board::enterSystemOff(uint8_t reason) {
   MESH_DEBUG_PRINTLN("PWRMGT: Entering SYSTEMOFF (%s)", getShutdownReasonString(reason));
+  releaseStatusLed();   // #2874: off PWM, dark, before the pins freeze for SYSTEM_OFF
 
   // Record shutdown reason in GPREGRET2
   uint8_t sd_enabled = 0;
@@ -524,6 +525,7 @@ void NRF52Board::shutdownPeripherals() {
 }
 
 void NRF52Board::powerOff() {
+  releaseStatusLed();   // #2874: off PWM, dark, before the pins freeze for SYSTEM_OFF
   shutdownPeripherals();
 
   // Enter SYSTEMOFF
