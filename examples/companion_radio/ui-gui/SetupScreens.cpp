@@ -237,32 +237,17 @@ lv_obj_t* GuiShell::setSection(lv_obj_t* parent, const char* h) {
 // › (a page) or a toggle. A changed, unsaved value shows in amber (mockup 2).
 lv_obj_t* GuiShell::setRow(lv_obj_t* parent, uint8_t id, const char* k, const char* hint, const char* v, uint8_t kind,
                            bool on, bool changed, bool off) {
-  lv_obj_t* row = box(parent, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_t* row = listRow(parent, LV_SIZE_CONTENT);
   lv_obj_set_style_min_height(row, _lay.row_h, 0);   // 34, or 28 in class B (ObScreen landscape)
-  lv_obj_set_style_pad_hor(row, 8, 0);
   lv_obj_set_style_pad_ver(row, landscape() ? 1 : 3, 0);
-  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-  lv_obj_set_style_border_width(row, 1, 0);
-  lv_obj_set_style_border_color(row, c(_t.line2), 0);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 6, 0);
   // Off: greyed. E-paper prints half-opacity ink as full ink (#2259), so
   // there the row says so in words, in place of a control it can't take.
   const bool off_word = off && kEinkPanel;
   if (off && !off_word) lv_obj_set_style_opa(row, LV_OPA_50, 0);
 
-  lv_obj_t* kk = box(row, 0, LV_SIZE_CONTENT);
-  lv_obj_set_flex_grow(kk, 1);
-  lv_obj_set_flex_flow(kk, LV_FLEX_FLOW_COLUMN);
-  lv_obj_t* kl = label(kk, FontRole::Body, _t.ink, k);
-  lv_obj_set_width(kl, LV_PCT(100));
-  oneLine(kl, FontRole::Body);
-  if (hint && hint[0] && _lay.hints) {   // the design hides hints in class B
-    lv_obj_t* hl = label(kk, FontRole::Label, _t.dim, hint);
-    lv_obj_set_width(hl, LV_PCT(100));
-    oneLine(hl, FontRole::Label);
-  }
+  lv_obj_t* kk = rowText(row);
+  rowLine(kk, FontRole::Body, _t.ink, k);
+  if (hint && hint[0] && _lay.hints) rowLine(kk, FontRole::Label, _t.dim, hint);   // the design hides hints in class B
   if (off_word) {
     label(row, FontRole::Meta, _t.dim, kDisabledWord);
     return row;   // the word stands in for the value and the control; an off row takes no focus
@@ -378,14 +363,7 @@ void GuiShell::buildSetupList(lv_obj_t* content) {
       lv_obj_set_width(vl, LV_PCT(100));
       oneLine(vl, FontRole::BodySmall);
     } else {
-      row = box(list, LV_PCT(100), _lay.cat_row_h);   // 34, or 30 in class B
-      lv_obj_set_style_pad_hor(row, 8, 0);
-      lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-      lv_obj_set_style_border_width(row, 1, 0);
-      lv_obj_set_style_border_color(row, c(_t.line2), 0);
-      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-      lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_set_style_pad_column(row, 7, 0);
+      row = listRow(list, _lay.cat_row_h, 7);   // 34, or 30 in class B
       lv_obj_t* ic = box(row, 20, 20);
       lv_obj_set_style_radius(ic, _look.radius, 0);
       if (!_t.flat) {
@@ -1412,15 +1390,7 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
   _ss_count = 0;
   _ss_gz = _model->gpsZone();   // held while the sheet is up: a fix coming or going doesn't shift the rows
 
-  _ss_obj = sheetBackdrop();
-  lv_obj_add_event_cb(
-      _ss_obj,
-      [](lv_event_t* e) {   // a tap on the backdrop closes it, as Cancel
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
-          static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSetSheet(); });
-        }
-      },
-      LV_EVENT_CLICKED, this);
+  _ss_obj = sheetBackdrop([](GuiShell* g) { g->closeSetSheet(); });   // as Cancel
   lv_obj_t* sheet = sheetPanel(_ss_obj);
   const bool land = landscape();
   const int16_t sheet_w = int16_t(_lay.w - _lay.sheet_left);
@@ -1439,17 +1409,7 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
   };
   // A sheet button; i is its index in _ss_item.
   auto button = [&](lv_obj_t* parent, int i, const char* text, uint32_t ink, uint32_t border, bool fill) {
-    lv_obj_t* b = box(parent, 0, land ? 28 : 32);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_radius(b, _look.radius, 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, c(border), 0);
-    if (fill) {
-      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(b, c(border), 0);
-    }
-    lv_obj_center(label(b, FontRole::Body, ink, text));
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* b = sheetButton(parent, {text, ink, border, fill}, land ? 28 : 32);
     lv_obj_set_user_data(b, reinterpret_cast<void*>(intptr_t(i) + 1));
     lv_obj_add_event_cb(
         b,
@@ -1462,14 +1422,7 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
     _ss_item[i] = b;
     return b;
   };
-  auto buttonRow = [&]() {
-    lv_obj_t* row = box(sheet, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(row, 12, 0);
-    lv_obj_set_style_pad_top(row, 6, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 6, 0);
-    return row;
-  };
+  auto buttonRow = [&]() { return sheetButtonRow(sheet); };
 
   char v[48];
   switch (kind) {

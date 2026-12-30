@@ -678,10 +678,30 @@ private:
   offband::gui::ComposeBuffer* keyField();
   static constexpr int16_t kKeyHintH = 20;    // Compose's key hint, with a hardware keyboard
   static constexpr int16_t kWheelH = 70;   // the letter wheel's strip
-  // A sheet's backdrop on the top layer (below the status strip) and the
-  // sheet itself, which starts right of the rail in class B.
-  lv_obj_t* sheetBackdrop();
+  // A sheet's backdrop on the top layer (below the status strip), a tap on
+  // which runs `close`; and the sheet itself, which starts right of the rail
+  // in class B.
+  lv_obj_t* sheetBackdrop(void (*close)(GuiShell*));
   lv_obj_t* sheetPanel(lv_obj_t* backdrop);
+  // Every sheet's buttons (#2872). A filled button is filled in its edge color.
+  struct SheetButton {
+    const char* text;
+    uint32_t ink;
+    uint32_t edge;
+    bool fill;
+  };
+  // What the buttons sit in: side by side, or stacked a full row each.
+  lv_obj_t* sheetButtonRow(lv_obj_t* sheet, bool stacked = false);
+  // One button, drawn; what a press does is the caller's.
+  lv_obj_t* sheetButton(lv_obj_t* row, const SheetButton& b, lv_coord_t h);
+  // `o` becomes item i of the open _sheet: a press on it runs sheetPick(i).
+  void sheetItem(lv_obj_t* o, uint8_t i);
+  // A confirm sheet's two buttons, wired, the cursor on the first.
+  void sheetButtons(lv_obj_t* sheet, const SheetButton (&b)[2], lv_coord_t h, bool stacked = false);
+  // A list row's frame (#2872): full width, 8 px side margins, the hairline
+  // under it, its children centered in a row `gap` apart. The text goes in
+  // ShellWidgets.h's rowText() and rowLine().
+  lv_obj_t* listRow(lv_obj_t* parent, lv_coord_t h, lv_coord_t gap = 6);
   ShellModel* _model = nullptr;
   StatusBar _status;
   lv_group_t* _group = nullptr;
