@@ -144,8 +144,11 @@ def hw_keyboard_failures(screens, uitask):
     ui = strip_comments(uitask, "//")
     if not re.search(r"_kb_ok\s*=\s*s_keyboard\.begin\(\)\s*;.*?_shell\.setHardwareKeyboard\(\s*_kb_ok\s*\)", ui, re.S):
         out.append("UITask must tell the shell when the keyboard answers at boot (setHardwareKeyboard)")
-    if not re.search(r"keyboard ok \(late\).*?_shell\.setHardwareKeyboard\(\s*true\s*\)", ui, re.S):
+    if not re.search(r"s_keyboard\.retry\(\s*now\s*\)[^}]*?_shell\.setHardwareKeyboard\(\s*true\s*\)", ui):
         out.append("UITask must tell the shell when the keyboard answers late (setHardwareKeyboard)")
+    # #2861: a keyboard that stops answering brings the on-screen keys back.
+    if not re.search(r"!\s*s_keyboard\.present\(\)[^}]*?_shell\.setHardwareKeyboard\(\s*false\s*\)", ui):
+        out.append("UITask must tell the shell when the keyboard is lost (setHardwareKeyboard)")
     sc = strip_comments(screens, "//")
     m = re.search(r"void\s+GuiShell::buildKeyboard\(lv_obj_t\*\s*scr\)\s*\{(.*?)\n\}", sc, re.S)
     if not m or not re.search(r"if\s*\(\s*_hw_kb\s*\)\s*\{[^}]*return\s*;", m.group(1)):
@@ -419,6 +422,10 @@ def test_negative_the_keyboard_never_reaching_the_shell_is_caught():
 
 def test_negative_the_late_keyboard_never_reaching_the_shell_is_caught():
     _fails_with("answers late", uitask=_real()[7].replace("_shell.setHardwareKeyboard(true);", ""))
+
+
+def test_negative_a_lost_keyboard_never_reaching_the_shell_is_caught():
+    _fails_with("keyboard is lost", uitask=_real()[7].replace("_shell.setHardwareKeyboard(false);", ""))
 
 
 def test_negative_keys_built_with_a_hardware_keyboard_is_caught():
