@@ -10,13 +10,14 @@
 //   black ink and a dark one stays white paper. The panel always shows the
 //   high-contrast theme, which is black and white by design; the cutoff is
 //   set for its colors.
-// - When to refresh. A refresh blocks for most of a second (772 ms partial,
-//   measured on tdeck-pro-1, #2037), so frames are gathered and pushed
-//   together. A refresh is full at start-up, after a wake and after a turn,
-//   and never on a timer: the owner's ruling on the B6 bench (#2113), as
-//   LilyGo's own firmware does it, after a full refresh every 20th flashed the
-//   screen black for no visible gain. The gap runs from the END of one
-//   refresh, so the main loop always gets that long free between two of them.
+// - When to refresh. The panel takes most of a second over each one (772 ms
+//   partial, measured on tdeck-pro-1, #2037) and can't be sent another
+//   meanwhile, so frames are gathered and pushed together. A refresh is full
+//   at start-up, after a wake and after a turn, and never on a timer: the
+//   owner's ruling on the B6 bench (#2113), as LilyGo's own firmware does it,
+//   after a full refresh every 20th flashed the screen black for no visible
+//   gain. The gap runs from the END of one refresh, so the main loop always
+//   gets that long free between two of them.
 
 #include <stdint.h>
 
@@ -47,6 +48,7 @@ inline bool einkInk(uint8_t luma) { return luma > kEinkInkCutoff; }
 struct EinkArea {
   int16_t x1 = 0, y1 = 0, x2 = -1, y2 = -1;
   bool empty() const { return x2 < x1 || y2 < y1; }
+  bool contains(int16_t x, int16_t y) const { return x >= x1 && x <= x2 && y >= y1 && y <= y2; }
   // Grows to cover the given rectangle too.
   void add(int16_t ax1, int16_t ay1, int16_t ax2, int16_t ay2);
 };
@@ -113,12 +115,28 @@ public:
   // The image stays up for as long as the panel sleeps, so it's a clean one.
   EinkPush beforeSleep() const { return _dirty.empty() ? EinkPush::None : EinkPush::Full; }
 
-  // The refresh `due()` returned has been sent.
-  void pushed(EinkPush kind, uint32_t now_ms);
+  // A refresh runs while the main loop goes on (#2674 D1), so it has a start
+  // and an end. started(): the image `due()` or beforeSleep() asked for has
+  // been sent. What is drawn from here on is for the next refresh, and
+  // nothing is due until this one ends.
+  void started(EinkPush kind);
+  // The glass shows it. The gap runs from here.
+  void finished(uint32_t now_ms);
+  // It didn't finish, so what is on the glass is unknown: the whole w x h
+  // screen goes out again, in full, after the gap.
+  void failed(uint32_t now_ms, int16_t w, int16_t h);
+  bool busy() const { return _busy; }
+
+  // started() and finished() in one, for a refresh that blocked.
+  void pushed(EinkPush kind, uint32_t now_ms) {
+    started(kind);
+    finished(now_ms);
+  }
 
   const EinkArea& dirty() const { return _dirty; }
 
 private:
+  bool _busy = false;
   uint32_t _min_gap_ms;
   uint8_t _full_every;
   uint32_t _drag_hold_ms;

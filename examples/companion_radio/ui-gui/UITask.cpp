@@ -354,10 +354,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _kb_ok = s_keyboard.begin();
   mesh_log_line(MLOG_BOOT, "[gui] keyboard %s\n", _kb_ok ? "ok" : "none");
   #ifdef TDECK_PRO_KEYBOARD
-  // Keys typed while an e-paper refresh holds the loop are taken from the
-  // chip during the panel's BUSY wait, so its 10-event FIFO can't overflow
-  // (plan row 5). Harmless before the chip answers: service() needs it.
+  // Keys typed during an e-paper refresh are taken from the chip on every
+  // pass, so its 10-event FIFO can't overflow (plan row 5). Harmless before
+  // the chip answers: service() needs it.
   lvglSetBusyClient([]() { s_keyboard.service(); });
+  lvglSetKeyWaiting([](uint32_t* at) { return s_keyboard.waiting(at); });
   // It reports its Shift, so a tapped Shift can undo a sentence-start
   // capital: it gets them (#2167). The T-Deck's keyboard can't, so doesn't.
   _shell.setKeyboardSentenceCaps(true);
@@ -448,32 +449,46 @@ static InputEvent clicksEvent(uint8_t n) {
   return n >= 3 ? InputEvent::UsrTripleClick : n == 2 ? InputEvent::UsrDoubleClick : InputEvent::UsrClick;
 }
 
+// A button acts at once, or, while the e-paper panel refreshes, once the glass
+// shows the screen it was pressed against (#2674 D2).
+void UITask::button(InputEvent ev, uint32_t now) {
+  if (!lvglRefreshing()) {
+    handle(ev, now);
+  } else if (!_held_buttons.add({ev, now})) {
+    mesh_log_line(MLOG_BOOT, "[gui] button lost: too many in one refresh\n");
+  }
+}
+
 void UITask::pollButtons(uint32_t now) {
+  if (!lvglRefreshing()) {
+    ButtonPress b{};
+    while (_held_buttons.take(&b)) handle(b.ev, b.at);
+  }
   PressKind kind;
   if (_usr.update(digitalRead(PIN_USER_BTN) == LOW, now, &kind)) {
     if (kind != PressKind::Press) {
       // Clicks just before this hold go first, in the order they happened.
-      if (uint8_t n = _usr_clicks.take()) handle(clicksEvent(n), now);
-      handle(kind == PressKind::Hold ? InputEvent::UsrHold : InputEvent::UsrLongHold, now);
+      if (uint8_t n = _usr_clicks.take()) button(clicksEvent(n), now);
+      button(kind == PressKind::Hold ? InputEvent::UsrHold : InputEvent::UsrLongHold, now);
     } else if (kTrackballPress) {
       // The T-Deck: USR is the trackball's press. The ball steps, so a click
       // selects, at once, with no multi-click wait (tester bench, #1730).
-      handle(InputEvent::TrackPress, now);
+      button(InputEvent::TrackPress, now);
     } else if (kUsrClicksAtOnce || _screen == ScreenState::Off || _shell.locked() || _shell.stepping()) {
       // A dark or locked screen acts on the click itself, without waiting
       // out the multi-click window. So does a screen where USR steps, and
       // every screen on a board with AUX (owner, 2026-10-17, #1534): fast
       // clicks are fast steps, never a double ("previous", AUX's job) or a
       // triple (the buzzer, AUX held 3 s there).
-      handle(InputEvent::UsrClick, now);
+      button(InputEvent::UsrClick, now);
     } else {
       _usr_clicks.click(now);
     }
   }
-  if (uint8_t n = _usr_clicks.poll(now, _usr.isDown())) handle(clicksEvent(n), now);
+  if (uint8_t n = _usr_clicks.poll(now, _usr.isDown())) button(clicksEvent(n), now);
 #ifdef PIN_USER_BTN_2
   if (_aux.update(digitalRead(PIN_USER_BTN_2) == PIN_USER_BTN_2_ACTIVE, now, &kind)) {
-    handle(kind == PressKind::Press  ? InputEvent::AuxPress
+    button(kind == PressKind::Press  ? InputEvent::AuxPress
            : kind == PressKind::Hold ? InputEvent::AuxHold
                                      : InputEvent::AuxLongHold,
            now);
@@ -572,9 +587,21 @@ void UITask::pollKeys(uint32_t now) {
       applyStickyKeys();
       _shell.keyboardModeChanged();   // Display › Keyboard's rows, if they're open
     }
-  } else if (now - _kb_polled >= 10) {
+  } else if (now - _kb_polled >= 10 && !lvglRefreshing()) {
+    // During an e-paper refresh the keys stay in the driver's queue, which the
+    // port keeps filling: they act once the glass shows the screen they were
+    // typed at (#2674 D2).
     _kb_polled = now;
     for (uint8_t i = 0; i < 4; i++) {
+  #ifdef TDECK_PRO_KEYBOARD
+      // A touch from the refresh made before this key goes first: the tap may
+      // open the field it is typed in.
+      uint32_t key_ms = 0, touch_ms = 0;
+      if (lvglTouchWaiting(&touch_ms)) {
+        s_keyboard.service();
+        if (!keyGoesFirst(s_keyboard.waiting(&key_ms), key_ms, true, touch_ms)) break;
+      }
+  #endif
       bool repeat = false, tapped_shift = false;
       const uint8_t b = s_keyboard.read(&repeat, &tapped_shift);
       if (!b) break;
@@ -2476,7 +2503,9 @@ void UITask::loop() {
     if (s_touch.read(&p) && p.pressed) handle(InputEvent::TouchTap, now);
   }
 
-  if (!_pocket_locked) {
+  // Not during an e-paper refresh: a key or button pressed in it hasn't been
+  // taken yet, and must keep the screen on.
+  if (!_pocket_locked && !lvglRefreshing()) {
     const uint32_t off_ms = offband::screenOffMillis(_prefs ? _prefs->ui_screen_secs : 0, GUI_OFF_AFTER_MS);
     applyScreen(screenStateFor(idleMs(now), dimMs(), off_ms, _always_on));
   }

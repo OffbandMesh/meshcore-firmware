@@ -19,7 +19,7 @@ void EinkArea::add(int16_t ax1, int16_t ay1, int16_t ax2, int16_t ay2) {
 }
 
 EinkPush EinkPacer::due(uint32_t now_ms) const {
-  if (_dirty.empty()) return EinkPush::None;
+  if (_busy || _dirty.empty()) return EinkPush::None;
   if (!_pushed_once) return EinkPush::Full;
   // Unsigned subtraction, so millis() wrapping doesn't stall the panel.
   if (now_ms - _last_push_ms < (_keyed ? _key_gap_ms : _min_gap_ms)) return EinkPush::None;
@@ -34,12 +34,25 @@ void EinkPacer::dragging(bool on, uint32_t now_ms) {
   _dragging = on;
 }
 
-void EinkPacer::pushed(EinkPush kind, uint32_t now_ms) {
-  if (kind == EinkPush::None) return;
-  _dirty = EinkArea();
+void EinkPacer::finished(uint32_t now_ms) {
+  if (!_busy) return;
+  _busy = false;
   _last_push_ms = now_ms;
-  _keyed = false;
   _hold_from_ms = now_ms;   // a long drag holds again from here
+}
+
+void EinkPacer::failed(uint32_t now_ms, int16_t w, int16_t h) {
+  if (!_busy) return;
+  finished(now_ms);
+  _force_full = true;
+  _dirty.add(0, 0, int16_t(w - 1), int16_t(h - 1));
+}
+
+void EinkPacer::started(EinkPush kind) {
+  if (kind == EinkPush::None) return;
+  _busy = true;
+  _dirty = EinkArea();
+  _keyed = false;
   _pushed_once = true;
   if (kind == EinkPush::Full) {
     _partials = 0;

@@ -9,6 +9,7 @@
 
 #include <helpers/ContactInfo.h>
 #include <helpers/SensorManager.h>
+#include <helpers/gui/EinkInput.h>   // HeldEvents
 #include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/InputMap.h>
@@ -275,6 +276,14 @@ private:
   offband::gui::ButtonTracker _usr;
   offband::gui::ClickCounter _usr_clicks;
   offband::gui::ButtonTracker _aux;
+  // Buttons pressed while the e-paper panel refreshed, for after it (#2674
+  // D2), each with its own time.
+  struct ButtonPress {
+    offband::gui::InputEvent ev;
+    uint32_t at;
+  };
+  offband::gui::HeldEvents<ButtonPress> _held_buttons;
+  void button(offband::gui::InputEvent ev, uint32_t now);
   uint32_t _last_input = 0;
   offband::gui::ScreenState _screen = offband::gui::ScreenState::On;
   offband::gui::ThemeId _theme = offband::gui::kDefaultTheme;

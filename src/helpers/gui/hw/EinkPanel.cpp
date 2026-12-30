@@ -128,11 +128,12 @@ PanelBus s_bus;
 Uc8253 s_uc(s_bus, EINK_BUSY_TIMEOUT_MS);
 uint8_t* s_frame = nullptr;   // what LVGL draws into
 uint16_t s_rotation = 0;
-void (*s_busy_hook)(const void*) = nullptr;
 
-// The refresh running now, for its log lines.
+// The refresh running now, for its log lines. The rectangle is as asked; the
+// driver widens x to the controller's 8-pixel steps.
 const char* s_what = "";
 uint32_t s_start_ms = 0;
+int16_t s_x1 = 0, s_y1 = 0, s_x2 = 0, s_y2 = 0;
 
 #ifdef OFFBAND_BUS_BASELINE
 offband::busbase::RefreshMeter s_meter;
@@ -195,16 +196,10 @@ Uc8253::Result stepRefresh() {
   return r;
 }
 
-// Runs the refresh to its end, reading the keyboard meanwhile.
+// Runs the refresh to its end.
 bool finishRefresh() {
   Uc8253::Result r;
-  while ((r = stepRefresh()) == Uc8253::Result::Running) {
-    if (s_busy_hook) {
-      s_busy_hook(nullptr);
-    } else {
-      delay(1);
-    }
-  }
+  while ((r = stepRefresh()) == Uc8253::Result::Running) delay(1);
   return r == Uc8253::Result::Done;
 }
 
@@ -289,6 +284,7 @@ void GuiPanel::turnOn() {
 void GuiPanel::turnOff() {
   if (!_ready || !_on) return;
   setBrightness(0);
+  if (s_uc.running()) finishRefresh();   // nothing may be sent into a refresh; at worst the BUSY limit
   if (!s_uc.sleep()) mesh_log_line(MLOG_BOOT, "[gui] eink: the sleep command wasn't sent\n");
   _on = false;
 }
@@ -297,25 +293,35 @@ void GuiPanel::setInk(int16_t x, int16_t y, bool ink) {
   if (s_frame) ucSetPixel(s_frame, s_rotation, x, y, ink);
 }
 
-void GuiPanel::push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
-  if (!_ready) return;
+bool GuiPanel::start(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
+  if (!_ready || !_on) return false;
   UcWindow w = kUcWhole;
-  if (!full && !ucWindowFor(s_rotation, x1, y1, x2, y2, &w)) return;
+  if (!full && !ucWindowFor(s_rotation, x1, y1, x2, y2, &w)) return false;
   full = full || s_uc.mustBeFull();
-  if (!startRefresh(full ? "full refresh" : "partial refresh", full, w)) return;
-  if (!finishRefresh()) return;   // logged there: a refresh it didn't see end is never timed
-  noteRefresh(s_what, millis() - s_start_ms);
-#ifdef OFFBAND_EINK_TIMING
-  // #2168: whether a smaller window refreshes faster on this panel. The window
-  // as asked; the driver widens x to the controller's 8-pixel steps.
-  if (!full) {
-    mesh_log_line(MLOG_BOOT, "[gui] eink: partial window %dx%d at %d,%d\n", int(x2 - x1 + 1), int(y2 - y1 + 1),
-                  int(x1), int(y1));
-  }
-#endif
+  s_x1 = x1;
+  s_y1 = y1;
+  s_x2 = x2;
+  s_y2 = y2;
+  return startRefresh(full ? "full refresh" : "partial refresh", full, w);
 }
 
-void GuiPanel::setBusyHook(void (*hook)(const void*)) { s_busy_hook = hook; }
+GuiPanel::Refresh GuiPanel::service() {
+  switch (stepRefresh()) {
+    case Uc8253::Result::Idle: return Refresh::Idle;
+    case Uc8253::Result::Running: return Refresh::Running;
+    case Uc8253::Result::Failed: return Refresh::Failed;   // logged there, and never timed
+    default: break;
+  }
+  noteRefresh(s_what, millis() - s_start_ms);
+#ifdef OFFBAND_EINK_TIMING
+  // #2168: whether a smaller window refreshes faster on this panel.
+  if (!s_uc.lastWasFull()) {
+    mesh_log_line(MLOG_BOOT, "[gui] eink: partial window %dx%d at %d,%d\n", int(s_x2 - s_x1 + 1),
+                  int(s_y2 - s_y1 + 1), int(s_x1), int(s_y1));
+  }
+#endif
+  return Refresh::Done;
+}
 
 // 180 isn't offered (GuiLayout.h).
 void GuiPanel::setRotation(uint16_t rotation) { s_rotation = rotation == 90 || rotation == 270 ? rotation : 0; }

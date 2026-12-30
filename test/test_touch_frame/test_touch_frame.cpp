@@ -997,6 +997,25 @@ TEST(TouchQueue, AnEmptyQueueTakesNothing) {
   EXPECT_EQ(7u, ms);
 }
 
+TEST(TouchQueue, PeekShowsTheOldestAndLeavesIt) {
+  TouchQueue q;
+  TouchPoint p{true, 9, 9};
+  EXPECT_FALSE(q.peek(&p, nullptr));
+  EXPECT_EQ(9, p.x);   // left alone
+  q.start(false);
+  q.offer(down(3, 4), 50);
+  q.offer(up(), 90);
+  uint32_t ms = 0;
+  ASSERT_TRUE(q.peek(&p, &ms));
+  EXPECT_TRUE(p.pressed);
+  EXPECT_EQ(50u, ms);
+  EXPECT_EQ(2, q.size());
+  ASSERT_TRUE(q.take(&p, nullptr));
+  ASSERT_TRUE(q.peek(&p, &ms));
+  EXPECT_FALSE(p.pressed);
+  EXPECT_EQ(90u, ms);
+}
+
 TEST(TouchQueue, ClearEmptiesItButKeepsTheDropCount) {
   TouchQueue q;
   q.start(false);

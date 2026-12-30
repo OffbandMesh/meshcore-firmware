@@ -11,6 +11,7 @@
 #include "../GuiLayout.h"
 #ifdef GUI_PANEL_EINK
   #include "../EinkFrame.h"
+  #include "../EinkInput.h"
   #include "../EinkScroll.h"
 #endif
 #include "Chsc6xTouch.h"
@@ -33,20 +34,24 @@ static bool s_press_caught = false;   // #2430: see lvglPressCaughtInRefresh(); 
 #ifdef GUI_PANEL_EINK
 // E-paper (#2009): LVGL draws into the panel's frame buffer, which takes no
 // time, and the pacer decides when the glass refreshes, which takes most of
-// a second.
+// a second. The main loop runs through a refresh (#2674 D1): each lvglLoop()
+// moves it on a step.
 static EinkPacer s_pacer;
+static EinkPush s_running = EinkPush::None;   // the refresh on its way to the glass
 
 static void ackFlush(lv_disp_drv_t* drv) { (void)drv; }
 
-// Touch read during a refresh (#2110, plan row 5). The busy hook below is
-// called from push(), in the UI loop's task like every other read of the
-// board bus, so touch never contends with the keyboard or fuel gauge.
+// Touch made during a refresh (#2110, #2674 D2). LVGL's own touch reads are
+// paused until the glass shows the screen; readDuringRefresh() keeps what the
+// chip says, and touchReadCb hands it over after. While anything waits in the
+// queue every read of the chip goes behind it, so the order holds. All of it
+// is in the UI loop's task, like every other read of the board bus, so touch
+// never contends with the keyboard or fuel gauge.
 static TouchQueue s_queue;
 static TouchReplay s_replay(s_queue, LV_INDEV_DEF_LONG_PRESS_TIME);
-static bool s_pushing = false;
-static bool s_sleep_paint = false;   // lvglPaintBeforeSleep(): the keyboard is read, touch isn't
-static void busyHook(const void* arg);
-static bool pushTouchPressed();
+static GlassHold s_glass_hold;
+static bool (*s_key_waiting)(uint32_t* at) = nullptr;   // lvglSetKeyWaiting()
+static bool touchPressed();
 #ifdef OFFBAND_GUI_PERF
 // Diag builds: when the last press was taken, so each refresh after it can
 // say how long the press waited for the glass.
@@ -72,32 +77,48 @@ static void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
   lv_disp_flush_ready(drv);
 }
 
-// Sends what LVGL has drawn when the pacer says it's time. Nothing goes out
-// while the panel sleeps; it's kept for the wake.
-static void pushIfDue() {
-  if (!s_panel->isOn()) {
-#ifdef OFFBAND_GUI_PERF
-    s_key_ms = 0;   // a key the screen went dark on never reaches the glass
-#endif
-    return;
+// LVGL's touch reads, off for the length of a refresh.
+static void pauseTouch(bool pause) {
+  if (!s_indev) return;
+  if (pause) {
+    lv_timer_pause(s_indev->driver->read_timer);
+  } else {
+    lv_timer_resume(s_indev->driver->read_timer);
   }
-  if (s_panel->takeNeedFull()) s_pacer.requestFull();
-  const uint32_t now = millis();
-  // A finger down on something LVGL is scrolling: draw where the swipe ends.
-  s_pacer.dragging(pushTouchPressed() && s_indev && lv_indev_get_scroll_obj(s_indev), now);
-  const EinkPush kind = s_pacer.due(now);
-  if (kind == EinkPush::None) return;
-  const EinkArea& a = s_pacer.dirty();
-  s_queue.start(pushTouchPressed(), s_indev ? s_indev->proc.pr_timestamp : 0);
-  s_pushing = true;
-  s_panel->push(kind == EinkPush::Full, a.x1, a.y1, a.x2, a.y2);
-  s_pushing = false;
-  s_pacer.pushed(kind, millis());   // after the push: the gap is free loop time
+}
+
+// Sends the frame buffer. The first step is taken at once: the panel is
+// normally ready for the image.
+static bool startRefresh(EinkPush kind) {
+  const EinkArea a = s_pacer.dirty();
+  if (!s_panel->start(kind == EinkPush::Full, a.x1, a.y1, a.x2, a.y2)) {
+    s_pacer.pushed(kind, millis());   // nothing of it is on the panel
+    return false;
+  }
+  s_pacer.started(kind);
+  s_running = kind;
+  // With reads still waiting from the last refresh the queue simply goes on.
+  if (s_queue.empty()) s_queue.start(touchPressed(), s_indev ? s_indev->proc.pr_timestamp : 0);
+  pauseTouch(true);
+  return true;
+}
+
+// The refresh has ended, on the glass or not.
+static void endRefresh(GuiPanel::Refresh r) {
+  const uint32_t done = millis();
+  const EinkPush kind = s_running;
+  s_running = EinkPush::None;
+  if (r == GuiPanel::Refresh::Failed) {
+    s_pacer.failed(done, s_disp_drv.hor_res, s_disp_drv.ver_res);
+  } else {
+    s_pacer.finished(done);
+  }
+  s_glass_hold.refreshEnded();
+  pauseTouch(false);   // its period has long passed, so LVGL reads on the next pass
 #ifdef OFFBAND_GUI_PERF
   // The bench measure (B3): what the refresh caught, and how long after the
   // last press the glass was done. A press's own screen is the first
   // refresh that follows it, or the second when the press drew first.
-  const uint32_t done = millis();
   static uint32_t s_dropped_seen = 0;
   const uint32_t dropped = s_queue.dropped() - s_dropped_seen;
   s_dropped_seen = s_queue.dropped();
@@ -109,6 +130,7 @@ static void pushIfDue() {
   }
   s_busy_reads = 0;
   s_busy_first = s_busy_last = TouchPoint{};
+  if (r == GuiPanel::Refresh::Failed) return;   // nothing reached the glass to time
   if (s_press_ms && done - s_press_ms < 5000) {
     mesh_log_line(MLOG_BOOT, "[gui] eink: %s refresh done %lu ms after the press\n",
                   kind == EinkPush::Full ? "full" : "partial", (unsigned long)(done - s_press_ms));
@@ -120,7 +142,28 @@ static void pushIfDue() {
     }
     s_key_ms = 0;
   }
+#else
+  (void)kind;
 #endif
+}
+
+// Sends what LVGL has drawn when the pacer says it's time. Nothing goes out
+// while the panel sleeps; it's kept for the wake.
+static void refreshIfDue() {
+  if (!s_panel->isOn()) {
+#ifdef OFFBAND_GUI_PERF
+    s_key_ms = 0;   // a key the screen went dark on never reaches the glass
+#endif
+    return;
+  }
+  if (s_panel->takeNeedFull()) s_pacer.requestFull();
+  const uint32_t now = millis();
+  // A finger down on something LVGL is scrolling: draw where the swipe ends.
+  s_pacer.dragging(touchPressed() && s_indev && lv_indev_get_scroll_obj(s_indev), now);
+  const EinkPush kind = s_pacer.due(now);
+  if (kind == EinkPush::None || !startRefresh(kind)) return;
+  const GuiPanel::Refresh r = s_panel->service();
+  if (r != GuiPanel::Refresh::Running) endRefresh(r);
 }
 #else
 // A flush is finished when the SPI driver says the pixel write is done. It's
@@ -258,9 +301,6 @@ bool lvglBegin(GuiPanel& panel) {
   s_disp_drv.monitor_cb = monitorCb;
   s_disp_drv.draw_buf = &s_draw_buf;
   lv_disp_drv_register(&s_disp_drv);
-#ifdef GUI_PANEL_EINK
-  panel.setBusyHook(busyHook);
-#endif
   return true;
 }
 
@@ -273,37 +313,118 @@ static bool s_any_touch = false;
 // (TouchFrame.h, kReleaseAfterFailedReads).
 static FailedReadGuard s_guard;
 
-#ifdef GUI_PANEL_EINK
-static bool pushTouchPressed() { return s_guard.pressed(); }
+// The chip's point as LVGL's.
+static void toScreen(const TouchPoint& p, uint16_t* x, uint16_t* y) {
+  *x = p.x;
+  *y = p.y;
+  mapTouch(s_mapping, x, y);       // to portrait panel coordinates
+  rotateTouch(s_rotation, x, y);   // to where LVGL draws now (Epic H)
+}
 
-// Reads touch at LVGL's own input period while the panel is busy, and keeps
-// what it read for touchReadCb. A failed read keeps nothing: the reads after
-// the refresh decide, as they would have without it.
-static void busyHook(const void* arg) {
-  (void)arg;
-  static uint32_t s_last = 0;
+#ifdef GUI_PANEL_EINK
+static bool touchPressed() { return s_guard.pressed(); }
+
+// One read of the chip, kept for later. A failed read keeps nothing: the reads
+// after it decide, as they would have anyway.
+static void queueTouch(uint32_t now) {
+  TouchPoint p{};
+  const bool ok = s_touch && s_touch->read(&p);
+  if (!ok) return;
+  s_queue.offer(p, now);
+  // LVGL hears of this press only later: it counts as use now, so the screen
+  // doesn't dim or sleep under it.
+  if (p.pressed) lv_disp_trig_activity(nullptr);
+  #ifdef OFFBAND_GUI_PERF
+  if (s_running != EinkPush::None && p.pressed) {
+    if (!s_busy_first.pressed) s_busy_first = p;
+    s_busy_last = p;
+  }
+  #endif
+}
+
+// The keyboard is read on every pass of a refresh, so its 10-event FIFO can't
+// overflow; touch at LVGL's own input period.
+static void readDuringRefresh() {
+  static uint32_t s_last_read = 0;
   const uint32_t now = millis();
-  if (s_pushing && s_touch && now - s_last >= LV_INDEV_DEF_READ_PERIOD) {
-    s_last = now;
-    TouchPoint p{};
-    const bool ok = s_touch->read(&p);
-    if (ok) s_queue.offer(p, now);
+  if (now - s_last_read >= LV_INDEV_DEF_READ_PERIOD) {
+    s_last_read = now;
   #ifdef OFFBAND_GUI_PERF
     s_busy_reads++;
-    if (ok && p.pressed) {
-      if (!s_busy_first.pressed) s_busy_first = p;
-      s_busy_last = p;
-    }
   #endif
+    queueTouch(now);
   }
-  // The keyboard is read through every refresh, the pre-sleep lock paint
-  // included, so its 10-event FIFO can't overflow; only touch is held off there.
-  if ((s_pushing || s_sleep_paint) && s_busy_client) s_busy_client();
-  delay(1);   // the panel's own pace between BUSY checks when no hook is set
+  if (s_busy_client) s_busy_client();
+}
+
+// Runs a refresh to its end, for the paints that must be on the glass before
+// the panel or the board goes dark. The keyboard is still read: a key read
+// here wakes the screen once it is off, and Enter on a dark screen only wakes
+// it. Touch isn't: a touch now is the one that wakes the panel after it
+// sleeps, and LVGL must not also replay it on the lock screen.
+static void finishRefresh() {
+  GuiPanel::Refresh r;
+  while ((r = s_panel->service()) == GuiPanel::Refresh::Running) {
+    if (s_busy_client) s_busy_client();
+    delay(1);
+  }
+  endRefresh(r);
+}
+
+// Whether what LVGL has under this read differs from what the glass shows:
+// drawn since the last refresh, or changed and about to be drawn.
+static bool notOnGlass(const TouchPoint& p) {
+  uint16_t x, y;
+  toScreen(p, &x, &y);
+  if (s_pacer.dirty().contains(int16_t(x), int16_t(y))) return true;
+  const lv_disp_t* d = lv_disp_get_default();
+  const lv_point_t at = {lv_coord_t(x), lv_coord_t(y)};
+  for (uint16_t i = 0; d && i < d->inv_p; i++) {
+    if (!d->inv_area_joined[i] && _lv_area_is_point_on(&d->inv_areas[i], &at, 0)) return true;
+  }
+  return false;
+}
+
+// Whether the oldest kept read is a press that has to wait: for a key typed
+// before it, or for the glass to show what it would land on (GlassHold).
+static bool keepPressBack(uint32_t now) {
+  TouchPoint p{};
+  uint32_t ms = 0, key_ms = 0;
+  if (s_replay.holding() || s_guard.pressed() || !s_queue.peek(&p, &ms) || !p.pressed) return false;
+  if (s_key_waiting && s_key_waiting(&key_ms) && keyGoesFirst(true, key_ms, true, ms)) return true;
+  s_glass_hold.tick(now);
+  if (!s_glass_hold.keepBack(notOnGlass(p), now)) return false;
+  s_pacer.keyed();   // the refresh it waits for takes the short gap
+  return true;
 }
 #endif
 
 void lvglSetBusyClient(void (*client)()) { s_busy_client = client; }
+
+void lvglSetKeyWaiting(bool (*waiting)(uint32_t* at)) {
+#ifdef GUI_PANEL_EINK
+  s_key_waiting = waiting;
+#else
+  (void)waiting;
+#endif
+}
+
+bool lvglRefreshing() {
+#ifdef GUI_PANEL_EINK
+  return s_running != EinkPush::None;
+#else
+  return false;
+#endif
+}
+
+bool lvglTouchWaiting(uint32_t* at) {
+#ifdef GUI_PANEL_EINK
+  return s_queue.peek(nullptr, at);
+#else
+  (void)at;
+  return false;
+#endif
+}
 
 void lvglNoteKey() {
 #ifdef GUI_PANEL_EINK
@@ -383,6 +504,13 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   // What a refresh caught goes first, oldest first, in this one pass: LVGL
   // calls again at once while continue_reading is set. A long hold is
   // replayed over the reads that follow instead (TouchReplay).
+  if (keepPressBack(millis())) {
+    queueTouch(millis());   // behind what is waiting
+    data->continue_reading = false;
+    data->point = s_last;
+    data->state = LV_INDEV_STATE_RELEASED;   // as LVGL last saw it
+    return;
+  }
   bool more = false;
   bool restamp = false;
   uint32_t press_stamp = 0;
@@ -391,6 +519,10 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   // the time the finger was down (TouchReplay::next).
   if (restamp && s_indev) s_indev->proc.pr_timestamp = press_stamp;
   data->continue_reading = queued && more;
+  // A long hold is handed over across several passes: the chip is still read
+  // on each, behind it.
+  if (queued && !more && !s_queue.empty()) queueTouch(millis());
+  if (s_queue.empty() && !s_replay.holding()) s_glass_hold.drained();
 #endif
   if (queued) {
     ok = true;
@@ -431,9 +563,8 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
   s_guard.update(ok, p.pressed);
   if (ok) {
     if (p.pressed) {
-      uint16_t x = p.x, y = p.y;
-      mapTouch(s_mapping, &x, &y);   // to portrait panel coordinates
-      rotateTouch(s_rotation, &x, &y);   // to where LVGL draws now (Epic H)
+      uint16_t x, y;
+      toScreen(p, &x, &y);
 #ifdef OFFBAND_GUI_PERF
       // Diag builds: the first presses, raw and as LVGL gets them, so a bench
       // tap settles any mapping question (#1730).
@@ -484,7 +615,14 @@ void lvglLoop() {
   ackFlush(&s_disp_drv);
   lv_timer_handler();
 #ifdef GUI_PANEL_EINK
-  if (s_panel) pushIfDue();
+  if (!s_panel) return;
+  if (s_running == EinkPush::None) {
+    refreshIfDue();
+    return;
+  }
+  readDuringRefresh();
+  const GuiPanel::Refresh r = s_panel->service();
+  if (r != GuiPanel::Refresh::Running) endRefresh(r);
 #endif
 }
 
@@ -492,19 +630,16 @@ uint32_t lvglPaintBeforeSleep() {
 #ifdef GUI_PANEL_EINK
   if (!s_panel || !s_panel->isOn()) return 0;
   const uint32_t t0 = millis();
+  // A refresh already on its way ends first: nothing may be sent into it.
+  if (s_running != EinkPush::None) finishRefresh();
   lv_refr_now(nullptr);   // what changed, into the frame buffer
   const EinkPush kind = s_pacer.beforeSleep();
-  if (kind == EinkPush::None) return 0;
-  const EinkArea& a = s_pacer.dirty();
-  // Not s_pushing: a touch now is the one that wakes the panel after it
-  // sleeps, read there; LVGL must not also replay it on the lock screen.
-  // The keyboard is still serviced (s_sleep_paint): a key read here wakes the
-  // screen once it is off, and Enter on a dark screen only wakes it.
-  s_sleep_paint = true;
-  s_panel->push(kind == EinkPush::Full, a.x1, a.y1, a.x2, a.y2);
-  s_sleep_paint = false;
-  s_pacer.pushed(kind, millis());
-  return millis() - t0;
+  const bool painted = kind != EinkPush::None && startRefresh(kind);
+  if (painted) finishRefresh();
+  // What was pressed before the screen went dark is not for the lock screen.
+  s_replay.clear();
+  s_glass_hold.drained();
+  return painted ? millis() - t0 : 0;
 #else
   return 0;
 #endif
@@ -534,6 +669,7 @@ void lvglSetRotation(uint16_t rotation, uint8_t portrait_madctl) {
   s_guard.release();
 #ifdef GUI_PANEL_EINK
   s_replay.clear();
+  s_glass_hold.drained();
 #endif
   s_last = {0, 0};
   s_disp_drv.hor_res = l.w;
