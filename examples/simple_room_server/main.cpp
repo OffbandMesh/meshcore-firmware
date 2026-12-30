@@ -146,6 +146,12 @@ void setup() {
   // instead of wedging an unattended room server. Fed from the top of loop();
   // a no-op on platforms without a runtime watchdog.
   board.startWatchdog(WDT_TIMEOUT_SECS);
+#if defined(NRF52_PLATFORM)
+  // #275 / #2874: the loop-driven heartbeat and its ~10 Hz loop wake, as the repeater and the
+  // companion have it. The room server never started it, so on every nRF52 room server the LED
+  // said nothing about whether the loop was running. Owner, 2026-12-30: every nRF52 room server.
+  board.startHeartbeat();
+#endif
 }
 
 void loop() {
@@ -154,6 +160,9 @@ void loop() {
   mesh::wdtTestHangTick();                  // bench-only (WDT_TEST_HANG_AFTER_MS); compiles to nothing otherwise
 #if defined(OFFBAND_LOW_BATT_HANDOFF)
   offband::lowBattHandoffTick(board);       // #2769: the running cutoff, handing off to SafeBoot
+#endif
+#if defined(NRF52_PLATFORM)
+  board.heartbeatTick();                    // #275 / #2874: loop-driven heartbeat (freezes on hang)
 #endif
 
   int len = strlen(command);
