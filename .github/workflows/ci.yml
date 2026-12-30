@@ -153,6 +153,17 @@ jobs:
       - name: Shipped 4 MB ESP32 envs use offband_4MB.csv
         run: python scripts/check_4mb_partitions.py
 
+      # #2900. The other half: a board with MORE than 4 MB of flash and no table named
+      # builds on the core's 4 MB default (1.25 MB app slots) and fails only when an
+      # image outgrows it. The Station G2, Station G3 and T-Beam 1W did, and none of
+      # their repeaters could be built. Also: the boards that moved set
+      # OFFBAND_16MB_TABLE, so an OTA-updated unit on the old table says so at boot.
+      - name: Over-4 MB partition-table guard self-test
+        run: python scripts/test_check_flash_partitions.py
+
+      - name: Shipped ESP32 envs over 4 MB use a table that spans their flash
+        run: python scripts/check_flash_partitions.py
+
       # #2574 (web flasher, Epic B). The flasher at offband.org/flash/ lists only
       # what .github/flasher-devices.yml names. A board released without a device
       # entry would ship invisible to flasher users, so this BLOCKS when a released

@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 #include "helpers/PartitionFit.h"
+#include "helpers/esp32/ExpectedTable.h"  // #2900
 
 using partition_fit::OtaVerdict;
 using partition_fit::kMultipartOverhead;
@@ -124,6 +125,57 @@ TEST(OldTable, AMissingSpiffsPartitionIsReported) {
   // No SPIFFS partition found reads as offset and size 0: report it.
   const Layout no_spiffs = {kNewSlot, 0, 0};
   EXPECT_TRUE(isOldTable(no_spiffs, kNew));
+}
+
+// --- #2900: the table each build expects (ExpectedTable.h) --------------------
+
+using partition_fit::Table;
+using partition_fit::layoutOf;
+using partition_fit::nameOf;
+
+// default.csv, the core's 4 MB table, which the Station G2, Station G3 and T-Beam 1W
+// built on before #2900. An OTA-updated unit of those boards is still on it.
+const Layout kCoreDefault = {0x140000, 0x290000, 0x160000};
+
+TEST(ExpectedTable, A16MBUnitStillOnTheCoreDefaultIsReported) {
+  EXPECT_TRUE(isOldTable(kCoreDefault, layoutOf(Table::Default16MB)));
+  EXPECT_FALSE(legacyReportsOldTable(kCoreDefault.spiffs_size, 0x360000));  // the defect
+}
+
+TEST(ExpectedTable, A16MBUnitOnDefault16MBIsNotReported) {
+  const Layout running = {0x640000, 0xC90000, 0x360000};  // default_16MB.csv, as read on a unit
+  EXPECT_FALSE(isOldTable(running, layoutOf(Table::Default16MB)));
+}
+
+TEST(ExpectedTable, The4MBLayoutIsUnchanged) {
+  // #2297's numbers, which the 4 MB boards were built against: the rename to
+  // ExpectedTable.h must not move them.
+  const Layout l = layoutOf(Table::Offband4MB);
+  EXPECT_EQ(l.app_size, kNewSlot);
+  EXPECT_EQ(l.spiffs_offset, 0x370000u);
+  EXPECT_EQ(l.spiffs_size, kNewSpiffs);
+}
+
+TEST(ExpectedTable, NoTableExpectsNothingSoIsNeverOld) {
+  const Layout l = layoutOf(Table::None);
+  EXPECT_EQ(l.app_size, 0u);
+  EXPECT_FALSE(isOldTable(kCoreDefault, l));
+}
+
+TEST(ExpectedTable, A4MBUnitIsNotJudgedAgainstThe16MBTable) {
+  EXPECT_TRUE(isOldTable(kNew, layoutOf(Table::Default16MB)));
+  EXPECT_FALSE(isOldTable(kNew, layoutOf(Table::Offband4MB)));
+}
+
+TEST(ExpectedTable, NamesAreWhatTheBootLineAndCliPrint) {
+  EXPECT_STREQ(nameOf(Table::Offband4MB), "offband_4MB");  // #2297's text, unchanged
+  EXPECT_STREQ(nameOf(Table::Default16MB), "default_16MB");
+  EXPECT_STREQ(nameOf(Table::None), "none");
+}
+
+TEST(ExpectedTable, TheNativeBuildSetsNoTable) {
+  EXPECT_EQ(partition_fit::expectedTable(), Table::None);
+  EXPECT_EQ(partition_fit::expectedLayout().app_size, 0u);
 }
 
 int main(int argc, char** argv) {

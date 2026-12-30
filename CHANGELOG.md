@@ -16,7 +16,30 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
 
 ## [Unreleased]
 
+> **Station G2 and Station G3 owners: this update needs one USB flash that erases your
+> node.** These boards have 16 MB of flash but were built on a 4 MB layout, and an
+> over-the-air update can't change a layout. Flash the full `-merged.bin`
+> image over USB with full erase turned on. That erases the node's identity (others see
+> it as a new node), its contacts, channels and keys, access list and admin password,
+> every changed setting, Bluetooth pairings and saved Wi-Fi. Nothing is backed up.
+> **Write those down before you flash.** See
+> [Choose, install and update firmware](docs/user/guides/install-update.md). A unit
+> updated over the air instead keeps working on its old layout and says so in its log.
+
+### Changed
+
+- **The Station G2, Station G3 and T-Beam 1W use their whole 16 MB of flash**
+  ([#2900](https://github.com/OffbandMesh/meshcore-firmware/issues/2900)). They had no
+  partition table named, so every build fell back to a 4 MB one: two 1.25 MB app slots,
+  with 12 MB of the chip unused. They now use `default_16MB.csv`, as the Heltec V4 and
+  RC32 already do: two 6.25 MB app slots and 3.4 MB of storage.
+
 ### Added
+
+- **Station G2 and Station G3 repeater and room server images**
+  ([#2911](https://github.com/OffbandMesh/meshcore-firmware/issues/2911)). These are
+  backbone repeaters, and until now only their companion builds were released, because
+  the repeater did not fit the old 1.25 MB slot. Both roles are in the web flasher.
 
 - A factory-fresh companion now starts with four channels beyond Public — `#test`, `#echo`,
   `#offband` and `#bot` — so a new radio can be checked and can find other people without

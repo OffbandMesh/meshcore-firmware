@@ -16,8 +16,8 @@ checked against the published `offband-v1.6.0-beta1` prerelease and current sour
 This is not a hardware flashing trial or a recommendation to install a beta.
 Use the instructions accompanying your selected release if its format differs.
 Other chips and bootloaders need their own flashing procedure. The XIAO
-ESP32-C3, XIAO ESP32-C6 and MeshSmith Photon C6 have one extra step, in the
-next section but one.
+ESP32-C3, XIAO ESP32-C6, MeshSmith Photon C6, Station G2 and Station G3 have one
+extra step, in the sections after the next one.
 
 ## Before you start
 
@@ -67,6 +67,22 @@ capture is on. A repeater or room
 server also refuses, before writing anything, an over-the-air image too big for
 its old layout, and keeps running the one it has.
 
+## Station G2 and Station G3: one USB flash that erases the node
+
+These boards have 16 MB of flash, and builds up to `offband-v1.7.1` used only 4 MB
+of it, with a 1.25 MB space for the firmware. Builds after `offband-v1.7.1` use
+the whole chip: 6.25 MB for the firmware and 3.4 MB for the node's storage. That
+is also what lets Offband release the repeater and room server for these boards,
+which didn't fit before.
+
+The move is the same as the one above, for the same reason: **one USB flash of
+the full `-merged.bin` image with full erase turned on**, and it erases
+everything the node stores, in the list above. Write those things down first.
+
+Until you do it, a unit updated over the air keeps working on its old layout and
+prints the same `old partition table` line on its USB serial console every
+minute. A USB companion can't print it, as above.
+
 ## Steps
 
 ### 1. Choose a channel and role
@@ -114,8 +130,8 @@ first.
 On ESP32, **Full erase** is off by default, which updates the app and keeps
 identity and settings. Turning it on writes the merged image and wipes the whole
 chip. For an ordinary update, leave full erase off; the one exception is the move
-to the new layout on the three 4 MB boards above. For first installation, turn it
-on and understand that erase is destructive.
+to the new layout on the three 4 MB boards and the two Station boards above. For
+first installation, turn it on and understand that erase is destructive.
 
 If you already have the file, **Custom Firmware** on the same page takes it
 straight off your disk: the `.bin` for ESP32, the DFU `.zip` for nRF52. Choosing
