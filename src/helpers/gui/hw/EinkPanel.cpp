@@ -3,23 +3,22 @@
 #include "EinkPanel.h"
 
 #include <Arduino.h>
-#include <GxEPD2_BW.h>
 #include <MeshLog.h>
-#include <SPI.h>
+#include <driver/spi_master.h>
+#include <esp_heap_caps.h>
+
+#include "../Uc8253.h"
 
 #ifdef OFFBAND_BUS_BASELINE
   #include <helpers/diagnostics/BusBaseline.h>
 #endif
 
-// The panel, the SX1262 and the micro-SD share one SPI bus, and a pin routes
-// to one SPI peripheral at a time. The radio uses this same SPIClass
-// (target.cpp): whichever begins it first, the other's begin() returns early.
-SPIClass SPI1 = SPIClass(FSPI);
+using namespace offband::gui;
+
+static_assert(GUI_PANEL_WIDTH == kUcWidth && GUI_PANEL_HEIGHT == kUcHeight,
+              "the UC8253 driver is written for the 240x320 GDEQ031T10");
 
 namespace {
-
-GxEPD2_BW<EINK_DISPLAY_MODEL, EINK_DISPLAY_MODEL::HEIGHT> s_epd(
-    EINK_DISPLAY_MODEL(PIN_DISPLAY_CS, PIN_DISPLAY_DC, PIN_DISPLAY_RST, PIN_DISPLAY_BUSY));
 
 // Front-light PWM. Nothing else on this board uses LEDC; channel 3 keeps
 // clear of channel 0, Arduino's default, as GuiPanel's backlight does.
@@ -48,57 +47,165 @@ void frontlightWrite(uint32_t duty) {
 }
 #endif
 
-// GxEPD2 gives up on a BUSY wait after this long and says so only on Serial,
-// which the capture never records. A refresh is about a second, so one that
-// reaches this had a wait time out or stall (10 s is GxEPD2's value for
-// GDEQ031T10).
+// A refresh is about a second; a panel that holds BUSY this long is stuck.
 #ifndef EINK_BUSY_TIMEOUT_MS
   #define EINK_BUSY_TIMEOUT_MS 10000UL
 #endif
+// The panel's own clock limit is higher; this is the rate it has run at on
+// this board's shared wiring since #2037.
+constexpr int kPanelHz = 4000000;
+
+// The panel as one device on SPI2 under ESP-IDF's bus lock, beside the radio
+// (EspSharedSpiHal) and the micro-SD (SdCard.cpp), as on the color T-Deck
+// (#2674, owner 2026-12-26). Arduino's SPIClass must never be begun on these
+// pins: it writes the same registers outside that lock.
+class PanelBus : public EinkBus {
+public:
+  // Null when everything is up; otherwise what failed, with *err.
+  const char* begin(esp_err_t* err) {
+    if (_dev) return nullptr;
+    pinMode(PIN_DISPLAY_CS, OUTPUT);
+    digitalWrite(PIN_DISPLAY_CS, HIGH);
+    pinMode(PIN_DISPLAY_DC, OUTPUT);
+    digitalWrite(PIN_DISPLAY_DC, HIGH);
+    pinMode(PIN_DISPLAY_RST, OUTPUT);
+    digitalWrite(PIN_DISPLAY_RST, HIGH);
+    pinMode(PIN_DISPLAY_BUSY, INPUT);
+
+    spi_bus_config_t bus = {};
+    bus.sclk_io_num = PIN_DISPLAY_SCLK;
+    bus.mosi_io_num = PIN_DISPLAY_MOSI;
+    bus.miso_io_num = PIN_DISPLAY_MISO;   // the panel never answers; the radio and card do
+    bus.quadwp_io_num = -1;
+    bus.quadhd_io_num = -1;
+    bus.max_transfer_sz = kEinkBusMaxTransfer;
+    // Already up (the radio got there first, with the same size): join it.
+    *err = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+    if (*err != ESP_OK && *err != ESP_ERR_INVALID_STATE) return "bus";
+    spi_device_interface_config_t dev = {};
+    dev.clock_speed_hz = kPanelHz;
+    dev.mode = 0;
+    dev.spics_io_num = -1;   // by hand: one select over all of an image's data
+    dev.queue_size = 1;
+    *err = spi_bus_add_device(SPI2_HOST, &dev, &_dev);
+    if (*err != ESP_OK) {
+      _dev = nullptr;
+      return "device";
+    }
+    return nullptr;
+  }
+
+  bool acquire() override { return _dev && spi_device_acquire_bus(_dev, portMAX_DELAY) == ESP_OK; }
+  void release() override { spi_device_release_bus(_dev); }
+  void select(bool data) override {
+    digitalWrite(PIN_DISPLAY_DC, data ? HIGH : LOW);
+    digitalWrite(PIN_DISPLAY_CS, LOW);
+  }
+  void deselect() override { digitalWrite(PIN_DISPLAY_CS, HIGH); }
+  bool write(const uint8_t* bytes, size_t n) override {
+    spi_transaction_t t = {};
+    t.length = n * 8;
+    t.tx_buffer = bytes;
+    return spi_device_polling_transmit(_dev, &t) == ESP_OK;
+  }
+  bool busy() override { return digitalRead(PIN_DISPLAY_BUSY) == LOW; }
+  void resetPulse() override {
+    digitalWrite(PIN_DISPLAY_RST, HIGH);
+    delay(10);
+    digitalWrite(PIN_DISPLAY_RST, LOW);
+    delay(2);
+    digitalWrite(PIN_DISPLAY_RST, HIGH);
+    delay(10);
+  }
+  uint32_t nowMs() override { return millis(); }
+  void delayMs(uint32_t ms) override { delay(ms); }
+
+private:
+  spi_device_handle_t _dev = nullptr;
+};
+
+PanelBus s_bus;
+Uc8253 s_uc(s_bus, EINK_BUSY_TIMEOUT_MS);
+uint8_t* s_frame = nullptr;   // what LVGL draws into
+uint16_t s_rotation = 0;
+void (*s_busy_hook)(const void*) = nullptr;
+
+// The refresh running now, for its log lines.
+const char* s_what = "";
+uint32_t s_start_ms = 0;
 
 #ifdef OFFBAND_BUS_BASELINE
-// #2674 A1 (#2713): each refresh split into the panel's BUSY time and the rest,
-// which is data on the bus. GxEPD2 calls its busy callback over and over while
-// BUSY holds, so this hook stands in front of the GUI's own (LvglPort.cpp's
-// touch and keyboard reads) and times each call from entry to exit: a long
-// touch read is still BUSY. With no GUI hook it keeps GxEPD2's own pace, a
-// 1 ms delay between BUSY checks.
-offband::busbase::RefreshSplit s_split;
-void (*s_gui_busy_hook)(const void*) = nullptr;
-
-void baselineBusyHook(const void* arg) {
-  s_split.busyEnter(micros());
-  if (s_gui_busy_hook) {
-    s_gui_busy_hook(arg);
-  } else {
-    delay(1);
-  }
-  s_split.busyExit(micros());
-}
-
-void splitStart() {
-  offband::busbase::g_refresh_seq = offband::busbase::g_refresh_seq + 1;
-  offband::busbase::g_refreshing = true;
-  s_split.start(micros());
-}
-
-void splitEnd(const char* what) {
-  const uint32_t end = micros();
-  offband::busbase::g_refreshing = false;
-  mesh_log_line(MLOG_BOOT, "[bus] refresh %s total %lu busy %lu data %lu ms, %lu waits\n", what,
-                (unsigned long)(s_split.totalUs(end) / 1000), (unsigned long)(s_split.busyUs() / 1000),
-                (unsigned long)(s_split.dataUs(end) / 1000), (unsigned long)s_split.waits());
-}
+offband::busbase::RefreshMeter s_meter;
 #endif
+
+uint8_t* psramFirst(size_t n) {
+  return static_cast<uint8_t*>(
+      heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+}
 
 void noteRefresh(const char* what, uint32_t ms) {
 #ifdef OFFBAND_EINK_TIMING
   mesh_log_line(MLOG_BOOT, "[gui] eink: %s %lu ms\n", what, (unsigned long)ms);
+#else
+  (void)what;
+  (void)ms;
 #endif
-  if (ms >= EINK_BUSY_TIMEOUT_MS) {
-    mesh_log_line(MLOG_BOOT, "[gui] eink: BUSY timeout or stall in %s (limit %lu ms)\n", what,
+}
+
+bool startRefresh(const char* what, bool full, const UcWindow& w) {
+  s_what = what;
+  s_start_ms = millis();
+#ifdef OFFBAND_BUS_BASELINE
+  const uint32_t t0 = micros();
+#endif
+  if (!s_uc.start(s_frame, full, w)) return false;
+#ifdef OFFBAND_BUS_BASELINE
+  offband::busbase::g_refresh_seq = offband::busbase::g_refresh_seq + 1;
+  offband::busbase::g_refreshing = true;
+  s_meter.start(t0);
+  s_meter.pass(t0, micros());
+#endif
+  return true;
+}
+
+// One step of the running refresh; logs how it ended.
+Uc8253::Result stepRefresh() {
+#ifdef OFFBAND_BUS_BASELINE
+  const uint32_t t0 = micros();
+#endif
+  const Uc8253::Result r = s_uc.poll();
+  if (r == Uc8253::Result::Idle) return r;
+#ifdef OFFBAND_BUS_BASELINE
+  const uint32_t end = micros();
+  s_meter.pass(t0, end);
+#endif
+  if (r == Uc8253::Result::Running) return r;
+#ifdef OFFBAND_BUS_BASELINE
+  offband::busbase::g_refreshing = false;
+  mesh_log_line(MLOG_BOOT, "[bus] refresh %s total %lu busy %lu data %lu ms, %lu passes, longest gap %lu ms\n",
+                s_uc.lastWasFull() ? "full" : "partial", (unsigned long)(s_meter.totalUs(end) / 1000),
+                (unsigned long)(s_meter.busyUs(end) / 1000), (unsigned long)(s_meter.dataUs() / 1000),
+                (unsigned long)s_meter.passes(), (unsigned long)(s_meter.longestGapUs() / 1000));
+#endif
+  if (r == Uc8253::Result::Failed) {
+    mesh_log_line(MLOG_BOOT, "[gui] eink: %s gave up after %lu ms: %s (BUSY limit %lu ms)\n", s_what,
+                  (unsigned long)(millis() - s_start_ms), ucFaultName(s_uc.fault()),
                   (unsigned long)EINK_BUSY_TIMEOUT_MS);
   }
+  return r;
+}
+
+// Runs the refresh to its end, reading the keyboard meanwhile.
+bool finishRefresh() {
+  Uc8253::Result r;
+  while ((r = stepRefresh()) == Uc8253::Result::Running) {
+    if (s_busy_hook) {
+      s_busy_hook(nullptr);
+    } else {
+      delay(1);
+    }
+  }
+  return r == Uc8253::Result::Done;
 }
 
 }  // namespace
@@ -113,25 +220,55 @@ bool GuiPanel::begin() {
 #endif
 
   const uint32_t t0 = millis();
-  s_epd.epd2.selectSPI(SPI1, SPISettings(4000000, MSBFIRST, SPI_MODE0));
-  SPI1.begin(PIN_DISPLAY_SCLK, PIN_DISPLAY_MISO, PIN_DISPLAY_MOSI, PIN_DISPLAY_CS);
-  // No serial diag (GxEPD2 would print to Serial), a first init, a 2 ms
-  // reset pulse, RST driven rather than pulled.
-  s_epd.init(0, true, 2, false);
-  s_epd.setRotation(0);
-  s_epd.setFullWindow();
-  s_epd.fillScreen(GxEPD_WHITE);
-  s_epd.display(false);   // a full refresh clears whatever was on the glass
+  esp_err_t err = ESP_OK;
+  if (const char* what = s_bus.begin(&err)) {
+    mesh_log_line(MLOG_BOOT, "[gui] eink: not started, SPI %s: %s\n", what, esp_err_to_name(err));
+    return false;
+  }
+  // The two frames are only copied by the CPU, so PSRAM serves them. The bus
+  // sends from the bounce buffer, which its DMA has to be able to read.
+  s_frame = psramFirst(kUcFrameBytes);
+  uint8_t* sent = psramFirst(kUcFrameBytes);
+  uint8_t* bounce =
+      static_cast<uint8_t*>(heap_caps_malloc(kEinkBusMaxTransfer, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  if (!s_frame || !sent || !bounce) {
+    mesh_log_line(MLOG_BOOT, "[gui] eink: not started, no memory (frame %d sent %d bounce %d)\n", int(s_frame != nullptr),
+                  int(sent != nullptr), int(bounce != nullptr));
+    heap_caps_free(s_frame);
+    heap_caps_free(sent);
+    heap_caps_free(bounce);
+    s_frame = nullptr;
+    return false;
+  }
+  s_uc.attach(bounce, kEinkBusMaxTransfer, sent);
+  memset(s_frame, 0xFF, kUcFrameBytes);
+
+  // A full white refresh clears whatever was on the glass. If the panel
+  // doesn't finish it, that is logged and the GUI still starts: the next
+  // refresh resets the panel and tries again.
+  const bool cleared = startRefresh("init + full refresh", true, kUcWhole) && finishRefresh();
+  _init_fault = cleared ? nullptr : ucFaultName(s_uc.fault());
   _init_ms = millis() - t0;
-  noteRefresh("init + full refresh", _init_ms);
+  noteInit();
 
   _ready = true;
   _on = true;
   return true;
 }
 
+void GuiPanel::noteInit() {
+  if (!_init_fault) {
+    noteRefresh("init + full refresh", _init_ms);
+  } else {
+    // On every build, and repeated with the replay: the first line is written
+    // before log capture is on.
+    mesh_log_line(MLOG_BOOT, "[gui] eink: the panel didn't finish its first refresh (%s, %lu ms)\n",
+                  _init_fault, (unsigned long)_init_ms);
+  }
+}
+
 void GuiPanel::replayInitTiming() {
-  if (_ready) noteRefresh("init + full refresh", _init_ms);
+  if (_ready) noteInit();
 }
 
 void GuiPanel::setBrightness(uint8_t pct) {
@@ -146,59 +283,41 @@ void GuiPanel::setBrightness(uint8_t pct) {
 void GuiPanel::turnOn() {
   if (!_ready || _on) return;
   _on = true;
-  _need_full = true;   // GxEPD2 resets the controller on its next write
+  _need_full = true;   // the controller lost its image: the next refresh resets it
 }
 
 void GuiPanel::turnOff() {
   if (!_ready || !_on) return;
   setBrightness(0);
-  s_epd.hibernate();
+  if (!s_uc.sleep()) mesh_log_line(MLOG_BOOT, "[gui] eink: the sleep command wasn't sent\n");
   _on = false;
 }
 
-void GuiPanel::setInk(int16_t x, int16_t y, bool ink) { s_epd.drawPixel(x, y, ink ? GxEPD_BLACK : GxEPD_WHITE); }
+void GuiPanel::setInk(int16_t x, int16_t y, bool ink) {
+  if (s_frame) ucSetPixel(s_frame, s_rotation, x, y, ink);
+}
 
 void GuiPanel::push(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
   if (!_ready) return;
-  const uint32_t t0 = millis();
-#ifdef OFFBAND_BUS_BASELINE
-  splitStart();
-#endif
-  if (full) {
-    s_epd.display(false);
-#ifdef OFFBAND_BUS_BASELINE
-    splitEnd("full");
-#endif
-    noteRefresh("full refresh", millis() - t0);
-  } else {
-    // GxEPD2 widens the window to the controller's 8-pixel addressing.
-    s_epd.displayWindow(uint16_t(x1), uint16_t(y1), uint16_t(x2 - x1 + 1), uint16_t(y2 - y1 + 1));
-#ifdef OFFBAND_BUS_BASELINE
-    splitEnd("partial");
-#endif
-    noteRefresh("partial refresh", millis() - t0);
+  UcWindow w = kUcWhole;
+  if (!full && !ucWindowFor(s_rotation, x1, y1, x2, y2, &w)) return;
+  full = full || s_uc.mustBeFull();
+  if (!startRefresh(full ? "full refresh" : "partial refresh", full, w)) return;
+  if (!finishRefresh()) return;   // logged there: a refresh it didn't see end is never timed
+  noteRefresh(s_what, millis() - s_start_ms);
 #ifdef OFFBAND_EINK_TIMING
-    // #2168: whether a smaller window refreshes faster on this panel. The
-    // window as asked; GxEPD2 widens x to the controller's 8-pixel steps.
+  // #2168: whether a smaller window refreshes faster on this panel. The window
+  // as asked; the driver widens x to the controller's 8-pixel steps.
+  if (!full) {
     mesh_log_line(MLOG_BOOT, "[gui] eink: partial window %dx%d at %d,%d\n", int(x2 - x1 + 1), int(y2 - y1 + 1),
                   int(x1), int(y1));
-#endif
   }
-}
-
-void GuiPanel::setBusyHook(void (*hook)(const void*)) {
-#ifdef OFFBAND_BUS_BASELINE
-  s_gui_busy_hook = hook;
-  s_epd.epd2.setBusyCallback(baselineBusyHook);
-#else
-  s_epd.epd2.setBusyCallback(hook);
 #endif
 }
 
-void GuiPanel::setRotation(uint16_t rotation) {
-  // GxEPD2 counts quarter turns. 180 isn't offered (GuiLayout.h).
-  s_epd.setRotation(rotation == 90 ? 1 : rotation == 270 ? 3 : 0);
-  s_epd.setFullWindow();
-}
+void GuiPanel::setBusyHook(void (*hook)(const void*)) { s_busy_hook = hook; }
+
+// 180 isn't offered (GuiLayout.h).
+void GuiPanel::setRotation(uint16_t rotation) { s_rotation = rotation == 90 || rotation == 270 ? rotation : 0; }
 
 #endif  // GUI_PANEL_EINK

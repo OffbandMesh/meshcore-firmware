@@ -1,7 +1,7 @@
 """Tests for check_tdeck_pro_shared_bus.py (#2674, A2 #2714).
 
-Today's tree must FAIL all three rules: that is Epic A's pinned "before", and the day
-Epics B and C make one pass, its test here changes with them. A conforming tree, built
+The panel and the radio pass since Epic B (#2699); the card rule still fails, until Epic C
+turns the card on and changes its tests here. A conforming tree, built
 on the color T-Deck's model (Epic J #1434), must pass, and each rule has its own
 negative case so a check that passes everything cannot slip through.
 
@@ -99,17 +99,13 @@ def test_todays_tree_breaks_the_card_rule():
     assert any("must set PIN_SD_CS" in f for f in got), got
 
 
-def test_todays_tree_breaks_the_radio_rule():
-    got = chk.radio_failures(_real()[1])
-    assert any("no OFFBAND_GUI radio branch" in f for f in got), got
-    assert any("std_init(nullptr)" in f for f in got), got
+def test_the_real_radio_is_on_the_shared_bus():
+    assert chk.radio_failures(_real()[1]) == []
 
 
-def test_todays_tree_breaks_the_arduino_spi_rule():
-    t, _, b, p = _real()
-    got = chk.arduino_spi_failures(t, b, p)
-    assert any("begins the Arduino SPIClass SPI1" in f for f in got), got
-    assert any("uses GxEPD2" in f for f in got), got
+def test_the_real_gui_begins_no_arduino_spi():
+    _, target, board, panel = _real()
+    assert chk.arduino_spi_failures(target, board, panel) == []
 
 
 def test_the_main_entry_fails_on_todays_tree():

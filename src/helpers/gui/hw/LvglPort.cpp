@@ -299,7 +299,7 @@ static void busyHook(const void* arg) {
   // The keyboard is read through every refresh, the pre-sleep lock paint
   // included, so its 10-event FIFO can't overflow; only touch is held off there.
   if ((s_pushing || s_sleep_paint) && s_busy_client) s_busy_client();
-  delay(1);   // GxEPD2's own pace between BUSY checks when no hook is set
+  delay(1);   // the panel's own pace between BUSY checks when no hook is set
 }
 #endif
 
@@ -517,7 +517,7 @@ void lvglSetRotation(uint16_t rotation, uint8_t portrait_madctl) {
   if (!s_panel) return;
   const Layout l = layoutFor(rotation);
 #ifdef GUI_PANEL_EINK
-  // No MADCTL: GxEPD2 turns the frame buffer. The whole screen is redrawn
+  // No MADCTL: the panel turns each pixel as it's drawn. The whole screen is redrawn
   // in the new orientation, so it goes out as one full refresh.
   (void)portrait_madctl;
   s_panel->setRotation(l.rotation);

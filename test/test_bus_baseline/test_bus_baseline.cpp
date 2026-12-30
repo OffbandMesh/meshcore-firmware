@@ -9,97 +9,61 @@
 
 using namespace offband::busbase;
 
-// --- RefreshSplit -------------------------------------------------------------
+// --- RefreshMeter -------------------------------------------------------------
 
-// One hook call: entered at `at`, returns `len` later.
-static void call(RefreshSplit& s, uint32_t at, uint32_t len) {
-  s.busyEnter(at);
-  s.busyExit(at + len);
+TEST(RefreshMeter, TimeInTheDriverIsDataAndTheRestIsThePanels) {
+  RefreshMeter m;
+  m.start(1000);
+  m.pass(1000, 13000);     // 12 ms sending the image
+  m.pass(14000, 14010);    // a BUSY check
+  m.pass(700000, 706000);  // 6 ms writing it back afterwards
+  EXPECT_EQ(m.dataUs(), 18010u);
+  EXPECT_EQ(m.totalUs(706000), 705000u);
+  EXPECT_EQ(m.busyUs(706000), 705000u - 18010u);
+  EXPECT_EQ(m.passes(), 3u);
 }
 
-TEST(RefreshSplit, OneWaitCountsEveryCallAndTheTinyGapsAsBusy) {
-  RefreshSplit s;
-  s.start(1000);
-  // 10 ms of data, then BUSY for 700 ms: calls of 1 ms (the delay), each
-  // followed by a 5 us pin check before the next.
-  uint32_t t = 11000;
-  while (t + 1000 <= 711000) {
-    call(s, t, 1000);
-    t += 1005;
-  }
-  const uint32_t end_busy = t - 5;   // the last call's exit
-  EXPECT_EQ(s.busyUs(), end_busy - 11000);
-  EXPECT_EQ(s.waits(), 1u);
-  EXPECT_EQ(s.dataUs(end_busy + 10000), 10000u + 10000u);
+TEST(RefreshMeter, TheLongestGapIsTheLongestTheCallerWasAway) {
+  RefreshMeter m;
+  m.start(0);
+  m.pass(0, 100);
+  m.pass(1100, 1110);
+  m.pass(41110, 41120);   // a 40 ms loop pass
+  m.pass(42120, 42130);
+  EXPECT_EQ(m.longestGapUs(), 40000u);
 }
 
-TEST(RefreshSplit, ALongTouchReadInsideAWaitIsStillBusy) {
-  // The reviewer's case: a hook call that takes longer than any gap rule.
-  RefreshSplit s;
-  s.start(0);
-  call(s, 100, 1000);
-  call(s, 1105, 8000);   // an 8 ms I2C read with clock stretching
-  call(s, 9110, 1000);
-  EXPECT_EQ(s.waits(), 1u);
-  EXPECT_EQ(s.busyUs(), 10110u - 100u);
-  EXPECT_EQ(s.dataUs(10110), 100u);
+TEST(RefreshMeter, OnePassIsAllData) {
+  RefreshMeter m;
+  m.start(500);
+  m.pass(500, 70500);
+  EXPECT_EQ(m.dataUs(), 70000u);
+  EXPECT_EQ(m.busyUs(70500), 0u);
+  EXPECT_EQ(m.longestGapUs(), 0u);
 }
 
-TEST(RefreshSplit, AGapOverTheLimitIsDataAndStartsASecondWait) {
-  RefreshSplit s;
-  s.start(0);
-  call(s, 1000, 1000);
-  call(s, 2005, 1000);              // +5 us: same wait
-  call(s, 3005 + 40000, 1000);      // +40 ms: data between two waits
-  call(s, 44010, 1000);             // +5 us
-  EXPECT_EQ(s.busyUs(), 2005u + 2005u);
-  EXPECT_EQ(s.waits(), 2u);
-  EXPECT_EQ(s.calls(), 4u);
-  EXPECT_EQ(s.dataUs(50000), 50000u - 4010u);
+TEST(RefreshMeter, StartClearsTheLastRefresh) {
+  RefreshMeter m;
+  m.start(0);
+  m.pass(0, 5000);
+  m.pass(90000, 91000);
+  m.start(1000000);
+  EXPECT_EQ(m.dataUs(), 0u);
+  EXPECT_EQ(m.passes(), 0u);
+  EXPECT_EQ(m.longestGapUs(), 0u);
+  m.pass(1000000, 1000005);
+  EXPECT_EQ(m.dataUs(), 5u);
 }
 
-TEST(RefreshSplit, AGapExactlyAtTheLimitIsBusyOneMoreIsData) {
-  RefreshSplit s;
-  s.start(0);
-  call(s, 0, 10);
-  call(s, 10 + kBusyGapUs, 10);
-  EXPECT_EQ(s.waits(), 1u);
-  EXPECT_EQ(s.busyUs(), 10u + kBusyGapUs + 10u);
-  call(s, 20 + kBusyGapUs + kBusyGapUs + 1, 10);
-  EXPECT_EQ(s.waits(), 2u);
-  EXPECT_EQ(s.busyUs(), 10u + kBusyGapUs + 10u + 10u);
-}
-
-TEST(RefreshSplit, NoHookCallsIsAllData) {
-  RefreshSplit s;
-  s.start(500);
-  EXPECT_EQ(s.busyUs(), 0u);
-  EXPECT_EQ(s.waits(), 0u);
-  EXPECT_EQ(s.dataUs(70500), 70000u);
-}
-
-TEST(RefreshSplit, StartClearsTheLastRefresh) {
-  RefreshSplit s;
-  s.start(0);
-  call(s, 10, 5);
-  call(s, 20, 5);
-  s.start(1000000);
-  EXPECT_EQ(s.busyUs(), 0u);
-  EXPECT_EQ(s.calls(), 0u);
-  call(s, 1000100, 5);   // first call of the new refresh: a new wait
-  EXPECT_EQ(s.busyUs(), 5u);
-  EXPECT_EQ(s.waits(), 1u);
-}
-
-TEST(RefreshSplit, MicrosWrapInsideARefreshStillAddsUp) {
-  RefreshSplit s;
+TEST(RefreshMeter, MicrosWrapInsideARefreshStillAddsUp) {
+  RefreshMeter m;
   const uint32_t t0 = 0xFFFFFFFFu - 1500;   // micros() wraps every 71.6 min
-  s.start(t0);
-  call(s, t0 + 1000, 1000);   // across the wrap
-  call(s, t0 + 2010, 1000);
-  EXPECT_EQ(s.busyUs(), 2010u);
-  EXPECT_EQ(s.totalUs(t0 + 4000), 4000u);
-  EXPECT_EQ(s.waits(), 1u);
+  m.start(t0);
+  m.pass(t0, t0 + 1000);
+  m.pass(t0 + 2000, t0 + 2500);   // past the wrap
+  EXPECT_EQ(m.dataUs(), 1500u);
+  EXPECT_EQ(m.longestGapUs(), 1000u);
+  EXPECT_EQ(m.totalUs(t0 + 4000), 4000u);
 }
 
 // --- RxWaitStats ------------------------------------------------------------
