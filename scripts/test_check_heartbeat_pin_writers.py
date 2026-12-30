@@ -47,6 +47,8 @@ def main():
            "a write in the #else of an NRF52-excluding #if fails, and its #if branch passes")
     expect(lines("elif_chain.cpp") == [7],
            "an #elif reachable on NRF52 fails; the one that excludes NRF52 passes")
+    expect(lines("continued_directive.cpp") == [8],
+           "a backslash-continued #if is judged whole: the excluding one passes, the other fails")
     expect(lines("analogwrite_elsewhere.cpp", "src/helpers/Other.cpp") == [3],
            "an analogWrite on a status LED pin outside ui-* and outside the driver fails")
     expect(lines("analogwrite_elsewhere.cpp", "examples/simple_repeater/main.cpp") == [3],

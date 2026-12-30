@@ -58,6 +58,27 @@ TEST(Schedule, ADeferredFlashRunsItsFullDurationFromWhenItStarts) {
   EXPECT_EQ(1u, s.flashesDeferred());
 }
 
+TEST(Schedule, ADipDoesNotEatIntoAFlashThatStartedJustBeforeIt) {
+  // Found by the Gemini review: a 20 ms flash starting 10 ms before the window used to lose its
+  // second half to the dip. Its time now counts only while it is shown.
+  StatusLedSchedule s;
+  s.set(LedRequest::flash(kBlue, 20));
+  EXPECT_EQ(kBlue, statusLedFrame(s.effective(990, false), false, true));
+  EXPECT_EQ(kLedDark, statusLedFrame(s.effective(1000, true), true, true));    // dipped
+  EXPECT_EQ(kLedDark, statusLedFrame(s.effective(1050, true), true, true));
+  EXPECT_EQ(kBlue, statusLedFrame(s.effective(1100, false), false, true));     // 10 ms left
+  EXPECT_EQ(kBlue, statusLedFrame(s.effective(1109, false), false, true));
+  EXPECT_EQ(LedKind::None, s.effective(1110, false).kind);                     // 20 ms shown
+}
+
+TEST(Schedule, FlashTimingSurvivesMillisWrapping) {
+  StatusLedSchedule s;
+  s.set(LedRequest::flash(kBlue, 20));
+  EXPECT_EQ(kBlue, s.effective(0xFFFFFFF6u, false).color);   // 10 ms before the wrap
+  EXPECT_EQ(kBlue, s.effective(5, false).color);             // 15 ms shown
+  EXPECT_EQ(LedKind::None, s.effective(10, false).kind);     // 20 ms shown
+}
+
 TEST(Schedule, NoneDoesNotCancelAWaitingFlash) {
   // ui-orig asks for None at the end of the lit half of its cycle. A flash that was deferred
   // past a dip must survive that, or the deferral would never show anything.

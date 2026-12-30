@@ -123,8 +123,10 @@ struct Nrf52RgbLedPins {
   }
   void release(uint8_t pin) {
     // removePin() only disconnects PSEL; it sets neither mode nor level, so both are set here.
-    // It returns false on a module that doesn't hold the pin, so trying every module is safe.
-    for (int i = 0; i < HWPWM_MODULE_NUM; i++) HwPWMx[i]->removePin(pin);
+    // Only the module that holds the pin is asked, so removePin()'s VERIFY never trips.
+    for (int i = 0; i < HWPWM_MODULE_NUM; i++) {
+      if (HwPWMx[i]->pin2channel(pin) >= 0) HwPWMx[i]->removePin(pin);
+    }
     pinMode(pin, OUTPUT);
     digitalWrite(pin, !LED_STATE_ON);
   }

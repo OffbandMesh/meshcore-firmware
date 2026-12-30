@@ -194,7 +194,18 @@ def excluded_lines(text):
     # Each frame: [value of the active branch, list of values of earlier branches in the group]
     stack = []
     result = {}
+    skip = 0
     for no, line in enumerate(lines, 1):
+        if skip:   # a continuation line of the directive above, already joined into it
+            skip -= 1
+            result[no] = True
+            continue
+        if DIRECTIVE.match(line):
+            # A directive continued with a trailing backslash: join it, so the condition is
+            # judged whole (found by the Gemini review of #2874).
+            while line.rstrip().endswith("\\") and no + skip < len(lines):
+                line = line.rstrip()[:-1] + " " + lines[no + skip]
+                skip += 1
         m = DIRECTIVE.match(line)
         if m:
             kind, rest = m.group(1), m.group(2).strip()
