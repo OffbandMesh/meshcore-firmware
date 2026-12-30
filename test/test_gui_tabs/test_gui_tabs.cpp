@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "helpers/gui/Fnv1a.h"
 #include "helpers/gui/GuiViews.h"
 #include "helpers/gui/TabStrip.h"
 
@@ -55,32 +56,26 @@ TEST(TabStrip, OrderIsTheOwnersRuling) {
   EXPECT_EQ(kSix, 6);
 }
 
-TEST(TabStrip, NextAndPreviousWrapBothWays) {
-  EXPECT_EQ(nextTab(0, kSix), 1);
-  EXPECT_EQ(nextTab(2, kSix), 3);
-  EXPECT_EQ(nextTab(5, kSix), 0);
-  EXPECT_EQ(prevTab(0, kSix), 5);
-  EXPECT_EQ(prevTab(3, kSix), 2);
+// #2871: the one FNV-1a the redraw signatures share is the standard one, byte
+// by byte (reference values from the FNV authors' test suite).
+TEST(Fnv1a, MatchesTheReferenceValues) {
+  Fnv1a empty;
+  EXPECT_EQ(empty.h, 0x811C9DC5u);
+  Fnv1a a;
+  a.mix('a');
+  EXPECT_EQ(a.h, 0xE40C292Cu);
+  Fnv1a foobar;
+  for (const char* p = "foobar"; *p; p++) foobar.mix(uint8_t(*p));
+  EXPECT_EQ(foobar.h, 0xBF9CF968u);
 }
 
-TEST(TabStrip, NextVisitsEveryTabOnceAndComesBack) {
-  bool seen[kSix] = {};
-  uint8_t t = 0;
-  for (int i = 0; i < kSix; i++) {
-    EXPECT_FALSE(seen[t]) << "tab " << int(t) << " visited twice";
-    seen[t] = true;
-    t = nextTab(t, kSix);
-  }
-  EXPECT_EQ(t, 0);
-  for (bool s : seen) EXPECT_TRUE(s);
-}
-
-TEST(TabStrip, DegenerateCountsStayInRange) {
-  EXPECT_EQ(nextTab(0, 0), 0);
-  EXPECT_EQ(prevTab(0, 0), 0);
-  EXPECT_EQ(nextTab(0, 1), 0);
-  EXPECT_EQ(prevTab(0, 1), 0);
-  EXPECT_EQ(nextTab(9, kSix), 0);   // out of range in: back to the first
+TEST(Fnv1a, OrderMatters) {
+  Fnv1a ab, ba;
+  ab.mix(1);
+  ab.mix(2);
+  ba.mix(2);
+  ba.mix(1);
+  EXPECT_NE(ab.h, ba.h) << "a request list reordered must redraw";
 }
 
 TEST(TabStrip, PortraitScrollsOneTabForSetupAndBack) {
@@ -120,8 +115,6 @@ TEST(TabStrip, AnOffsetOutOfRangeIsPulledBack) {
 
 TEST(TabStrip, ASeventhTabNeedsNoLayoutChange) {
   // Nothing names the count: seven tabs scroll two tabs' worth in portrait.
-  EXPECT_EQ(nextTab(5, 7), 6);
-  EXPECT_EQ(nextTab(6, 7), 0);
   EXPECT_EQ(stripOffset(0, 6, 7, kPortraitTab, kPortraitWin), 96);
   EXPECT_TRUE(hiddenAfter(48, 7, kPortraitTab, kPortraitWin));
   EXPECT_FALSE(hiddenAfter(96, 7, kPortraitTab, kPortraitWin));
@@ -133,9 +126,10 @@ TEST(TabStrip, EverySelectedTabIsWholeAtEveryWidthAndCount) {
       int16_t off = 0;
       uint8_t t = 0;
       uint32_t visited = 1;   // tab 0, where it starts
-      // Forward through every tab twice, then back, from where each left off.
+      // Forward through every tab twice, then back, from where each left off,
+      // as the focus group steps them.
       for (int step = 0; step < 4 * count; step++) {
-        t = step < 2 * count ? nextTab(t, count) : prevTab(t, count);
+        t = uint8_t(step < 2 * count ? (t + 1u) % count : (t + count - 1u) % count);
         visited |= 1u << t;
         off = stripOffset(off, t, count, kPortraitTab, win);
         const int32_t strip = int32_t(count) * kPortraitTab;

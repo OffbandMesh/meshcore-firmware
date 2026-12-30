@@ -2102,6 +2102,56 @@ TEST_F(Requests, NegativeItsBannerNeverShowsOnTheLockScreenOrOverCompose) {
   EXPECT_FALSE(shell->bannerShown());
 }
 
+// ------------------------------------------- #2871 (Z5b): one helper each
+
+// The banner's line is lockText's: a DM shows the text alone even when its
+// record carries the sender, because the name above already says who.
+TEST_F(DmsTab, ADmsBannerLineIsTheLockScreensLine) {
+  shell->showTab(Tab::Nodes);
+  pump();
+  const uint32_t seq = says(wren, "On my way\nsecond line", "Wren");
+  shell->offerBanner(seq, false, 1000);
+  pump();
+  ASSERT_TRUE(shell->bannerShown());
+  char want[kMsgTextMax + kMsgSenderLen + 3];
+  lockText(*model->msgs.msg(seq), ThreadKind::Direct, want, sizeof want);
+  EXPECT_STREQ(want, "On my way");
+  EXPECT_TRUE(labelOf(want));
+  EXPECT_FALSE(shows("Wren: On my way")) << "a DM's banner line never names its sender";
+}
+
+// Every count badge follows Look: round under pill chips, square without. The
+// tab's was a fixed 6 and stayed round under Classic.
+TEST_F(DmsTab, TheTabBadgeFollowsLook) {
+  everyThreadSays();
+  for (Look look : {Look::Modern, Look::Classic}) {
+    shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), look);
+    shell->showTab(Tab::Home);
+    pump();
+    lv_obj_t* b = shell->_tab_badge[uint8_t(Tab::Dms)];
+    ASSERT_NE(b, nullptr);
+    ASSERT_FALSE(lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN));
+    const lv_coord_t r = lv_obj_get_style_radius(b, LV_PART_MAIN);
+    if (lookTokens(look).pill_chips) EXPECT_GT(r, 0) << "Modern: a round pill";
+    else EXPECT_EQ(r, 0) << "Classic: square, as the chat and node rows' badges are";
+  }
+}
+
+// The request "?" tile is the same frame as a node's type tile, so both
+// square off together under Classic.
+TEST_F(Requests, TheRequestTileFollowsLookAsTypeTilesDo) {
+  for (Look look : {Look::Modern, Look::Classic}) {
+    shell->setTheme(themeTokens(ThemeId::Offband, kDefaultAccentRgb), look);
+    lv_obj_t* req = shell->requestTile(lv_scr_act());
+    lv_obj_t* node = shell->typeTile(lv_scr_act(), NodeKind::Repeater);
+    EXPECT_EQ(lv_obj_get_style_width(req, LV_PART_MAIN), lv_obj_get_style_width(node, LV_PART_MAIN));
+    EXPECT_EQ(lv_obj_get_style_radius(req, LV_PART_MAIN), lv_obj_get_style_radius(node, LV_PART_MAIN))
+        << (look == Look::Modern ? "Modern" : "Classic");
+    lv_obj_del(req);
+    lv_obj_del(node);
+  }
+}
+
 TEST_F(Requests, YourHeldDmSaysItIsWaiting) {
   model->msgs.addOwn(wren, 1763400000u - 60, "trailhead?", 10, Delivery::Waiting);
   shell->showTab(Tab::Dms);

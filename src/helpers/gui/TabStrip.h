@@ -18,10 +18,6 @@ namespace gui {
 // The shell's tabs, in the bar's order (owner, 2026-12-25).
 enum class ShellTab : uint8_t { Home, Chat, Dms, Nodes, Map, Setup, Count };
 
-// Next and previous, wrapping at both ends. A `count` of 0 returns 0.
-uint8_t nextTab(uint8_t cur, uint8_t count);
-uint8_t prevTab(uint8_t cur, uint8_t count);
-
 // The offset that shows tab `sel` whole, moving the least distance from
 // `cur`: unchanged if it is already whole in view, else just far enough.
 // Never below 0 or past the strip's end. A strip that fits the window is

@@ -137,8 +137,9 @@ size_t lockItems(const MsgStore& store, uint32_t* out, size_t max, uint32_t* mor
 // A lock item's label: "#Public · 3 new", "Wren · direct" (one unread DM),
 // "Wren · 2 new".
 void lockLabel(const Thread& t, char* out, size_t n);
-// A lock item's text: "Sender: text" on channels and rooms, the text alone
-// in a DM.
+// A message as one line: "Sender: text" on channels and rooms, the text alone
+// in a DM (the thread's name already says who). Only the text's first line.
+// The lock item, the chat list's preview and the banner all show this.
 void lockText(const MsgRecord& m, ThreadKind kind, char* out, size_t n);
 
 // The Home header's key line: "a3f1 7e0c … 9c42" (first 4 bytes, last 2).

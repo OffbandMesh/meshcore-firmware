@@ -367,8 +367,17 @@ void lockLabel(const Thread& t, char* out, size_t n) {
   else put(out, n, "%s · %u new", t.name, unsigned(t.unread));
 }
 
+namespace {
+// A message's first line: its length up to the first newline. Every one-line
+// preview (lock, chat list, banner) shows only that much (#2871).
+int firstLineLen(const MsgRecord& m) {
+  const void* nl = memchr(m.text, '\n', m.text_len);
+  return nl ? int(static_cast<const char*>(nl) - m.text) : int(m.text_len);
+}
+}  // namespace
+
 void lockText(const MsgRecord& m, ThreadKind kind, char* out, size_t n) {
-  const int len = int(m.text_len);
+  const int len = firstLineLen(m);
   if (kind != ThreadKind::Direct && m.sender[0]) put(out, n, "%s: %.*s", m.sender, len, m.text);
   else put(out, n, "%.*s", len, m.text);
 }
@@ -423,8 +432,7 @@ void chatPreview(const MsgStore& s, int thread, char* out, size_t n) {
   if (s.threadMessages(thread, &seq, 1) == 0) return put(out, n, "No messages yet");
   const MsgRecord* m = s.msg(seq);
   if (!m) return put(out, n, "No messages yet");
-  const int len = int(m->text_len);
-  if (m->own) return put(out, n, "You: %.*s", len, m->text);
+  if (m->own) return put(out, n, "You: %.*s", firstLineLen(*m), m->text);
   lockText(*m, ThreadKind(th->kind), out, n);
 }
 

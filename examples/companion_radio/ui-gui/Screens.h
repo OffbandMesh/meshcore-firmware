@@ -433,6 +433,16 @@ private:
   void buildNodes(lv_obj_t* content);
   lv_obj_t* nodeRow(lv_obj_t* list, const offband::gui::NodeRow& r);
   lv_obj_t* typeTile(lv_obj_t* parent, offband::gui::NodeKind kind);   // Epic Look: tokens + color icon
+  // The 22x22 frame every list tile has, rounded by Look (#2871). `round`: the
+  // circle a Chat tile gets under pill chips. The caller fills it.
+  lv_obj_t* tileFrame(lv_obj_t* parent, bool round = false);
+  // An outlined tile holding one text glyph in `color`: the request "?" and
+  // the banner's channel "#" (#2871).
+  lv_obj_t* glyphTile(lv_obj_t* parent, const char* glyph, uint32_t color);
+  // An unread-count pill in `bg`, its number in `ink`, rounded by Look: the
+  // chat row's, the node row's and the tab's (#2871). Returns the pill; its
+  // label is child 0.
+  lv_obj_t* countBadge(lv_obj_t* parent, uint32_t bg, uint32_t ink, const char* text);
   void buildKeyboard(lv_obj_t* scr);
   void buildKeyHint(lv_obj_t* scr);
   void openSearch(bool wheel);
@@ -736,6 +746,8 @@ private:
   void hideBanner();
   void openBanner();
   void bannerBar(uint32_t edge);              // the bar both banners share
+  // Something is being typed, or the lock is up: no banner shows or opens (#2871).
+  bool bannerBlocked();
   lv_obj_t* requestTile(lv_obj_t* parent);    // a request's "?" tile
   // Message requests (Epic Z, Z4): the list as last read, its signature (a change redraws),
   // the request a sheet is open on, and the row View or a redraw should focus.
