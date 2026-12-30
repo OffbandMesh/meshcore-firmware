@@ -11,10 +11,14 @@ GAT56230SMeshKitBoard board;
 
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display;
-  MomentaryButton user_btn(PIN_USER_BTN, 1000, true, false, false);
-  MomentaryButton joystick_left(JOYSTICK_LEFT, 1000, true, false, false);
-  MomentaryButton joystick_right(JOYSTICK_RIGHT, 1000, true, false, false);
-  MomentaryButton back_btn(PIN_BACK_BTN, 1000, true, false, true);
+  // #2882: active-low, so every pull-up flag is on. begin() sets the pin mode again after
+  // the board code does, and with the flag off it would take the pull-up away.
+  MomentaryButton user_btn(PIN_USER_BTN, 1000, true, true, false);
+  MomentaryButton joystick_left(JOYSTICK_LEFT, 1000, true, true, false);
+  MomentaryButton joystick_right(JOYSTICK_RIGHT, 1000, true, true, false);
+  MomentaryButton back_btn(PIN_BACK_BTN, 1000, true, true, true);
+  MomentaryButton joystick_up(JOYSTICK_UP, 1000, true, true, false);
+  MomentaryButton joystick_down(JOYSTICK_DOWN, 1000, true, true, false);
 #endif
 
 

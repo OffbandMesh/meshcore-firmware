@@ -577,6 +577,11 @@ jobs:
       - name: GAT562 30S pin guard
         run: python scripts/test_gat562_30s_pins.py
 
+      # #2882: the Offband screen set on both 30S companion envs and no other 30S role, and
+      # a pull-up on all six controls. Either can be lost with every build still green.
+      - name: GAT562 30S screen-set guard
+        run: python scripts/test_gat562_30s_screens.py
+
       # #2846: the Offband screen set on the four Wio L1 / L1 Pro 1W companion envs, and
       # not on the E-ink L1 or the non-companion roles. Set per env, so a dropped line would
       # ship the stock pages with every build still green.
@@ -1145,6 +1150,8 @@ jobs:
           - WioTrackerL1_1W_repeater      # L1 Pro 1W repeater, room server and sensor (#2823)
           - WioTrackerL1_1W_room_server
           - WioTrackerL1_1W_sensor
+          - GAT562_30S_Mesh_Kit_companion_radio_ble   # GAT562 30S: the screen set and joystick keyboard (#2882)
+          - GAT562_30S_Mesh_Kit_companion_radio_usb
           - SenseCap_Solar_repeater   # fleet-deployed fixed solar nodes (owner, 2026-07-31)
           # #1626: the OKIMesh Solar node, non-diag envs only (owner, 2026-11-02). No board
           # is on the bench, so this is the only thing that compiles this variant.
