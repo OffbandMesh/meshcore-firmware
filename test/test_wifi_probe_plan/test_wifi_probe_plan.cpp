@@ -133,6 +133,36 @@ TEST(WifiFloorLadder, TheEndIsTerminal) {
   EXPECT_EQ(kWifiFloorDone, wifiFloorNextStage(kWifiFloorDone, true));
 }
 
+using offband::kWifiSessionCount;
+using offband::wifiSessionHasNext;
+using offband::wifiSessionInternalMaxB;
+
+TEST(WifiSessionPasses, StartWithTheFrameworksSettingAndAlternateWithALowerOne) {
+  ASSERT_EQ(4u, kWifiSessionCount);
+  EXPECT_EQ(4096u, wifiSessionInternalMaxB(0));
+  EXPECT_LT(wifiSessionInternalMaxB(1), 1436u);   // below one TCP segment, or nothing would move
+  EXPECT_EQ(wifiSessionInternalMaxB(0), wifiSessionInternalMaxB(2));
+  EXPECT_EQ(wifiSessionInternalMaxB(1), wifiSessionInternalMaxB(3));
+}
+
+TEST(WifiSessionPasses, EveryPassRunsOnceThenTheBoardStopsRebooting) {
+  uint32_t pass = 0;
+  uint32_t boots = 1;
+  while (wifiSessionHasNext(pass)) {
+    pass++;
+    ASSERT_LE(++boots, kWifiSessionCount);
+  }
+  EXPECT_EQ(kWifiSessionCount, boots);
+}
+
+// Negative: a pass number lost to a power cycle must not read past the table or keep rebooting.
+TEST(WifiSessionPasses, AGarbagePassUsesTheFrameworksSettingAndEnds) {
+  EXPECT_EQ(4096u, wifiSessionInternalMaxB(kWifiSessionCount));
+  EXPECT_EQ(4096u, wifiSessionInternalMaxB(0xFFFFFFFFu));
+  EXPECT_FALSE(wifiSessionHasNext(kWifiSessionCount));
+  EXPECT_FALSE(wifiSessionHasNext(0xFFFFFFFFu));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

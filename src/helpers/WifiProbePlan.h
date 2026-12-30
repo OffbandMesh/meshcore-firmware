@@ -87,4 +87,17 @@ inline uint8_t wifiFloorNextStage(uint8_t stage, bool started) {
   return started ? stage + 1 : kWifiFloorAssociate;
 }
 
+// #2925: the session-only build runs the same session once per entry, each in its own
+// boot. The entry is the largest request in bytes that plain malloc() keeps in internal
+// RAM. 4096 is the framework's own setting; the lower one moves network buffers of about
+// 1.4 KB to PSRAM. Each runs twice, so one odd burst of traffic can't decide the result.
+constexpr uint32_t kWifiSessionInternalMaxB[] = {4096, 512, 4096, 512};
+constexpr uint32_t kWifiSessionCount = sizeof(kWifiSessionInternalMaxB) / sizeof(kWifiSessionInternalMaxB[0]);
+
+// The pass number is kept in memory that survives a restart, so it may be garbage.
+constexpr uint32_t wifiSessionInternalMaxB(uint32_t pass) {
+  return pass < kWifiSessionCount ? kWifiSessionInternalMaxB[pass] : kWifiSessionInternalMaxB[0];
+}
+constexpr bool wifiSessionHasNext(uint32_t pass) { return pass < kWifiSessionCount - 1; }
+
 }  // namespace offband

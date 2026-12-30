@@ -76,7 +76,12 @@ constexpr uint32_t kLogMs = 5000;
 constexpr uint32_t kRebootAfterMs = 10000;
 constexpr uint32_t kTxEveryMs = 20;
 constexpr uint32_t kShutdownGapMs = 3000;
+#ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
+RTC_NOINIT_ATTR uint32_t s_session_pass;
+constexpr uint8_t kShutdownCycles = 4;    // per pass, and there are several
+#else
 constexpr uint8_t kShutdownCycles = 12;
+#endif
 
 void floorLog(const char* what, int result) {
   mesh_log_line(MLOG_BOOT, "[wifiprobe] floor stage=%lu %s result=%d int free=%u min=%u largest=%u psram free=%u\n",
@@ -135,6 +140,10 @@ uint8_t s_tx[256];
 void floorAssociateTick(uint32_t now_ms) {
   switch (s_assoc) {
     case AssocState::Begin:
+#ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
+      heap_caps_malloc_extmem_enable(wifiSessionInternalMaxB(s_session_pass));
+      floorLog("internal-max", (int)wifiSessionInternalMaxB(s_session_pass));
+#endif
       s_assoc = WiFi.mode(WIFI_STA) ? AssocState::Connecting : AssocState::Shutdowns;
       if (s_assoc == AssocState::Connecting) WiFi.begin(OFFBAND_WIFI_PROBE_SSID, OFFBAND_WIFI_PROBE_PASS);
       floorLog("assoc-begin", s_assoc == AssocState::Connecting ? 0 : -1);
@@ -214,6 +223,7 @@ void floorTick(uint32_t now_ms, bool may_reboot) {
     s_floor_magic = kFloorMagic;
 #ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
     s_floor_stage = kWifiFloorAssociate;   // no ladder, so the low-water mark belongs to this session alone
+    s_session_pass = 0;
 #else
     s_floor_stage = 0;
 #endif
@@ -225,6 +235,15 @@ void floorTick(uint32_t now_ms, bool may_reboot) {
   if (s_floor_stage == kWifiFloorAssociate && !s_ran) {
     floorAssociateTick(now_ms);
     if (s_assoc == AssocState::Finished) {
+#ifdef OFFBAND_WIFI_PROBE_SESSION_ONLY
+      if (wifiSessionHasNext(s_session_pass)) {
+        floorLog("session-end", (int)wifiSessionInternalMaxB(s_session_pass));
+        s_session_pass++;
+        s_ran = true;   // this boot is finished: reboot below, into the next pass
+        s_ran_ms = millis();
+        return;
+      }
+#endif
       s_floor_stage = wifiFloorNextStage(s_floor_stage, true);
       floorLog("done", 0);
     }
