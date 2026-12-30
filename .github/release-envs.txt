@@ -848,12 +848,24 @@ RAK_3112_sensor
 #   RAK_3x72_sensor               -- HELD, STM32
 
 # Station_G2
+# Repeater and room server added 2026-12-30 (#2911, Epic #2910). The owner, that day:
+#   "G2 and G3 are primarily used as repeater, so that's an absolute must for our
+#   releases." They could not ship before: the board's 16 MB of flash was on the
+#   core's 4 MB table and the repeater did not fit its 1.25 MB slot (#2900). Built
+#   locally from the #2910 branch on default_16MB.csv. NOT in the ci.yml matrix;
+#   covered by the nightly wide sweep, which is not a merge gate.
+#   Logging repeater and ESP-NOW bridge envs are left out, by this file's role rules.
 Station_G2_companion_radio_ble
 Station_G2_companion_radio_usb
+Station_G2_repeater
+Station_G2_room_server
 
 # Station_G3_ESP32
+# Repeater and room server added 2026-12-30 (#2911, Epic #2910), as for the G2 above.
 Station_G3_ESP32_companion_radio_ble
 Station_G3_ESP32_companion_radio_usb
+Station_G3_ESP32_repeater
+Station_G3_ESP32_room_server
 
 # T_Beam_S3_Supreme_SX1262
 T_Beam_S3_Supreme_SX1262_companion_radio_ble

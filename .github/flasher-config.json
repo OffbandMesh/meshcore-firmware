@@ -4106,6 +4106,30 @@
        "flash-update": "^Station_G2_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
       }
      }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Station_G2_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G2_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Station_G2_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G2_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
     }
    ]
   },
@@ -4136,6 +4160,30 @@
       "files": {
        "flash-wipe": "^Station_G3_ESP32_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
        "flash-update": "^Station_G3_ESP32_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "Station_G3_ESP32_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G3_ESP32_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G3_ESP32_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "Station_G3_ESP32_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^Station_G3_ESP32_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^Station_G3_ESP32_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
       }
      }
     }

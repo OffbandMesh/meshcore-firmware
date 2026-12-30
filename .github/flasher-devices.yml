@@ -793,6 +793,8 @@ devices:
     envs:
       Station_G2_companion_radio_ble: companionBle
       Station_G2_companion_radio_usb: companionUsb
+      Station_G2_repeater: repeater
+      Station_G2_room_server: roomServer
   - id: station_g3_esp32
     name: Station G3 (ESP32)
     maker: other
@@ -800,6 +802,8 @@ devices:
     envs:
       Station_G3_ESP32_companion_radio_ble: companionBle
       Station_G3_ESP32_companion_radio_usb: companionUsb
+      Station_G3_ESP32_repeater: repeater
+      Station_G3_ESP32_room_server: roomServer
   - id: t_beam_s3_supreme_sx1262
     name: LilyGo T-Beam S3 Supreme (SX1262)
     maker: lilygo
