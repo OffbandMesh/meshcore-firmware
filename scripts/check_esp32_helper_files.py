@@ -19,13 +19,15 @@ So, on the RESOLVED config of every ESP32 env (values arrive through `extends`
 chains, so only PlatformIO knows what an env really ends up with):
 
 1. No env uses the `+<helpers/esp32/*.cpp>` wildcard.
-2. SerialWifiInterface.cpp is compiled only where WIFI_SSID is defined (the
-   companion's Wi-Fi transport is chosen by WIFI_SSID), and every companion that
-   defines WIFI_SSID compiles it.
-3. ESPNOWRadio.cpp is compiled only where one of the env's variant directories
+2. SerialWifiInterface.cpp is compiled only where WIFI_SSID or OFFBAND_WIFI_LINK is
+   defined (they choose the companion's Wi-Fi transport), and every companion that
+   defines either compiles it.
+3. WifiLink.cpp, Wi-Fi on and off beside Bluetooth (Epic W #1891), is compiled
+   exactly where OFFBAND_WIFI_LINK is defined.
+4. ESPNOWRadio.cpp is compiled only where one of the env's variant directories
    includes ESPNOWRadio.h, which is to say it is the env's radio.
 
-A missing file the env needs is a link error, so rules 2 and 3 catch the silent
+A missing file the env needs is a link error, so rules 2 to 4 mostly catch the silent
 direction: a file compiled that the env does not use.
 
 Run from the repo root:  python scripts/check_esp32_helper_files.py
@@ -40,9 +42,11 @@ import sys
 
 WILDCARD = "+<helpers/esp32/*.cpp>"
 WIFI_SRC = "helpers/esp32/SerialWifiInterface.cpp"
+LINK_SRC = "helpers/esp32/WifiLink.cpp"
 ESPNOW_SRC = "helpers/esp32/ESPNOWRadio.cpp"
 ESPNOW_HDR = re.compile(r'#include\s*[<"]helpers/esp32/ESPNOWRadio\.h[>"]')
 WIFI_SSID = re.compile(r"-D\s*WIFI_SSID\b")
+WIFI_LINK = re.compile(r"-D\s*OFFBAND_WIFI_LINK\b")   # not OFFBAND_WIFI_LINK_CYCLE and the like
 VARIANT_DIR = re.compile(r"variants/([A-Za-z0-9_\-]+)")
 COMPANION = "examples/companion_radio"
 
@@ -92,10 +96,19 @@ def evaluate(config, uses_espnow):
                 "%s: compiles %s. Name the files the env uses instead; the wildcard links "
                 "ESP-NOW and Wi-Fi into envs that never start them." % (name, WILDCARD))
         has_ssid = bool(WIFI_SSID.search(flags))
-        if compiles(src, WIFI_SRC) and not has_ssid:
+        has_link = bool(WIFI_LINK.search(flags))
+        if compiles(src, WIFI_SRC) and not has_ssid and not has_link:
             findings.append(
-                "%s: compiles SerialWifiInterface.cpp without WIFI_SSID, so it links the "
-                "TCP/IP stack for a transport it never starts." % name)
+                "%s: compiles SerialWifiInterface.cpp without WIFI_SSID or OFFBAND_WIFI_LINK, so "
+                "it links the TCP/IP stack for a transport it never starts." % name)
+        if has_link != compiles(src, LINK_SRC):
+            findings.append(
+                "%s: OFFBAND_WIFI_LINK and WifiLink.cpp go together, and it has only %s. Take both "
+                "from [gui_wifi_link]." % (name, "the flag" if has_link else "the file"))
+        if has_link and not compiles(src, WIFI_SRC):
+            findings.append(
+                "%s: OFFBAND_WIFI_LINK without SerialWifiInterface.cpp, its TCP transport. Take "
+                "both from [gui_wifi_link]." % name)
         if has_ssid and COMPANION in src and not compiles(src, WIFI_SRC):
             findings.append(
                 "%s: a Wi-Fi companion (WIFI_SSID) that does not compile "
