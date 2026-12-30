@@ -57,6 +57,9 @@ inline bool statusLedFlashMayStart(bool hb_window) { return !hb_window; }
 
 // Holds the request and times a flash. A flash requested inside the window waits for the
 // window to end, then runs its full duration, timed from when it STARTS, not from the request.
+// Its duration counts only time it is actually shown: a flash that starts just before a window
+// is dipped like any lit color, and the dip doesn't eat into it, so it is still seen for its full
+// length (R5; found by the Gemini review of the Epic).
 //
 // A None request does not cancel a flash that is waiting or running. ui-orig's status cycle
 // asks for a flash at the start of the cycle and for None at the end of its lit half; if None
@@ -92,7 +95,9 @@ class StatusLedSchedule {
       if (statusLedFlashMayStart(hb_window)) {
         _flash_pending = false;
         _flash_running = true;
-        _flash_start = now;
+        _flash_last = now;
+        _flash_last_window = hb_window;
+        _flash_shown = 0;
         ++_flashes;
       } else if (!_flash_deferred_counted) {
         _flash_deferred_counted = true;
@@ -100,7 +105,12 @@ class StatusLedSchedule {
       }
     }
     if (_flash_running) {
-      if ((uint32_t)(now - _flash_start) < _flash_ms) return LedRequest::steady(_flash_color);
+      // The time since the last call was shown only if the last call was outside the window.
+      // Unsigned subtraction, so millis() wrapping doesn't matter.
+      if (!_flash_last_window) _flash_shown += (uint32_t)(now - _flash_last);
+      _flash_last = now;
+      _flash_last_window = hb_window;
+      if (_flash_shown < _flash_ms) return LedRequest::steady(_flash_color);
       _flash_running = false;
     }
     return _base;
@@ -113,7 +123,9 @@ class StatusLedSchedule {
   LedRequest _base = LedRequest::none();
   LedRgb _flash_color = kLedDark;
   uint16_t _flash_ms = 0;
-  uint32_t _flash_start = 0;
+  uint32_t _flash_last = 0;
+  uint32_t _flash_shown = 0;
+  bool _flash_last_window = false;
   bool _flash_pending = false;
   bool _flash_running = false;
   bool _flash_deferred_counted = false;
