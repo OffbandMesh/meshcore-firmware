@@ -34,6 +34,9 @@ The rules
    An exemption whose file no longer starts Wi-Fi fails as stale.
 2. In WifiLink.cpp, every start is inside `case WifiAction::Start:`, except the scan,
    which must be inside WifiLink::scanTick() behind its "only when up" return.
+   `case WifiAction::Start:` lowers the malloc limit before its first start call, and
+   `case WifiAction::Shutdown:` puts it back. The start limits were measured with it
+   lowered, and a session takes about 25 KB more internal RAM without it (#2925).
 3. In WifiLifecycle.h, `WifiAction::Start` is chosen in exactly one place, and after the
    call to wifiStartHasMemory().
 4. At least three GUI envs must resolve, or the ini reading is broken and the check is
@@ -195,6 +198,15 @@ def check_link(code, problems):
         return
     later = [c for c in cases if c > start_case.start()]
     span = (start_case.start(), later[0] if later else len(code))
+    lowered = code.find("heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB)", span[0], span[1])
+    in_case = [off for _, off, _ in find_starts(code) if span[0] <= off < span[1]]
+    if lowered < 0 or (in_case and in_case[0] < lowered):
+        problems.append("%s: Wi-Fi starts before the malloc limit is lowered to kWifiMallocInternalMaxB" % LINK_FILE)
+    off_case = re.search(r"\bcase\s+WifiAction::Shutdown\s*:", code)
+    off_end = min([c for c in cases if off_case and c > off_case.start()] or [len(code)])
+    if not off_case or code.find("heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL)",
+                                 off_case.start(), off_end) < 0:
+        problems.append("%s: `case WifiAction::Shutdown:` doesn't put the malloc limit back" % LINK_FILE)
     scan_fn = re.search(r"\bWifiLink::scanTick\s*\(\s*\)", code)
     scan_body = block_after(code, scan_fn.end()) if scan_fn else None
     scan_guarded = bool(scan_body) and re.match(

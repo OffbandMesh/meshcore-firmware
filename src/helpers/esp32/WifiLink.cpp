@@ -44,6 +44,7 @@ void WifiLink::tick(uint32_t now_ms) {
   in.has_credentials = _ssid[0] != 0;
   in.phase_elapsed_ms = now_ms - _phase_ms;
   in.start_failed = _start_failed;
+  in.started_before = _started_before;
   in.associated = _life.state != WifiState::Off && WiFi.status() == WL_CONNECTED;
   // Walking the heap costs time, so only when the machine will decide on it.
   if (wifiNeedsMemoryReading(_life, in)) {
@@ -66,12 +67,14 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
 
     case WifiAction::Start:
       _start_failed = false;
+      heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);   // until Shutdown
       WiFi.persistent(false);   // no flash write on every start: the credentials are ours
       if (!WiFi.mode(WIFI_STA)) {
         _start_failed = true;   // the machine shuts down and reports it on the next tick
         log("start-failed", -1);
         return;
       }
+      _started_before = true;
       WiFi.setAutoReconnect(false);   // a drop is a full teardown, done by the machine
       WiFi.begin(_ssid, _password);
       log("start", 0);
@@ -97,6 +100,7 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
       WiFi.scanDelete();
       _scanning = false;
       const bool ok = WiFi.mode(WIFI_OFF);
+      heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);   // the framework's own limit
       log("off", ok ? 0 : -1);
       return;
     }
@@ -147,9 +151,9 @@ bool s_on = false;
 void* s_ballast[12] = {};
 bool s_holding = false;
 
-// Holds internal RAM down to 8 KB under the minimum, so the next start is refused.
+// Holds internal RAM down to 8 KB under the lower minimum, so the next start is refused.
 void holdBallast() {
-  const size_t target = kWifiStartMinFreeB - 8192;
+  const size_t target = kWifiLaterStartMinFreeB - 8192;
   const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   for (int i = 0; i < 12; i++) {
     const size_t have = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);

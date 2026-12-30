@@ -75,6 +75,7 @@ struct WifiInputs {
   bool start_failed = false;        // the last Start's WiFi.mode(WIFI_STA) returned false
   bool associated = false;
   uint32_t phase_elapsed_ms = 0;    // since the last tick that set phase_changed
+  bool started_before = false;      // a start has worked since boot, so its one-time memory is already taken
 };
 
 struct WifiStep {
@@ -126,7 +127,7 @@ inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
       if (!in.has_credentials) {
         out.next.reason = WifiOffReason::NoCredentials;
         out.action = WifiAction::Refuse;
-      } else if (!wifiStartHasMemory(in.internal_free, in.internal_largest)) {
+      } else if (!wifiStartHasMemory(in.internal_free, in.internal_largest, in.started_before)) {
         out.next.reason = WifiOffReason::NoMemory;
         out.action = WifiAction::Refuse;
       } else {

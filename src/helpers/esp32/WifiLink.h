@@ -53,6 +53,7 @@ private:
   WifiLife _life;
   uint32_t _phase_ms = 0;
   bool _start_failed = false;
+  bool _started_before = false;   // since boot
   bool _scan_wanted = false;
   bool _scanning = false;
   char _ssid[33] = {};
