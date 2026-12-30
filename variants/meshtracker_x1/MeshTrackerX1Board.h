@@ -57,6 +57,11 @@ public:
   }
 
   void powerOff() override {
+    // #2874: the status LED's pins come off PWM first. Then the hold light below, a digitalWrite,
+    // actually reaches P0.24, and the LED is dark on GPIO when SYSTEM_OFF freezes the pins.
+    // Terminal: the wait for the button below never returns to the loop.
+    releaseStatusLed();
+
     #ifdef HAS_GPS
         digitalWrite(GPS_VRTC_EN, LOW);
         digitalWrite(GPS_RESET, LOW);
