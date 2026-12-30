@@ -1163,11 +1163,8 @@ static void introContactFor(ContactInfo& ci, const uint8_t* pub_key, const char*
   ci.id = mesh::Identity(pub_key);
   ci.type = ADV_TYPE_CHAT;
   ci.out_path_len = OUT_PATH_UNKNOWN;
-  if (name != nullptr && name[0] != 0) {
-    StrHelper::strncpy(ci.name, name, sizeof(ci.name));
-  } else {
-    snprintf(ci.name, sizeof(ci.name), "intro-%02X%02X%02X", pub_key[0], pub_key[1], pub_key[2]);
-  }
+  // The same name the GUI's request list shows (#2870).
+  offband::intro_dm::introSenderName(ci.name, sizeof(ci.name), pub_key, name);
 }
 
 // Byte length of a raw MeshCore path_len value. kArrivedDirect carries none.
@@ -1260,18 +1257,23 @@ size_t MyMesh::releaseHeldIntros(const ContactInfo& from) {
 }
 
 bool MyMesh::addContactAndRelease(ContactInfo& contact, offband::contacts::AddIntent intent, AddReply reply) {
-  if (!addContact(contact, intent)) return false;
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-  const ContactInfo* added = lookupContactByPubKey(contact.id.pub_key, PUB_KEY_SIZE);
-  // Before the held messages go out: the client's add gets its OK; an add made on the
-  // radio itself is pushed to a connected client, as the `auto` introduction path does.
-  if (reply == AddReply::Ok) writeOKFrame();
-  else if (reply == AddReply::PushContact && added && _serial->isConnected())
-    writeContactRespFrame(PUSH_CODE_NEW_ADVERT, *added);
-  // #2330: deliver what was held and send the ordinary ACK. A full table with no
-  // repeater to give up refuses above, and the hold stays until it expires.
-  if (added) releaseHeldIntros(*added);
-  return true;
+  // The order (add, lazy write, reply, release) is offband::intro_dm::addAndRelease, so it
+  // is host-tested; this only says what each step is on the radio (#2870). #2330: release
+  // delivers what was held and sends the ordinary ACK. A full table with no repeater to
+  // give up refuses, and the hold stays until it expires.
+  struct Ops {
+    MyMesh& m;
+    ContactInfo& c;
+    offband::contacts::AddIntent intent;
+    bool add() { return m.addContact(c, intent); }
+    void markDirty() { m.dirty_contacts_expiry = m.futureMillis(LAZY_CONTACTS_WRITE_DELAY); }
+    const ContactInfo* find() { return m.lookupContactByPubKey(c.id.pub_key, PUB_KEY_SIZE); }
+    void replyOk() { m.writeOKFrame(); }
+    bool connected() { return m._serial->isConnected(); }
+    void push(const ContactInfo& a) { m.writeContactRespFrame(PUSH_CODE_NEW_ADVERT, a); }
+    void release(const ContactInfo& a) { m.releaseHeldIntros(a); }
+  } ops{*this, contact, intent};
+  return offband::intro_dm::addAndRelease(ops, reply);
 }
 
 size_t MyMesh::declineIntro(const uint8_t* pub_key) {
@@ -1484,15 +1486,11 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret, const m
     // never loses a real pending sender to someone who is added at once (review finding 3).
     introContactFor(ci, sender.pub_key, in.name);
     ci.lastmod = getRTCClock()->getCurrentTime();
-    if (addContact(ci, offband::contacts::AddIntent::Automatic)) {
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
-      ContactInfo* added = lookupContactByPubKey(sender.pub_key, PUB_KEY_SIZE);
-      if (added != NULL) {
-        if (_serial->isConnected()) writeContactRespFrame(PUSH_CODE_NEW_ADVERT, *added);
-        releaseHeldIntros(*added);   // anything held from an earlier `ask`, and forgets the pending entry
-        MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X added as \"%s\"", sender.pub_key[0], sender.pub_key[1], added->name);
-        return;
-      }
+    // Pushed to a connected client, then anything held from an earlier `ask` released and
+    // the pending entry forgotten: the same sequence as the GUI's Accept (#2870).
+    if (addContactAndRelease(ci, offband::contacts::AddIntent::Automatic, AddReply::PushContact)) {
+      MESH_DEBUG_PRINTLN("[intro] DMK1 from=%02X%02X added as \"%s\"", sender.pub_key[0], sender.pub_key[1], ci.name);
+      return;
     }
     // A full table under auto falls back to ask (B4): hold rather than lose the DM.
   }

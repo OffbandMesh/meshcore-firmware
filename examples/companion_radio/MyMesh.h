@@ -701,8 +701,9 @@ private:
   // A new contact the operator asked for (the client's add, or the GUI's accept), then what
   // was held from them released. `reply` goes out before the released messages: OK to the
   // client's add, or the new contact pushed to a connected client for an add made on the
-  // radio (Epic Z, #2633). False if the table refused it.
-  enum class AddReply : uint8_t { Ok, PushContact };
+  // radio (Epic Z, #2633). False if the table refused it. The order is
+  // offband::intro_dm::addAndRelease, host-tested (#2870).
+  using AddReply = offband::intro_dm::AddReply;
   bool addContactAndRelease(ContactInfo& contact, offband::contacts::AddIntent intent, AddReply reply);
 public:
   // Decline `pub_key` (Epic Z, #2633): the one body the client's 0x22 and the GUI both run.

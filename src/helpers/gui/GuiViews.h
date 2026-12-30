@@ -17,6 +17,7 @@
 
 #include "GuiGps.h"
 #include "../GpsPowerMode.h"   // #2430: the GPS setting, for what the screens show
+#include "../IntroHoldSecs.h"  // #2870: kIntroWaitSecs, no mesh headers
 #include "GuiPrefs.h"
 #include "MsgStore.h"
 
@@ -175,8 +176,10 @@ size_t listOrder(const MsgStore& store, ThreadList list, uint16_t* out, size_t m
 uint32_t listUnread(const MsgStore& store, ThreadList list);
 
 // How long your own DM may wait for someone to accept it before it reads as
-// not accepted, the same bound as the client's.
-constexpr uint32_t kIntroWaitSecs = 24UL * 60UL * 60UL;
+// not accepted, the same bound as the client's. The far radio's hold time
+// isn't known here, so this is the default every radio holds for: past it, a
+// default radio has expired the message and sent its revoke (#2870).
+constexpr uint32_t kIntroWaitSecs = intro_dm::kDefaultHoldSecs;
 // The line under your own DM when it went to someone who doesn't know this
 // radio: the Offband client's texts, word for word. Waiting, until
 // kIntroWaitSecs after it was sent; NotAccepted, by the reason in `echoes`

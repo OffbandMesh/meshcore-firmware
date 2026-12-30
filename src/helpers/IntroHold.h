@@ -26,6 +26,7 @@
 
 #include <MeshCore.h>
 #include <helpers/IntroDm.h>
+#include <helpers/IntroHoldSecs.h>   // kDefaultHoldSecs, plan choice 7
 
 // Sized for a room full of strangers (a conference), not for two people meeting. 32
 // entries cost the T1000-E build 5.8 KB of static RAM (70.4% -> 72.9%), and the QCC badge
@@ -58,8 +59,6 @@ enum class RevokeReason : uint8_t {
   Blocked = 4,
   IntroOff = 5,
 };
-
-constexpr uint32_t kDefaultHoldSecs = 24UL * 60UL * 60UL;   // plan choice 7
 
 // False on a board built with -D OFFBAND_INTRO_HELD=0 (#2557). Such a board cannot hold an
 // introduction, so it declines to accept one at all: the receive path treats it exactly as a
@@ -528,6 +527,20 @@ inline void introRequestName(char* out, size_t n, const uint8_t* key) {
   if (n) snprintf(out, n, "intro-%02X%02X%02X", key[0], key[1], key[2]);
 }
 
+// The name an introduced sender goes by everywhere: the one they signed, else
+// `intro-XXYYZZ`. NUL-terminated, cut to `n`. The GUI's request list (introRequests below)
+// and MyMesh's introContactFor -- the contact, the client's 0x23 list and the alert -- all
+// take it from here, so the two screens cannot name one sender differently (#2870).
+inline void introSenderName(char* out, size_t n, const uint8_t* key, const char* signed_name) {
+  if (n == 0) return;
+  if (signed_name != nullptr && signed_name[0] != 0) {
+    strncpy(out, signed_name, n - 1);
+    out[n - 1] = 0;
+  } else {
+    introRequestName(out, n, key);
+  }
+}
+
 // Fill `out` with up to `max` requests, in the held queue's order. Returns how many.
 template <typename Held, typename Pending>
 size_t introRequests(const Held& held, const Pending& pending, IntroRequest* out, size_t max) {
@@ -538,12 +551,7 @@ size_t introRequests(const Held& held, const Pending& pending, IntroRequest* out
     IntroRequest& r = out[n++];
     memcpy(r.pub_key, key, PUB_KEY_SIZE);
     const auto* p = pending.get(key);
-    if (p != nullptr && p->name[0] != 0) {
-      strncpy(r.name, p->name, kMaxNameLen);
-      r.name[kMaxNameLen] = 0;
-    } else {
-      introRequestName(r.name, sizeof r.name, key);
-    }
+    introSenderName(r.name, sizeof r.name, key, p != nullptr ? p->name : nullptr);
     const size_t c = held.countFrom(key);
     r.held = c > 255 ? 255 : uint8_t(c);
   }
@@ -557,6 +565,35 @@ template <typename Held, typename Pending, typename F>
 size_t declineSender(Held& held, Pending& pending, const uint8_t* key, F&& revoke) {
   pending.forget(key);   // #2483 E2: stop decrypting their DMs, held or not
   return held.drop(key, revoke);
+}
+
+// What follows an add that the operator or the `auto` mode asked for.
+//   Ok           the client asked (CMD_ADD_UPDATE_CONTACT): it gets its OK frame.
+//   PushContact  the radio added it (the GUI's Accept, or `dm.intro auto`): the new contact
+//                is pushed to a connected client, which did not ask and would not know.
+enum class AddReply : uint8_t { Ok, PushContact };
+
+// Every add of an introduced sender, in one order (Epic Z, #2633; #2870): add, mark the
+// table for its lazy write, reply, then release what was held. The reply goes BEFORE the
+// released messages, so a client hears about the contact before its first message
+// arrives. `ops` supplies, from MyMesh:
+//   bool add()                    the table accepted it
+//   void markDirty()              schedule the lazy contacts write
+//   const C* find()               the contact as stored, or nullptr
+//   void replyOk()                write the OK frame
+//   bool connected()              a client is connected
+//   void push(const C&)           push PUSH_CODE_NEW_ADVERT for it
+//   void release(const C&)        deliver what was held from it
+// False if the table refused it: nothing else happens, and the hold stays until it expires.
+template <typename Ops>
+bool addAndRelease(Ops& ops, AddReply reply) {
+  if (!ops.add()) return false;
+  ops.markDirty();
+  const auto* added = ops.find();
+  if (reply == AddReply::Ok) ops.replyOk();
+  else if (added != nullptr && ops.connected()) ops.push(*added);
+  if (added != nullptr) ops.release(*added);
+  return true;
 }
 
 }  // namespace intro_dm
