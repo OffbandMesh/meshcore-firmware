@@ -84,7 +84,7 @@ about 30 seconds.
 The client's LED switch turns the whole LED off, the once-a-second blink included. The radio
 keeps running, and the watchdog still restarts it if it stops responding.
 
-On a repeater, the LED shows only the green blink.
+On a repeater or a room server, the LED shows only the green blink.
 
 ### 5. Save power with GPS
 

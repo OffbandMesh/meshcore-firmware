@@ -2,11 +2,13 @@ schema_version: 1
 issue: 2874
 impact: none
 reason: >-
-  On the MeshTracker X1 the status LED now blinks once a second on the companion
-  and the repeater, as the nRF52 heartbeat does on other boards: a lit status color dips to dark
+  On the MeshTracker X1 the status LED now blinks once a second on every role,
+  as the nRF52 heartbeat does on other boards: a lit status color dips to dark
   once a second, and with no color lit the LED blinks plain green. The client's
   LED switch still turns all of it off. Before this the companion's colors held
   the heartbeat pin, so a hung radio looked like a working one. The LED's pins
-  are released before the radio powers off. No published guide covers the X1;
-  its draft guide, GUIDE-DRAFT.md under plan #2739, is updated here, and the
-  other boards' guides are unchanged.
+  are released before the radio powers off. Every nRF52 room server now runs
+  the heartbeat too, which it never started before, so its status LED blinks
+  once a second while the radio runs, as the repeater's does. No published
+  guide covers the X1 or describes a room server's LED; the X1's draft guide,
+  GUIDE-DRAFT.md under plan #2739, is updated here.
