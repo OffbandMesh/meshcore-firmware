@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 2881
+impact: updated
+guides:
+  - docs/user/guides/gat562-30s.md
+  - docs/user/index.md
+reason: >-
+  The GAT562 30S Mesh Kit companion images gain the Offband screens (Messages,
+  Contacts, Nearby, Status) and an on-screen keyboard driven by the joystick, so a
+  message can be read and typed without a phone. Joystick up and down, and a single
+  press of Menu, now do something. The board had no guide, so it gets one.

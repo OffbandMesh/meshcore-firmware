@@ -27,6 +27,7 @@ Use this manual to configure your radio and check whether a feature is working.
 - [Use your MeshSmith Photon-1W](guides/photon-1w.md).
 - [Use your Wio Tracker L1 Pro](guides/wio-tracker-l1.md).
 - [Use your Wio Tracker L1 Pro 1W](guides/wio-tracker-l1-1w.md).
+- [Use your GAT562 30S Mesh Kit](guides/gat562-30s.md).
 - [Download firmware](https://github.com/OffbandMesh/meshcore-firmware/releases).
 - [Report a problem](https://github.com/OffbandMesh/meshcore-firmware/issues/new/choose).
 
