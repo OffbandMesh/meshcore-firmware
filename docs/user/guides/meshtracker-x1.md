@@ -83,21 +83,32 @@ heartbeat. It is driven by the radio's main loop, so if the radio stops respondi
 LED stops changing: it stays lit, or stays dark. The watchdog then restarts the radio
 within about 30 seconds.
 
-On a companion:
+| Color | What it does | What it means | Shown on |
+|---|---|---|---|
+| **Green** | A short blink, once a second | Running. This is the heartbeat when no other color is lit. | Every role |
+| **All colors** | Sweeps through the colors, for about a second | The radio has just started, or a message has just arrived. | Companion |
+| **Amber** | Slowly brightens and dims, and goes dark for a moment once a second | Charging over USB. | Companion, on USB |
+| **Dim green** | Stays lit, and goes dark for a moment once a second | Fully charged, still on USB. | Companion, on USB |
+| **Red** | A flash every 4 seconds | The battery is low (under 3.5 V). Charge it. | Companion |
+| **Amber** | A flash every 4 seconds, about a fifth of a second long | Unread messages are waiting on the radio. | Companion |
+| **Blue** | A flash every 4 seconds | The app is connected. | Companion |
+| **Green** | An extra short flash every 4 seconds, easy to miss among the once-a-second blinks | No app is connected. | Companion |
+| **Any color, not changing** | Stays lit, or stays dark, for more than a couple of seconds | The radio has stopped responding. The watchdog restarts it within about 30 seconds. | Every role |
+| **None** | Stays dark | The LED is switched off (below), or the radio is off or asleep. | Every role |
 
-| What you see | What it means |
-|---|---|
-| A color sweep | The radio has just started, or a message has just arrived. |
-| Amber, slowly brightening and dimming, going dark for a moment once a second | Charging over USB, with no unread messages. |
-| Dim green, going dark for a moment once a second | Charged, still on USB, with no unread messages. |
-| A short green blink once a second, and every 4 seconds a short colored flash | On battery, or on USB with unread messages. The flash says which: **red**, the battery is low (under 3.5 V); **amber**, there are unread messages; **blue**, the app is connected; **green**, no app is connected. The first that applies is shown. |
-| Dark, not changing | The LED is switched off (below), or the radio is off. |
+**How a companion picks what to show:**
 
-An unread message takes priority over the charging colors: while one is waiting, the radio
-shows the 4-second flash even on USB, so a message is never hidden by the charge display.
-The flash returns to the charging colors once the client has collected the messages.
+- **On USB with no unread messages:** amber while charging, dim green once charged.
+- **On battery, or on USB with unread messages:** the green once-a-second blink, plus one
+  flash every 4 seconds. Only one flash color shows, the first that applies in this order:
+  red, amber, blue, green. So a low battery hides the unread-message flash, and unread
+  messages hide the app-connected flash.
+- The 4-second flash is a brief blip, except while messages are unread, when it lasts
+  about a fifth of a second whatever its color.
+- An unread message replaces the charging colors, so the charge display never hides a
+  message. The charging colors come back once the client has collected the messages.
 
-On a repeater or a room server, the LED shows only the green blink, once a second.
+A repeater or a room server shows only the green once-a-second blink.
 
 **Turn the LED off.** On a companion, use the client's LED switch. On a repeater or a room
 server, send `led off` at its console, and `led on` to turn it back on; `led` shows the
