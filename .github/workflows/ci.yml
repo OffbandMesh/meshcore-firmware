@@ -819,6 +819,17 @@ jobs:
       - name: Every nRF52 SafeBoot variant reads its battery at the reference its math assumes
         run: python scripts/check_safeboot_vbat_reference.py
 
+      # #2874 (plan #2873). On nRF52 the status LED is #275's heartbeat, and the X1's RGB green
+      # channel is the same pin. ui-orig's colors put it on PWM, after which the heartbeat's
+      # digitalWrite never reached it and a hung radio looked like a working one (#2819). A
+      # comment forbade it and didn't hold. ui-* may not write a status LED pin unless the region
+      # excludes NRF52, and only the RGB driver may PWM one. Self-test first. Both BLOCK.
+      - name: Heartbeat pin writer guard self-test
+        run: python scripts/test_check_heartbeat_pin_writers.py
+
+      - name: Only the heartbeat and the RGB driver write the nRF52 status LED
+        run: python scripts/check_heartbeat_pin_writers.py
+
       # #1083 / #1159 / #1160 (epic #446). For fifteen months the ESP32 repeater
       # and companion never armed their task watchdog: startWatchdog()/feedWatchdog()
       # sat inside `#if defined(NRF52_PLATFORM)`. It compiled, it linked, and a
