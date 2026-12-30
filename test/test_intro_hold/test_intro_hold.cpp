@@ -595,6 +595,104 @@ TEST(IntroRequests, DeclineAtZeroSlotsForgetsThePendingEntry) {
   EXPECT_EQ(p.get(a.b), nullptr);
 }
 
+// ---- #2870 (Z5a): one name, one add-and-release sequence ------------------------------
+
+TEST(IntroSenderName, TheSignedNameWins) {
+  const uint8_t key[PUB_KEY_SIZE] = {0x3F, 0xA9, 0x1C};
+  char out[kMaxNameLen + 1];
+  introSenderName(out, sizeof out, key, "Wren");
+  EXPECT_STREQ(out, "Wren");
+}
+
+TEST(IntroSenderName, NoSignedNameFallsBackToTheKeyPrefix) {
+  const uint8_t key[PUB_KEY_SIZE] = {0x3F, 0xA9, 0x1C};
+  char out[kMaxNameLen + 1];
+  introSenderName(out, sizeof out, key, nullptr);
+  EXPECT_STREQ(out, "intro-3FA91C");
+  introSenderName(out, sizeof out, key, "");
+  EXPECT_STREQ(out, "intro-3FA91C") << "an empty signed name is no name";
+}
+
+TEST(IntroSenderName, CutsToTheBufferAndDoesNothingAtZero) {
+  const uint8_t key[PUB_KEY_SIZE] = {0x3F, 0xA9, 0x1C};
+  char small[4];
+  introSenderName(small, sizeof small, key, "Wrenfield");
+  EXPECT_STREQ(small, "Wre");
+  char untouched[2] = {'x', 0};
+  introSenderName(untouched, 0, key, "Wren");
+  EXPECT_EQ(untouched[0], 'x');
+}
+
+// The GUI's request list and MyMesh's introContactFor (the contact, the client's 0x23 list,
+// the alert) both name a sender through introSenderName. A list that named it any other
+// way would make the two screens disagree; this fails if it does.
+TEST(IntroSenderName, TheGuiListNamesASenderAsTheClientDoes) {
+  HeldIntros<8, 4> q;
+  PendingSenders<8> p;
+  Key a = keyOf(10), b = keyOf(40);
+  ASSERT_EQ(p.note(a.b, "Wren", 4, 1), NoteResult::New);   // b's pending entry is gone
+  ASSERT_EQ(q.hold(a.b, dec(100, "one"), 1, nullptr, 0, 0, 1), HoldResult::Held);
+  ASSERT_EQ(q.hold(b.b, dec(110, "hey"), 2, nullptr, 0, 0, 1), HoldResult::Held);
+  IntroRequest r[2];
+  ASSERT_EQ(introRequests(q, p, r, 2), 2u);
+  for (const IntroRequest& req : r) {
+    const auto* pend = p.get(req.pub_key);
+    char client[kMaxNameLen + 1];   // what introContactFor writes into ContactInfo::name
+    introSenderName(client, sizeof client, req.pub_key, pend ? pend->name : nullptr);
+    EXPECT_STREQ(req.name, client);
+  }
+}
+
+// A stand-in for MyMesh's Ops, recording each step in order.
+struct FakeAddOps {
+  struct Contact { int id; };
+  bool accepts = true, stored = true, is_connected = true;
+  Contact contact{7};
+  std::string log;
+  bool add() { log += "add "; return accepts; }
+  void markDirty() { log += "dirty "; }
+  const Contact* find() { log += "find "; return stored ? &contact : nullptr; }
+  void replyOk() { log += "ok "; }
+  bool connected() { return is_connected; }
+  void push(const Contact& c) { log += "push" + std::to_string(c.id) + " "; }
+  void release(const Contact& c) { log += "release" + std::to_string(c.id) + " "; }
+};
+
+TEST(AddAndRelease, AnAddOnTheRadioPushesTheContactThenReleases) {
+  // The `auto` path and the GUI's Accept. Fails if either stops pushing the new contact
+  // to the client, or stops releasing what was held, or releases first.
+  FakeAddOps ops;
+  EXPECT_TRUE(addAndRelease(ops, AddReply::PushContact));
+  EXPECT_EQ(ops.log, "add dirty find push7 release7 ");
+}
+
+TEST(AddAndRelease, NoClientConnectedStillReleases) {
+  FakeAddOps ops;
+  ops.is_connected = false;
+  EXPECT_TRUE(addAndRelease(ops, AddReply::PushContact));
+  EXPECT_EQ(ops.log, "add dirty find release7 ");
+}
+
+TEST(AddAndRelease, TheClientsAddGetsItsOkBeforeTheRelease) {
+  FakeAddOps ops;
+  EXPECT_TRUE(addAndRelease(ops, AddReply::Ok));
+  EXPECT_EQ(ops.log, "add dirty find ok release7 ") << "the client's add is answered, never pushed";
+}
+
+TEST(AddAndRelease, ARefusedAddDoesNothingElse) {
+  FakeAddOps ops;
+  ops.accepts = false;
+  EXPECT_FALSE(addAndRelease(ops, AddReply::PushContact));
+  EXPECT_EQ(ops.log, "add ") << "the hold stays until it expires";
+}
+
+TEST(AddAndRelease, AContactNotFoundAfterTheAddIsNeitherPushedNorReleased) {
+  FakeAddOps ops;
+  ops.stored = false;
+  EXPECT_TRUE(addAndRelease(ops, AddReply::PushContact));
+  EXPECT_EQ(ops.log, "add dirty find ");
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
