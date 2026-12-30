@@ -960,7 +960,8 @@ def test_negative_sentence_caps_not_turned_on_is_caught():
 
 def test_negative_the_keyboard_driver_starting_the_bus_is_caught():
     _kb_fails_with("Tca8418Keyboard.cpp starts the I2C bus", kb_driver=_sub(
-        KB_DRIVER.read_text(), "  _present = false;\n", "  _present = false;\n  _wire.begin(13, 14);\n"))
+        KB_DRIVER.read_text(), "  if (!_presence.probe(_wire)) return false;\n",
+        "  _wire.begin(13, 14);\n  if (!_presence.probe(_wire)) return false;\n"))
 
 
 def test_negative_the_key_map_tests_ignored_is_caught():
