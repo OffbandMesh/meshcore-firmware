@@ -5,6 +5,13 @@
 
 #if defined(NRF52_PLATFORM)
 
+// #2874: a board with an RGB status LED has one driver that owns all three pins, the heartbeat
+// pin included (see helpers/nrf52/RgbStatusLed.h). Compiled only where all three are defined.
+#if defined(PIN_STATUS_LED_R) && defined(PIN_STATUS_LED_G) && defined(PIN_STATUS_LED_B)
+  #define OFFBAND_RGB_STATUS_LED 1
+  #include "nrf52/RgbStatusLed.h"
+#endif
+
 #ifdef NRF52_POWER_MANAGEMENT
 // Shutdown Reason Codes (stored in GPREGRET before SYSTEMOFF)
 #define SHUTDOWN_REASON_NONE          0x00
@@ -41,11 +48,22 @@ protected:
   uint32_t _hb_next_ms = 0;
   SoftwareTimer _hb_wake_timer;       // repeating ~10 Hz loop-wake (RTC1) so the blink isn't nap-gated
 
+#ifdef OFFBAND_RGB_STATUS_LED
+  offband::Nrf52RgbLedPins _rgb_pins;
+  offband::RgbStatusLed _rgb{_rgb_pins, PIN_STATUS_LED_R, PIN_STATUS_LED_G, PIN_STATUS_LED_B};
+  uint32_t _rgb_diag_ms = 0;
+#endif
+
 #ifdef PIN_STATUS_LED
   // #2074: one off-action, used by both setLedEnabled(false) and nothing else -- the tick
   // writes the live phase. LED_STATE_ON carries this variant's polarity, so "dark" is
   // correct on active-high and active-low boards without either being special-cased.
+  // #2874: on an RGB board the driver owns the pin, so "dark" goes through it.
+#ifdef OFFBAND_RGB_STATUS_LED
+  void ledDark() { _rgb.render(millis(), _hb_on, false); }
+#else
   void ledDark() { digitalWrite(PIN_STATUS_LED, !LED_STATE_ON); }
+#endif
 #endif
 
 #ifdef NRF52_POWER_MANAGEMENT
@@ -98,6 +116,19 @@ public:
   void heartbeatTick();
   // #1960: lengthens the blip while a message is waiting, where the variant sets a lit time.
   void setHeartbeatMessageWaiting(bool waiting) { _hb_msg_waiting = waiting; }
+
+  // #2874: the status code asks for a color here and writes no pin. The heartbeat dips a lit
+  // color to dark once a second; with no color lit it is a plain green blink (owner, #2819).
+#ifdef OFFBAND_RGB_STATUS_LED
+  void setStatusLed(const offband::LedRequest& req) { _rgb.setStatus(req); }
+#endif
+  // #2874 (plan L4): puts the status LED's pins back on GPIO, driven dark, before SYSTEM_OFF.
+  // Terminal: nothing writes the LED after it until the next boot. A no-op without the driver.
+#ifdef OFFBAND_RGB_STATUS_LED
+  void releaseStatusLed() { _rgb.release(); }
+#else
+  void releaseStatusLed() {}
+#endif
 
   // #2074: the operator can switch this indicator off. FOURTH LED shape in this tree --
   // not a transmit-hook TX LED like the ESP32/STM32/TBeam cases, but the heartbeat LED,
