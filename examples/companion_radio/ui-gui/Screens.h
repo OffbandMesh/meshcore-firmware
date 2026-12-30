@@ -779,13 +779,15 @@ private:
   IntroReq _reqs[kReqShown] = {};
   size_t _nreq = 0;
   uint32_t _req_sig = 0;
+  uint32_t _req_drawn = 0;          // _req_sig as the DMs list last drew it
   uint32_t _req_polled = 0;
   bool _req_dirty = true;           // read again now, not at the next poll
-  IntroReq _req_open = {};          // the request the sheet shows
+  IntroReq _req_open = {};          // the request pressed, then the one the sheet shows
   lv_obj_t* _req_note = nullptr;    // the sheet's "Contact list is full", hidden until it is
   uint8_t _req_focus_key[32] = {};  // the request row to put in focus, if _req_focus
   bool _req_focus = false;
   void readRequests();              // _reqs, _nreq and _req_sig from the model
+  int requestIndex(const uint8_t* key) const;   // in _reqs, or -1
   void openRequestSheet(size_t i);
   void requestRow(lv_obj_t* list, size_t i);
   lv_obj_t* _sdn = nullptr;
