@@ -1,0 +1,8 @@
+schema_version: 1
+issue: 2864
+impact: none
+reason: >-
+  Only the T-Decks' diagnostic builds change. Both drop panic-record flags that
+  every ESP32 build already gets from the shared section, so crashes are recorded
+  as before. The color T-Deck's also logs its internal RAM by boot stage. Release
+  builds are the same.
