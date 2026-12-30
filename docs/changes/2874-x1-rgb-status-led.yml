@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2874
+impact: none
+reason: >-
+  On the MeshTracker X1 the status LED now blinks once a second on the companion
+  and the repeater, as the nRF52 heartbeat does on other boards: a lit status color dips to dark
+  once a second, and with no color lit the LED blinks plain green. The client's
+  LED switch still turns all of it off. Before this the companion's colors held
+  the heartbeat pin, so a hung radio looked like a working one. The LED's pins
+  are released before the radio powers off. No published guide covers the X1;
+  its draft guide, GUIDE-DRAFT.md under plan #2739, is updated here, and the
+  other boards' guides are unchanged.
