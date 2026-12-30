@@ -8,7 +8,7 @@
 | **Status** | Mockups approved and §8 ruled by the owner, 2026-12-27. The plan is approved when the Epic PR merges |
 | **Mockups** | [epic-z-dms-mockups.html](epic-z-dms-mockups.html), approved 2026-12-27 |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-12-27 |
+| **Last updated** | 2026-12-30 |
 
 ## At a glance
 
@@ -202,3 +202,15 @@ One thing looks different: `rowLine()` passes every line through `userText()`, s
 | An empty box for the en dash in the number sheets' ranges and the arrow in "Discard changes?" | The fonts have neither, and `label()` set its text as given | `label()` goes through `userText()`, and the arrow gets the stand-in "->" |
 
 **Reused correctly, no change:** the 0x22 decline and the GUI's Decline run one `declineIntro`; `bannerBar` is shared by both banners; `TabStrip` duplicates nothing.
+
+## 10. Bench and review, before the PR (2026-12-30)
+
+**Bench (Z5, [#2727](https://github.com/OffbandMesh/meshcore-firmware/issues/2727)).** An introduction was accepted in each direction between the R8 and a T1000-E, and the owner looked at all four boards and passed them. The decline check was skipped by the owner: *"I'm skipping the decline test, I've tested sufficiently."* Host tests cover it; no decline has gone over the air between two radios.
+
+**Review (Gemini 3.8 Flash, [#2728](https://github.com/OffbandMesh/meshcore-firmware/issues/2728)).** Nine findings. One led to a real bug, fixed here, after the bench image:
+
+| Bug | Fix |
+|---|---|
+| A request answered on the client while another request's sheet was open left its row in DMs once the sheet closed, and tapping that row opened the other sender's request | The list is redrawn whenever it differs from what is drawn, and a press opens the request that was pressed, by key, or nothing |
+
+The other eight don't hold: each is answered in the PR.

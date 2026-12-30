@@ -1,0 +1,13 @@
+schema_version: 1
+issue: 2633
+impact: updated
+guides:
+  - docs/user/guides/companion-dm-introductions.md
+reason: >-
+  Touchscreen builds (Heltec V4 TFT, Heltec V4 R8 TFT, LilyGo T-Deck and T-Deck
+  Pro) now show message requests on the radio, accept or decline them there, and
+  show whether your own message is waiting or was not accepted. The introductions
+  guide said they could not, so it changes here. The same builds gain a DMs tab
+  for direct messages and rooms, leave Chat with channels only, scroll the tab
+  bar, and show a banner for a new message; no guide describes those screens yet.
+  Builds without a touchscreen behave as before, and nothing on the wire changes.
