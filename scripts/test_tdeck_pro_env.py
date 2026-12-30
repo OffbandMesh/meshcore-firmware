@@ -4,13 +4,15 @@ The T-Deck Pro's e-paper panel (CS 34), SX1262 (CS 3) and micro-SD (CS 48) share
 SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a time, so:
 
     every pin matches LilyGo's V1.1 schematic and pin header (#2015)
-    the radio uses the panel driver's own SPIClass (SPI1) and begins no second one
+    in the text build the radio uses the panel driver's own SPIClass (SPI1) and begins no
+        second one; the GUI build's bus is check_tdeck_pro_shared_bus.py's (#2674)
     TDeckProBoard::begin() drives every chip-select high, and the radio's regulator on
     the radio carries LilyGo's V1.1 settings: TCXO 2.4 V, DIO2 as RF switch, 140 mA
     every env in the variant is a _diag env carrying the fleet diag surface (bring-up
         directive 2026-08-22), and each one is in the CI build matrix
-    the GUI env (#2009) draws through the e-paper GuiPanel, and no env turns on the
-        GUI's card driver (PIN_SD_CS), which would run the radio's bus through the IDF
+    the GUI env (#2009) draws through the e-paper GuiPanel, and it alone turns on the
+        GUI's card driver (PIN_SD_CS, on the parked pin), which runs the bus through the
+        IDF; its diag image copies the log to the card
     the GUI env builds the 1-bit font set (fonts_eink/), which holds the same fonts as
         fonts/, every one at 1 bpp
     the GUI env selects the cst66xx touch driver (#2110, #2111) with INT 12 and RST 38,
@@ -19,7 +21,7 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
         breaks every device on them)
     the GUI env selects the TCA8418 keyboard (#2149, #2152), never the T-Deck's (its
         address, 0x55, is this board's fuel gauge); UITask builds it on the board's Wire
-        with INT 15 and the key backlight, drains it in the panel's BUSY wait, and never
+        with INT 15 and the key backlight, drains it all through a refresh, and never
         lets a Backspace repeat become Back; the driver never starts a bus; and the
         native suite runs the key-map tests
     the battery (#2144, A4 #2314): the board's voltage, percentage and external-power
@@ -45,6 +47,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_tdeck_pro_shared_bus import gui_branches  # noqa: E402
 from test_r8_tft_gui_env import flag, ini_sections, strip_comments, undefines  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -147,8 +150,13 @@ def matrix_envs(ci):
 
 
 def target_failures(target):
-    """The radio shares the panel driver's SPIClass and begins nothing else."""
+    """In the text build the radio shares the panel driver's SPIClass and begins nothing else.
+
+    The GUI build's branches are left out: check_tdeck_pro_shared_bus.py holds those.
+    """
     code = strip_comments(target, "//")
+    for body in gui_branches(code):
+        code = code.replace(body, "")
     out = []
     if not re.search(r"extern\s+SPIClass\s+SPI1\s*;", code):
         out.append("target.cpp must use the panel's SPIClass (extern SPIClass SPI1): one bus, one SPIClass")
@@ -190,22 +198,25 @@ def eink_log_failures(display):
 
 
 def eink_panel_failures(panel):
-    """The GUI's e-paper panel: SPI1 on FSPI for the radio, and its refreshes in the log.
+    """The GUI's e-paper panel: every refresh, and every one that fails, in the log.
 
-    Its refresh lines go through one helper, so the check looks for the helper's MeshLog
-    line, each refresh's call to it, and the BUSY line outside the timing flag.
+    A refresh is named when it starts and timed when it ends (#2674 D1), so the check looks
+    for each name at its start, the one line that times it, and the line that says one gave
+    up, which is outside the timing flag.
     """
     code = strip_comments(panel, "//")
     out = []
-    if not re.search(r"SPIClass\s+SPI1\s*=\s*SPIClass\(\s*FSPI\s*\)\s*;", code):
-        out.append("EinkPanel.cpp must define SPI1 on FSPI: the radio's Module is built on it")
     if not re.search(r'mesh_log_line\(\s*MLOG_BOOT\s*,\s*"\[gui\] eink: %s %lu ms', code):
         out.append("EinkPanel.cpp must log each refresh time through MeshLog")
-    if not re.search(r'mesh_log_line\(\s*MLOG_BOOT\s*,\s*"\[gui\] eink: BUSY timeout', code):
-        out.append("EinkPanel.cpp must log a BUSY timeout through MeshLog: GxEPD2 says it only on Serial")
+    if not re.search(r'mesh_log_line\(\s*MLOG_BOOT\s*,\s*"\[gui\] eink: %s gave up after %lu ms: %s[^;]*'
+                     r"ucFaultName\(\s*s_uc\.fault\(\)\s*\)", code):
+        out.append("EinkPanel.cpp must log a refresh that failed, a BUSY timeout included, and why, "
+                   "through MeshLog")
     for what in ("init + full refresh", "full refresh", "partial refresh"):
-        if not re.search(r'noteRefresh\(\s*"%s"' % re.escape(what), code):
-            out.append("EinkPanel.cpp must time the %s" % what)
+        if not re.search(r'startRefresh\([^;]*"%s"' % re.escape(what), code):
+            out.append("EinkPanel.cpp must start the %s by that name, so its time is logged" % what)
+    if not re.search(r"noteRefresh\(\s*s_what\s*,\s*millis\(\)\s*-\s*s_start_ms\s*\)", code):
+        out.append("EinkPanel.cpp must time each refresh from its start to its end")
     if not (re.search(r"_init_ms\s*=\s*millis\(\)\s*-\s*t0\s*;", code)
             and re.search(r'noteRefresh\(\s*"init \+ full refresh"\s*,\s*_init_ms\s*\)', code)):
         out.append("EinkPanel.cpp must keep the init time in _init_ms for replayInitTiming()")
@@ -331,8 +342,8 @@ def keyboard_failures(gui_env, uitask, kb_driver, root_ini):
         out.append("UITask.cpp must build the keyboard on the board's Wire with its INT and backlight pins "
                    "(Tca8418Keyboard s_keyboard(Wire, PIN_KEYBOARD_INT, PIN_KEYBOARD_LED))")
     if not re.search(r"lvglSetBusyClient\(\s*\[\]\s*\(\s*\)\s*\{\s*s_keyboard\.service\(\)\s*;\s*\}\s*\)", code):
-        out.append("UITask.cpp must drain the keyboard in the panel's BUSY wait (lvglSetBusyClient): its "
-                   "FIFO holds 10 events, and a refresh holds the loop for up to 2.3 s")
+        out.append("UITask.cpp must drain the keyboard during a refresh (lvglSetBusyClient): its FIFO "
+                   "holds 10 events, and the UI takes no key until the refresh ends")
     if not re.search(r"s_keyboard\.read\(\s*&repeat\b", code) or not re.search(r"if\s*\(\s*repeat\s*\)\s*continue\s*;",
                                                                            code):
         out.append("UITask.cpp must drop a Backspace repeat the field didn't take: as Back, holding "
@@ -645,9 +656,14 @@ def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitas
             if flag(secs[s], name) != value:
                 out.append("[%s] must set %s=%s; got %r" % (s, name, value, flag(secs[s], name)))
     for s, body in secs.items():
-        if has_flag(body, "PIN_SD_CS"):
-            out.append("[%s] sets PIN_SD_CS: the GUI's card driver would run the shared bus through the "
-                       "IDF and take it from the radio" % s)
+        if s != GUI_ENV and has_flag(body, "PIN_SD_CS"):
+            out.append("[%s] sets PIN_SD_CS: only the GUI env's radio shares the bus with the card's "
+                       "driver" % s)
+    if flag(secs[GUI_ENV], "PIN_SD_CS") != HW_PINS["TDECK_PRO_SD_CS"]:
+        out.append("[%s] must set PIN_SD_CS=%s, the pin the board parks (TDECK_PRO_SD_CS); got %r"
+                   % (GUI_ENV, HW_PINS["TDECK_PRO_SD_CS"], flag(secs[GUI_ENV], "PIN_SD_CS")))
+    if not has_flag(secs[GUI_ENV], "OFFBAND_SD_DIAG_LOG"):
+        out.append("[%s] must set OFFBAND_SD_DIAG_LOG: a diag image copies its log to the card" % GUI_ENV)
 
     for name, want in HW_PINS.items():
         if flag(hw, name) != want:
@@ -744,6 +760,11 @@ def test_negative_the_radio_on_its_own_spiclass_is_caught():
     _fails_with("second SPIClass", target=_sub(_real()[1], "extern SPIClass SPI1;", "extern SPIClass SPI1;\nstatic SPIClass spi;"))
 
 
+def test_negative_the_text_radio_on_the_gui_branch_only_is_caught():
+    # The GUI branch's radio must not stand in for the text build's.
+    _fails_with("built on SPI1", target=_sub(_real()[1], "P_LORA_BUSY, SPI1);", "P_LORA_BUSY);"))
+
+
 def test_negative_radio_init_on_another_bus_is_caught():
     _fails_with("std_init(&SPI1)", target=_sub(_real()[1], "radio.std_init(&SPI1)", "radio.std_init()"))
 
@@ -761,9 +782,21 @@ def test_negative_the_board_default_psram_mode_is_caught():
     _fails_with("memory_type = qio_qspi", ini=_sub(_real()[0], "board_build.arduino.memory_type = qio_qspi\n", ""))
 
 
-def test_negative_the_gui_card_driver_turned_on_is_caught():
-    _fails_with("sets PIN_SD_CS", ini=_sub(_real()[0], "  -D TDECK_PRO_SD_CS=48\n",
-                                           "  -D TDECK_PRO_SD_CS=48\n  -D PIN_SD_CS=48\n"))
+def test_negative_the_card_driver_on_every_env_is_caught():
+    _fails_with("[LilyGo_TDeck_Pro_hw] sets PIN_SD_CS", ini=_sub(
+        _real()[0], "  -D TDECK_PRO_SD_CS=48\n", "  -D TDECK_PRO_SD_CS=48\n  -D PIN_SD_CS=48\n"))
+
+
+def test_negative_the_card_on_another_pin_is_caught():
+    _fails_with("must set PIN_SD_CS=48", ini=_sub(_real()[0], "  -D PIN_SD_CS=48\n", "  -D PIN_SD_CS=47\n"))
+
+
+def test_negative_the_card_left_off_is_caught():
+    _fails_with("must set PIN_SD_CS=48", ini=_sub(_real()[0], "  -D PIN_SD_CS=48\n", ""))
+
+
+def test_negative_the_card_log_left_out_is_caught():
+    _fails_with("must set OFFBAND_SD_DIAG_LOG", ini=_sub(_real()[0], "  -D OFFBAND_SD_DIAG_LOG\n", ""))
 
 
 def test_negative_the_gui_env_on_the_tft_panel_is_caught():
@@ -786,19 +819,23 @@ def _panel_fails_with(fragment, panel):
     assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
 
 
-def test_negative_the_gui_panel_without_spi1_is_caught():
-    _panel_fails_with("define SPI1 on FSPI",
-                      _sub(EINK_PANEL.read_text(), "SPIClass SPI1 = SPIClass(FSPI);", "SPIClass SPI1 = SPIClass(HSPI);"))
-
-
 def test_negative_the_gui_panel_busy_timeout_left_to_serial_is_caught():
-    _panel_fails_with("BUSY timeout", EINK_PANEL.read_text().replace(
-        'mesh_log_line(MLOG_BOOT, "[gui] eink: BUSY timeout', 'Serial.printf("[gui] eink: BUSY timeout'))
+    _panel_fails_with("BUSY timeout", _sub(EINK_PANEL.read_text(), 'mesh_log_line(MLOG_BOOT, "[gui] eink: %s gave up',
+                                           'Serial.printf("[gui] eink: %s gave up'))
 
 
-def test_negative_the_gui_panel_untimed_partial_is_caught():
-    _panel_fails_with("time the partial refresh",
-                      _sub(EINK_PANEL.read_text(), 'noteRefresh("partial refresh"', 'noteRefresh("refresh"'))
+def test_negative_the_gui_panel_failure_without_its_reason_is_caught():
+    _panel_fails_with("and why", _sub(EINK_PANEL.read_text(), "(millis() - s_start_ms), ucFaultName(s_uc.fault()),",
+                                      '(millis() - s_start_ms), "failed",'))
+
+
+def test_negative_the_gui_panel_unnamed_partial_is_caught():
+    _panel_fails_with("start the partial refresh", _sub(EINK_PANEL.read_text(), ': "partial refresh"', ': "refresh"'))
+
+
+def test_negative_the_gui_panel_untimed_refresh_is_caught():
+    _panel_fails_with("time each refresh", _sub(EINK_PANEL.read_text(),
+                                                "  noteRefresh(s_what, millis() - s_start_ms);\n", ""))
 
 
 def test_negative_the_init_time_not_kept_is_caught():
@@ -814,8 +851,8 @@ def test_negative_the_init_line_not_replayed_is_caught():
 
 
 def test_negative_hardware_cs_in_the_gui_panel_is_caught():
-    _panel_fails_with("hardware chip-select", _sub(EINK_PANEL.read_text(), "  s_epd.init(0, true, 2, false);",
-                                                   "  SPI1.setHwCs(true);\n  s_epd.init(0, true, 2, false);"))
+    _panel_fails_with("hardware chip-select", _sub(EINK_PANEL.read_text(), "    pinMode(PIN_DISPLAY_CS, OUTPUT);\n",
+                                                   "    SPI1.setHwCs(true);\n    pinMode(PIN_DISPLAY_CS, OUTPUT);\n"))
 
 
 def test_negative_the_radio_left_unpowered_is_caught():
@@ -941,7 +978,7 @@ def test_negative_the_keyboard_on_a_second_wire_is_caught():
 
 
 def test_negative_the_keyboard_not_drained_in_a_refresh_is_caught():
-    _kb_fails_with("BUSY wait", uitask=_sub(UITASK.read_text(), "lvglSetBusyClient([]() { s_keyboard.service(); });", ""))
+    _kb_fails_with("during a refresh", uitask=_sub(UITASK.read_text(), "lvglSetBusyClient([]() { s_keyboard.service(); });", ""))
 
 
 def test_negative_a_repeat_that_becomes_back_is_caught():
