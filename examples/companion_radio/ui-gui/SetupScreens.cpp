@@ -1013,7 +1013,8 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
     lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
     if (warn && row) {   // the hint is the key column's second label, when hints show
       lv_obj_t* kk = lv_obj_get_child(row, 0);
-      if (kk && lv_obj_get_child_cnt(kk) > 1) lv_obj_set_style_text_color(lv_obj_get_child(kk, 1), c(_t.warn), 0);
+      lv_obj_t* shown = kk ? lv_obj_get_child(kk, 1) : nullptr;
+      if (shown) lv_obj_set_style_text_color(shown, c(_t.warn), 0);
     }
     setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kRo, false, false, !d.wifi_on);
     if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
