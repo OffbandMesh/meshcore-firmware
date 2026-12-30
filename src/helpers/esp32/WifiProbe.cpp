@@ -221,7 +221,8 @@ void floorTick(uint32_t now_ms, bool may_reboot) {
   s_stage_checked = true;
   if (s_floor_stage >= kWifiFloorDone) return;
 
-  if (s_floor_stage == kWifiFloorAssociate) {
+  // Not in a boot that ran a level: the memory that level held would be in the low-water mark (#2925).
+  if (s_floor_stage == kWifiFloorAssociate && !s_ran) {
     floorAssociateTick(now_ms);
     if (s_assoc == AssocState::Finished) {
       s_floor_stage = wifiFloorNextStage(s_floor_stage, true);
