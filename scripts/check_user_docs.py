@@ -205,9 +205,13 @@ def check_catalog(repo_root: Path, catalog_path: Path, content_root: Path) -> li
     for guide in sorted(guides):
         if PurePosixPath(guide).as_posix() not in linked:
             errors.append(f'{guide}: documented guide is not linked from index.md')
-    for page in content.rglob('*.md'):
+    for page in sorted(content.rglob('*.md')):
         if page.is_symlink():
             continue
+        # #2903: the live sidebar is built from index.md, so pages outside the catalog belong there too.
+        relative = page.relative_to(content).as_posix()
+        if relative != 'index.md' and relative not in guides and relative not in linked:
+            errors.append(f'{relative}: page is not linked from index.md')
         try:
             meta = _front_matter(page.read_text(encoding='utf-8'))
             if 'feature' in meta:

@@ -135,6 +135,17 @@ class ManualTests(unittest.TestCase):
         (self.content / 'unregistered.md').write_text(GUIDE.replace('observer-wifi', 'unregistered'), encoding='utf-8')
         self.assertTrue(any('unregistered' in x for x in self.errors()))
 
+    def test_a_page_outside_the_catalog_passes_when_the_start_page_links_it(self):
+        # #2903: the live sidebar is built from index.md, so every page belongs on it.
+        (self.content / 'guides/parts.md').write_text('# Parts\n', encoding='utf-8')
+        (self.content / 'index.md').write_text(
+            '- [Connect](guides/wifi.md)\n- [Parts](guides/parts.md)\n', encoding='utf-8')
+        self.assertEqual(self.errors(), [])
+
+    def test_negative_a_page_the_start_page_does_not_link_is_rejected(self):
+        (self.content / 'guides/parts.md').write_text('# Parts\n', encoding='utf-8')
+        self.assertEqual(self.errors(), ['guides/parts.md: page is not linked from index.md'])
+
     def test_malformed_catalog_shapes_fail_cleanly(self):
         for value in (None, [], {'schema_version': 1, 'features': []},
                       {'schema_version': 1, 'features': [None]}):

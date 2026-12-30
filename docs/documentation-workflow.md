@@ -24,6 +24,11 @@ Integration Testing checks the complete path across Epics, including the website
 Use `docs/templates/USER-GUIDE.md` for a new journey. Add or update its entry in
 `docs/user/features.yml`; keep evidence paths/snippets and release claims accurate.
 
+Link the guide from `docs/user/index.md`, under the heading it belongs to. The live
+sidebar is built from that page's headings and lists, in the same order. Device
+guides ("Use your ...") go under **Your device**, in alphabetical order. The manual
+check fails when a page isn't linked there.
+
 A guide goes into `docs/user/guides/` when it is written, and the site publishes it
 when it reaches `firmware-base`. Nothing waits for a release. When a guide covers
 behavior that no release carries yet, say so once in its **Applies to** section:
