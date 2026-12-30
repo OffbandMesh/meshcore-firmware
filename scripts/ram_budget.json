@@ -31,12 +31,12 @@
       "evidence": "RATCHET. Fixed 221,648 B at 91a556e + 2,048. T-Deck Pro (quad PSRAM) not yet measured with its tables in PSRAM (#2747)."
     },
     "wr8_wifi_link_cycle": {
-      "max_bytes": 212608,
-      "evidence": "RATCHET. Bench probe env. Fixed 210,560 B at 91a556e + 2,048."
+      "max_bytes": 265268,
+      "evidence": "MEASURED, through heltec_v4_r8_tft_companion_radio_ble_gui_diag, which it extends: a bench env for the same unit, WR8, so the unit's own ceiling applies (#2925). Fixed 242,200 B with Wi-Fi linked in, at 32fdbf16."
     },
     "wr8_wifi_switch": {
-      "max_bytes": 212608,
-      "evidence": "RATCHET. Bench probe env. Fixed 210,560 B at 91a556e + 2,048."
+      "max_bytes": 265268,
+      "evidence": "MEASURED, through heltec_v4_r8_tft_companion_radio_ble_gui_diag: a bench env for the same unit, WR8, so the unit's own ceiling applies (#2925)."
     }
   }
 }
