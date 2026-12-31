@@ -75,6 +75,7 @@ public:
   GuiPrefs prefs;
   // Bluetooth: the PIN set, and the one in use (as MyMesh::setBlePin).
   uint32_t pin_stored = 0, pin_active = 731554;
+  bool phone = false;
   std::vector<uint32_t> pins_set;
   // Channels: eight slots, Public in slot 0 unless a test clears it.
   ChannelSlot slots[8] = {};
@@ -197,6 +198,7 @@ public:
   void deviceInfo(DeviceInfo* out) override {
     *out = DeviceInfo{};
     out->ble_on = true;
+    out->phone = phone;
     out->pin_stored = pin_stored;
     out->pin_active = pin_active;
     out->wifi_built = wifi_built;
@@ -3535,29 +3537,15 @@ TEST_F(Requests, NegativeAnOrdinaryDmHasNoRequestLine) {
   EXPECT_FALSE(shows("Not accepted"));
 }
 
-// ------------------------------------------------- the SD card page (#2929)
+// ------------------------------------------------- pages that look every 2 s
 
-// Settings > SD card with a working card. The page looks at the card every 2 s
-// and is redrawn only when something on it has changed: on e-paper a redraw is
-// a flicker the reader sees.
-class SdPage : public Gui {
+// A Settings page that looks at what it shows every 2 s, and is redrawn only when
+// something on it has changed: on e-paper a redraw is a flicker the reader sees.
+class LivePage : public Gui {
 protected:
   bool redrawn = false;
   uint32_t now = 100000;
 
-  void SetUp() override {
-    Gui::SetUp();
-    model->sd.state = SdState::Working;
-    model->sd.usage_ok = true;
-    model->sd.total = 31900000000ULL;
-    model->sd.free_bytes = 31800000000ULL;
-    model->sd.on_card = 100;
-    snprintf(model->sd.card, sizeof model->sd.card, "31.9 GB FAT32");
-    shell->showTab(Tab::Setup);
-    shell->setOpen(SetPage::Sd);
-    pump();
-    ASSERT_TRUE(shows("Messages on card"));
-  }
   // Two seconds pass. True if the page was built again.
   bool tick() {
     redrawn = false;
@@ -3569,6 +3557,24 @@ protected:
     if (!was) lv_obj_remove_event_cb_with_user_data(shell->_set_body, nullptr, &redrawn);
     pump();
     return was;
+  }
+};
+
+// Settings > SD card with a working card (#2929).
+class SdPage : public LivePage {
+protected:
+  void SetUp() override {
+    LivePage::SetUp();
+    model->sd.state = SdState::Working;
+    model->sd.usage_ok = true;
+    model->sd.total = 31900000000ULL;
+    model->sd.free_bytes = 31800000000ULL;
+    model->sd.on_card = 100;
+    snprintf(model->sd.card, sizeof model->sd.card, "31.9 GB FAT32");
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Sd);
+    pump();
+    ASSERT_TRUE(shows("Messages on card"));
   }
 };
 
@@ -3610,6 +3616,58 @@ TEST_F(SdPage, AnotherCardIsRedrawn) {
   snprintf(model->sd.card, sizeof model->sd.card, "31.9 GB exFAT");
   EXPECT_TRUE(tick());
   EXPECT_TRUE(shows("exFAT"));
+}
+
+// Settings > Connectivity on a build with Wi-Fi (#1891).
+class ConnPage : public LivePage {
+protected:
+  void SetUp() override {
+    LivePage::SetUp();
+    model->wifi_built = true;
+    model->wifi_ssid = "HomeNet";
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Conn);
+    pump();
+    ASSERT_TRUE(shows("HomeNet"));
+  }
+};
+
+TEST_F(ConnPage, NegativeNothingChangedIsNoRedraw) {
+  for (int i = 0; i < 5; i++) EXPECT_FALSE(tick()) << "redraw " << i;
+  model->wifi_on = model->wifi_up = true;
+  EXPECT_TRUE(tick());
+  for (int i = 0; i < 5; i++) EXPECT_FALSE(tick()) << "redraw " << i << " with Wi-Fi up";
+}
+
+TEST_F(ConnPage, WifiComingUpAndGoingAwayAreRedrawn) {
+  model->wifi_on = model->wifi_up = true;
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(shows("10.0.0.42:5000"));
+  model->wifi_on = model->wifi_up = false;
+  EXPECT_TRUE(tick());
+  EXPECT_FALSE(shows("10.0.0.42:5000"));
+}
+
+TEST_F(ConnPage, AJobTakingWifiIsRedrawn) {
+  model->wifi_job = true;
+  EXPECT_TRUE(tick());
+  EXPECT_FALSE(tick());
+  model->wifi_job = false;
+  EXPECT_TRUE(tick());
+}
+
+TEST_F(ConnPage, AnotherNetworkIsRedrawn) {
+  model->wifi_ssid = "Workshop";
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(shows("Workshop"));
+}
+
+TEST_F(ConnPage, ThePhoneComingAndGoingIsRedrawn) {
+  model->phone = true;
+  EXPECT_TRUE(tick());
+  EXPECT_FALSE(tick());
+  model->phone = false;
+  EXPECT_TRUE(tick());
 }
 
 int main(int argc, char** argv) {
