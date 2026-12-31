@@ -285,6 +285,314 @@ TEST(WifiLifecycle, ADecisionNeverRunsOnAHeapThatWasNotRead) {
   EXPECT_GE(s.starts, 4);
 }
 
+// ---------------------------------------------------------------- the network list
+//
+// Pick drives the machine as WifiLink does: a refusal drops what was asked for, a join
+// that comes up makes the picked network the saved one, and a give-up reports it failed.
+struct Pick : Sim {
+  int joins = 0, leaves = 0, listens = 0, refusals = 0;
+  bool failed = false, joined = false;
+
+  WifiAction step() {
+    const WifiAction a = tick();
+    if ((a == WifiAction::Start && life.state == WifiState::Associating) || a == WifiAction::Join) {
+      if (a == WifiAction::Start || !in.on_other || in.joins == 0) in.joins = 0;
+      in.on_other = in.trying;
+      in.join_refused = false;
+      in.joins++;
+      joins++;
+    }
+    if (a == WifiAction::Refuse) {
+      refusals++;
+      if (in.trying) failed = true;
+      in.trying = in.scan_busy = false;
+    }
+    if (a == WifiAction::Leave || a == WifiAction::GiveUp || a == WifiAction::BeginDrain) {
+      in.associated = false;
+      in.on_other = false;
+      in.joins = 0;
+    }
+    if (a == WifiAction::Leave) leaves++;
+    if (a == WifiAction::GiveUp) {
+      failed = true;
+      in.trying = false;
+    }
+    if (a == WifiAction::Listen) {
+      listens++;
+      if (in.on_other) {
+        joined = true;
+        in.trying = in.on_other = false;
+        in.wanted = in.has_credentials = true;
+      }
+    }
+    return a;
+  }
+  void run(uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 10) {
+      now += 10;
+      step();
+    }
+  }
+  void openList() {
+    in.looking = in.scan_busy = true;
+    step();
+  }
+  void pick() {
+    in.trying = true;
+    failed = joined = false;
+  }
+};
+
+TEST(WifiNetworkList, LooksWithNoNetworkSetAndWifiOff) {
+  Pick p;
+  p.in.has_credentials = false;
+  p.openList();
+  EXPECT_EQ(p.last, WifiAction::Start);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  p.in.scan_busy = false;
+  p.run(60000);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  EXPECT_EQ(p.joins, 0);   // never joins anything on its own
+}
+
+TEST(WifiNetworkList, LeavingWithoutJoiningTurnsWifiBackOff) {
+  Pick p;
+  p.in.has_credentials = false;
+  p.openList();
+  p.in.looking = p.in.scan_busy = false;
+  EXPECT_EQ(p.step(), WifiAction::BeginDrain);
+  p.run(kWifiShutdownPauseMs + 10);
+  EXPECT_EQ(p.life.state, WifiState::Off);
+  EXPECT_EQ(p.life.reason, WifiOffReason::None);
+  EXPECT_EQ(p.shutdowns, 1);
+}
+
+TEST(WifiNetworkList, LookingStillGoesThroughTheMemoryRule) {
+  Pick p;
+  p.in.internal_free = kWifiFirstStartMinFreeB - 1;
+  p.openList();
+  EXPECT_EQ(p.last, WifiAction::Refuse);
+  EXPECT_EQ(p.life.reason, WifiOffReason::NoMemory);
+  p.run(5 * kWifiRetryMs);
+  EXPECT_EQ(p.starts, 0);
+  EXPECT_EQ(p.refusals, 1);   // with Wi-Fi off, only Look again asks again
+  p.in.internal_free = kPlenty;
+  p.in.scan_busy = true;      // Look again: no retry pause
+  EXPECT_EQ(p.step(), WifiAction::Start);
+}
+
+TEST(WifiNetworkList, APickedNetworkIsJoinedAndKept) {
+  Pick p;
+  p.in.has_credentials = false;
+  p.openList();
+  p.in.scan_busy = false;
+  p.run(1000);
+  p.pick();
+  EXPECT_EQ(p.step(), WifiAction::Join);
+  p.in.associated = true;
+  EXPECT_EQ(p.step(), WifiAction::Listen);
+  EXPECT_TRUE(p.joined);
+  p.in.looking = false;
+  p.run(60000);
+  EXPECT_EQ(p.life.state, WifiState::Up);   // closing the list doesn't take it down
+  EXPECT_EQ(p.starts, 1);                   // the radio never went off and on
+}
+
+TEST(WifiNetworkList, APickWaitsForAScanToFinish) {
+  Pick p;
+  p.openList();
+  p.pick();
+  p.run(3000);
+  EXPECT_EQ(p.joins, 0);
+  p.in.scan_busy = false;
+  EXPECT_EQ(p.step(), WifiAction::Join);
+}
+
+TEST(WifiNetworkList, ARefusedPickIsTriedThreeTimesThenFails) {
+  Pick p;
+  p.openList();
+  p.in.scan_busy = false;
+  p.run(1000);
+  p.pick();
+  p.step();
+  for (int i = 0; i < kWifiTryJoins; i++) {
+    EXPECT_FALSE(p.failed) << "after " << i;
+    p.in.join_refused = true;
+    p.step();
+  }
+  EXPECT_TRUE(p.failed);
+  EXPECT_EQ(p.joins, kWifiTryJoins);
+  EXPECT_EQ(p.life.state, WifiState::Ready);   // still on, so another try is quick
+}
+
+TEST(WifiNetworkList, ASilentPickFailsAtTheTimeoutAcrossItsRetries) {
+  Pick p;
+  p.openList();
+  p.in.scan_busy = false;
+  p.run(1000);
+  p.pick();
+  p.step();
+  p.run(kWifiAssociateTimeoutMs / 2);
+  p.in.join_refused = true;
+  p.run(kWifiAssociateTimeoutMs / 2 - 20);
+  EXPECT_FALSE(p.failed);
+  p.run(40);
+  EXPECT_TRUE(p.failed);   // the retry didn't restart the clock
+}
+
+TEST(WifiNetworkList, AFailedPickGoesBackToTheSavedNetwork) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  p.in.associated = true;
+  p.step();
+  ASSERT_EQ(p.life.state, WifiState::Up);
+  p.in.looking = true;
+  p.pick();
+  EXPECT_EQ(p.step(), WifiAction::Leave);
+  p.run(kWifiLeavePauseMs + 10);
+  EXPECT_EQ(p.life.state, WifiState::Associating);
+  EXPECT_TRUE(p.in.on_other);
+  for (int i = 0; i < kWifiTryJoins; i++) {
+    p.in.join_refused = true;
+    p.step();
+  }
+  ASSERT_TRUE(p.failed);
+  p.run(kWifiLeavePauseMs + 10);
+  EXPECT_EQ(p.life.state, WifiState::Associating);
+  EXPECT_FALSE(p.in.on_other);   // the saved one this time
+  EXPECT_EQ(p.starts, 1);
+}
+
+TEST(WifiNetworkList, OpeningTheListWhileConnectedKeepsTheConnection) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  p.in.associated = true;
+  p.step();
+  p.openList();
+  p.run(5000);
+  EXPECT_EQ(p.life.state, WifiState::Up);
+  EXPECT_EQ(p.leaves, 0);
+  p.in.looking = p.in.scan_busy = false;
+  p.run(5000);
+  EXPECT_EQ(p.life.state, WifiState::Up);
+}
+
+TEST(WifiNetworkList, LooksFirstWhenTheSavedNetworkIsStillBeingJoined) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  ASSERT_EQ(p.life.state, WifiState::Associating);
+  p.openList();
+  EXPECT_EQ(p.last, WifiAction::Leave);
+  p.run(3000);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  p.in.scan_busy = false;
+  EXPECT_EQ(p.step(), WifiAction::Join);   // then the saved one again
+}
+
+TEST(WifiNetworkList, AStaleConnectionIsNeverMistakenForThePickedNetwork) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  p.in.associated = true;
+  p.step();
+  p.in.looking = true;
+  p.pick();
+  p.step();
+  p.in.associated = true;   // the driver hasn't noticed the leave yet
+  p.run(2000);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  EXPECT_FALSE(p.joined);
+  p.in.associated = false;
+  EXPECT_EQ(p.step(), WifiAction::Join);
+}
+
+TEST(WifiNetworkList, CancelingAPickLeavesItAndKeepsLooking) {
+  Pick p;
+  p.openList();
+  p.in.scan_busy = false;
+  p.run(1000);
+  p.pick();
+  p.step();
+  p.in.trying = false;
+  EXPECT_EQ(p.step(), WifiAction::Leave);
+  p.in.associated = false;
+  p.run(5000);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  EXPECT_FALSE(p.joined);
+}
+
+TEST(WifiNetworkList, ForgettingTheNetworkWithTheListOpenLeavesIt) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  p.in.associated = true;
+  p.step();
+  p.in.looking = true;
+  p.in.wanted = p.in.has_credentials = false;
+  EXPECT_EQ(p.step(), WifiAction::Leave);
+  p.run(60000);
+  EXPECT_EQ(p.life.state, WifiState::Ready);
+  EXPECT_EQ(p.joins, 1);
+}
+
+TEST(WifiNetworkList, SavingAnotherNetworkLeavesTheOldOneAndJoinsTheNew) {
+  Pick p;
+  p.in.wanted = true;
+  p.step();
+  p.in.associated = true;
+  p.step();
+  ASSERT_EQ(p.life.state, WifiState::Up);
+  p.in.on_other = true;   // Save anyway: what it's on is no longer the saved one
+  EXPECT_EQ(p.step(), WifiAction::Leave);
+  p.run(kWifiLeavePauseMs + 10);
+  EXPECT_EQ(p.life.state, WifiState::Associating);
+  EXPECT_EQ(p.joins, 2);
+  EXPECT_FALSE(p.in.on_other);
+}
+
+TEST(WifiNetworkList, AFailedStartIsReportedToThePickAndNotRepeated) {
+  Pick p;
+  p.openList();
+  p.in.start_failed = true;
+  EXPECT_EQ(p.step(), WifiAction::Shutdown);
+  EXPECT_EQ(p.life.reason, WifiOffReason::StartFailed);
+  p.in.start_failed = false;
+  p.in.scan_busy = false;
+  p.pick();
+  EXPECT_EQ(p.step(), WifiAction::Refuse);
+  EXPECT_TRUE(p.failed);
+  p.run(60000);
+  EXPECT_EQ(p.starts, 1);
+}
+
+TEST(WifiNetworkList, ClosingItWithWifiOnAndNoNetworkDoesNotIdleTheRadio) {
+  Pick p;
+  p.in.has_credentials = false;
+  p.in.wanted = true;
+  p.openList();
+  ASSERT_EQ(p.life.state, WifiState::Ready);
+  p.in.looking = p.in.scan_busy = false;
+  EXPECT_EQ(p.step(), WifiAction::BeginDrain);
+  p.run(60000);
+  EXPECT_EQ(p.life.state, WifiState::Off);
+  EXPECT_EQ(p.life.reason, WifiOffReason::NoCredentials);
+  EXPECT_EQ(p.starts, 1);
+}
+
+TEST(WifiNetworkList, ABenchScanRequestAloneChangesNothing) {
+  // The on/off test asks for a scan with the list closed: Wi-Fi joins first, as before.
+  Pick p;
+  p.in.scan_busy = true;
+  p.step();
+  EXPECT_EQ(p.starts, 0);
+  p.in.wanted = true;
+  EXPECT_EQ(p.step(), WifiAction::Start);
+  EXPECT_EQ(p.life.state, WifiState::Associating);
+}
+
 TEST(TcpSendCursor, ASlowClientIsSentToAPieceAtATime) {
   TcpSendCursor c{100, 0, 0};
   EXPECT_TRUE(tcpSendAdvance(c, 40, false, 10));

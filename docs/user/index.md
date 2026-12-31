@@ -28,6 +28,7 @@ Use this manual to configure your radio and check whether a feature is working.
 - [See the channels your radio starts with](guides/companion-default-channels.md).
 - [Message someone who doesn't have you as a contact yet](guides/companion-dm-introductions.md).
 - [Let a companion relay other nodes' traffic](guides/companion-off-grid-repeat.md).
+- [Connect a touchscreen radio to Wi-Fi](guides/touchscreen-wifi.md).
 
 ## Observers
 

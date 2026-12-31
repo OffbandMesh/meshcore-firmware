@@ -10,7 +10,7 @@
 | **Design of record** | `docs/frontend-gui/Offband MeshCore GUI design-handoff.zip`, spec v0.3 |
 | **Status** | Draft. Approved when this PR merges. |
 | **Owner** | @Strycher |
-| **Last updated** | 2026-12-27 (Epic Z, #2633) |
+| **Last updated** | 2026-12-31 (Epic W, #1891) |
 
 ## At a glance
 
@@ -394,11 +394,14 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 | 3 | Restarts | The switch survives a reboot. After an unclean reset with Wi-Fi on, it comes back off and says so. | 2026-11-11 |
 | 4 | On demand | On and Off are the only choices shown until something uses "On demand". | 2026-11-11 |
 | 5 | Release builds | **Open.** Recommended: in release builds as well, off until someone turns it on. | |
+| 6 | Choosing a network on the radio | Mockups approved: [epic-w-network-entry-mockups.html](epic-w-network-entry-mockups.html). One network is remembered, on the storage already in use. The password is dots, with Show. The list works with Wi-Fi off. | 2026-12-31 |
 
 **Design**
 - One lifecycle (`WifiLifecycle.h`) decides every start and stop. It is pure and host-tested, and no Wi-Fi call is made outside it.
 - A start needs enough free internal memory and a large enough single block (`WifiStartGuard.h`). Below either, Wi-Fi stays off and the screen says why. The limits come from readings on the board, taken per framework. The first start since boot has its own, higher limits, because about 18 KB of it stays allocated after Wi-Fi goes off.
 - While Wi-Fi is on, the network stack's send buffers go to PSRAM. On the V4 R8 that leaves about 33 KB of internal RAM free at the lowest point while sending, up from under 9 KB (#2925).
+- The network, its password and the Wi-Fi switch are stored once, in the `wifi` storage the observer already uses (`WifiStore.h`). The GUI keeps no copy of its own.
+- A network picked on the radio is tried before it replaces the saved one, so a mistyped password can't lose the one that works.
 - Each GUI build takes Wi-Fi from one shared section in `platformio.ini`, and `check_esp32_helper_files.py` fails a build that has only part of it.
 - Message-request notices go to each client that opted in, and to no other.
 - If a board can't meet the memory rule, memory is freed for it. The rule isn't loosened.
@@ -410,14 +413,14 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 | W6 | #1980 | The memory lost per start, and the driver's shutdown timeout |
 | W7 | #1981 | Say why a join failed or dropped |
 | W8 | #1982 | Scans that find nothing |
-| W9 | #2117 | The switch in Settings › Connectivity |
+| W9 | #2117 | The switch in Settings › Connectivity, and choosing, storing and forgetting a network there |
 | W10 | #2924 | Message-request notices per client |
 | W11 | #2925 | Wi-Fi on all four boards, each one's memory measured on Arduino 3.3.11 |
 | | #2165 | Each boot's crash record on the SD card, for reboots away from a computer |
-| To file | | Entering, storing and forgetting a network on the radio; Bluetooth off and on without a reboot; Wi-Fi on demand for O4f; the 100-cycle test of both radios |
+| To file | | Bluetooth off and on without a reboot; Wi-Fi on demand for O4f; the 100-cycle test of both radios |
 
 **Stops**
-- The owner's yes on mockups before the network-entry screen is built.
+- The owner's yes on mockups before the network-entry screen is built (given 2026-12-31).
 - A go per flash.
 - The owner's bench result on all four boards before the push.
 

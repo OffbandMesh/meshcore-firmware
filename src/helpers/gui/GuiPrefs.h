@@ -65,9 +65,6 @@ public:
   // On by default and on an upgrade. Same boards as sticky_keys; either one
   // on puts the T-Deck's keyboard in raw mode.
   uint8_t hold_symbols;
-  // Epic W (#2117): Settings › Connectivity › Wi-Fi, on (1) or off (0).
-  // Survives a reboot; an unclean reset with it on turns it off (WifiView.h).
-  uint8_t wifi_on;
 
   NotifyMode channelMode(uint8_t slot) const;
   void setChannelMode(uint8_t slot, NotifyMode m);

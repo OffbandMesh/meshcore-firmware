@@ -610,6 +610,7 @@ void GuiShell::showLock() {
   // notice and the banner are the things left on the top layer.
   sdNotice(false, 0, 0);
   hideBanner();   // nothing of a message on the lock screen (#2218)
+  leaveNet();     // nor a radio kept on for a list nobody sees, or a half-typed password
   rebuild();
 }
 
@@ -619,7 +620,7 @@ void GuiShell::showTab(Tab tab) {
   if (tab != _tab && tab == Tab::Nodes) resetNodes();
   if (tab != _tab && tab == Tab::Map) resetMap();
   if (tab != _tab && tab == Tab::Setup) resetSetup();
-  if (tab != _tab && _tab == Tab::Setup) _model->savePrefsNow();   // leaving Settings keeps its changes
+  if (tab != _tab && _tab == Tab::Setup) leaveSetup();
   _locked = false;
   _tab = tab;
   rebuild();
@@ -689,6 +690,8 @@ void GuiShell::rebuild() {
   _nmention = 0;
   _query_label = _match_label = _search_list = _wheel_strip = nullptr;
   _login_field = _login_status = nullptr;
+  _net_item_obj[0] = _net_item_obj[1] = nullptr;
+  _net_item = -1;
   _set_text_label = nullptr;
   _chan_field = _chan_note = _chan_count = nullptr;
   for (auto& k : _key_obj) k = nullptr;
@@ -719,7 +722,7 @@ void GuiShell::rebuild() {
   // rail stays, drawn but inert (ObScreen landscape: the rail is on every
   // shell screen).
   const bool adding_channel = _chan != ChanStep::None && _tab == Tab::Chat;
-  const bool own_screen = _composing || (_set_text && _tab == Tab::Setup) || (_login && detailTab()) ||
+  const bool own_screen = _composing || ((_set_text || _wifi_pw) && _tab == Tab::Setup) || (_login && detailTab()) ||
                           (_searching && !_detail && _tab == Tab::Nodes) || adding_channel;
   if (own_screen) {
     _status.build(scr, _t, [](void* m) { static_cast<ShellModel*>(m)->loraPopover(); }, _model);
@@ -727,7 +730,8 @@ void GuiShell::rebuild() {
     lv_obj_t* h = host(scr);
     if (_composing) buildCompose(h);
     else if (adding_channel) buildAddChannel(h);                 // Epic R: a channel, step by step
-    else if (_set_text && _tab == Tab::Setup) buildSetText(h);   // Node › Name, typed
+    else if (_set_text && _tab == Tab::Setup) buildSetText(h);   // Node › Name, or a network's, typed
+    else if (_wifi_pw && _tab == Tab::Setup) buildNetPassword(h);   // over the network list
     else if (_login && detailTab()) buildLogin(h);               // the login sheet, over a node's detail
     else buildSearch(h);                                         // Nodes search (ObScreen: no tab bar)
     RB_LAP(body);
@@ -1057,7 +1061,7 @@ void GuiShell::buildTabs(lv_obj_t* parent) {
             if (s->_pending_tab == Tab::Nodes && s->_tab != Tab::Nodes) s->resetNodes();
             if (s->_pending_tab == Tab::Map && s->_tab != Tab::Map) s->resetMap();
             if (s->_pending_tab == Tab::Setup && s->_tab != Tab::Setup) s->resetSetup();
-            if (s->_pending_tab != Tab::Setup && s->_tab == Tab::Setup) s->_model->savePrefsNow();
+            if (s->_pending_tab != Tab::Setup && s->_tab == Tab::Setup) s->leaveSetup();
             s->_locked = false;
             s->_tab = s->_pending_tab;
             s->rebuild();
@@ -2048,9 +2052,10 @@ int16_t GuiShell::kbTop() const {
 }
 
 // The fields that keep a one-line key hint with a hardware keyboard: Compose
-// (mockup 2, #1727), and joining a hashtag or entering a key (Epic R mockup 10).
+// (mockup 2, #1727), joining a hashtag or entering a key (Epic R mockup 10), and a
+// Wi-Fi network's password (#2117 mockup 11).
 bool GuiShell::keyHinted() const {
-  return _composing || _chan == ChanStep::Hashtag || _chan == ChanStep::KeyEntry;
+  return _composing || _chan == ChanStep::Hashtag || _chan == ChanStep::KeyEntry || _wifi_pw;
 }
 
 void GuiShell::setHardwareKeyboard(bool on) {
@@ -2319,7 +2324,7 @@ void GuiShell::buildKeyHint(lv_obj_t* scr) {
   lv_obj_set_flex_flow(h, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(h, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(h, 4, 0);
-  if (!_composing) {   // joining a channel (Epic R mockup 10)
+  if (!_composing) {   // joining a channel (Epic R mockup 10) or a network
     label(h, FontRole::BodySmall, _t.ink2, "Enter");
     label(h, FontRole::BodySmall, _t.dim, "join");
   } else {
@@ -2406,7 +2411,8 @@ void GuiShell::buildKeys() {
     // Search's keyboard ends its entry with Done (ObScreen kbRowsFind).
     snprintf(text, sizeof text, "%s",
              send && _chan == ChanStep::PrivName  ? "Done"
-             : send && chanTyping()               ? "Join"
+             : send && (chanTyping() || _wifi_pw) ? "Join"
+             : send && _net_name                  ? "Next"
              : send && _login                     ? "Log in"
              : send && (_searching || _set_text)  ? "Done"
                                                   : k.label);
@@ -2415,6 +2421,7 @@ void GuiShell::buildKeys() {
     lv_obj_center(l);
     _key_obj[i] = o;
   }
+  refreshSendKey();
   if (_hot >= int(_nkeys)) _hot = -1;
   if (_hot >= 0) setHotKey(_hot, false);
 }
@@ -2424,6 +2431,10 @@ void GuiShell::buildKeys() {
 // must do nothing: a modulo by zero is a divide fault, a reboot on the ESP32
 // (T-Deck, #1730).
 void GuiShell::stepKey(int dir) {
+  if (_wifi_pw) {   // the password sheet has more than keys to step over
+    netStep(dir);
+    return;
+  }
   if (_nkeys == 0) return;
   const int n = int(_nkeys);
   if (dir > 0) setHotKey(_hot < 0 ? 0 : (_hot + 1) % n, false);
@@ -2433,6 +2444,7 @@ void GuiShell::stepKey(int dir) {
 // Highlights key i (-1: none). With `preview`, a finger is down: the key's
 // character pops up above it (mockup 7a).
 void GuiShell::setHotKey(int i, bool preview) {
+  if (i >= 0 && _net_item >= 0) netItemHot(-1);   // one cursor at a time
   if (_hot >= 0 && _hot < int(_nkeys) && _key_obj[_hot]) {
     lv_obj_set_style_outline_width(_key_obj[_hot], 0, 0);
   }
@@ -2520,7 +2532,12 @@ void GuiShell::submitText() {
     return;
   }
   if (_set_text) {   // "Done": the name is kept
+    if (_net_name && !netReady()) return;   // "Next", dim until there's a name
     later([](GuiShell* g) { g->closeSetText(true); });
+    return;
+  }
+  if (_wifi_pw) {   // "Join", dim until the password could be one
+    if (netReady() && !(_net_tried && _model->wifiPicked() == offband::WifiPick::Joining)) netTry(_login_pw.text());
     return;
   }
   if (_login) {   // "Log in"
@@ -2547,8 +2564,13 @@ void GuiShell::submitText() {
 
 void GuiShell::refreshText() {
   if (chanTyping()) refreshChanField();
-  else if (_set_text) refreshSetText();
-  else if (_login) refreshLoginField();
+  else if (_set_text) {
+    refreshSetText();
+    refreshSendKey();
+  } else if (_login) {
+    if (_wifi_pw) netEdited();
+    refreshLoginField();
+  }
   else if (_searching) querySoon();
   else refreshDraft();
 }
@@ -3120,19 +3142,6 @@ uint32_t kindTint(const ThemeTokens& t, NodeKind k) {
     case NodeKind::Room: return t.nodeType[NodeRoom];
     case NodeKind::Sensor: return t.nodeType[NodeSensor];
     default: return t.dim;
-  }
-}
-
-// The row's four signal bars (ObScreen: 11x9, heights 3/6/9/12 of 12).
-void rowBars(lv_obj_t* parent, lv_obj_t** out) {
-  lv_obj_t* bars = box(parent, 11, 9);
-  lv_obj_set_flex_flow(bars, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-  lv_obj_set_style_pad_column(bars, 1, 0);
-  static const int16_t kH[4] = {2, 4, 7, 9};
-  for (int i = 0; i < 4; i++) {
-    out[i] = box(bars, 2, kH[i]);
-    lv_obj_set_style_bg_opa(out[i], LV_OPA_COVER, 0);
   }
 }
 
@@ -4074,13 +4083,24 @@ void GuiShell::buildLogin(lv_obj_t* scr) {
   buildDetail(content);
   lv_group_remove_all_objs(_group);   // the sheet takes the buttons
 
+  char title[64];
+  textf(title, sizeof title, "%s · %s", d.row.kind == NodeKind::Room ? "Log in" : "Admin login", d.row.name);
+  passwordSheet(scr, title, [](GuiShell* g) { g->closeLogin(); });
+}
+
+lv_obj_t* GuiShell::passwordSheet(lv_obj_t* scr, const char* title, void (*close)(GuiShell*)) {
   lv_obj_t* scrim = box(scr, _lay.content_w, _lay.h - kStatusH);
   lv_obj_set_pos(scrim, 0, kStatusH);
   lv_obj_set_style_bg_opa(scrim, scrimOpa(LV_OPA_50), 0);
   lv_obj_set_style_bg_color(scrim, lv_color_black(), 0);
   lv_obj_add_flag(scrim, LV_OBJ_FLAG_CLICKABLE);   // a tap above the sheet closes it
+  lv_obj_set_user_data(scrim, reinterpret_cast<void*>(close));
   lv_obj_add_event_cb(
-      scrim, [](lv_event_t* e) { static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeLogin(); }); },
+      scrim,
+      [](lv_event_t* e) {
+        static_cast<GuiShell*>(lv_event_get_user_data(e))
+            ->later(reinterpret_cast<void (*)(GuiShell*)>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+      },
       LV_EVENT_CLICKED, this);
 
   const int16_t top = int16_t(kbTop() - 2 - 84);
@@ -4094,8 +4114,6 @@ void GuiShell::buildLogin(lv_obj_t* scr) {
   lv_obj_set_style_radius(sheet, 12, 0);
   lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);   // taps on the sheet stay on it
 
-  char title[64];
-  textf(title, sizeof title, "%s · %s", d.row.kind == NodeKind::Room ? "Log in" : "Admin login", d.row.name);
   lv_obj_t* t = label(sheet, FontRole::Body, _t.ink);
   userText(t, title);
   lv_obj_set_width(t, _lay.content_w - 24);
@@ -4119,13 +4137,30 @@ void GuiShell::buildLogin(lv_obj_t* scr) {
 
   buildKeyboard(scr);
   refreshLoginField();
+  return sheet;
 }
 
-// One dot a character (the fonts carry no bullet), then the caret.
+// One dot a character (the fonts carry no bullet), then the caret: as many as the field
+// holds, since a longer password scrolled to its end looks the same. A Wi-Fi password can
+// be shown as typed (#2117), scrolled to its end too.
 void GuiShell::refreshLoginField() {
   if (!_login_field) return;
   lv_obj_clean(_login_field);
-  for (size_t i = 0; i < _login_pw.length(); i++) {
+  const bool shown = _wifi_pw && _net_show;
+  const lv_coord_t room = lv_coord_t(_lay.content_w - 24 - 2 - lv_obj_get_style_pad_left(_login_field, LV_PART_MAIN) -
+                                     lv_obj_get_style_pad_right(_login_field, LV_PART_MAIN) - 5);   // the caret and its gap
+  bool past = false;
+  if (shown) {
+    lv_obj_t* l = label(_login_field, FontRole::Body, _t.ink, _login_pw.text());
+    lv_point_t sz;
+    lv_txt_get_size(&sz, lv_label_get_text(l), font(FontRole::Body), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    past = sz.x > room;
+  }
+  lv_obj_set_flex_align(_login_field, past ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  const size_t fit = size_t(room / 10);
+  const size_t dots = shown ? 0 : _login_pw.length() < fit ? _login_pw.length() : fit;
+  for (size_t i = 0; i < dots; i++) {
     lv_obj_t* d = box(_login_field, 6, 6);
     lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);

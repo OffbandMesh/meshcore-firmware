@@ -61,7 +61,10 @@ features:
     verification: Source-checked against current implementation and v1.4.0; no new hardware trial.
     evidence:
       - path: src/helpers/config/WifiConfigProvider.cpp
-        contains: ['wifi.pwd is write-only', 'wifi.status = %s ip=%s', 'p.putString(field, value)', 'wifi.enabled = %d (reboot to apply)']
+        contains: ['wifi.pwd is write-only', 'wifi.status = %s ip=%s', 'WifiStore::putField(field, value)', 'wifi.enabled = %d (reboot to apply)']
+      # #2117: the write itself, shared with the touchscreen builds.
+      - path: src/helpers/config/WifiStore.h
+        contains: ['p.putString(key, value) != 0', 'p.putBool("enabled", on) != 0']
       - path: src/helpers/wifi_observer/WifiBootstrap.cpp
         contains: ['prefs.getBool("enabled", true)', 'WiFi.begin(ssid.c_str(), pwd.c_str())']
       - path: src/helpers/wifi_observer/SystemChannelCli.h
@@ -410,6 +413,32 @@ features:
         contains: ['if (handleDmr1(contact, data, len)) return;', 'inputs.dm_intro = true;']
       - path: src/helpers/OffbandInfoPlan.h
         contains: ['constexpr uint8_t kPlanTagDmIntro         = 0x09;', 'out[n++] = InfoRecord{kPlanTagDmIntro, false, 0};']
+  - id: touchscreen-wifi
+    title: Connect a touchscreen radio to Wi-Fi
+    coverage: documented
+    guide: guides/touchscreen-wifi.md
+    roles: [companion]
+    boards: [heltec_v4, heltec_v4_r8, lilygo_tdeck, lilygo_tdeck_pro]
+    availability: {channel: development, verified_releases: []}
+    verification: >-
+      The network list, password sheet, results and forgetting are checked against the real
+      screens in test_gui_shell_flows, on a lit panel and on e-paper; when the radio starts,
+      looks, joins and stops in test_wifi_lifecycle; list order and password rules in
+      test_wifi_networks. Turning Wi-Fi on and off beside a connected phone ran on a Heltec
+      V4 R8 TFT on 2026-12-31. Choosing a network on the radio has NOT been run on any
+      board yet, and the other three boards have NOT been checked with Wi-Fi and a phone.
+      Not in any release.
+    evidence:
+      - path: examples/companion_radio/ui-gui/WifiScreens.cpp
+        contains: ['"Couldn''t join. Check the password."', '"At least 8 characters"', '"Leave empty if it has no password"', '"This radio sees 2.4 GHz networks only."', '"Connected, not saved"', '"Couldn''t erase it. It''s still saved."', '"Save anyway"']
+      - path: src/helpers/WifiNetworks.h
+        contains: ['constexpr size_t kWifiPasswordMin = 8;', 'constexpr size_t kWifiSsidMax = 32;']
+      - path: src/helpers/esp32/WifiLink.cpp
+        contains: ['case WIFI_AUTH_WPA2_ENTERPRISE:', 'WifiStore::putNetwork(_ssid, _password)', 'WifiStore::putEnabled(true)', 'WifiStore::erase(true)']
+      - path: src/helpers/gui/WifiView.h
+        contains: ['"Off after a restart"']
+      - path: platformio.ini
+        contains: ['-D OFFBAND_WIFI_LINK']
   - id: companion-default-channels
     title: The channels your radio starts with
     coverage: documented

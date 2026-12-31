@@ -1,0 +1,12 @@
+schema_version: 1
+issue: 2117
+impact: updated
+guides:
+  - docs/user/guides/touchscreen-wifi.md
+  - docs/user/index.md
+reason: >-
+  Touchscreen builds with Wi-Fi (Heltec V4 TFT, Heltec V4 R8 TFT, LilyGo T-Deck and
+  T-Deck Pro) now choose, join, change and forget a network on the radio's own screen, and
+  keep the network and the Wi-Fi switch across a restart. Nothing described Wi-Fi on these
+  builds before, so this adds a guide and links it from the index. Observer and repeater
+  Wi-Fi setup is unchanged.

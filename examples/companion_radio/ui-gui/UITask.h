@@ -141,6 +141,20 @@ public:
   void setBleOn(bool on) override;
   bool setBlePin(uint32_t pin) override;
   void setWifiOn(bool on) override;
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  void wifiListOpen() override;
+  void wifiListClose() override;
+  void wifiLookAgain() override;
+  offband::WifiLook wifiLook() override;
+  const offband::WifiNetworkList* wifiNetworks() override;
+  void wifiPick(const char* ssid, const char* password) override;
+  void wifiPickCancel() override;
+  offband::WifiPick wifiPicked() override;
+  offband::WifiJoinFail wifiPickFail() override;
+  bool wifiPickSaved() override;
+  bool wifiSave(const char* ssid, const char* password) override;
+  bool wifiForget() override;
+#endif
   bool setFullMv(uint16_t mv) override;
   void learnFullAgain() override;
   bool setBatteryCapacity(uint16_t mah) override;

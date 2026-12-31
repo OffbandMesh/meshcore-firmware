@@ -145,6 +145,16 @@ inline uint32_t wifiEventQueuedMs(uint32_t now, uint32_t at_ms) {
     return lag > static_cast<int32_t>(kWifiEventLagReportMs) ? static_cast<uint32_t>(lag) : 0;
 }
 
+// The refusal a record reports for a join begun at `begin_ms`, or 0 (#2117). Not one: a
+// leave the station itself asked for (reason 8), or an event from before that join, still
+// queued when the join began.
+constexpr uint8_t kWifiReasonAssocLeave = 8;
+inline uint8_t wifiRefusalOf(const WifiEventRecord& r, uint32_t begin_ms) {
+    if (r.ev != WifiEv::Disconnected || r.reason == kWifiReasonAssocLeave) return 0;
+    if (static_cast<int32_t>(r.at_ms - begin_ms) < 0) return 0;
+    return r.reason != 0 ? r.reason : 1;   // 1: unspecified, as the framework maps it
+}
+
 // A join, an address, a leave and a stop per burst, plus the start: five a
 // session. 16 holds three back-to-back sessions between two loop passes.
 constexpr size_t kWifiEventQueueDepth = 16;

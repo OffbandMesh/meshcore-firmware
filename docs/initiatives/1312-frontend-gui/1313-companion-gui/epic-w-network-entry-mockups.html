@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi network entry mockups</title>
+<meta name="claude:search" content="Mockups for choosing, joining, changing and forgetting a Wi-Fi network on an Offband touchscreen radio. Twelve device screens on a dark page: V4 in portrait, T-Deck in landscape and T-Deck Pro on e-paper, with three open choices at the top and the new on-screen wording at the end.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Offband theme tokens and screen parts, as in the Epic W, E and Z mockups. Static markup. */
+:root{
+  --bg:#0F1412; --bg2:#161C19; --bg3:#1D2521; --line:#34403A; --line2:#232C28;
+  --ink:#EFF3E8; --ink2:#BAC4B5; --dim:#7C8B82; --sig:#7BEFA8; --sigInk:#0F1412;
+  --wash:rgba(123,239,168,.09); --warn:#FFA552; --bad:#FF7A6E; --r:6px;
+  --sans:'Barlow Condensed',sans-serif; --mono:'JetBrains Mono',monospace;
+  --page:#0a0d0c; --pageInk:#cfd6cc;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{color-scheme:dark;background:var(--page);color:var(--pageInk);font-family:var(--sans);padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.05;font-weight:600;color:var(--ink)}
+h3{font-size:22px;font-weight:600;color:var(--sig);margin:34px 0 12px}
+.lede{font-size:17px;color:var(--ink2);margin:8px 0 16px;max-width:900px;line-height:1.35}
+.q{background:#1a1410;border:1px solid #4a3a25;border-radius:8px;padding:12px 16px;max-width:900px;font-size:17px;color:var(--ink2);line-height:1.35}
+.q b{color:var(--warn)} .q ol{margin:8px 0 0 22px} .q li{margin-bottom:8px}
+.grid{display:flex;flex-wrap:wrap;gap:28px}
+.card{width:300px;max-width:100%} .card.wide{width:400px}
+.card h2{font-size:20px;font-weight:600;color:var(--ink)}
+.card .n{font-family:var(--mono);font-size:14px;color:var(--sig);margin-right:6px}
+.card p{font-size:16px;color:var(--ink2);margin:4px 0 10px;line-height:1.3;min-height:62px}
+.card ul{font-size:15px;color:#9aa89f;margin:10px 0 0 16px;line-height:1.35}
+.fit{overflow-x:auto}
+.dev{width:300px;height:400px;border:1px solid #2a332f;border-radius:10px;overflow:hidden;background:#000}
+.dev.land{width:400px;height:300px}
+.scr{width:240px;height:320px;transform:scale(1.25);transform-origin:0 0;background:var(--bg);color:var(--ink);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.land .scr{width:320px;height:240px}
+.ic{width:10px;height:11px;flex:none}
+/* status bar */
+.sb{height:20px;flex:none;background:var(--bg2);border-bottom:1px solid var(--line2);display:flex;align-items:center;padding:0 6px;font-family:var(--mono);font-size:10px;color:var(--ink2);gap:5px}
+.sb .clk{color:var(--ink);font-weight:600} .sb .right{margin-left:auto}
+/* tab bar, scrolled to Setup */
+.tabs{height:40px;flex:none;border-top:1px solid var(--line2);background:var(--bg2);margin-top:auto;display:flex;position:relative}
+.tab{width:48px;flex:none;display:flex;align-items:center;justify-content:center;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-top:2px solid transparent}
+.tab.on{color:var(--sig);background:var(--wash);border-top-color:var(--sig)}
+.tabs::before{content:"‹";position:absolute;left:2px;top:12px;font-size:12px;color:var(--ink2)}
+.lrow{flex:1;display:flex;min-height:0}
+.rail{width:48px;flex:none;background:var(--bg2);border-right:1px solid var(--line)}
+.rail .tab{height:44px;width:47px;border-top:none;border-left:2px solid transparent}
+.rail .tab.on{border-left-color:var(--sig)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+/* pages and rows */
+.sh{display:flex;align-items:center;gap:6px;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.sh .bk{font-size:16px;color:var(--sig)} .sh .t{font-size:15px;font-weight:600}
+.body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.sec{padding:6px 8px 2px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);flex:none}
+.row{display:flex;align-items:center;gap:6px;min-height:34px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.land .row{min-height:28px}
+.row.focus{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.row.off{opacity:.45}
+.row .kk{flex:1;min-width:0} .row .k{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .hint{font-size:9px;color:var(--dim);white-space:nowrap}
+.row .hint.ok{color:var(--sig)}
+.row .v{font-size:11px;color:var(--ink2);white-space:nowrap} .row .v.m,.row .bars{font-family:var(--mono)}
+.bars{font-size:10px;color:var(--ink2)} .bars i{font-style:normal;color:var(--line)}
+.chev{color:var(--dim)} .act{color:var(--sig)}
+.tog{width:28px;height:16px;flex:none;display:flex;align-items:center;padding:0 2px;border-radius:999px;border:1.5px solid var(--line)}
+.tog i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.tog.on{background:var(--sig);border:none;justify-content:flex-end} .tog.on i{width:12px;height:12px;background:var(--sigInk)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 24px;text-align:center}
+.empty .a{font-size:15px;font-weight:600;color:var(--ink2)} .empty .b{font-size:11px;color:var(--dim)}
+/* sheets, fields, keyboard */
+.scrim{position:absolute;left:0;right:0;top:20px;bottom:0;background:rgba(0,0,0,.55)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg3);border-top:1px solid var(--line);border-radius:12px 12px 0 0}
+.sheet .st{font-size:14px;font-weight:600;padding:9px 12px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet .ss{font-size:11px;color:var(--ink2);padding:0 12px 6px;line-height:1.3}
+.fld{margin:0 12px;height:32px;border:1px solid var(--sig);background:var(--wash);border-radius:var(--r);display:flex;align-items:center;gap:4px;padding:0 9px;font-size:13px}
+.fld .d{width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.fld .c{width:1px;height:14px;background:var(--sig)}
+.fld .show{margin-left:auto;font-size:11px;color:var(--sig)}
+.stat{padding:5px 12px 6px;font-size:11px;color:var(--dim)} .stat.bad{color:var(--bad)}
+.kb{background:var(--bg2);border-top:1px solid var(--line2);padding:4px 3px;display:flex;flex-direction:column;gap:3px}
+.kr{display:flex;justify-content:center;gap:2px}
+.kr div{height:28px;width:21px;background:var(--bg3);border-radius:4px;font-size:12px;display:flex;align-items:center;justify-content:center}
+.kr .w{width:32px;font-size:10px;color:var(--ink2)} .kr .sp{width:110px;font-size:10px;color:var(--dim)}
+.kr .go{width:56px;background:var(--sig);color:var(--sigInk);font-weight:600;font-size:11px}
+.push{margin-top:auto}
+.btns{display:flex;flex-direction:column;gap:6px;padding:4px 12px 12px} .btns.two{flex-direction:row}
+.btn{flex:1;min-height:34px;border-radius:var(--r);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px}
+.btn.red{border-color:var(--bad);color:var(--bad)} .btn.hot{outline:2px solid var(--ink);outline-offset:-4px}
+.keyhint{border-top:1px solid var(--line2);height:20px;display:flex;align-items:center;gap:10px;padding:0 12px;font-family:var(--mono);font-size:9px;color:var(--dim)}
+.keyhint b{color:var(--ink2)}
+/* e-paper */
+.eink .scr{--bg:#fff;--bg2:#fff;--bg3:#fff;--line:#000;--line2:#000;--ink:#000;--ink2:#000;--dim:#000;--sig:#000;--wash:#fff}
+.eink .tab.on,.eink .row.focus{background:#000;color:#fff;box-shadow:none}
+.eink .row.focus *{color:#fff} .eink .bars i{color:#fff}
+.words{font-size:16px;color:var(--ink2);line-height:1.5;max-width:900px}
+.words span{display:inline-block;background:#141a17;border:1px solid var(--line2);border-radius:4px;padding:0 6px;margin:2px;color:var(--ink)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="lk" viewBox="0 0 10 11"><path d="M3 5V3.2a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="1.5" y="5" width="7" height="5.2" rx="1" fill="currentColor"/></symbol></svg>
+
+<h1>Choosing a Wi-Fi network on the radio</h1>
+<p class="lede">Epic W (#1891). Today the Network row in Connectivity only shows a name that was built into the test image. Here it opens a list where you pick, join, change and forget a network. The network names and addresses are examples. The password sheet, keyboard, name field and confirm sheet are ones the radio already has.</p>
+
+<div class="q"><b>Approved 2026-12-31: A, A and A</b>
+<ol>
+<li><b>How many networks does it remember?</b><br>A: one. Going from home to a phone hotspot means typing the password again.<br>B: up to four, and it joins the strongest one it finds. That needs new storage and a search before each join.<br>Recommended: A, on the storage we already have. The list can grow to B later without looking different.</li>
+<li><b>Is the password hidden while you type?</b><br>A: dots, with Show beside them.<br>B: plain text while typing.<br>Recommended: A. It matches Admin login, and Show is one tap away for a long password.</li>
+<li><b>Does the list work while Wi-Fi is off?</b><br>A: yes. Opening it searches with Wi-Fi, and joining a network turns the switch on. Leave without joining and Wi-Fi goes back off.<br>B: no. You turn Wi-Fi on first.<br>Recommended: A. With no network saved, B makes you turn on something that can't connect yet.</li>
+</ol></div>
+
+<h3>Joining a network (V4 R8 and V4 TFT)</h3>
+<div class="grid">
+
+<div class="card"><h2><span class="n">1</span>Where it starts</h2><p>Settings › Connectivity. The Network row gets an arrow and works with Wi-Fi off.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">09:12</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Connectivity</span></div><div class="body">
+<div class="sec">Bluetooth</div>
+<div class="row"><div class="kk"><div class="k">Bluetooth</div><div class="hint">For the phone app</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k">Phone</div></div><span class="v">Connected</span></div>
+<div class="sec">Wi-Fi</div>
+<div class="row"><div class="kk"><div class="k">Wi-Fi</div><div class="hint">Off</div></div><span class="tog"><i></i></span></div>
+<div class="row focus"><div class="kk"><div class="k">Network</div></div><span class="v">None set</span><span class="chev">›</span></div>
+</div><div class="tabs"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div></div></div></div>
+<ul><li>The PIN rows are unchanged; they're left out here to save space.</li></ul></div>
+
+<div class="card"><h2><span class="n">2</span>The list</h2><p>Networks in range, strongest first. A lock means it needs a password.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">09:12</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="sec">Nearby · 2.4 GHz only</div>
+<div class="row focus"><div class="kk"><div class="k">HomeNet</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄▆</span></div>
+<div class="row"><div class="kk"><div class="k">Workshop</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄<i>▆</i></span></div>
+<div class="row"><div class="kk"><div class="k">Library Guest</div></div><span class="bars">▂▄<i>▆</i></span></div>
+<div class="row off"><div class="kk"><div class="k">CampusSecure</div><div class="hint">Needs a username, not supported</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂<i>▄▆</i></span></div>
+<div class="row"><div class="kk"><div class="k act">Other network…</div></div><span class="chev">›</span></div>
+<div class="row"><div class="kk"><div class="k act">Look again</div></div></div>
+</div><div class="tabs"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div></div></div></div>
+<ul><li>While it searches, the list says "Looking for networks…".</li><li>A name sent out by several access points appears once.</li><li>The radio can't see 5 GHz networks, so the heading says so.</li><li>The list doesn't reorder while you're choosing. It changes only on Look again.</li></ul></div>
+
+<div class="card"><h2><span class="n">3</span>The password</h2><p>The same sheet as Admin login, with Show in the field and Join as the last key.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="scrim"></div>
+<div class="sheet"><div class="st">Join HomeNet</div>
+<div class="fld"><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="c"></span><span class="show">Show</span></div>
+<div class="stat">At least 8 characters</div>
+<div class="kb"><div class="kr"><div>q</div><div>w</div><div>e</div><div>r</div><div>t</div><div>y</div><div>u</div><div>i</div><div>o</div><div>p</div></div>
+<div class="kr"><div>a</div><div>s</div><div>d</div><div>f</div><div>g</div><div>h</div><div>j</div><div>k</div><div>l</div></div>
+<div class="kr"><div class="w">⇧</div><div>z</div><div>x</div><div>c</div><div>v</div><div>b</div><div>n</div><div>m</div><div class="w">⌫</div></div>
+<div class="kr"><div class="w">?123</div><div class="sp">space</div><div class="go">Join</div></div></div></div></div></div></div>
+<ul><li>An open network skips this and joins at once.</li><li>Join is dim until there are 8 characters, the shortest a Wi-Fi password can be.</li><li>With buttons only, Show is the next stop after Join.</li><li>A saved password is never shown again, here or in the log.</li></ul></div>
+
+<div class="card"><h2><span class="n">4</span>It didn't join</h2><p>The sheet stays up with what you typed, and says what went wrong.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="scrim"></div>
+<div class="sheet"><div class="st">Join HomeNet</div>
+<div class="fld"><span>maple-river-4</span><span class="c"></span><span class="show">Hide</span></div>
+<div class="stat bad">Couldn't join. Check the password.</div>
+<div class="kb"><div class="kr"><div>q</div><div>w</div><div>e</div><div>r</div><div>t</div><div>y</div><div>u</div><div>i</div><div>o</div><div>p</div></div>
+<div class="kr"><div>a</div><div>s</div><div>d</div><div>f</div><div>g</div><div>h</div><div>j</div><div>k</div><div>l</div></div>
+<div class="kr"><div class="w">⇧</div><div>z</div><div>x</div><div>c</div><div>v</div><div>b</div><div>n</div><div>m</div><div class="w">⌫</div></div>
+<div class="kr"><div class="w">?123</div><div class="sp">space</div><div class="go">Join</div></div></div></div></div></div></div>
+<ul><li>While it tries: "Joining…" and the seconds, as Admin login does.</li><li>Other results: "Network not found", "Not enough memory" and "Couldn't start Wi-Fi".</li><li>A new network replaces the saved one only after it connects, so a typo can't lose the one that works.</li></ul></div>
+
+<div class="card"><h2><span class="n">5</span>Joined</h2><p>The sheet closes and you're back on Connectivity, with Wi-Fi on.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">▂▄▆ ✱ ◉ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Connectivity</span></div><div class="body">
+<div class="sec">Bluetooth</div>
+<div class="row"><div class="kk"><div class="k">Bluetooth</div><div class="hint">For the phone app</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k">Phone</div></div><span class="v">Connected</span></div>
+<div class="sec">Wi-Fi</div>
+<div class="row"><div class="kk"><div class="k">Wi-Fi</div><div class="hint">Connected</div></div><span class="tog on"><i></i></span></div>
+<div class="row focus"><div class="kk"><div class="k">Network</div></div><span class="v">HomeNet</span><span class="chev">›</span></div>
+<div class="row"><div class="kk"><div class="k">Address</div><div class="hint">For a TCP client</div></div><span class="v m">10.0.0.42:5000</span></div>
+</div><div class="tabs"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div></div></div></div>
+<ul><li>The network is saved and used again after a reboot.</li><li>Bluetooth stays on throughout.</li></ul></div>
+</div>
+
+<h3>Changing it later</h3>
+<div class="grid">
+
+<div class="card"><h2><span class="n">6</span>The saved network</h2><p>It sits at the top of the list. Tapping it offers these two actions.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">18:40</span><span class="right">▂▄▆ ✱ ◉ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="sec">Saved</div>
+<div class="row"><div class="kk"><div class="k">HomeNet</div><div class="hint ok">Connected</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄▆</span></div>
+<div class="sec">Nearby · 2.4 GHz only</div>
+<div class="row"><div class="kk"><div class="k">Workshop</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄<i>▆</i></span></div>
+</div><div class="scrim"></div>
+<div class="sheet"><div class="st">HomeNet</div><div class="ss">Connected</div>
+<div class="btns"><div class="btn hot">Change password</div><div class="btn red">Forget</div></div></div></div></div></div>
+<ul><li>Out of range, it stays under Saved and reads "Not in range".</li></ul></div>
+
+<div class="card"><h2><span class="n">7</span>Forget asks first</h2><p>Cancel comes first and is the default, as with Reboot and Format.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">18:40</span><span class="right">▂▄▆ ✱ ◉ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="sec">Saved</div>
+<div class="row"><div class="kk"><div class="k">HomeNet</div><div class="hint ok">Connected</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄▆</span></div>
+</div><div class="scrim"></div>
+<div class="sheet"><div class="st">Forget HomeNet?</div><div class="ss">Removes the password from this radio and turns Wi-Fi off.</div>
+<div class="btns two"><div class="btn hot">Cancel</div><div class="btn red">Forget</div></div></div></div></div></div>
+<ul><li>The name and password are both erased from storage.</li><li>If erasing fails, the sheet says so instead of closing.</li></ul></div>
+
+<div class="card"><h2><span class="n">8</span>Other network</h2><p>For a hidden network. Type its name, then its password on the next sheet.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">18:41</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh" style="border:none;height:28px"><span class="bk">‹</span><span class="t">Network name</span></div>
+<div class="fld" style="margin:4px 8px 0;height:34px;flex:none"><span>Cabin</span><span class="c"></span></div>
+<div class="stat">Capitals matter</div>
+<div class="kb push"><div class="kr"><div>q</div><div>w</div><div>e</div><div>r</div><div>t</div><div>y</div><div>u</div><div>i</div><div>o</div><div>p</div></div>
+<div class="kr"><div>a</div><div>s</div><div>d</div><div>f</div><div>g</div><div>h</div><div>j</div><div>k</div><div>l</div></div>
+<div class="kr"><div class="w">⇧</div><div>z</div><div>x</div><div>c</div><div>v</div><div>b</div><div>n</div><div>m</div><div class="w">⌫</div></div>
+<div class="kr"><div class="w">?123</div><div class="sp">space</div><div class="go">Next</div></div></div></div></div></div>
+<ul><li>On the next sheet the hint reads "Leave empty if it has no password".</li><li>If it isn't found, the sheet offers "Save anyway", so you can set up a network before you get there.</li></ul></div>
+
+<div class="card"><h2><span class="n">9</span>Nothing found</h2><p>An empty search says so and leaves you two ways on.</p>
+<div class="fit"><div class="dev"><div class="scr"><div class="sb"><span class="clk">18:42</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="empty"><div class="a">No networks found</div><div class="b">This radio sees 2.4 GHz networks only.</div></div>
+<div class="row focus"><div class="kk"><div class="k act">Look again</div></div></div>
+<div class="row"><div class="kk"><div class="k act">Other network…</div></div><span class="chev">›</span></div>
+</div><div class="tabs"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div></div></div></div>
+<ul><li>If there isn't enough memory to search, the first line reads "Not enough memory to look".</li></ul></div>
+</div>
+
+<h3>T-Deck Plus and T-Deck Pro</h3>
+<div class="grid">
+
+<div class="card wide"><h2><span class="n">10</span>T-Deck Plus, the list</h2><p>The same list beside the tab rail. The trackball moves and a press opens.</p>
+<div class="fit"><div class="dev land"><div class="scr"><div class="sb"><span class="clk">09:12</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="lrow"><div class="rail"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div>
+<div class="main"><div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="sec">Nearby · 2.4 GHz only</div>
+<div class="row focus"><div class="kk"><div class="k">HomeNet</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄▆</span></div>
+<div class="row"><div class="kk"><div class="k">Workshop</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄<i>▆</i></span></div>
+<div class="row"><div class="kk"><div class="k">Library Guest</div></div><span class="bars">▂▄<i>▆</i></span></div>
+<div class="row"><div class="kk"><div class="k act">Other network…</div></div><span class="chev">›</span></div>
+<div class="row"><div class="kk"><div class="k act">Look again</div></div></div>
+</div></div></div></div></div></div>
+<ul><li>Longer lists scroll, as every settings page does.</li></ul></div>
+
+<div class="card wide"><h2><span class="n">11</span>T-Deck Plus, the password</h2><p>The T-Deck has real keys, so the on-screen ones stay away.</p>
+<div class="fit"><div class="dev land"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="lrow"><div class="rail"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div>
+<div class="main"><div class="sh"><span class="bk">‹</span><span class="t">Network</span></div></div></div>
+<div class="scrim"></div>
+<div class="sheet"><div class="st">Join HomeNet</div>
+<div class="fld"><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="d"></span><span class="c"></span><span class="show">Show</span></div>
+<div class="stat">At least 8 characters</div>
+<div class="keyhint"><span><b>Enter</b> join</span></div></div></div></div></div>
+<ul><li>Capitals and symbols come from the keyboard's own keys, sticky keys included.</li><li>Show works by touch or a trackball press.</li></ul></div>
+
+<div class="card"><h2><span class="n">12</span>T-Deck Pro, e-paper</h2><p>The same list in black and white, drawn once when the search ends.</p>
+<div class="fit"><div class="dev eink"><div class="scr"><div class="sb"><span class="clk">09:12</span><span class="right">▂▄▆ ✱ 87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">Network</span></div><div class="body">
+<div class="sec">Saved</div>
+<div class="row"><div class="kk"><div class="k">HomeNet</div><div class="hint">Connected</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄▆</span></div>
+<div class="sec">Nearby · 2.4 GHz only</div>
+<div class="row focus"><div class="kk"><div class="k">Workshop</div></div><svg class="ic"><use href="#lk"/></svg><span class="bars">▂▄</span></div>
+<div class="row"><div class="kk"><div class="k">Library Guest</div></div><span class="bars">▂▄</span></div>
+<div class="row"><div class="kk"><div class="k">Other network…</div></div><span class="chev">›</span></div>
+<div class="row"><div class="kk"><div class="k">Look again</div></div></div>
+</div><div class="tabs"><div class="tab">Chat</div><div class="tab">DMs</div><div class="tab">Nodes</div><div class="tab">Map</div><div class="tab on">Setup</div></div></div></div></div>
+<ul><li>"Joining…" shows without counting seconds, so the screen doesn't keep refreshing.</li><li>The password sheet is card 11's, in portrait.</li></ul></div>
+</div>
+
+<h3>New wording on the screen</h3>
+<p class="words"><span>Network</span><span>Saved</span><span>Nearby · 2.4 GHz only</span><span>Looking for networks…</span><span>Other network…</span><span>Look again</span><span>Needs a username, not supported</span><span>Not in range</span><span>No networks found</span><span>This radio sees 2.4 GHz networks only.</span><span>Not enough memory to look</span><span>Join {name}</span><span>At least 8 characters</span><span>Show</span><span>Hide</span><span>Join</span><span>Joining…</span><span>Couldn't join. Check the password.</span><span>Couldn't start Wi-Fi</span><span>Network name</span><span>Capitals matter</span><span>Next</span><span>Leave empty if it has no password</span><span>Save anyway</span><span>Change password</span><span>Forget</span><span>Forget {name}?</span><span>Removes the password from this radio and turns Wi-Fi off.</span><span>Enter join</span></p>
+</body></html>

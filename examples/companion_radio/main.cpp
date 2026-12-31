@@ -689,7 +689,9 @@ void setup() {
   // Registered now, started by wifi_link when Wi-Fi comes up.
   interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
   #if defined(OFFBAND_WIFI_LINK_SSID) && defined(OFFBAND_WIFI_LINK_PASS)
-  wifi_link.setCredentials(OFFBAND_WIFI_LINK_SSID, OFFBAND_WIFI_LINK_PASS);   // bench images; runtime credentials are their own task
+  if (!wifi_link.loadStored()) wifi_link.setCredentials(OFFBAND_WIFI_LINK_SSID, OFFBAND_WIFI_LINK_PASS);   // bench images
+  #else
+  wifi_link.loadStored();
   #endif
 #endif
 

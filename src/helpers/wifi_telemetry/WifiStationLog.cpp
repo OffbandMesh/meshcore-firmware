@@ -20,6 +20,7 @@ namespace offband {
 namespace {
 
 WifiEventTrack s_wtrack;
+uint8_t s_refusal = 0;   // loopTask only
 
 void wifiEventLine(WifiEv ev, uint8_t reason, int rssi) {
     wifiEventQueue().push(wifiEventCapture(s_wtrack, ev, millis(), reason, rssi));
@@ -48,7 +49,10 @@ void wifiStationLogJoining() {
         events_registered = true;
     }
     s_wtrack.begin_ms = millis();
+    s_refusal = 0;
 }
+
+uint8_t wifiStationLastRefusal() { return s_refusal; }
 
 void wifiStationLogLeaving() {
     s_wtrack.end_ms = millis();
@@ -61,6 +65,7 @@ void wifiStationLogDrain() {
     char line[200];
     const uint32_t now = millis();
     for (size_t i = 0; i < kWifiEventQueueDepth && q.pop(r); ++i) {
+        if (const uint8_t why = wifiRefusalOf(r, s_wtrack.begin_ms)) s_refusal = why;
         if (formatWifiEventRecord(line, sizeof(line), r) <= 0) continue;
         const uint8_t level = (r.ev == WifiEv::Disconnected || r.ev == WifiEv::LostIp)
                                   ? MLOG_ERROR : MLOG_DEBUG;

@@ -132,6 +132,7 @@ void logBatteryProbe(bool at_boot) {
 #endif
 
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+  #include <helpers/config/WifiStore.h>
   #include <helpers/esp32/WifiLink.h>
 extern offband::WifiLink wifi_link;   // main.cpp (#1942); switched from Connectivity (#2117)
 #endif
@@ -284,6 +285,16 @@ constexpr bool kTrackballPress = true;
 constexpr bool kTrackballPress = false;
 #endif
 
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+// The same stored switch the `wifi.` settings commands use. A failure is logged: the radio
+// does as asked now, and the next boot won't.
+void storeWifiSwitch(bool on) {
+  if (offband::WifiStore::putEnabled(on) != offband::WifiStoreResult::Ok) {
+    mesh_log_line(MLOG_BOOT, "[gui] wifi switch not stored\n");
+  }
+}
+#endif
+
 }  // namespace
 
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
@@ -304,13 +315,10 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   // The stored switch (#2117), unless the last reset was unclean with it on:
   // then it comes back off and says so (owner, 2026-11-11).
   {
-    const bool stored = _prefs && _prefs->gui.wifi_on;
+    const bool stored = offband::WifiStore::enabled(false);
     const WifiBoot wb = wifiAtBoot(stored, uncleanBoot(board.getResetReason(), board.safeBootAttempt()));
     _wifi_off_after_restart = wb.off_after_restart;
-    if (wb.off_after_restart) {
-      _prefs->gui.wifi_on = 0;
-      _prefs_dirty = true;
-    }
+    if (wb.off_after_restart) storeWifiSwitch(false);
     wifi_link.setMode(wb.on ? offband::WifiMode::AlwaysOn : offband::WifiMode::Off);
     mesh_log_line(MLOG_BOOT, "[gui] wifi %s%s\n", wb.on ? "on" : "off",
                   wb.off_after_restart ? " (unclean reset with it on)" : "");
@@ -940,7 +948,7 @@ StatusReadings UITask::statusReadings(uint32_t now) {
 
   r.ble = bleIcon(isBluetoothEnabled(), hasConnection());
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
-  r.wifi = wifiIcon(_prefs && _prefs->gui.wifi_on, wifi_link.state());
+  r.wifi = wifiIcon(wifi_link.mode() != offband::WifiMode::Off, wifi_link.state());
 #else
   r.wifi = WifiIcon::Hidden;
 #endif
@@ -1724,7 +1732,7 @@ void UITask::deviceInfo(DeviceInfo* d) {
   d->phone = hasConnection();
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
   d->wifi_built = true;
-  d->wifi_on = _prefs && _prefs->gui.wifi_on;
+  d->wifi_on = wifi_link.mode() != offband::WifiMode::Off;
   d->wifi_off_after_restart = _wifi_off_after_restart;
   d->wifi_state = wifi_link.state();
   d->wifi_reason = wifi_link.offReason();
@@ -1773,9 +1781,7 @@ void UITask::deviceInfo(DeviceInfo* d) {
 // WifiLink; touching the switch clears "Off after a restart".
 void UITask::setWifiOn(bool on) {
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
-  if (!_prefs) return;
-  _prefs->gui.wifi_on = on ? 1 : 0;
-  _prefs_dirty = true;
+  storeWifiSwitch(on);
   _wifi_off_after_restart = false;
   wifi_link.setMode(on ? offband::WifiMode::AlwaysOn : offband::WifiMode::Off);
   mesh_log_line(MLOG_BOOT, "[gui] wifi %s\n", on ? "on" : "off");
@@ -1783,6 +1789,30 @@ void UITask::setWifiOn(bool on) {
   (void)on;
 #endif
 }
+
+#if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
+// Settings › Connectivity › Network: WifiLink does the work, a pass of the loop at a time.
+void UITask::wifiListOpen() { wifi_link.openList(); }
+void UITask::wifiListClose() { wifi_link.closeList(); }
+void UITask::wifiLookAgain() { wifi_link.lookAgain(); }
+offband::WifiLook UITask::wifiLook() { return wifi_link.look(); }
+const offband::WifiNetworkList* UITask::wifiNetworks() { return wifi_link.networks(); }
+void UITask::wifiPick(const char* ssid, const char* password) { wifi_link.pick(ssid, password); }
+void UITask::wifiPickCancel() { wifi_link.cancelPick(); }
+offband::WifiPick UITask::wifiPicked() {
+  const offband::WifiPick p = wifi_link.picked();
+  if (p == offband::WifiPick::Joined) _wifi_off_after_restart = false;   // joining turned it on
+  return p;
+}
+offband::WifiJoinFail UITask::wifiPickFail() { return wifi_link.pickFail(); }
+bool UITask::wifiPickSaved() { return wifi_link.pickSaved(); }
+bool UITask::wifiSave(const char* ssid, const char* password) { return wifi_link.save(ssid, password); }
+bool UITask::wifiForget() {
+  if (!wifi_link.forget()) return false;
+  _wifi_off_after_restart = false;   // off because it was asked for
+  return true;
+}
+#endif
 
 // Until the next boot, as the phone's own toggle on ui-new.
 void UITask::setBleOn(bool on) {

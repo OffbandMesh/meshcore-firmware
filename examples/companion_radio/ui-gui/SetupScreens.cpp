@@ -19,8 +19,6 @@ using namespace shell;
 
 namespace {
 
-// kInfo reads as kRo but takes focus, so buttons can scroll a long page.
-enum RowKind : uint8_t { kVal, kSel, kNav, kTog, kRo, kInfo };
 enum RadioRow : uint8_t { rPreset, rFreq, rBw, rSf, rCr, rTx, rRepeat, rPath, rSave };
 enum MsgRow : uint8_t { mOn, mDm, mCh, mDefault, mNode, mAlert, mClear, mJump };
 // Sounds (#2616, mockup 2): the buzzer switch, then one row per kSoundEvents entry.
@@ -98,7 +96,31 @@ void GuiShell::setOpen(SetPage p) {
   _set_note[0] = '\0';
   _note_row = 0xFF;
   if (p == SetPage::Radio) _radio_was = _radio_now = _model->radioValues();
+  if (p == SetPage::Network) {   // looks around at once, Wi-Fi on or off (#2117)
+    _set_focus_row = kNetFirst;
+    _stats_scroll = 0;
+    _net_tried = false;
+    _model->wifiListOpen();
+  }
   rebuild();
+}
+
+void GuiShell::backToConn() {
+  leaveNet();
+  rebuild();
+}
+
+void GuiShell::leaveNet() {
+  if (_tab != Tab::Setup || _set_page != SetPage::Network) return;
+  closeNet();
+  _set_page = SetPage::Conn;
+  _set_focus_row = wNet;
+  _stats_scroll = 0;
+}
+
+void GuiShell::leaveSetup() {
+  _model->savePrefsNow();   // leaving Settings keeps its changes
+  leaveNet();
 }
 
 // Back from a page: with unsaved radio changes, ask first (mockup 6).
@@ -115,6 +137,9 @@ void GuiShell::setBack() {
   } else if (_set_page == SetPage::Sounds) {   // back to Messages & alerts, on its Sounds row
     _set_page = SetPage::Msg;
     _set_focus_row = mAlert;
+  } else if (_set_page == SetPage::Network) {   // back to Connectivity, on its Network row
+    backToConn();
+    return;
   } else {
     _set_page = SetPage::List;
   }
@@ -166,6 +191,7 @@ bool GuiShell::sdPageCurrent() {
 }
 
 void GuiShell::updateSetup(uint32_t now_ms) {
+  updateNet(now_ms);   // the network list redraws when it changes, not on a clock
   // Radio stats: live, once a second while open (no sheet on it). Sensors
   // (Epic M): every 5 s, the rate the readings are taken at.
   // Connectivity (Epic W #2117): every 2 s, so Wi-Fi's state and the phone
@@ -210,7 +236,7 @@ void GuiShell::buildSetup(lv_obj_t* content) {
   SlowStep slow("setup", int(_set_page));
   _set_body = nullptr;
   if (_set_page != SetPage::Stats && _set_page != SetPage::Sensors && _set_page != SetPage::Sd &&
-      _set_page != SetPage::Conn) {
+      _set_page != SetPage::Conn && _set_page != SetPage::Network) {
     _stats_scroll = 0;   // a fresh visit starts at the top
   }
   lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
@@ -227,6 +253,7 @@ void GuiShell::buildSetup(lv_obj_t* content) {
   else if (_set_page == SetPage::Theme) buildThemePage(content);
   else if (_set_page == SetPage::Sounds) buildSoundsPage(content);
   else if (_set_page == SetPage::Conn) buildConnPage(content);
+  else if (_set_page == SetPage::Network) buildNetPage(content);
   else if (_set_page == SetPage::Power) buildPowerPage(content);
   else if (_set_page == SetPage::Actions) buildActionsPage(content);
   else if (_set_page == SetPage::Debug) buildDebugPage(content);
@@ -925,6 +952,10 @@ void GuiShell::openSetText() {
 }
 
 void GuiShell::closeSetText(bool keep) {
+  if (_net_name) {   // a network's name, not this node's
+    closeNetName(keep);
+    return;
+  }
   if (keep && _set_buf.length()) {   // an empty name isn't kept
     NodeSettings s = _model->nodeSettings();
     textf(s.name, sizeof s.name, "%s", _set_buf.text());
@@ -944,7 +975,7 @@ void GuiShell::buildSetText(lv_obj_t* scr) {
   lv_obj_set_style_pad_column(h, 6, 0);
   lv_obj_t* back = box(h, 10, 20);
   line(back, chevronPoints(), 3, _t.sig);
-  label(h, FontRole::Body, _t.ink, "Name");
+  label(h, FontRole::Body, _t.ink, _net_name ? "Network name" : "Name");
   lv_obj_add_flag(h, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(
       h, [](lv_event_t* e) { static_cast<GuiShell*>(lv_event_get_user_data(e))->later([](GuiShell* g) { g->closeSetText(false); }); },
@@ -965,7 +996,7 @@ void GuiShell::buildSetText(lv_obj_t* scr) {
   lv_obj_set_style_bg_color(caret, c(_t.sig), 0);
   // The limit is 31 bytes (accents and emoji take more than one), so it
   // isn't stated as characters.
-  lv_obj_t* hint = label(scr, FontRole::Label, _t.dim, "Shown to others in adverts");
+  lv_obj_t* hint = label(scr, FontRole::Label, _t.dim, _net_name ? "Capitals matter" : "Shown to others in adverts");
   lv_obj_set_pos(hint, 10, kStatusH + 32 + 38);
   buildKeyboard(scr);
   refreshSetText();
@@ -1016,7 +1047,8 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
       lv_obj_t* shown = kk ? lv_obj_get_child(kk, 1) : nullptr;
       if (shown) lv_obj_set_style_text_color(shown, c(_t.warn), 0);
     }
-    setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kRo, false, false, !d.wifi_on);
+    // Its list works with Wi-Fi off, so the row does too (mockup 1).
+    setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kNav, false, false, false);
     if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
   }
   // The 2 s refresh keeps where the reader scrolled to (owner, 2026-11-11: the
@@ -1290,9 +1322,15 @@ void GuiShell::setRowPressed(uint8_t id) {
       _model->deviceInfo(&d);
       _model->setWifiOn(!d.wifi_on);
       rebuild();
+    } else if (id == wNet) {
+      setOpen(SetPage::Network);
     } else if (id == bPin) {
       openSetSheet(SetSheet::Pad, id);
     }
+    return;
+  }
+  if (_set_page == SetPage::Network) {
+    netRowPressed(id);
     return;
   }
   if (_set_page == SetPage::Power) {
@@ -1380,12 +1418,21 @@ void GuiShell::setRowPressed(uint8_t id) {
 // The buttons on Setup: a sheet first, then a page (Back asks before
 // dropping changes). On the list, the shell's own handling (and Back Home).
 bool GuiShell::setAction(Action a) {
-  if (_set_text) {   // Node › Name: a key cursor as in Compose; Back drops the edit
+  // Node › Name, and a Wi-Fi network's name and password: a key cursor as in Compose;
+  // Back drops the edit.
+  if (_set_text || _wifi_pw) {
     switch (a) {
       case Action::Next: stepKey(1); return true;
       case Action::Prev: stepKey(-1); return true;
-      case Action::Open: if (_hot >= 0) pressKey(_hot); return true;
-      case Action::Back: closeSetText(false); return true;
+      case Action::Open:
+        if (_wifi_pw && _net_item >= 0) netItemPress(_net_item);
+        else if (_hot >= 0) pressKey(_hot);
+        else if (_wifi_pw && _hw_kb) netItemPress(0);   // a trackball press: Show
+        return true;
+      case Action::Back:
+        if (_wifi_pw) closeNetPassword();
+        else closeSetText(false);
+        return true;
       default: return false;
     }
   }
@@ -1749,6 +1796,26 @@ void GuiShell::openSetSheet(SetSheet kind, uint8_t row) {
       break;
     }
     case SetSheet::Confirm: {   // Discard changes? (mockup 6); an action (mockup 15)
+      if (_set_page == SetPage::Network) {   // the saved network's sheet, then Forget's (#2117)
+        const bool forget = row == kNetForget;
+        char t[64], sub[72];
+        netSheetText(forget, t, sizeof t, sub, sizeof sub);
+        title(t, sub);
+        // A name can be 32 characters, wider than the sheet.
+        lv_obj_t* tl = lv_obj_get_child(sheet, 0);
+        lv_obj_set_width(tl, LV_PCT(100));
+        lv_label_set_long_mode(tl, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(tl, lv_font_get_line_height(font(FontRole::Body)) +
+                                  lv_obj_get_style_pad_top(tl, LV_PART_MAIN));
+        lv_obj_t* says = forget && _net_save_failed ? lv_obj_get_child(sheet, 1) : nullptr;
+        if (says) lv_obj_set_style_text_color(says, c(_t.bad), 0);
+        lv_obj_t* br = sheetButtonRow(sheet, !forget);
+        button(br, 0, forget ? "Cancel" : "Change password", _t.ink, _t.line, false);
+        button(br, 1, "Forget", _t.bad, _t.bad, false);
+        _ss_count = 2;
+        setSheetCursor(0);
+        break;
+      }
       if (_set_page == SetPage::Sd) {   // Epic I mockup 5: Cancel first, and the default
         SdView sd;
         _model->sdView(&sd);
@@ -2251,7 +2318,9 @@ void GuiShell::setSheetPress(int i) {
       }
       break;
     case SetSheet::Confirm:
-      if (i == 0) {
+      if (_set_page == SetPage::Network) {
+        netSheetPress(i);
+      } else if (i == 0) {
         closeSetSheet();   // Keep editing; an action's Cancel
       } else if (_set_page == SetPage::Sd) {
         closeSetSheet();
