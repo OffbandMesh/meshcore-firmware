@@ -86,10 +86,16 @@ from collections import defaultdict
 # An import absent from here is reported, never ignored.
 IMPORT_TO_DIST = {
     "PIL": "Pillow",
+    "bleak": "bleak",
+    "meshcore": "meshcore",
     "paho": "paho-mqtt",
     "pytest": "pytest",
     "requests": "requests",
     "serial": "pyserial",
+    # The `winrt` namespace is shared by many winrt-* distributions; winrt-runtime
+    # owns its root. The Windows.Devices.* parts the pairing script imports are
+    # bleak's own Windows dependencies (#2938).
+    "winrt": "winrt-runtime",
     "yaml": "PyYAML",
 }
 

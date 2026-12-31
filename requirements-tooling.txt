@@ -2,8 +2,9 @@
 # OTA pushes, the GPS and serial probes, the documentation validators and the
 # asset generators. Installed by CI's config-lint job and by hand on a new host.
 #
-# These are DISTRIBUTION names. Four of the five differ from the name the code
-# imports -- Pillow/PIL, paho-mqtt/paho, pyserial/serial, PyYAML/yaml -- which is
+# These are DISTRIBUTION names. Five of the eight differ from the name the code
+# imports -- Pillow/PIL, paho-mqtt/paho, pyserial/serial, PyYAML/yaml,
+# winrt-runtime/winrt -- which is
 # why scripts/check_python_deps.py carries the mapping explicitly rather than
 # assuming they match.
 #
@@ -24,8 +25,16 @@
 # 1.6.1 by a grouped Dependabot bump (38a0c31f) and nothing checked the caller.
 # Do not "fix" this by reverting the pin: migrate the two call sites. Tracked
 # separately as #2537.
+#
+# meshcore, bleak and winrt-runtime are for the companion drive scripts (#2938,
+# docs/diagnostics/companion-drive.md). winrt-runtime is Windows-only, hence the
+# marker. Note for a host that also runs ESPHome: its smpclient needs bleak < 3,
+# so install these into a venv there rather than over ESPHome's bleak.
 Pillow==13.0.0
+bleak==3.1.0
+meshcore==2.3.26
 paho-mqtt==2.2.0
 pyserial==3.5
 PyYAML==6.0.5
 requests==2.34.2
+winrt-runtime==4.2.1 ; sys_platform == "win32"
