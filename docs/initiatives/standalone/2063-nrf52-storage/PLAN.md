@@ -1,0 +1,85 @@
+# nRF52 storage: stop corruption, stop silent loss (#2063)
+
+Status: approved by the owner 2026-12-31.
+
+## Purpose
+
+An nRF52 board can corrupt its own settings storage while it runs, and the next boot then erases the node identity, settings and pairings without a word. This was captured on a GAT562 30S on 2026-12-31: [evidence](https://github.com/OffbandMesh/meshcore-firmware/issues/2063#issuecomment-8257703530). It blocks the 30S battery run (#2936).
+
+## What we know
+
+- **Measured:** one Bluetooth pairing, made while the board was already writing to flash, ended with LittleFS marking blocks bad and its superblock unwritable. All 64 flash operations in that capture reported success.
+- **Read in the code:** `InternalFS` (identity, settings, pairings) and `ExtraFS` (contacts, channels) each have their own lock. Both write through one 4 KB page buffer and one completion signal in the framework's `flash_nrf5x.c`, which has no lock. Pairing keys are saved from the Bluetooth callback task; contacts and settings are saved from the main loop.
+- **Read in the code:** `flash_cache_flush()` ignores a failed erase or write and discards the data.
+- **Read in the code:** `InternalFS.begin()` and `ExtraFS.begin()` erase their whole region when a mount fails.
+- **Hypothesis:** the missing lock causes the corruption. Task 1 has to show it before the fix goes in.
+- **Unknown:** which code was writing before the pairing began, and whether the missing lock also caused the November loss on the T096.
+
+## Approach
+
+Every flash access from both filesystems goes through four framework functions: read, write, flush and erase. The linker's `--wrap` option can redirect them, plus the completion callback, to a driver in our own source. That covers every nRF52 role and board and leaves the pinned framework and CustomLFS untouched.
+
+Rejected:
+- **Locking in our own code around saves.** It can't cover pairing keys, which the framework saves itself.
+- **Another fork of the framework.** It works, but adds a second repository to maintain for one file.
+
+## Tasks
+
+### 1. A test that shows the fault
+
+A PC-side test runs the framework's current driver logic with simulated flash. It pauses one writer partway through a page and lets the other writer in, at each point where the real driver waits. It then checks that both writers' data is intact.
+
+- [x] The test fails on the current logic, and the failure is recorded
+- [x] A single writer passes on the current logic, so the test isn't failing for another reason
+
+Result, 2026-12-31: a pairing was tried at each of the 15 points where the contacts save waits. 9 of them left the settings storage unmountable with its first page blank, which is the state the 30S was found in. In 3 of them the firmware was told a save had worked when the data was gone. One writer alone lost nothing.
+
+If two writers can't break the current logic, the hypothesis is wrong. Work stops there and comes back to the owner.
+
+### 2. The locked driver
+
+One lock covers each whole read, write, flush and erase, including the wait for the flash to finish. Any leftover completion signal is cleared before an operation starts.
+
+- [ ] The test from Task 1 passes
+- [ ] A build check fails if an nRF52 image still links the old functions
+- [ ] RAM and flash use compared before and after
+- [ ] Page erases counted with two writers active, so the lock doesn't add needless flash wear
+
+### 3. Failed writes are reported
+
+A failed flush keeps the data in memory, retries on the next write or flush, and records the failure. `savePrefs()` returns false when its data didn't reach flash, and the set-PIN command answers with an error instead of OK.
+
+- [ ] Tests cover a failed erase, a failed write, a busy flash, and recovery after each
+- [ ] The failure appears in the log
+- [ ] A successful save still answers OK
+
+### 4. Unreadable storage is not erased silently
+
+- Completely blank storage is a new board. It is formatted as today.
+- Storage that holds data but won't mount is left untouched. The board starts with a temporary identity, saves nothing, and says so on its screen and in the log.
+- Only a deliberate command erases it.
+
+- [ ] Tests cover blank, healthy, and damaged storage
+- [ ] The 30S case is one of them: first page blank, other pages full
+- [ ] Both filesystems follow the same rule, in every nRF52 role
+
+### 5. Hardware check on the 30S
+
+- [ ] Back up the kit first
+- [ ] Repeated pairings while contacts are being saved, with no storage errors
+- [ ] The pairing and the PIN both survive a restart
+- [ ] A forced mount failure leaves the storage untouched
+- [ ] The same pairing check on one other nRF52 board
+
+## Not covered
+
+- **Power loss between erasing a page and writing it back.** Both superblock copies share the first page, so this can still lose the storage. Task 4 stops the data that is left from being erased. Low-voltage writes are #591.
+- **Repairing storage that is already damaged.** Restoring from a backup is separate work.
+
+## Delivery
+
+One Epic, one branch, one PR, with Tasks 1 to 4 as separate commits. Each flash of a board is its own approval.
+
+## Owner decision (2026-12-31)
+
+A board whose storage holds data it can't read starts with a temporary identity and saves nothing. The alternative, keeping the radio off, was not chosen: it would take a remote repeater off the air until someone visits it.
