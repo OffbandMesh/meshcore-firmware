@@ -193,6 +193,14 @@ def failures(ini, target, ci, hal=None, board=None, sd=None, screens=None, uitas
     for name, want in GUI_FLAGS.items():
         if flag(gui, name) != want:
             out.append("the GUI env's %s must be %s; got %r" % (name, want, flag(gui, name)))
+    # GPIO43 is UART0's TX, which the diag log goes out on. PIN_GPS_RX would hand it to
+    # the GPS port, and the log would stop when the GPS starts (#2865, #2358).
+    if re.search(r"-D\s*PIN_GPS_RX\b", strip_comments(ini, ";")):
+        out.append("no T-Deck env may define PIN_GPS_RX: it takes GPIO43 from the log (#2865)")
+    if flag(hw, "PIN_GPS_TX") != "44":
+        out.append("PIN_GPS_TX must be 44, the pin the GPS is read on; got %r" % flag(hw, "PIN_GPS_TX"))
+    if not re.search(r"^#if\s+defined\(PIN_GPS_RX\)\s*\n#error\b", strip_comments(target, "//"), re.M):
+        out.append("target.cpp must #error when PIN_GPS_RX is defined: a flag can come from outside this ini")
     # A trackball line on a pin something else uses gets that device's traffic
     # counted as rolls (or its interrupt steals the pin).
     pins = pin_flags(hw)
@@ -277,6 +285,19 @@ def test_the_real_tree_passes():
 
 def test_negative_a_wrong_schematic_pin_is_caught():
     _fails_with("P_LORA_NSS must be 9", ini=_swap_in(HW, "-D P_LORA_NSS=9", "-D P_LORA_NSS=8"))
+
+
+def test_negative_the_gps_taking_the_log_pin_is_caught():
+    for section, anchor in ((HW, "-D PIN_GPS_TX=44"), (DIAG, "-D OFFBAND_SD_DIAG_LOG")):
+        _fails_with("may define PIN_GPS_RX", ini=_swap_in(section, anchor, anchor + "\n  -D PIN_GPS_RX=43"))
+
+
+def test_negative_the_gps_input_pin_missing_is_caught():
+    _fails_with("PIN_GPS_TX must be 44", ini=_swap_in(HW, "-D PIN_GPS_TX=44", ""))
+
+
+def test_negative_the_gps_pin_guard_removed_is_caught():
+    _fails_with("must #error when PIN_GPS_RX", target=_real()[1].replace("#if defined(PIN_GPS_RX)", "#if 0"))
 
 
 def test_negative_the_wrong_sd_cs_is_caught():

@@ -1,6 +1,10 @@
 #include <Arduino.h>
 #include "target.h"
 
+#if defined(PIN_GPS_RX)
+#error "T-Deck: PIN_GPS_RX must not be defined. It is the module's RX, GPIO43, the boot ROM's and the log mirror's TX (#2865)."
+#endif
+
 TDeckBoard board;
 
 #if defined(OFFBAND_GUI) && defined(P_LORA_SCLK)
