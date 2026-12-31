@@ -35,6 +35,21 @@ DRV2605Vibration::Result DRV2605Vibration::trigger(bool force) {
   return Fired;
 }
 
+DRV2605Vibration::Result DRV2605Vibration::pulse(uint8_t count) {
+  if (!_ready) return NotReady;
+  if (_quiet) return Quiet;
+  if (count < 1) count = 1;
+  if (count > 4) count = 4;   // 8 sequence slots: click, gap, ... and the terminator
+  uint8_t slot = 0;
+  for (uint8_t i = 0; i < count; i++) {
+    if (i > 0) drv.setWaveform(slot++, 0x80 | 25);   // MSB set = wait, in 10 ms: 250 ms
+    drv.setWaveform(slot++, 1);                       // effect 1: strong click
+  }
+  drv.setWaveform(slot, 0);   // end of sequence
+  drv.go();
+  return Fired;
+}
+
 void DRV2605Vibration::loop() {
 }
 

@@ -36,6 +36,9 @@ public:
 
   void begin();       // power up and init the DRV2605
   Result trigger(bool force = false);   // trigger vibration; force skips the cooldown
+  // #2855 (plan R1): `count` short clicks, 1-4, for a button confirmation on a board set to
+  // vibe only. A confirmation is not an alert: no cooldown, and the quiet flag is honored.
+  Result pulse(uint8_t count);
   void loop();        // no-op, the DRV2605 plays effects autonomously
   bool isVibrating();
   void stop();        // stop vibration immediately

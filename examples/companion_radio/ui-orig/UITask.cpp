@@ -60,7 +60,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef OFFBAND_UI_ORIG_TUNE_ENGINE
   _tones.begin(&buzzer, the_mesh.dataStore(), _node_prefs);
 #endif
-  buzzer.startup();
+  // #2855 (plan R2): the boot tune follows the alert output -- none under vibe only or off.
+  if (_node_prefs->alert_output != offband::ALERT_OUTPUT_VIBE &&
+      _node_prefs->alert_output != offband::ALERT_OUTPUT_OFF) {
+    buzzer.startup();
+  }
 #endif
 
 #ifdef HAS_DRV2605
@@ -633,6 +637,7 @@ static const char* actionName(uint8_t a) {
     case OFFBAND_UI_ACTION_GPS_TOGGLE:   return "GPS_TOGGLE";
     case OFFBAND_UI_ACTION_CYCLE_SCOPE:  return "CYCLE_SCOPE";
     case OFFBAND_UI_ACTION_BATTERY_BEEP: return "BATTERY_BEEP";
+    case OFFBAND_UI_ACTION_CYCLE_ALERT:  return "CYCLE_ALERT";
     default:                             return "?";
   }
 }
@@ -648,9 +653,7 @@ void UITask::runButtonAction(uint8_t seq, uint8_t action) {
       break;                       // unassigned -- the default for single press
 
     case OFFBAND_UI_ACTION_ADVERT:
-      #ifdef PIN_BUZZER
-        notify(UIEventType::ack);
-      #endif
+      confirmAck();
       if (the_mesh.advert()) {
         MESH_DEBUG_PRINTLN("Advert sent!");
         sprintf(_alert, "Advert sent!");
@@ -668,11 +671,11 @@ void UITask::runButtonAction(uint8_t seq, uint8_t action) {
           if (strcmp(_sensors->getSettingName(i), "gps") == 0) {
             if (strcmp(_sensors->getSettingValue(i), "1") == 0) {
               _sensors->setSettingValue("gps", "0");
-              notify(UIEventType::ack);
+              confirmAck();
               sprintf(_alert, "GPS: Disabled");
             } else {
               _sensors->setSettingValue("gps", "1");
-              notify(UIEventType::ack);
+              confirmAck();
               sprintf(_alert, "GPS: Enabled");
             }
             break;
@@ -686,6 +689,10 @@ void UITask::runButtonAction(uint8_t seq, uint8_t action) {
       cycleNotifyScope();
       break;
 
+    case OFFBAND_UI_ACTION_CYCLE_ALERT:
+      cycleAlertOutput();
+      break;
+
     case OFFBAND_UI_ACTION_BATTERY_BEEP:
       // Audible battery read for a screenless device: one chirp per 25%, so 4 chirps
       // is full and 1 is nearly flat. Countable without looking at anything.
@@ -697,11 +704,14 @@ void UITask::runButtonAction(uint8_t seq, uint8_t action) {
         if (pct > 100) pct = 100;
         int chirps = (pct / 25) + 1;      // 1..5, never zero so "flat" is still audible
         if (chirps > 4) chirps = 4;
-        for (int i = 0; i < chirps; i++) {
-          buzzer.play("bat:d=32,o=7,b=200:c");
-          uint32_t t0 = millis();
-          while (buzzer.isPlaying() && (millis() - t0) < 400) buzzer.loop();
-          delay(90);
+        // #2855 (plan R1): under vibe only the chirps become clicks, same count.
+        if (!confirmByPulse((uint8_t)chirps)) {
+          for (int i = 0; i < chirps; i++) {
+            buzzer.play("bat:d=32,o=7,b=200:c");
+            uint32_t t0 = millis();
+            while (buzzer.isPlaying() && (millis() - t0) < 400) buzzer.loop();
+            delay(90);
+          }
         }
         sprintf(_alert, "Batt: %d%%", pct);
         _need_refresh = true;
@@ -713,6 +723,58 @@ void UITask::runButtonAction(uint8_t seq, uint8_t action) {
       MESH_DEBUG_PRINTLN("UITask: unknown button action %d ignored", (int)action);
       break;
   }
+}
+
+// #2855 (plan R1): a button confirmation is not an alert. It sounds under every alert output
+// except vibe only, where it becomes `pulses` short clicks instead, so every state change
+// stays observable on a headless board (#509). Returns true when it pulsed, so the caller
+// skips its sound.
+bool UITask::confirmByPulse(uint8_t pulses) {
+#ifdef HAS_DRV2605
+  if (_node_prefs != NULL && _node_prefs->alert_output == offband::ALERT_OUTPUT_VIBE) {
+    const DRV2605Vibration::Result r = vibration.pulse(pulses);
+    MESH_DEBUG_PRINTLN("[alert] confirm pulses=%d motor=%s", (int)pulses,
+                       DRV2605Vibration::resultName(r));
+    return true;
+  }
+#else
+  (void)pulses;
+#endif
+  return false;
+}
+
+// The advert and GPS confirmations, which used notify(ack). They no longer go through the
+// alert decision, so Off does not silence them; on the tune engine they keep the client's
+// chosen ack tune.
+void UITask::confirmAck() {
+  if (confirmByPulse(1)) return;
+#if defined(PIN_BUZZER) && defined(OFFBAND_UI_ORIG_TUNE_ENGINE)
+  _tones.playEvent(offband::ToneEvent::Ack);
+#elif defined(PIN_BUZZER)
+  buzzer.play("ack:d=32,o=8,b=120:c");
+#endif
+}
+
+// #2855 (plan A4, absorbs #658): step the alert output 0 -> 1 -> 2 -> 3 -> 0, save it through
+// the mesh's one setter, and confirm the value it landed on: value + 1 notes, or under vibe
+// only, 3 clicks.
+void UITask::cycleAlertOutput() {
+  if (_node_prefs == NULL) return;
+  const uint8_t now = the_mesh.setAlertOutput(offband::alertOutputNext(_node_prefs->alert_output));
+  static const char* const kNames[] = {"TUNE+VIBE", "TUNE", "VIBE", "OFF"};
+  MESH_DEBUG_PRINTLN("[btn] alert output -> %s (%d)", kNames[now & 3], (int)now);
+  sprintf(_alert, "Alerts: %s", kNames[now & 3]);
+  _need_refresh = true;
+  if (confirmByPulse(now + 1)) return;
+#ifdef PIN_BUZZER
+  static const char* const kCues[] = {
+      "alert0:d=32,o=7,b=180:c",
+      "alert1:d=32,o=7,b=180:c,c",
+      "alert2:d=32,o=7,b=180:c,c,c",
+      "alert3:d=32,o=7,b=180:c,c,c,c",
+  };
+  buzzer.play(kCues[now & 3]);
+#endif
 }
 
 // #510: cycle notification scope ALL -> SELF -> NONE -> ALL. Extracted from the
@@ -743,13 +805,13 @@ void UITask::cycleNotifyScope() {
       case NOTIFY_SCOPE_ALL:
         buzzer.quiet(false);
         // rising three-note: "everything is on"
-        buzzer.play("scopeAll:d=32,o=6,b=180:c,e,g");
+        if (!confirmByPulse(3)) buzzer.play("scopeAll:d=32,o=6,b=180:c,e,g");
         sprintf(_alert, "Notify: ALL");
         break;
       case NOTIFY_SCOPE_SELF:
         buzzer.quiet(false);
         // single mid note: "only for me"
-        buzzer.play("scopeSelf:d=16,o=6,b=180:e");
+        if (!confirmByPulse(1)) buzzer.play("scopeSelf:d=16,o=6,b=180:e");
         sprintf(_alert, "Notify: SELF");
         break;
       case NOTIFY_SCOPE_NONE:
@@ -757,7 +819,7 @@ void UITask::cycleNotifyScope() {
         // Announce BEFORE muting, else the cue never sounds. Drain it with a bounded
         // loop (same fail-safe shape as shutdown()) so the mute lands after the tone.
         buzzer.quiet(false);
-        buzzer.play("scopeNone:d=32,o=6,b=180:g,e,c");
+        if (!confirmByPulse(2)) buzzer.play("scopeNone:d=32,o=6,b=180:g,e,c");
         {
           uint32_t drain_start = millis();
           while (buzzer.isPlaying() && (millis() - drain_start) < 1500) buzzer.loop();
