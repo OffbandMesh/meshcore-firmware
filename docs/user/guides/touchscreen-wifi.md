@@ -56,6 +56,15 @@ and password from the radio and turns Wi-Fi off.
 
 With buttons instead of touch, Next and Previous move over the keys and then to **Show**.
 
+## Turn Bluetooth off
+
+If you use the radio by itself or only over Wi-Fi, you can turn Bluetooth off with the
+**Bluetooth** switch in Settings › Connectivity. This shuts Bluetooth down completely and
+frees the memory it was using. A connected phone is disconnected, and Wi-Fi stays as it was.
+
+Turn the switch on to use Bluetooth again; the radio doesn't need a restart. Bluetooth
+also comes back on by itself whenever the radio restarts.
+
 ## Check it worked
 
 Settings › Connectivity shows the network's name on the **Network** row and an
@@ -75,6 +84,8 @@ connect over TCP. In portrait, the Wi-Fi row also says **Connected**.
 | No networks found | Tap **Look again**, or move closer. The radio doesn't see 5 GHz networks. |
 | Connected, not saved | It's connected now but couldn't store the network, so it won't reconnect after a restart. Join again. |
 | Couldn't erase it. It's still saved. | Nothing was forgotten. Try again. |
+| Not enough memory, under **Bluetooth** | The radio is short of memory for Bluetooth just now, so it stayed off. Turn Wi-Fi off and try again, or restart the radio. |
+| Couldn't start, under **Bluetooth** | Restart the radio. Bluetooth comes on by itself when it starts. |
 | Off after a restart | The radio restarted unexpectedly with Wi-Fi on, so it left Wi-Fi off. Turn it on again. If it keeps happening, [collect a log](support-logs.md). |
 
 ## Limits and recovery

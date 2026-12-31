@@ -427,7 +427,10 @@ features:
       test_wifi_networks. Turning Wi-Fi on and off beside a connected phone ran on a Heltec
       V4 R8 TFT on 2026-12-31. So did choosing and joining a network, forgetting it, a
       refused wrong password, and going back to the saved network after one, all with a
-      phone connected; and reconnecting after a restart, with no phone. A hidden network
+      phone connected; and reconnecting after a restart, with no phone. Turning Bluetooth
+      off and on again ran 40 times on that board on 2026-12-31, with Wi-Fi on and off;
+      the paired phone reconnected each time it had been connected. When Bluetooth may
+      start, and the switch's messages, are checked in test_ble_start_guard. A hidden network
       and changing from one saved network to another have NOT been run on any board yet,
       and the other three boards have NOT been checked with Wi-Fi and a phone. Not in any
       release.
@@ -440,6 +443,8 @@ features:
         contains: ['case WIFI_AUTH_WPA2_ENTERPRISE:', 'WifiStore::putNetwork(_ssid, _password)', 'WifiStore::putEnabled(true)', 'WifiStore::erase(true)']
       - path: src/helpers/gui/WifiView.h
         contains: ['"Off after a restart"']
+      - path: src/helpers/gui/BleView.h
+        contains: ['"On again after a reboot"', '"Not enough memory"', '"Couldn''t start"']
       - path: platformio.ini
         contains: ['-D OFFBAND_WIFI_LINK']
   - id: companion-default-channels
