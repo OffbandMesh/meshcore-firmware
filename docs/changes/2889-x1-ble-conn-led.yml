@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2889
+impact: updated
+guides:
+  - docs/user/guides/meshtracker-x1.md
+reason: >-
+  The MeshTracker X1 could turn off with its blue LED lit, because the Bluetooth
+  library drove the blue pin from its own timer underneath the status LED driver.
+  On boards where the status LED driver owns the blue pin, the library's
+  connection LED is now off, so the LED is dark after turning off. The X1 guide's
+  Hold row now says the green LED stays lit only if the button is still held when
+  the shutdown chime ends, and its checked table records the bench results. Boards
+  without an RGB status LED keep the library's connection LED as before, so no
+  other guide describes anything that changes.
