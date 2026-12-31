@@ -16,6 +16,7 @@
 #endif
 #include "Chsc6xTouch.h"
 #include "GuiPanel.h"
+#include "InputLog.h"
 
 namespace offband {
 namespace gui {
@@ -119,7 +120,7 @@ static void endRefresh(GuiPanel::Refresh r) {
   static uint32_t s_dropped_seen = 0;
   const uint32_t dropped = s_queue.dropped() - s_dropped_seen;
   s_dropped_seen = s_queue.dropped();
-  if (!s_queue.empty() || dropped) {
+  if ((!s_queue.empty() || dropped) && !inputLogQuiet()) {
     mesh_log_line(MLOG_BOOT, "[gui] touch in refresh: reads=%lu queued=%u dropped=%lu down %u,%u -> %u,%u\n",
                   (unsigned long)s_busy_reads, unsigned(s_queue.size()), (unsigned long)dropped,
                   unsigned(s_busy_first.x), unsigned(s_busy_first.y), unsigned(s_busy_last.x),
@@ -481,7 +482,7 @@ static void dragMeterRead(uint16_t x, uint16_t y) {
 static void dragMeterRelease() {
   if (!s_drag.active()) return;
   const DragMeter::Summary s = s_drag.end();
-  if (!DragMeter::isDrag(s) || s_drag_lines >= kDragMaxLines) return;
+  if (!DragMeter::isDrag(s) || s_drag_lines >= kDragMaxLines || inputLogQuiet()) return;
   s_drag_lines++;
   mesh_log_line(MLOG_BOOT,
                 "[gui] drag ms=%lu reads=%u rps=%u moved=%u net=%d,%d path=%u max_step=%u lvgl_scrolled=%d act %s\n",
@@ -565,7 +566,7 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
       // Diag builds: the first presses, raw and as LVGL gets them, so a bench
       // tap settles any mapping question (#1730).
       static uint8_t s_logged = 0;
-      if (press_edge && s_logged < 30) {
+      if (press_edge && s_logged < 30 && !inputLogQuiet()) {
         s_logged++;
         mesh_log_line(MLOG_BOOT, "[gui] touch raw=%u,%u -> %u,%u rot=%u%s\n", unsigned(p.x), unsigned(p.y), unsigned(x),
                       unsigned(y), unsigned(s_rotation), queued ? " (caught in a refresh)" : "");
