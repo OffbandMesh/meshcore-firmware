@@ -45,7 +45,8 @@ enum class Activity : uint8_t {
   LoraTx,       // radio transmit, start to TX-done
   BleNotify,    // a BLE notification out to the client
   ForcedCrash,  // the diag-only `crash` command
-  kCount        // not an activity: one past the last
+  BleStack,     // the whole Bluetooth stack stopping (arg 0) or starting (arg 1), #2944
+  kCount       // not an activity: one past the last
 };
 
 // For FlashWrite / NvsWrite: which file. Append only.

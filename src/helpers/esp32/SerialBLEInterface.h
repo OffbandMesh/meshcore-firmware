@@ -7,15 +7,31 @@
   #include "../BleTrace.h"         // #1830: diag GUI builds only
 #endif
 
+// #2944: on the touchscreen builds, off shuts the whole Bluetooth stack down and gives
+// its memory back, and on starts it again. Elsewhere off only stops advertising and
+// disconnects.
+#ifdef OFFBAND_GUI
+  #define OFFBAND_BLE_FULL_OFF
+#endif
+
 // NimBLE merges security callbacks INTO NimBLEServerCallbacks (Bluedroid had
 // a separate BLESecurityCallbacks class). Inheritance reflects that merge.
 // BLE2902 / BLEUtils includes from the Bluedroid Arduino API have no NimBLE
 // equivalent at this level -- NimBLE handles 0x2902 CCCD internally on
 // NOTIFY/INDICATE characteristics, so no explicit descriptor add is required.
 class SerialBLEInterface : public BaseSerialInterface, NimBLEServerCallbacks, NimBLECharacteristicCallbacks {
+  // All three are null while the stack is down (#2944), and nothing may call NimBLE then.
   NimBLEServer *pServer;
   NimBLEService *pService;
   NimBLECharacteristic * pTxCharacteristic;
+  const char* _prefix = "";
+  const char* _name = "";     // the caller's buffer, so a restart picks up a changed name
+  bool startStack();
+#ifdef OFFBAND_BLE_FULL_OFF
+  offband::BleOffReason _off_reason = offband::BleOffReason::None;
+  bool restartStack();
+  void stopStack();
+#endif
   bool deviceConnected;
   bool oldDeviceConnected;
   bool _isEnabled;
@@ -37,6 +53,7 @@ class SerialBLEInterface : public BaseSerialInterface, NimBLEServerCallbacks, Ni
   unsigned long _adv_trace_at = 0;
   unsigned long _adv_trace_beat = 0;
   void traceAdvState();
+  void traceDrain(int most);
 #endif
 
   struct Frame {
@@ -94,6 +111,7 @@ public:
   SerialBLEInterface() {
     pServer = NULL;
     pService = NULL;
+    pTxCharacteristic = NULL;
     deviceConnected = false;
     oldDeviceConnected = false;
     adv_restart_time = 0;
@@ -108,7 +126,8 @@ public:
   /**
    * init the BLE interface.
    * @param prefix   a prefix for the device name
-   * @param name  IN/OUT - a name for the device (combined with prefix). If "@@MAC", is modified and returned
+   * @param name  IN/OUT - a name for the device (combined with prefix). If "@@MAC", is modified and returned.
+   *              Both are kept and read again when Bluetooth restarts, so they must outlive this object.
    * @param pin_code   the BLE security pin
    */
   void begin(const char* prefix, char* name, uint32_t pin_code);
@@ -118,6 +137,9 @@ public:
   void enable() override;
   void disable() override;
   bool isEnabled() const override { return _isEnabled; }
+#ifdef OFFBAND_BLE_FULL_OFF
+  offband::BleOffReason bleOffReason() const override { return _off_reason; }
+#endif
 
   bool isConnected() const override;
 

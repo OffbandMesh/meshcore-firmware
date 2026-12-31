@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Offband #1942 (Epic W #1891): a GUI build starts Wi-Fi only through the memory rule.
+"""Offband #1942, #2944 (Epic W #1891): a GUI build starts Wi-Fi, and starts Bluetooth
+again, only through their memory rules.
 
 Why this exists
 ---------------
@@ -49,6 +50,13 @@ The rules
    radio is on, is never chosen in `case WifiState::Off:`.
 4. At least three GUI envs must resolve, or the ini reading is broken and the check is
    checking nothing.
+5. Bluetooth (#2944). On a GUI build, off shuts the whole stack down, and the library
+   waits forever for a start that ran out of memory. So `NimBLEDevice::init(` is called
+   only in SerialBLEInterface::startStack(); startStack() is called only from begin(), at
+   boot, and from restartStack(), after bleStartHasMemory() has been asked. The header
+   turns the full shutdown on wherever OFFBAND_GUI is defined, disable() calls
+   stopStack(), stopStack() calls `NimBLEDevice::deinit(true)`, and checkRecvFrame(),
+   which runs on every pass of the main loop, returns first while the stack is down.
 
 GUI envs are the ones whose resolved build_flags define OFFBAND_GUI. The ini files are
 resolved here, `extends` and `${section.key}` both, because a GUI env's flags and
@@ -70,6 +78,9 @@ SCAN_EXT = (".h", ".hpp", ".cpp", ".cc", ".c", ".ino")
 
 LINK_FILE = "src/helpers/esp32/WifiLink.cpp"
 LIFECYCLE_FILE = "src/helpers/WifiLifecycle.h"
+BLE_FILE = "src/helpers/esp32/SerialBLEInterface.cpp"
+BLE_HEADER = "src/helpers/esp32/SerialBLEInterface.h"
+BLE_INIT_RE = re.compile(r"\bNimBLEDevice\s*::\s*init\s*\(")
 
 # Any argument but the literal off value counts, so a mode held in a variable can't slip by.
 START_RE = re.compile(
@@ -289,6 +300,62 @@ def check_lifecycle(code, problems):
         problems.append("%s: WifiAction::Join is chosen with the radio off, which skips the memory rule" % LIFECYCLE_FILE)
 
 
+def check_ble(sources, problems):
+    """Rule 5: Bluetooth's start, restart and full shutdown on the GUI builds."""
+    for rel, (_, code) in sorted(sources.items()):
+        if rel == BLE_FILE:
+            continue
+        for m in BLE_INIT_RE.finditer(code):
+            problems.append("%s:%d: NimBLEDevice::init() outside SerialBLEInterface::startStack(), so a GUI build "
+                            "could skip the memory rule" % (rel, code.count("\n", 0, m.start()) + 1))
+    if BLE_FILE not in sources or BLE_HEADER not in sources:
+        problems.append("%s or its header not found" % BLE_FILE)
+        return
+    code = sources[BLE_FILE][1]
+
+    def body(name):
+        fn = re.search(r"\bSerialBLEInterface\s*::\s*%s\s*\(" % name, code)
+        span = block_after(code, fn.end()) if fn else None
+        if not span:
+            problems.append("%s: %s() not found" % (BLE_FILE, name))
+        return span
+
+    start, begin, restart = body("startStack"), body("begin"), body("restartStack")
+    stop, disable, recv = body("stopStack"), body("disable"), body("checkRecvFrame")
+    if not all((start, begin, restart, stop, disable, recv)):
+        return
+
+    def inside(off, span):
+        return span[0] < off < span[1]
+
+    inits = [m.start() for m in BLE_INIT_RE.finditer(code)]
+    if not inits:
+        problems.append("%s: startStack() never calls NimBLEDevice::init()" % BLE_FILE)
+    for off in inits:
+        if not inside(off, start):
+            problems.append("%s:%d: NimBLEDevice::init() outside startStack()" % (BLE_FILE, code.count("\n", 0, off) + 1))
+
+    asked = code.find("bleStartHasMemory(", restart[0], restart[1])
+    if asked < 0:
+        problems.append("%s: restartStack() never calls bleStartHasMemory()" % BLE_FILE)
+    for m in re.finditer(r"(?<!::)\bstartStack\s*\(", code):
+        if inside(m.start(), restart):
+            if 0 <= asked and m.start() < asked:
+                problems.append("%s: restartStack() starts Bluetooth before bleStartHasMemory() is asked" % BLE_FILE)
+        elif not inside(m.start(), begin):
+            problems.append("%s:%d: startStack() called outside begin() and restartStack()"
+                            % (BLE_FILE, code.count("\n", 0, m.start()) + 1))
+
+    if not re.search(r"\bstopStack\s*\(", code[disable[0]:disable[1]]):
+        problems.append("%s: disable() never calls stopStack(), so off gives no memory back" % BLE_FILE)
+    if not re.search(r"\bNimBLEDevice\s*::\s*deinit\s*\(\s*true\s*\)", code[stop[0]:stop[1]]):
+        problems.append("%s: stopStack() never calls NimBLEDevice::deinit(true)" % BLE_FILE)
+    if not re.match(r"\{\s*if\s*\(\s*!\s*pServer\s*\)\s*return\s+0\s*;", code[recv[0]:recv[1]]):
+        problems.append("%s: checkRecvFrame() doesn't return first while the stack is down" % BLE_FILE)
+    if not re.search(r"#\s*ifdef\s+OFFBAND_GUI\s+#\s*define\s+OFFBAND_BLE_FULL_OFF\b", sources[BLE_HEADER][1]):
+        problems.append("%s: OFFBAND_GUI no longer turns on the full shutdown" % BLE_HEADER)
+
+
 def check_tree(root, exempt=None, ini_paths=None, verbose=False):
     exempt = EXEMPT if exempt is None else exempt
     problems = []
@@ -330,6 +397,7 @@ def check_tree(root, exempt=None, ini_paths=None, verbose=False):
         check_lifecycle(sources[LIFECYCLE_FILE][1], problems)
     else:
         problems.append("%s not found" % LIFECYCLE_FILE)
+    check_ble(sources, problems)
 
     for rel, (kind, what, why) in sorted(exempt.items()):
         if rel not in sources:
@@ -372,11 +440,12 @@ def main():
     verbose = "--verbose" in sys.argv
     problems = check_tree(REPO_ROOT, verbose=verbose)
     if problems:
-        print("Wi-Fi start guard: %d problem(s)" % len(problems))
+        print("Wi-Fi and Bluetooth start guard: %d problem(s)" % len(problems))
         for p in problems:
             print("  " + p)
         return 1
-    print("Wi-Fi start guard: OK (every GUI-build start goes through the memory rule; %d exemptions checked)"
+    print("Wi-Fi and Bluetooth start guard: OK (every GUI-build start goes through its memory rule; "
+          "%d exemptions checked)"
           % len(EXEMPT))
     return 0
 

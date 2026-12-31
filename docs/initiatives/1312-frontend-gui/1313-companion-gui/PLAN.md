@@ -393,7 +393,7 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 | 2 | Several clients | Each reply goes only to the client that asked. Pushes go to all. One TCP client first. | 2026-10-30 |
 | 3 | Restarts | The switch survives a reboot. After an unclean reset with Wi-Fi on, it comes back off and says so. | 2026-11-11 |
 | 4 | On demand | On and Off are the only choices shown until something uses "On demand". | 2026-11-11 |
-| 5 | Release builds | **Open.** Recommended: in release builds as well, off until someone turns it on. | |
+| 5 | Release builds | In release builds as well, off until someone turns it on. | 2026-12-31 |
 | 6 | Choosing a network on the radio | Mockups approved: [epic-w-network-entry-mockups.html](epic-w-network-entry-mockups.html). One network is remembered, on the storage already in use. The password is dots, with Show. The list works with Wi-Fi off. | 2026-12-31 |
 
 **Design**
@@ -405,6 +405,7 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 - Each GUI build takes Wi-Fi from one shared section in `platformio.ini`, and `check_esp32_helper_files.py` fails a build that has only part of it.
 - Message-request notices go to each client that opted in, and to no other.
 - If a board can't meet the memory rule, memory is freed for it. The rule isn't loosened.
+- Bluetooth off shuts the whole Bluetooth stack down on the touchscreen builds, so its memory comes back, and on starts it again without a restart (owner, 2026-12-31). Turning it on has its own memory rule (`BleStartGuard.h`), because the library waits forever for a start that ran out of memory.
 
 | Task | Issue | Content |
 |---|---|---|
@@ -416,8 +417,11 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 | W9 | #2117 | The switch in Settings › Connectivity, and choosing, storing and forgetting a network there |
 | W10 | #2924 | Message-request notices per client |
 | W11 | #2925 | Wi-Fi on all four boards, each one's memory measured on Arduino 3.3.11 |
+| W12 | #2927 | Balanced sharing of the radio between Wi-Fi and Bluetooth, as the observer does |
+| W13 | #2937 | Choose, join and forget a network on the radio |
+| W14 | #2944 | Bluetooth off shuts the whole stack down, and on starts it again without a restart |
 | | #2165 | Each boot's crash record on the SD card, for reboots away from a computer |
-| To file | | Bluetooth off and on without a reboot; Wi-Fi on demand for O4f; the 100-cycle test of both radios |
+| To file | | Wi-Fi on demand for O4f; the 100-cycle test of both radios |
 
 **Stops**
 - The owner's yes on mockups before the network-entry screen is built (given 2026-12-31).

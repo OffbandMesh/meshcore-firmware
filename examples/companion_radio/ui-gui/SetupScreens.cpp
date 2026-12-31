@@ -1020,10 +1020,19 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
   DeviceInfo d{};
   _model->deviceInfo(&d);
   char v[24];
+  // A switch that is on but down, or wouldn't come on, says why in amber. The hint is
+  // the key column's second label, when hints show.
+  auto amberHint = [this](lv_obj_t* row) {
+    lv_obj_t* kk = row ? lv_obj_get_child(row, 0) : nullptr;
+    lv_obj_t* shown = kk ? lv_obj_get_child(kk, 1) : nullptr;
+    if (shown) lv_obj_set_style_text_color(shown, c(_t.warn), 0);
+  };
   setSection(body, "Bluetooth");
   // Off holds until the next boot: the interface comes back on with it.
-  setRow(body, bOn, "Bluetooth", d.ble_on ? "For the phone app" : "On again after a reboot", nullptr, kTog, d.ble_on,
-         false, false);
+  bool ble_warn = false;
+  const char* ble_hint = bleHint(d.ble_on, d.ble_reason, &ble_warn);
+  lv_obj_t* ble_row = setRow(body, bOn, "Bluetooth", ble_hint, nullptr, kTog, d.ble_on, false, false);
+  if (ble_warn) amberHint(ble_row);
   // The PIN in use is shown in full, set or random: it's the one a phone or
   // PC has to type (owner, 2026-10-22).
   pinText(d.pin_stored, d.pin_active, v, sizeof v);
@@ -1047,11 +1056,7 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
     bool warn = false;
     const char* hint = wifiHint(d.wifi_on, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
     lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
-    if (warn && row) {   // the hint is the key column's second label, when hints show
-      lv_obj_t* kk = lv_obj_get_child(row, 0);
-      lv_obj_t* shown = kk ? lv_obj_get_child(kk, 1) : nullptr;
-      if (shown) lv_obj_set_style_text_color(shown, c(_t.warn), 0);
-    }
+    if (warn) amberHint(row);
     // Its list works with Wi-Fi off, so the row does too (mockup 1).
     setRow(body, wNet, "Network", nullptr, d.wifi_ssid[0] ? d.wifi_ssid : "None set", kNav, false, false, false);
     if (d.wifi_addr[0]) setRow(body, wAddr, "Address", "For a TCP client", d.wifi_addr, kRo, false, false, false);
