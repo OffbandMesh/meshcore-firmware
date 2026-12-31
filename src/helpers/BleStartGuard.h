@@ -18,11 +18,15 @@ enum class BleOffReason : uint8_t {
   StartFailed,   // tried, and the library reported a failure
 };
 
-// Provisional until measured on a unit (#2944). At boot on the Heltec V4 R8 GUI build,
-// Bluetooth and the companion interface together took 64,460 B of internal RAM, so this
-// covers that. The largest block Bluetooth needs hasn't been measured.
-constexpr uint32_t kBleStartMinFreeB = 65536;
-constexpr uint32_t kBleStartMinLargestB = 32768;
+// Measured on the Heltec V4 R8 GUI build, Arduino 3.3.11:
+// - A start took 63,496 to 63,636 B of internal RAM at its lowest point, with Wi-Fi off
+//   and on, and the phone app's connection and a contact save need about 7 KB after it.
+//   The free limit covers those with about 11 KB over.
+// - With Wi-Fi on, off left 103,912 B free in blocks of up to 26,612 B, which Bluetooth
+//   had just come out of. The largest-block limit has to allow that.
+// The largest-block limit is provisional until the largest single request is measured.
+constexpr uint32_t kBleStartMinFreeB = 81920;
+constexpr uint32_t kBleStartMinLargestB = 16384;
 
 constexpr bool bleStartHasMemory(uint32_t internal_free, uint32_t internal_largest) {
   return internal_free >= kBleStartMinFreeB && internal_largest >= kBleStartMinLargestB;
