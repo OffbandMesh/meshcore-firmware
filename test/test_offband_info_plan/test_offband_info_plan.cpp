@@ -52,9 +52,10 @@ std::vector<Rec> parse(const uint8_t* buf, size_t len, bool* ok = nullptr) {
   return out;
 }
 
-// The six gated inputs as a bit pattern, so a test can sweep all 64 states and name the
-// one that failed. #2642 added dm_intro (bit 4) and conference_switch (bit 5).
-constexpr unsigned kCombos = 64;
+// The seven gated inputs as a bit pattern, so a test can sweep all 128 states and name the
+// one that failed. #2642 added dm_intro (bit 4) and conference_switch (bit 5); #2855 added
+// alert_output (bit 6).
+constexpr unsigned kCombos = 128;
 constexpr unsigned kAll = kCombos - 1;
 InfoPlanInputs inputsFor(unsigned bits, uint8_t ack = 7) {
   InfoPlanInputs in;
@@ -64,15 +65,16 @@ InfoPlanInputs inputsFor(unsigned bits, uint8_t ack = 7) {
   in.can_control_led   = (bits & 8u) != 0;
   in.dm_intro          = (bits & 16u) != 0;
   in.conference_switch = (bits & 32u) != 0;
+  in.alert_output      = (bits & 64u) != 0;
   in.ack_capacity      = ack;
   return in;
 }
 
 const char* describe(unsigned bits) {
   static char buf[128];
-  snprintf(buf, sizeof buf, "buzzer=%d rotation=%d display=%d led=%d intro=%d conf=%d",
+  snprintf(buf, sizeof buf, "buzzer=%d rotation=%d display=%d led=%d intro=%d conf=%d alert=%d",
            (bits & 1u) ? 1 : 0, (bits & 2u) ? 1 : 0, (bits & 4u) ? 1 : 0, (bits & 8u) ? 1 : 0,
-           (bits & 16u) ? 1 : 0, (bits & 32u) ? 1 : 0);
+           (bits & 16u) ? 1 : 0, (bits & 32u) ? 1 : 0, (bits & 64u) ? 1 : 0);
   return buf;
 }
 
@@ -178,6 +180,7 @@ TEST(InfoPlan, EveryTagFitsInTheDeclaredMaximum) {
   EXPECT_EQ(kPlanTagLedControl, plan[4].tag);
   EXPECT_EQ(kPlanTagDmIntro, plan[5].tag);
   EXPECT_EQ(kPlanTagConference, plan[6].tag);
+  EXPECT_EQ(kPlanTagAlertOutput, plan[7].tag);
 }
 
 // #2642 moved DM_INTRO (0x09) from an addFlag after the plan into the plan. A released
@@ -228,6 +231,17 @@ TEST(InfoPlan, TheConferenceTagIsLastAndOnlyWithTheSwitch) {
   for (size_t i = 0; i < n; i++) EXPECT_NE(kPlanTagConference, plan[i].tag) << "sent without the switch";
 }
 
+// #2855: the alert-output tag follows CONFERENCE, and only a board with both outputs sends it.
+TEST(InfoPlan, TheAlertOutputTagIsLastAndOnlyWithBothOutputs) {
+  InfoRecord plan[kInfoPlanMax];
+  size_t n = buildInfoPlan(inputsFor(32u | 64u), plan);
+  ASSERT_EQ(3u, n);
+  EXPECT_EQ(kPlanTagConference, plan[1].tag);
+  EXPECT_EQ(kPlanTagAlertOutput, plan[2].tag);
+  n = buildInfoPlan(inputsFor(kAll & ~64u), plan);
+  for (size_t i = 0; i < n; i++) EXPECT_NE(kPlanTagAlertOutput, plan[i].tag) << "sent without both outputs";
+}
+
 // ------------------------------------------------------- each gate, present and absent
 
 TEST(InfoPlan, EachGateOmitsItsTagWhenShut) {
@@ -242,6 +256,7 @@ TEST(InfoPlan, EachGateOmitsItsTagWhenShut) {
       {8u, kPlanTagLedControl, "led"},
       {16u, kPlanTagDmIntro, "intro"},
       {32u, kPlanTagConference, "conference"},
+      {64u, kPlanTagAlertOutput, "alert output"},
   };
   for (const auto& c : cases) {
     InfoRecord open_plan[kInfoPlanMax];
@@ -277,7 +292,7 @@ TEST(InfoPlan, ACursorYieldsExactlyTheSuffixAtOrAboveIt) {
   for (unsigned bits = 0; bits < kCombos; bits++) {
     InfoRecord plan[kInfoPlanMax];
     const size_t n = buildInfoPlan(inputsFor(bits), plan);
-    for (uint8_t cursor = 0; cursor <= kPlanTagConference + 1; cursor++) {
+    for (uint8_t cursor = 0; cursor <= kPlanTagAlertOutput + 1; cursor++) {
       uint8_t buf[kRoomy] = {0};
       InfoAdvert advert(buf, sizeof buf);
       ASSERT_EQ(InfoPlanOutcome::Complete, writeInfoPlan(advert, plan, n, cursor))

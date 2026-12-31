@@ -26,6 +26,7 @@
 #include <helpers/IndicatorCaps.h>      // #2068: what this radio may claim about its indicators
 #include <helpers/OffbandInfoPlan.h>    // #2214: which advert records, in which order
 #include <helpers/ConferenceFrames.h>   // #2642: the Queen City Con switch over 0xC5
+#include <helpers/AlertOutputFrames.h>  // #2855: the alert output over 0xC5
 #include <helpers/ChannelSlotGuard.h>   // #1865: no channel written over another
 #include <helpers/ChannelKeys.h>        // #1896: Public's key, for the slot guard
 #include <helpers/BlePin.h>             // #2222: a PIN set while running is used at once
@@ -3421,6 +3422,54 @@ void MyMesh::offbandStreamDrain() {
 }
 #endif  // OFFBAND_OBSERVER
 
+// #2855 (plan A3/A9): the notify scope's SET, moved out of the 0xC5 handler unchanged so a
+// later CLI key (Epic #2186) runs the same code.
+uint8_t MyMesh::setNotifyScope(uint8_t want) {
+  if (want >= NOTIFY_SCOPE_COUNT) return _prefs.notify_scope;
+  // Persist only on a real change -- a client control bound to onChange can emit a
+  // burst of SETs, and an unconditional savePrefs() would put that burst on flash.
+  if (_prefs.notify_scope != want) {
+    _prefs.notify_scope = want;
+    // Keep the low-level mute consistent with the scope so a reboot restores the
+    // same audible behaviour, matching what the triple-press handler does.
+    _prefs.buzzer_quiet = (want == NOTIFY_SCOPE_NONE) ? 1 : 0;
+    savePrefs();
+  }
+  // #510: log the resulting state for the same reason the button path does -- a
+  // scope change over the wire must be as visible in caplog as one from a press,
+  // or the record depends on which route the user happened to take.
+  MESH_DEBUG_PRINTLN("[0xC5] notify scope -> %s (%d) via client",
+                     _prefs.notify_scope == NOTIFY_SCOPE_ALL  ? "ALL"  :
+                     _prefs.notify_scope == NOTIFY_SCOPE_SELF ? "SELF" : "NONE",
+                     (int)_prefs.notify_scope);
+
+  // Apply to the HARDWARE unconditionally, even when the pref already matched.
+  //
+  // This line is the whole bug this handler shipped with: setting the scope over
+  // 0xC5 updated the pref and left the buzzer driver in whatever state boot put it
+  // in. genericBuzzer::play() returns early while _is_quiet, so the device stayed
+  // silent while replying success -- indistinguishable from a working feature.
+  //
+  // Unconditional, not inside the change guard, so a device whose driver has
+  // drifted out of sync self-heals on any SET rather than needing a reboot. Same
+  // rationale as the FEM LNA handler below: persist on change, apply always.
+  if (_ui) _ui->applyBuzzerMute(_prefs.buzzer_quiet != 0);
+  return _prefs.notify_scope;
+}
+
+// #2855: the alert output's SET. It never touches the drivers' own mute -- the value is read
+// at notify() through helpers/ui/AlertOutput.h -- so the power-off chime and the button
+// confirmations still play under Off. Applying is therefore just storing it.
+uint8_t MyMesh::setAlertOutput(uint8_t want) {
+  if (!offband::alertOutputValid(want)) return _prefs.alert_output;
+  if (_prefs.alert_output != want) {
+    _prefs.alert_output = want;
+    savePrefs();
+  }
+  MESH_DEBUG_PRINTLN("[alert] output -> %d", (int)_prefs.alert_output);
+  return _prefs.alert_output;
+}
+
 void MyMesh::handleCmdFrame(size_t len) {
 #ifdef OFFBAND_OBSERVER
   // Epic F (#161): the Offband config command routes to its own observer-only handler.
@@ -3673,6 +3722,22 @@ void MyMesh::handleCmdFrame(size_t len) {
           cmd_frame, (size_t)len, has, [&]() { return _ui->conferenceOn(); },
           [&](bool on, uint8_t* j, uint8_t* a, uint8_t* s) { return _ui->setConferenceFromApp(on, j, a, s); },
           out_frame);
+      _serial->writeFrame(out_frame, n);
+      return;
+    }
+    // #2855: the device-level alert output. Its own gate: a board with both sound and a
+    // motor, the same answer the 0x0B advert tag gives. Frames in helpers/AlertOutputFrames.h.
+    if (offband::isAlertOutputSub(sub)) {
+      static_assert(offband::kAlertGet == offband::OFFBAND_UI_ALERT_GET &&
+                        offband::kAlertSet == offband::OFFBAND_UI_ALERT_SET &&
+                        offband::kAlertResp == offband::RESP_CODE_OFFBAND_DEVICE_UI &&
+                        offband::kAlertErr == offband::OFFBAND_UI_ERR &&
+                        offband::kAlertErrUnsupp == offband::OFFBAND_UI_ERR_UNSUPPORTED_ACTION &&
+                        offband::kAlertErrMalformed == offband::OFFBAND_UI_ERR_MALFORMED,
+                    "AlertOutputFrames.h drifted from the protocol registry");
+      const size_t n = offband::alertOutputReply(
+          cmd_frame, (size_t)len, hasAlertOutput(), [&]() { return _prefs.alert_output; },
+          [&](uint8_t v) { return setAlertOutput(v); }, out_frame);
       _serial->writeFrame(out_frame, n);
       return;
     }
@@ -4122,7 +4187,8 @@ void MyMesh::handleCmdFrame(size_t len) {
                     offband::kPlanTagDisplayControl == offband::OFFBAND_INFO_TAG_DISPLAY_CONTROL &&
                     offband::kPlanTagLedControl == offband::OFFBAND_INFO_TAG_LED_CONTROL &&
                     offband::kPlanTagDmIntro == offband::OFFBAND_INFO_TAG_DM_INTRO &&
-                    offband::kPlanTagConference == offband::OFFBAND_INFO_TAG_CONFERENCE,
+                    offband::kPlanTagConference == offband::OFFBAND_INFO_TAG_CONFERENCE &&
+                    offband::kPlanTagAlertOutput == offband::OFFBAND_INFO_TAG_ALERT_OUTPUT,
                     "advert plan tags drifted from the protocol registry");
 
       offband::InfoPlanInputs inputs;
@@ -4158,6 +4224,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       inputs.dm_intro = true;
       // #2642: the Queen City Con switch, readable and settable over 0x23/0x24.
       inputs.conference_switch = (_ui != NULL && _ui->hasConferenceSwitch());
+      // #2855: the alert output, readable and settable over 0x26/0x27, on a board with both
+      // sound and a motor.
+      inputs.alert_output = hasAlertOutput();
 
       offband::InfoAdvert advert(&out_frame[2], cap);
       offband::InfoRecord plan[offband::kInfoPlanMax];
@@ -4303,39 +4372,12 @@ void MyMesh::handleCmdFrame(size_t len) {
         _serial->writeFrame(out_frame, 3);
         return;
       }
-      // Persist only on a real change -- a client control bound to onChange can emit a
-      // burst of SETs, and an unconditional savePrefs() would put that burst on flash.
-      if (_prefs.notify_scope != want) {
-        _prefs.notify_scope = want;
-        // Keep the low-level mute consistent with the scope so a reboot restores the
-        // same audible behaviour, matching what the triple-press handler does.
-        _prefs.buzzer_quiet = (want == NOTIFY_SCOPE_NONE) ? 1 : 0;
-        savePrefs();
-      }
-      // #510: log the resulting state for the same reason the button path does -- a
-      // scope change over the wire must be as visible in caplog as one from a press,
-      // or the record depends on which route the user happened to take.
-      MESH_DEBUG_PRINTLN("[0xC5] notify scope -> %s (%d) via client",
-                         _prefs.notify_scope == NOTIFY_SCOPE_ALL  ? "ALL"  :
-                         _prefs.notify_scope == NOTIFY_SCOPE_SELF ? "SELF" : "NONE",
-                         (int)_prefs.notify_scope);
-
-      // Apply to the HARDWARE unconditionally, even when the pref already matched.
-      //
-      // This line is the whole bug this handler shipped with: setting the scope over
-      // 0xC5 updated the pref and left the buzzer driver in whatever state boot put it
-      // in. genericBuzzer::play() returns early while _is_quiet, so the device stayed
-      // silent while replying success -- indistinguishable from a working feature.
-      //
-      // Unconditional, not inside the change guard, so a device whose driver has
-      // drifted out of sync self-heals on any SET rather than needing a reboot. Same
-      // rationale as the FEM LNA handler below: persist on change, apply always.
-      if (_ui) _ui->applyBuzzerMute(_prefs.buzzer_quiet != 0);
+      // #2855: the SET's work is setNotifyScope(), shared with every other writer.
       // Reply the STORED state rather than echoing the request, so a rejected or
       // clamped value shows the client the truth instead of a silent lie.
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
-      out_frame[2] = _prefs.notify_scope;
+      out_frame[2] = setNotifyScope(want);
       _serial->writeFrame(out_frame, 3);
       return;
     }

@@ -441,7 +441,22 @@ constexpr uint8_t OFFBAND_UI_INTRO_INBOUND  = 0x23; // #2494: radio -> client on
 // These two start above INTRO_INBOUND (0x23, Epic F #2490 / #2494).
 constexpr uint8_t OFFBAND_UI_CONF_GET       = 0x24; // #2642
 constexpr uint8_t OFFBAND_UI_CONF_SET       = 0x25; // #2642
-// Next free sub-code: 0x26. 0x7F is OFFBAND_UI_ERR and is not available.
+// #2855: the device-level alert output -- how an alert the notify scope allows is
+// delivered. Gated on OFFBAND_INFO_TAG_ALERT_OUTPUT (0x0B), advertised only on a board with
+// both sound and a motor; elsewhere both answer ERR_UNSUPPORTED_ACTION. Frames built in
+// helpers/AlertOutputFrames.h.
+//
+//   ALERT_GET  [0xC5][0x26]          -> [0xC5][0x26][value]
+//   ALERT_SET  [0xC5][0x27][value]   -> [0xC5][0x27][stored value]
+//     value: 0 tune + vibe (the default), 1 tune only, 2 vibe only, 3 off. Anything else is
+//     ERR_MALFORMED. The SET reply is the value RE-READ after the write, never an echo.
+//
+// Device-level, never per channel (owner, 2026-12-29). It decides how, never whether: Off
+// leaves the scope, channel modes and tunes as they are, and never mutes the drivers, so
+// the power-off chime and the button confirmations still play.
+constexpr uint8_t OFFBAND_UI_ALERT_GET      = 0x26; // #2855
+constexpr uint8_t OFFBAND_UI_ALERT_SET      = 0x27; // #2855
+// Next free sub-code: 0x28. 0x7F is OFFBAND_UI_ERR and is not available.
 
 // === 0xC5 0x1C CAPABILITY ADVERT TAGS (#1994) ================================
 //
@@ -484,8 +499,10 @@ constexpr uint8_t OFFBAND_INFO_TAG_CLI_REPLY_CONT   = 0x08;  // #2215, len 0; RE
 constexpr uint8_t OFFBAND_INFO_TAG_DM_INTRO         = 0x09;  // #2432, len 0; value via 0x1E/0x1F
 // #2642: this radio has the Queen City Con switch (Settings › Experimental). GUI boards.
 constexpr uint8_t OFFBAND_INFO_TAG_CONFERENCE       = 0x0A;  // #2642, len 0; value via 0x24/0x25
+// #2855: this radio has the device-level alert output (both sound and a motor).
+constexpr uint8_t OFFBAND_INFO_TAG_ALERT_OUTPUT     = 0x0B;  // #2855, len 0; value via 0x26/0x27
 constexpr uint8_t OFFBAND_INFO_TAG_CONTINUE         = 0xFF;  // #1994, len 1; resume cursor
-// Next free tag: 0x0B. 0x00 is not a valid tag.
+// Next free tag: 0x0C. 0x00 is not a valid tag.
 //
 // EMITTING 0x04 AND 0x05 (#2068, not implemented by this change):
 //   0x04 only when the LIVE DISPLAY DRIVER reports a usable display. NOT #ifdef

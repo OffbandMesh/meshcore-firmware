@@ -48,6 +48,7 @@ constexpr uint8_t kPlanTagDisplayControl  = 0x04;   // #2067
 constexpr uint8_t kPlanTagLedControl      = 0x05;   // #2067
 constexpr uint8_t kPlanTagDmIntro         = 0x09;   // #2432
 constexpr uint8_t kPlanTagConference      = 0x0A;   // #2642 (Epic Y #2632)
+constexpr uint8_t kPlanTagAlertOutput     = 0x0B;   // #2855
 
 // One planned record. `has_value` rather than a length because every value carried in this
 // frame is one byte and the contract keeps it that way: a value rides here only where it is
@@ -82,11 +83,15 @@ struct InfoPlanInputs {
   // #2642: the board has the Queen City Con switch (Settings › Experimental on the GUI),
   // readable and settable over 0xC5 0x24/0x25.
   bool conference_switch = false;
+  // #2855: the device-level alert output (tune + vibe, tune, vibe, off), readable and
+  // settable over 0xC5 0x26/0x27. Only a board with both sound and a motor: with one
+  // output there is nothing to choose.
+  bool alert_output = false;
 };
 
-// Every tag this build can emit. ACK_CAPACITY is unconditional; the other six are each
-// gated, so a plan holds between one and seven records.
-constexpr size_t kInfoPlanMax = 7;
+// Every tag this build can emit. ACK_CAPACITY is unconditional; the other seven are each
+// gated, so a plan holds between one and eight records.
+constexpr size_t kInfoPlanMax = 8;
 
 // Builds the record plan IN ASCENDING TAG ORDER.
 //
@@ -117,6 +122,9 @@ inline size_t buildInfoPlan(const InfoPlanInputs& in, InfoRecord out[kInfoPlanMa
   }
   if (in.conference_switch) {
     out[n++] = InfoRecord{kPlanTagConference, false, 0};
+  }
+  if (in.alert_output) {
+    out[n++] = InfoRecord{kPlanTagAlertOutput, false, 0};
   }
   return n;
 }

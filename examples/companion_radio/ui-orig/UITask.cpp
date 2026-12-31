@@ -64,8 +64,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #endif
 
 #ifdef HAS_DRV2605
-  vibration.begin();
-  vibration.quiet(_node_prefs->vibe_quiet);
+  vibration.begin();   // #2855: never muted here; alert_output decides at notify()
 #endif
 
   // Initialize digital button if available
@@ -114,7 +113,7 @@ offband::AlertDelivery UITask::alertFor(UIEventType t) const {
 #else
   const bool has_motor = false;
 #endif
-  const uint8_t output = offband::ALERT_OUTPUT_TUNE_VIBE;
+  const uint8_t output = _node_prefs ? _node_prefs->alert_output : offband::ALERT_OUTPUT_TUNE_VIBE;
   return offband::alertDelivery(output, arrival, has_sound, has_motor);
 }
 

@@ -76,6 +76,12 @@ public:
     notify(UIEventType::channelMessage);
   }
 
+  // #2855: whether this UI reads NodePrefs::alert_output at notify() and the board has both
+  // sound and a motor to choose between. The mesh layer advertises the setting (tag 0x0B),
+  // answers 0xC5 0x26/0x27 and offers the cycle-alert button action only when this is true,
+  // so no board is offered a setting it ignores. The default says "not here".
+  virtual bool hasAlertOutput() const { return false; }
+
   // #1788: the tune engine this UI plays through, or nullptr when it plays fixed melodies
   // (or has no buzzer). The mesh layer reaches event tones, channel tones, the custom
   // slots and auditions through it, and advertises tunes to a client only when it is
