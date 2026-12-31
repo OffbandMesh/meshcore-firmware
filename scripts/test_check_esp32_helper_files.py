@@ -73,7 +73,15 @@ def main():
         n, f = run(env("link", link_src, link_flags))
         expect(f == [], "a companion with Wi-Fi beside Bluetooth (OFFBAND_WIFI_LINK) and both files is clean")
 
+        n, f = run(env("gui", link_src, link_flags + "\n-D OFFBAND_GUI=1"))
+        expect(f == [], "a touchscreen build with Wi-Fi is clean")
+        n, f = run(env("perf", ble, "-I variants/board_x\n-D OFFBAND_GUI_PERF"))
+        expect(f == [], "OFFBAND_GUI_PERF alone is not taken for OFFBAND_GUI")
+
         print("negative: the defects that must fail")
+        n, f = run(env("guibare", ble, "-I variants/board_x\n-D OFFBAND_GUI=1"))
+        expect(len(f) == 1 and "guibare" in f[0] and "touchscreen build" in f[0],
+               "a touchscreen build without Wi-Fi is a finding")
         n, f = run(env("linkbare", ble, link_flags))
         expect(len(f) == 2 and "only the flag" in f[0] and "SerialWifiInterface" in f[1],
                "OFFBAND_WIFI_LINK without its files is a finding for each")
