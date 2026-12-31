@@ -6480,20 +6480,6 @@ void MyMesh::loop() {
   // #1463: the message store writes a slice per tick too, never in the same
   // tick as a contacts slice.
   _gui_store_flash.loop(_ms->getMillis(), _contacts_save.active(), _gui_screen_idle);
-  #if defined(PIN_SD_CS) && defined(OFFBAND_SD_BOOT_RECORD)
-  {
-    // #2165: the battery for the card's minute line, read every 30 s so the
-    // line written is never more than half a minute stale.
-    static uint32_t batt_at = 0;
-    static bool batt_read = false;
-    const uint32_t now = _ms->getMillis();
-    if (!batt_read || now - batt_at >= 30000) {
-      batt_read = true;
-      batt_at = now;
-      _gui_sd.noteBattery(board.getBattMilliVolts());
-    }
-  }
-  #endif
   #ifdef PIN_SD_CS
   _gui_sd.loop(_ms->getMillis(), _gui_store);   // #1433: the card catches up, a slice per tick
   #endif

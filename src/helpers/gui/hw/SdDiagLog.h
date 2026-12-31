@@ -5,6 +5,11 @@
 // pulling the card (T-Deck bench, #1730). It reads MeshLog's capture ring
 // with its own cursor, so it takes nothing from the client's log download.
 //
+// #2165: each boot starts with its [reset] line and the previous boot's crash
+// log, so a reboot away from a computer can be read at home. After a power loss
+// or brown-out no crash log survives, and the last [mem] lines, which carry the
+// battery, are what's left from just before.
+//
 // /sd/offband-diag.log; at 4 MB it becomes offband-diag.old.log and a new
 // one starts, so a card never fills with logs.
 

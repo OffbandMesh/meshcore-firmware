@@ -21,7 +21,6 @@
 
 #include "SdCard.h"
 #include "SdDiagLog.h"
-#include "SdBootRecord.h"
 
 class GuiSd {
 public:
@@ -39,9 +38,6 @@ public:
 
   // A message's delivery state or echo count changed: rewrite it on the card.
   void noteChanged(uint32_t seq);
-
-  // The battery, for the boot record's minute line (#2165).
-  void noteBattery(uint16_t millivolts) { _boot_rec.noteBattery(millivolts); }
 
   offband::gui::SdState state() const { return _mon.state(); }
   offband::gui::SdIcon icon() const { return _mon.icon(); }
@@ -81,7 +77,6 @@ private:
   uint32_t _soak_n = 0;      // blocks written since the file was opened
   uint32_t _soak_bad = 0;    // read back wrong, since boot
 #endif
-  SdBootRecord _boot_rec;   // diag builds only (OFFBAND_SD_BOOT_RECORD, #2165)
   uint32_t _owner = 0;
   bool _begun = false;
   uint32_t _last_through = 0;   // the card's cursor when it was last open

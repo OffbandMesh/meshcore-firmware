@@ -565,22 +565,6 @@ size_t crashLogPreviousBoot(const char** data) {
 #endif
 }
 
-size_t crashLogReadCurrent(char* out, size_t cap) {
-    if (!out || cap == 0) return 0;
-    OFFBAND_CL_ENTER(&s_log_mux);
-    const size_t start = s_header.wrapped ? s_header.write_index : 0;
-    size_t count = s_header.wrapped ? kCrashLogDataSize : s_header.write_index;
-    if (count > kCrashLogDataSize) count = kCrashLogDataSize;   // retained garbage
-    if (count > cap) count = cap;
-    for (size_t i = 0; i < count; ++i) {
-        out[i] = s_data[(start + i) % kCrashLogDataSize];
-    }
-    OFFBAND_CL_EXIT(&s_log_mux);
-    return count;
-}
-
-int crashLogResetCode() { return currentResetReasonCode(); }
-
 void crashLogClear() {
     OFFBAND_CL_ENTER(&s_log_mux);
     s_header.magic       = kCrashLogMagic;

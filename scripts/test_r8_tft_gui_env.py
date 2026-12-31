@@ -35,6 +35,7 @@ UITASK = ROOT / "examples" / "companion_radio" / "ui-gui" / "UITask.cpp"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 SDCARD = ROOT / "src" / "helpers" / "gui" / "hw" / "SdCard.cpp"
 PANEL = ROOT / "src" / "helpers" / "gui" / "hw" / "GuiPanel.cpp"
+DIAGLOG = ROOT / "src" / "helpers" / "gui" / "hw" / "SdDiagLog.cpp"
 GUI_TREES = (ROOT / "src" / "helpers" / "gui", ROOT / "examples" / "companion_radio" / "ui-gui")
 ROOT_INI = ROOT / "platformio.ini"
 NATIVE = "env:native_heltec_v4_r8_gui"
@@ -133,7 +134,7 @@ def read_gui_sources():
     return found
 
 
-def failures(ini, board, uitask, ci, root_ini, sdcard="", panel="", gui_sources=None):
+def failures(ini, board, uitask, ci, root_ini, sdcard="", panel="", gui_sources=None, diaglog=""):
     if gui_sources is None:
         gui_sources = {}
     out = []
@@ -201,6 +202,14 @@ def failures(ini, board, uitask, ci, root_ini, sdcard="", panel="", gui_sources=
 
     if DIAG not in secs or "extends = %s" % GUI not in secs[DIAG]:
         out.append("the _diag twin must extend the GUI env")
+    elif flag(secs[DIAG], "OFFBAND_SD_DIAG_LOG") is None:
+        out.append("the _diag twin must set OFFBAND_SD_DIAG_LOG: a reboot away from a computer is "
+                   "read from the card (#2165)")
+    if flag(gui, "OFFBAND_SD_DIAG_LOG") is not None:
+        out.append("the GUI env must not set OFFBAND_SD_DIAG_LOG: only the diag build writes its "
+                   "log to the card")
+    if "offband::crashLogPreviousBoot(" not in strip_comments(diaglog, "//"):
+        out.append("SdDiagLog must write the previous boot's crash log to the card (#2165)")
     for env in (GUI, DIAG):
         name = env.split(":", 1)[1]
         if not re.search(r"^\s*-\s*%s\s*$" % re.escape(name), ci, re.M):
@@ -212,12 +221,12 @@ def _real():
     return (INI.read_text(encoding="utf-8"), BOARD.read_text(encoding="utf-8"),
             UITASK.read_text(encoding="utf-8"), CI.read_text(encoding="utf-8"),
             ROOT_INI.read_text(encoding="utf-8"), SDCARD.read_text(encoding="utf-8"),
-            PANEL.read_text(encoding="utf-8"), read_gui_sources())
+            PANEL.read_text(encoding="utf-8"), read_gui_sources(), DIAGLOG.read_text(encoding="utf-8"))
 
 
 def _fails_with(fragment, **swap):
-    parts = dict(zip(("ini", "board", "uitask", "ci", "root_ini", "sdcard", "panel", "gui_sources"),
-                     _real()))
+    parts = dict(zip(("ini", "board", "uitask", "ci", "root_ini", "sdcard", "panel", "gui_sources",
+                      "diaglog"), _real()))
     parts.update(swap)
     got = failures(**parts)
     assert any(fragment in f for f in got), "expected a failure naming %r, got %s" % (fragment, got)
@@ -332,6 +341,20 @@ def test_negative_spi_begin_named_in_a_comment_is_not_a_call():
     srcs = {"x.cpp": "// nothing here may call SPI.begin()\n"}
     assert not [f for f in sd_bus_failures("  -D PIN_SD_CS=3\n  -D PIN_TFT_MISO=45\n",
                                            _real()[5], _real()[6], srcs) if "SPI.begin" in f]
+
+
+def test_negative_a_diag_build_without_the_card_log_is_caught():
+    _fails_with("must set OFFBAND_SD_DIAG_LOG", ini=_real()[0].replace("  -D OFFBAND_SD_DIAG_LOG\n", ""))
+
+
+def test_negative_the_card_log_in_the_gui_env_is_caught():
+    _fails_with("must not set OFFBAND_SD_DIAG_LOG",
+                ini=_gui_section_replace("-D OFFBAND_GUI=1", "-D OFFBAND_GUI=1\n  -D OFFBAND_SD_DIAG_LOG"))
+
+
+def test_negative_a_card_log_without_the_crash_log_is_caught():
+    _fails_with("previous boot's crash log",
+                diaglog=_real()[8].replace("offband::crashLogPreviousBoot(", "// offband::crashLogPreviousBoot("))
 
 
 def test_negative_a_flag_named_in_a_comment_does_not_read_as_set():

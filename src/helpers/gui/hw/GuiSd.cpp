@@ -210,9 +210,6 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
     _diag.tick(now_ms);   // diag builds: the log to the card
   }
 #endif
-#ifdef OFFBAND_SD_BOOT_RECORD
-  if (_mon.working()) _boot_rec.tick(now_ms);   // #2165: each boot's crash record
-#endif
   if (!_mon.working() || !_arch.ready()) return;
   offband::ResetTraceScope rt(offband::Activity::SdWrite);   // #2263: catch-up and rewrites below
 #ifdef OFFBAND_BENCH_SOAK
