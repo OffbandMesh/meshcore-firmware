@@ -121,6 +121,9 @@ features:
         contains: ['constexpr uint16_t kSafeBootMinPlausibleMv = 1000;']
       - path: src/SafeBoot.cpp
         contains: ['below 1000 so taken as no reading -- continuing boot']
+      # #2901 / #2933: the guide's T-Beam 1W note. SafeBoot is off on that board.
+      - path: variants/lilygo_tbeam_1w/platformio.ini
+        contains: ['-D SAFE_BOOT_DISABLED']
   - id: diagnostic-logs
     title: Collect logs for support
     coverage: documented

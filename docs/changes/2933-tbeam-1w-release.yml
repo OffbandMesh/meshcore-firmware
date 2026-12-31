@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2933
+impact: updated
+guides:
+  - docs/user/guides/power-and-recovery.md
+reason: >-
+  The LilyGo T-Beam 1W joins the release and the web flasher (Bluetooth companion,
+  USB companion, repeater, room server), on the owner's ruling of 2026-12-31. It is
+  the first Offband release for the board. SafeBoot is off on it (#2901) because its
+  battery thresholds have not been checked against a meter on a real unit, so these
+  images have no firmware low-voltage cutoff. The power-and-recovery guide now says
+  so, names the board in its scope, and advises a pack with its own protection
+  circuit for unattended battery use. No install guide change: the board has no
+  older Offband install to erase. The wire protocol and the client are unchanged.

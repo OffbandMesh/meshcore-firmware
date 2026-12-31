@@ -3563,6 +3563,62 @@
    "eraseNote": "This erases the built-in storage. On this board the Companion roles keep their data on a separate memory chip that Offband cannot erase yet, so if the problem is there, erasing will not fix it. The Repeater and Room server roles are erased completely."
   },
   {
+   "id": "lilygo_tbeam_1w",
+   "maker": "lilygo",
+   "name": "LilyGo T-Beam 1W",
+   "type": "esp32",
+   "firmware": [
+    {
+     "class": "offband",
+     "role": "companionBle",
+     "env": "LilyGo_TBeam_1W_companion_radio_ble",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TBeam_1W_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TBeam_1W_companion_radio_ble-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "companionUsb",
+     "env": "LilyGo_TBeam_1W_companion_radio_usb",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TBeam_1W_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TBeam_1W_companion_radio_usb-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "repeater",
+     "env": "LilyGo_TBeam_1W_repeater",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TBeam_1W_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TBeam_1W_repeater-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    },
+    {
+     "class": "offband",
+     "role": "roomServer",
+     "env": "LilyGo_TBeam_1W_room_server",
+     "github": {
+      "type": "offband",
+      "files": {
+       "flash-wipe": "^LilyGo_TBeam_1W_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}-merged\\.bin$",
+       "flash-update": "^LilyGo_TBeam_1W_room_server-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?-[0-9a-f]{7,40}\\.bin$"
+      }
+     }
+    }
+   ]
+  },
+  {
    "id": "lilygo_teth_elite_sx1262",
    "maker": "lilygo",
    "name": "LilyGo TETH Elite (SX1262)",
