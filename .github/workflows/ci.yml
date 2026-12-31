@@ -1332,6 +1332,12 @@ jobs:
           # prove it compiles (owner decision 2026-09-12, #1196).
           - QCC_Badge_companion_radio_ble
           - QCC_Badge_companion_radio_ble_diag
+          # #2910: the Station G3 moved off the 4 MB default table to default_16MB.csv.
+          # Owner-approved matrix add, 2026-12-31. Its repeater is the release image
+          # the board exists for (backbone repeaters, #2911), nothing else here builds
+          # the station_g3_esp32 variant, and no other env in this matrix builds on
+          # default_16MB.csv with OFFBAND_16MB_TABLE.
+          - Station_G3_ESP32_repeater
     steps:
       - uses: actions/checkout@v7
 
