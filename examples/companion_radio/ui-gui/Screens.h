@@ -372,6 +372,9 @@ public:
   // any other empty field leaves it to the caller as Back (#2166).
   // `tapped_shift`: a tapped Shift came with the key (sentenceCase()).
   bool typeKey(offband::gui::KeyKind k, char ch, bool tapped_shift = false);
+  // A password, a channel's key or the Bluetooth PIN is being entered, so no tap or key
+  // position may be logged (InputLog.h).
+  bool typingSecret() const;
   // A held key's symbol (#1740): swaps it for the letter typeKey() put in
   // last, `was` as the keyboard sent it. Only when that letter is still the
   // field's last character and nothing was typed since; otherwise nothing

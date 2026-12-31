@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <MeshLog.h>
 
+#include "InputLog.h"
+
 using namespace offband::gui;
 
 bool Tca8418Keyboard::readReg(uint8_t reg, uint8_t* v) {
@@ -109,12 +111,11 @@ void Tca8418Keyboard::service() {
 
 #ifdef OFFBAND_GUI_PERF
 // Diag builds: which matrix position each press came from, for the bench
-// press of every key (C2 #2150). Positions only, never what was typed, and
-// only the first 100 presses after boot, so a password typed later doesn't
-// reach the log.
+// press of every key (C2 #2150). The first 100 presses after boot, and none
+// while a password or a key is being typed: a position says which letter it was.
 static void logKey(uint8_t row, uint8_t col) {
   static uint8_t s_logged = 0;
-  if (s_logged >= 100) return;
+  if (s_logged >= 100 || inputLogQuiet()) return;
   s_logged++;
   mesh_log_line(MLOG_BOOT, "[gui] key %u: row=%u col=%u (from left %u) kind=%u%s\n", unsigned(s_logged),
                 unsigned(row), unsigned(col), unsigned(proKeyPhysicalCol(col)), unsigned(proKeyAt(row, col).kind),

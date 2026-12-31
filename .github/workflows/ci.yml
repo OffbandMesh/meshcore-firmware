@@ -678,6 +678,11 @@ jobs:
       - name: GUI styles on children a layout may not build
         run: python scripts/test_gui_child_styles.py
 
+      # #2937: a diag build logs taps and key presses. None may be logged while a
+      # password is typed, or the log gives the password.
+      - name: GUI logs no taps while a password is typed
+        run: python scripts/test_input_log.py
+
       # #1764 (rule from #1786): a scrolling list must be clickable too, or a drag that
       # starts on a read-only part finds nothing to scroll; and none places its overflow
       # above the top edge with LV_FLEX_ALIGN_END/CENTER unless bottomStack() fixes it.

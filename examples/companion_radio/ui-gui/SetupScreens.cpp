@@ -105,6 +105,11 @@ void GuiShell::setOpen(SetPage p) {
   rebuild();
 }
 
+bool GuiShell::typingSecret() const {
+  return _login || _chan == ChanStep::KeyEntry ||
+         (_ss == SetSheet::Pad && _set_page == SetPage::Conn && _ss_row == bPin);
+}
+
 void GuiShell::backToConn() {
   leaveNet();
   rebuild();

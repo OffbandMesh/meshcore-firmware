@@ -820,8 +820,10 @@ TEST_F(Gui, JoinAPrivateChannelAsksForItsKey) {
   openAddChannel();
   ASSERT_TRUE(tap("Join a Private Channel"));
   EXPECT_TRUE(shows("Join a Private Channel"));
+  EXPECT_FALSE(shell->typingSecret());
   typeName("Ops");
   EXPECT_EQ(shell->_chan, GuiShell::ChanStep::KeyEntry);
+  EXPECT_TRUE(shell->typingSecret());   // a diag build logs no taps on it (#2937)
   EXPECT_EQ(model->new_keys, 0) << "Join made a key instead of asking for one";
   EXPECT_TRUE(model->added.empty());
   for (const char* p = "00112233445566778899aabbccddeeff"; *p; p++) shell->_chan_buf.insert(p, 1);
@@ -3033,6 +3035,28 @@ TEST_F(Network, ThePasswordIsDotsUntilShow) {
   EXPECT_TRUE(shows(kGood));
   ASSERT_TRUE(tap("Hide"));
   EXPECT_FALSE(shows(kGood));
+}
+
+// A diag build logs taps and keys, but none while this is true (InputLog.h).
+TEST_F(Network, ThePasswordSheetIsASecretAndTheListIsNot) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  EXPECT_FALSE(shell->typingSecret());
+  ASSERT_TRUE(tap("HomeNet"));
+  EXPECT_TRUE(shell->typingSecret());
+  shell->closeNetPassword();
+  pump();
+  EXPECT_FALSE(shell->typingSecret());
+}
+
+TEST_F(Network, TheBluetoothPinIsASecretAndOtherSheetsAreNot) {
+  openConn();
+  EXPECT_FALSE(shell->typingSecret());
+  ASSERT_TRUE(tap("PIN"));
+  ASSERT_EQ(shell->_ss, GuiShell::SetSheet::Pad);
+  EXPECT_TRUE(shell->typingSecret());
+  shell->closeSetSheet();
+  pump();
+  EXPECT_FALSE(shell->typingSecret());
 }
 
 TEST_F(Network, NegativeAReopenedSheetHoldsNoPassword) {

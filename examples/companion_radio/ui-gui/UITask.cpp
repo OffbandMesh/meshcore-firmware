@@ -35,6 +35,7 @@
 #include <helpers/gui/hw/Cst66xxTouch.h>
 #include <helpers/gui/hw/Gt911Touch.h>
 #include <helpers/gui/hw/GuiPanel.h>
+#include <helpers/gui/hw/InputLog.h>
 #include <helpers/gui/hw/LvglPort.h>
 #include <helpers/gui/hw/TDeckInput.h>
 #include <helpers/gui/hw/Tca8418Keyboard.h>
@@ -2571,6 +2572,7 @@ void UITask::loop() {
   const uint32_t t_in = millis();
 #endif
   pollButtons(now);
+  inputLogQuiet() = _shell.typingSecret();   // no password in a diag build's log (#2937)
   pollKeys(now);
   pollTouchLate(now);
 #ifdef OFFBAND_GUI_PERF
@@ -2750,6 +2752,7 @@ void UITask::loop() {
   _shell.updateRadar(now);   // the Map, when a position moves
   _shell.updateSetup(now);   // Setup's timed notes
   GUI_SPAN(s_t_update);
+  inputLogQuiet() = _shell.typingSecret();   // again: a key may have opened a password field
   lvglLoop();
   GUI_SPAN(s_t_lvgl);
 #undef GUI_SPAN
@@ -2774,7 +2777,7 @@ void UITask::loop() {
     mesh_log_line(MLOG_BOOT, "[gui] gt911 present=%d reads=%lu bus_err=%lu reports=%lu presses=%lu invalid=%lu last=%u,%u\n",
                   int(s_touch.present()), (unsigned long)ts.reads, (unsigned long)ts.bus_errors,
                   (unsigned long)ts.reports, (unsigned long)ts.presses, (unsigned long)ts.invalid,
-                  unsigned(ts.last_x), unsigned(ts.last_y));
+                  inputLogQuiet() ? 0u : unsigned(ts.last_x), inputLogQuiet() ? 0u : unsigned(ts.last_y));
   #elif defined(TOUCH_CST66XX)
     // The T-Deck Pro bench (#2110). max_held_gap and stale say whether the
     // chip keeps reporting while a finger rests (Cst66xxTouch::Stats).
