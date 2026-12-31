@@ -41,7 +41,7 @@ All on `tdeck-pro-1`, with a second radio sending one timed packet every 10 s.
 
 ## Owner's bench result
 
-Pending: screens after a full refresh, a partial one, a wake and a turn; taps and typing during a refresh; one message sent.
+2026-12-31, on `tdeck-pro-1`: "Yes, all looks good," when asked whether it looks right, takes taps and typing, and sends a message. The owner still finds it slow and suspected redraws that had never been dealt with. The log from that session supports it: see "What's left".
 
 ## What we learned on the way
 
@@ -52,6 +52,7 @@ Pending: screens after a full refresh, a partial one, a wake and a turn; taps an
 ## What's left
 
 - **The lost packets,** [#1503](https://github.com/OffbandMesh/meshcore-firmware/issues/1503), next after this Feature's PR.
+- **The screen redraws itself too often,** [#2952](https://github.com/OffbandMesh/meshcore-firmware/issues/2952). Left alone, Home was redrawn 29 times in 106 seconds, and a tap that lands during a redraw waits for it. It was there before this Feature.
 - **The battery gauge's driver,** ours or LilyGo's library: the owner's decision on [#2930](https://github.com/OffbandMesh/meshcore-firmware/issues/2930).
 - **Duplicates that reach other boards,** [#2931](https://github.com/OffbandMesh/meshcore-firmware/issues/2931).
 - **Offline maps on this board,** [#2685](https://github.com/OffbandMesh/meshcore-firmware/issues/2685), can start once this merges.
