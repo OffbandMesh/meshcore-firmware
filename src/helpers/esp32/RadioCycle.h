@@ -1,6 +1,7 @@
 #pragma once
 // #2944 (Epic W #1891), bench images only: turns Bluetooth and Wi-Fi off and on in both
-// orders, on a running radio, and logs the memory each step settled at. Built with
+// orders, on a running radio, and logs the memory each step settled at. It also runs a job
+// that asks for Wi-Fi (#2955), with the switch off and again with it on. Built with
 // -D OFFBAND_RADIO_CYCLE. It stops after OFFBAND_RADIO_CYCLE_ROUNDS with both on, so the
 // same image can then be tested by hand. It doesn't start after a crash, so a fault it
 // finds can't restart the radio over and over. Nothing it does is stored.
@@ -82,7 +83,9 @@ namespace offband {
 
 inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_t now_ms) {
   // Each step says what it turned, so the memory on the next line is that step's.
-  static const char* const kSteps[] = {"ble-off", "ble-on", "wifi-off", "ble-off", "ble-on", "wifi-on"};
+  enum Step : uint8_t { BleOff, BleOn, WifiOff, WifiOn, JobBegin, JobEnd };
+  static const char* const kNames[] = {"ble-off", "ble-on", "wifi-off", "wifi-on", "job-begin", "job-end"};
+  static const Step kSteps[] = {BleOff, BleOn, WifiOff, JobBegin, JobEnd, BleOff, BleOn, WifiOn, JobBegin, JobEnd};
   constexpr uint8_t kStepCount = sizeof(kSteps) / sizeof(kSteps[0]);
   static uint32_t s_next_ms = OFFBAND_RADIO_CYCLE_START_MS;
   static uint32_t s_round = 1;
@@ -98,8 +101,9 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
       return;
     }
   }
-  mesh_log_line(MLOG_BOOT, "[cycle] settled after=%s ble=%d phone=%d wifi=%s int free=%u largest=%u\n", s_last,
-                (int)ifaces.isBluetoothEnabled(), (int)ifaces.isConnected(), wifiStateName(link.state()),
+  mesh_log_line(MLOG_BOOT, "[cycle] settled after=%s ble=%d phone=%d wifi=%s job=%u fail=%u int free=%u largest=%u\n",
+                s_last, (int)ifaces.isBluetoothEnabled(), (int)ifaces.isConnected(), wifiStateName(link.state()),
+                (unsigned)link.jobState(), (unsigned)link.jobFail(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   if (s_round > OFFBAND_RADIO_CYCLE_ROUNDS) {
@@ -108,15 +112,13 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
     return;
   }
 
-  s_last = kSteps[s_step];
+  s_last = kNames[kSteps[s_step]];
   mesh_log_line(MLOG_BOOT, "[cycle] round=%lu step=%u %s\n", (unsigned long)s_round, (unsigned)s_step, s_last);
-  switch (s_step) {
-    case 0:
-    case 3:
+  switch (kSteps[s_step]) {
+    case BleOff:
       ifaces.disableBluetooth();
       break;
-    case 1:
-    case 4:
+    case BleOn:
       g_alloc_watch.calls = g_alloc_watch.largest = g_alloc_watch.failed = 0;
       g_alloc_watch.on = true;
       ifaces.enableBluetooth();
@@ -124,11 +126,17 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
       mesh_log_line(MLOG_BOOT, "[cycle] ble start asked: largest single=%u requests=%u failed=%u\n",
                     (unsigned)g_alloc_watch.largest, (unsigned)g_alloc_watch.calls, (unsigned)g_alloc_watch.failed);
       break;
-    case 2:
+    case WifiOff:
       link.setMode(WifiMode::Off);
       break;
-    default:
+    case WifiOn:
       link.setMode(WifiMode::AlwaysOn);
+      break;
+    case JobBegin:
+      link.beginJob("bench");
+      break;
+    case JobEnd:
+      link.endJob();
       break;
   }
   if (++s_step == kStepCount) {

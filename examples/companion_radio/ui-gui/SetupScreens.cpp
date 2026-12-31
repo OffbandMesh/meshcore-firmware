@@ -1054,7 +1054,8 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
     // the reason in amber when it's on but down (mockup W4).
     setSection(body, "Wi-Fi");
     bool warn = false;
-    const char* hint = wifiHint(d.wifi_on, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
+    const char* hint =
+        wifiHint(d.wifi_on, d.wifi_job, d.wifi_state, d.wifi_reason, d.wifi_off_after_restart, &warn);
     lv_obj_t* row = setRow(body, wOn, "Wi-Fi", hint, nullptr, kTog, d.wifi_on, false, false);
     if (warn) amberHint(row);
     // Its list works with Wi-Fi off, so the row does too (mockup 1).

@@ -201,13 +201,15 @@ public:
     out->pin_active = pin_active;
     out->wifi_built = wifi_built;
     out->wifi_on = wifi_on;
-    out->wifi_state = wifi_up ? offband::WifiState::Up : offband::WifiState::Off;
+    out->wifi_job = wifi_job;
+    out->wifi_state = wifi_up || wifi_job ? offband::WifiState::Up : offband::WifiState::Off;
     snprintf(out->wifi_ssid, sizeof out->wifi_ssid, "%s", wifi_ssid.c_str());
     if (wifi_up) snprintf(out->wifi_addr, sizeof out->wifi_addr, "10.0.0.42:5000");
   }
   // Wi-Fi (#2117): what's stored and up, what the list holds, and each call to it. As
   // WifiLink does, a pick stays Joining until joined() or failed().
   bool wifi_built = false, wifi_on = false, wifi_up = false;
+  bool wifi_job = false;   // a job has Wi-Fi up with the switch off
   std::string wifi_ssid;
   offband::WifiLook look = offband::WifiLook::Closed;
   offband::WifiNetworkList nets{};
@@ -2946,6 +2948,17 @@ TEST_F(Network, TheConnectivityRowOpensTheListWithWifiOff) {   // 1
   EXPECT_TRUE(shows("Looking for networks"));
   EXPECT_FALSE(labelOf("Look again")) << "it's still looking";
   EXPECT_FALSE(shows("No networks found"));
+}
+
+TEST_F(Network, AJobWithTheSwitchOffIsShownWithNoAddress) {   // #2955
+  savedAs("HomeNet", false);
+  model->wifi_job = true;
+  openConn();
+  EXPECT_TRUE(shows("On for a download"));
+  EXPECT_EQ(labelOf("Address"), nullptr) << "apps can't connect while only a job has Wi-Fi";
+  model->wifi_job = false;
+  openConn();
+  EXPECT_FALSE(shows("On for a download"));
 }
 
 TEST_F(Network, NegativeWithoutWifiInTheBuildThereIsNoRow) {

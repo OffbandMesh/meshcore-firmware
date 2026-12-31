@@ -25,16 +25,16 @@
 
 namespace offband {
 
+// The Wi-Fi switch. On demand isn't a setting: a job (WifiJob.h) has Wi-Fi up whatever this says.
 enum class WifiMode : uint8_t {
   Off,
-  OnDemand,   // up while a job holds it, such as a map download
   AlwaysOn,
 };
 
 enum class WifiState : uint8_t {
   Off,
   Associating,   // started, waiting for the access point
-  Up,            // associated, TCP server listening
+  Up,            // associated; the TCP server listens if the switch is on
   Draining,      // server and client closed, pausing before the shutdown
   Ready,         // radio on, on no network: the network list is open
 };
@@ -55,7 +55,7 @@ enum class WifiAction : uint8_t {
   Join,         // WiFi.begin(), with the radio already on
   Leave,        // off this network, the radio staying on
   GiveUp,       // Leave, and the network being tried didn't work
-  Listen,       // start the TCP server
+  Connected,    // the network can be used
   BeginDrain,   // close the server and the client, disconnect
   Shutdown,     // WiFi.mode(WIFI_OFF)
   Refuse,       // report the refusal; nothing is started
@@ -96,6 +96,7 @@ struct WifiInputs {
   bool on_other = false;            // Associating or Up: with a network that isn't the saved one
   bool join_refused = false;        // Associating: the network turned this join away
   uint8_t joins = 0;                // Associating: joins so far with that network
+  bool job_asking = false;          // a job is waiting for its first connection (WifiJob.h)
 };
 
 struct WifiStep {
@@ -104,9 +105,7 @@ struct WifiStep {
   bool phase_changed = false;
 };
 
-constexpr bool wifiWanted(WifiMode mode, uint8_t demand_holds) {
-  return mode == WifiMode::AlwaysOn || (mode == WifiMode::OnDemand && demand_holds > 0);
-}
+constexpr bool wifiWanted(WifiMode mode, bool job_wants) { return mode == WifiMode::AlwaysOn || job_wants; }
 
 // Anything that needs the radio on.
 inline bool wifiUsed(const WifiInputs& in) { return in.wanted || in.looking || in.trying; }
@@ -115,7 +114,10 @@ inline bool wifiUsed(const WifiInputs& in) { return in.wanted || in.looking || i
 // caller drops the request when it is refused, so this can't refuse over and over.
 inline bool wifiAsked(const WifiInputs& in) { return in.trying || (in.looking && in.scan_busy); }
 
+// A job that just asked is tried at once. It fails on that one answer, so it can't ask over
+// and over either.
 inline bool wifiRetryWaiting(WifiOffReason reason, const WifiInputs& in) {
+  if (in.job_asking) return false;
   const bool waits = reason == WifiOffReason::NoMemory || reason == WifiOffReason::AssociateTimeout ||
                      reason == WifiOffReason::Dropped;
   return waits && in.phase_elapsed_ms < kWifiRetryMs;
@@ -128,7 +130,8 @@ inline bool wifiOffMayDecide(const WifiLife& cur, const WifiInputs& in) {
   if (wifiAsked(in)) return true;
   if (!in.wanted) return false;   // the list is open with nothing asked for
   // Already refused for it: go as soon as credentials arrive, and stay quiet until then.
-  if (cur.reason == WifiOffReason::NoCredentials && !in.has_credentials) return false;
+  // A job asking is refused again, so that it hears.
+  if (cur.reason == WifiOffReason::NoCredentials && !in.has_credentials && !in.job_asking) return false;
   return !wifiRetryWaiting(cur.reason, in);
 }
 
@@ -220,7 +223,7 @@ inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
         leave(WifiAction::Leave, WifiOffReason::None);
       } else if (in.associated) {
         out.next.state = WifiState::Up;
-        out.action = WifiAction::Listen;
+        out.action = WifiAction::Connected;
         out.phase_changed = true;
       } else if (in.on_other && in.join_refused) {
         if (in.joins < kWifiTryJoins) out.action = WifiAction::Join;   // on the same clock

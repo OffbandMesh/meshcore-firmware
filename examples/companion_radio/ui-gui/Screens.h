@@ -121,10 +121,11 @@ struct DeviceInfo {
   uint16_t msgs, msgs_cap, contacts, contacts_max;
   // Wi-Fi (Epic W #2117): only on builds with the Wi-Fi link.
   bool wifi_built, wifi_on, wifi_off_after_restart;
+  bool wifi_job;        // the switch is off and a job has Wi-Fi (#2955)
   offband::WifiState wifi_state;
   offband::WifiOffReason wifi_reason;
   char wifi_ssid[33];
-  char wifi_addr[24];   // "10.0.0.42:5000" while connected, else empty
+  char wifi_addr[24];   // "10.0.0.42:5000" while apps can connect, else empty
 };
 
 // Settings -> SD card (Epic I, I9 #1705; owner-approved mockups 3 and 4).

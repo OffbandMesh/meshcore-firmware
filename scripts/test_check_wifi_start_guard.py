@@ -243,7 +243,7 @@ def main():
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "before the malloc limit is lowered"), "a start that joins before it is set up fails")
 
-    link = LINK.replace("    case WifiAction::Start:\n", "    case WifiAction::Listen:\n")
+    link = LINK.replace("    case WifiAction::Start:\n", "    case WifiAction::Connected:\n")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "no `case WifiAction::Start:`"), "a WifiLink with no Start case fails")
 
