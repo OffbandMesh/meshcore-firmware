@@ -37,10 +37,17 @@ inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
 """
 
 LINK = """\
+void WifiLink::tick(uint32_t now_ms) {
+  wifiStationLogDrain();
+  perform(step.action);
+}
+
 void WifiLink::perform(WifiAction action) {
   switch (action) {
     case WifiAction::Start:
       heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);
+      wifiStationLogJoining();
+      if (esp_coex_preference_set(ESP_COEX_PREFER_BALANCE) != ESP_OK) log("coex-balance-failed", -1);
       WiFi.mode(WIFI_STA);
       WiFi.begin(_ssid, _password);
       return;
@@ -179,6 +186,28 @@ def main():
     link = LINK.replace("      heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);\n", "")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "doesn't put the malloc limit back"), "a shutdown that leaves the malloc limit lowered fails")
+
+    joining = "      wifiStationLogJoining();\n"
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace(joining, "")})
+    expect(has(p, "before wifiStationLogJoining"), "a start that never tells the event log fails")
+
+    link = LINK.replace(joining, "").replace("      WiFi.mode(WIFI_STA);\n", "      WiFi.mode(WIFI_STA);\n" + joining)
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "before wifiStationLogJoining"), "telling the event log after the start fails")
+
+    coex = "      if (esp_coex_preference_set(ESP_COEX_PREFER_BALANCE) != ESP_OK) log(\"coex-balance-failed\", -1);\n"
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace(coex, "")})
+    expect(has(p, "before radio sharing"), "a start that never sets balanced radio sharing fails")
+
+    link = LINK.replace(coex, "").replace("      WiFi.mode(WIFI_STA);\n", "      WiFi.mode(WIFI_STA);\n" + coex)
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "before radio sharing"), "setting radio sharing after the start fails")
+
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace("PREFER_BALANCE", "PREFER_WIFI")})
+    expect(has(p, "before radio sharing"), "a start that favors Wi-Fi over Bluetooth fails")
+
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace("  wifiStationLogDrain();\n", "")})
+    expect(has(p, "never calls wifiStationLogDrain"), "a tick that never drains the event log fails")
 
     life = LIFECYCLE.replace("wifiStartHasMemory(in.internal_free, in.internal_largest)", "true")
     p = run({"src/helpers/WifiLifecycle.h": life})

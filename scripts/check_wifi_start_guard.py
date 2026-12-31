@@ -37,6 +37,9 @@ The rules
    `case WifiAction::Start:` lowers the malloc limit before its first start call, and
    `case WifiAction::Shutdown:` puts it back. The start limits were measured with it
    lowered, and a session takes about 25 KB more internal RAM without it (#2925).
+   Every start also calls wifiStationLogJoining() first, and tick() calls
+   wifiStationLogDrain(), so a join that fails logs the driver's reason (#1981).
+   Every start sets balanced radio sharing with Bluetooth first, as the observer does.
 3. In WifiLifecycle.h, `WifiAction::Start` is chosen in exactly one place, and after the
    call to wifiStartHasMemory().
 4. At least three GUI envs must resolve, or the ini reading is broken and the check is
@@ -202,6 +205,16 @@ def check_link(code, problems):
     in_case = [off for _, off, _ in find_starts(code) if span[0] <= off < span[1]]
     if lowered < 0 or (in_case and in_case[0] < lowered):
         problems.append("%s: Wi-Fi starts before the malloc limit is lowered to kWifiMallocInternalMaxB" % LINK_FILE)
+    joining = code.find("wifiStationLogJoining()", span[0], span[1])
+    if joining < 0 or (in_case and in_case[0] < joining):
+        problems.append("%s: Wi-Fi starts before wifiStationLogJoining(), so a failed join has no reason in the log" % LINK_FILE)
+    coex = code.find("esp_coex_preference_set(ESP_COEX_PREFER_BALANCE)", span[0], span[1])
+    if coex < 0 or (in_case and in_case[0] < coex):
+        problems.append("%s: Wi-Fi starts before radio sharing with Bluetooth is set to balanced" % LINK_FILE)
+    tick_fn = re.search(r"\bWifiLink::tick\s*\(", code)
+    tick_body = block_after(code, tick_fn.end()) if tick_fn else None
+    if not tick_body or code.find("wifiStationLogDrain()", tick_body[0], tick_body[1]) < 0:
+        problems.append("%s: tick() never calls wifiStationLogDrain(), so Wi-Fi events are never logged" % LINK_FILE)
     off_case = re.search(r"\bcase\s+WifiAction::Shutdown\s*:", code)
     off_end = min([c for c in cases if off_case and c > off_case.start()] or [len(code)])
     if not off_case or code.find("heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL)",

@@ -5,10 +5,12 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_coexist.h>
 #include <esp_heap_caps.h>
 #include <string.h>
 
 #include <MeshLog.h>
+#include <helpers/wifi_telemetry/WifiStationLog.h>
 
 #include "SerialWifiInterface.h"
 
@@ -39,6 +41,7 @@ void WifiLink::log(const char* what, int result) {
 }
 
 void WifiLink::tick(uint32_t now_ms) {
+  wifiStationLogDrain();   // first, so the driver's reason comes before our own line about it
   WifiInputs in;
   in.wanted = wifiWanted(_mode, _holds);
   in.has_credentials = _ssid[0] != 0;
@@ -68,6 +71,10 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
     case WifiAction::Start:
       _start_failed = false;
       heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);   // until Shutdown
+      wifiStationLogJoining();   // #1981: every join, drop and refusal by the network, with its reason
+      // The observer's setting (WifiBootstrap::begin()): Bluetooth and Wi-Fi share one
+      // radio, and neither may starve the other. Set before the radio starts.
+      if (esp_coex_preference_set(ESP_COEX_PREFER_BALANCE) != ESP_OK) log("coex-balance-failed", -1);
       WiFi.persistent(false);   // no flash write on every start: the credentials are ours
       if (!WiFi.mode(WIFI_STA)) {
         _start_failed = true;   // the machine shuts down and reports it on the next tick
@@ -87,6 +94,7 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
       return;
 
     case WifiAction::BeginDrain:
+      wifiStationLogLeaving();
       _iface.stop();
       if (_scanning) {
         WiFi.scanDelete();
