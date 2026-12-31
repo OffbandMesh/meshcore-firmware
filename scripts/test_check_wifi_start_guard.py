@@ -110,6 +110,7 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
 }
 bool SerialBLEInterface::startStack() {
   if (!NimBLEDevice::init(dev_name)) return false;
+  pServer->setCallbacks(this, false);
   return true;
 }
 void SerialBLEInterface::stopStack() {
@@ -361,6 +362,9 @@ def main():
 
     p = run({ble: BLE.replace("deinit(true)", "deinit(false)")})
     expect(has(p, "never calls NimBLEDevice::deinit(true)"), "a shutdown that keeps the server's memory fails")
+
+    p = run({ble: BLE.replace("setCallbacks(this, false)", "setCallbacks(this)")})
+    expect(has(p, "must call pServer->setCallbacks(this, false)"), "a shutdown that deletes our own object fails")
 
     p = run({ble: BLE.replace("  if (!pServer) return 0;\n", "")})
     expect(has(p, "doesn't return first while the stack is down"), "a loop that uses Bluetooth while it's down fails")

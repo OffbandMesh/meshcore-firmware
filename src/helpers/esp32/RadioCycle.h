@@ -2,11 +2,13 @@
 // #2944 (Epic W #1891), bench images only: turns Bluetooth and Wi-Fi off and on in both
 // orders, on a running radio, and logs the memory each step settled at. Built with
 // -D OFFBAND_RADIO_CYCLE. It stops after OFFBAND_RADIO_CYCLE_ROUNDS with both on, so the
-// same image can then be tested by hand. Nothing it does is stored.
+// same image can then be tested by hand. It doesn't start after a crash, so a fault it
+// finds can't restart the radio over and over. Nothing it does is stored.
 
 #if defined(ESP32) && defined(OFFBAND_RADIO_CYCLE)
 
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <stdint.h>
 
 #include <MeshLog.h>
@@ -36,6 +38,14 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
   static const char* s_last = "start";
 
   if (s_round > OFFBAND_RADIO_CYCLE_ROUNDS + 1 || (int32_t)(now_ms - s_next_ms) < 0) return;
+  if (s_round == 1 && s_step == 0) {
+    const esp_reset_reason_t why = esp_reset_reason();
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT) {
+      mesh_log_line(MLOG_BOOT, "[cycle] not started: the last reset was a crash (%d)\n", (int)why);
+      s_round = OFFBAND_RADIO_CYCLE_ROUNDS + 2;
+      return;
+    }
+  }
   mesh_log_line(MLOG_BOOT, "[cycle] settled after=%s ble=%d phone=%d wifi=%s int free=%u largest=%u\n", s_last,
                 (int)ifaces.isBluetoothEnabled(), (int)ifaces.isConnected(), wifiStateName(link.state()),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),

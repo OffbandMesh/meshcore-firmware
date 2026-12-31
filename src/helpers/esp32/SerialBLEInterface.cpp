@@ -300,7 +300,9 @@ bool SerialBLEInterface::startStack() {
 
   // Create the BLE Server
   pServer = NimBLEDevice::createServer();
-  pServer->setCallbacks(this);
+  // false: by default the server deletes this object when it is deleted, which a full
+  // shutdown does (#2944), and this object is never on the heap.
+  pServer->setCallbacks(this, false);
 
   // Create the BLE Service
   pService = pServer->createService(SERVICE_UUID);
