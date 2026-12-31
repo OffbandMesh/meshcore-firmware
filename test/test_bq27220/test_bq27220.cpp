@@ -22,7 +22,7 @@ namespace {
 // A BQ27220 as far as this driver can see it: the standard commands, the
 // Control subcommands it sends, and the data-memory write protocol, which
 // commits a value only when its checksum and length are right.
-class FakeGauge : public GaugeBus {
+class FakeGauge : public PowerChipBus {
 public:
   std::map<uint8_t, uint16_t> regs;
   uint8_t sec = kGaugeSecUnsealed;
@@ -175,16 +175,26 @@ TEST(Bq27220Read, GoodRead) {
   ASSERT_TRUE(gauge.read(&r));
   EXPECT_TRUE(r.valid);
   EXPECT_EQ(r.mv, 4119);
-  EXPECT_EQ(r.ma, -130);
-  EXPECT_EQ(r.avg_ma, -128);
   EXPECT_EQ(r.soc, 48);
-  EXPECT_EQ(r.rem_mah, 1376);
-  EXPECT_EQ(r.fcc_mah, 2872);
-  EXPECT_EQ(r.design_mah, 3000);
+}
+
+// #2930: a read took six more words, and a failure on any of them threw away a
+// good voltage.
+TEST(Bq27220Read, AWordNobodyUsesCannotFailTheReading) {
+  for (uint8_t cmd : {kGaugeCurrent, kGaugeAverageCurrent, kGaugeRemaining, kGaugeFullCharge,
+                      kGaugeDesignCapacity, kGaugeBatteryStatus}) {
+    FakeGauge g;
+    g.fail_read_cmd = cmd;
+    Bq27220 gauge(g);
+    GaugeReading r;
+    EXPECT_TRUE(gauge.read(&r)) << "cmd 0x" << std::hex << int(cmd);
+    EXPECT_EQ(r.mv, 4119);
+    EXPECT_EQ(g.bus_ops, 3);
+  }
 }
 
 TEST(Bq27220Read, NackIsNoReading) {
-  for (uint8_t cmd : {kGaugeOperationStatus, kGaugeVoltage, kGaugeStateOfCharge, kGaugeBatteryStatus}) {
+  for (uint8_t cmd : {kGaugeOperationStatus, kGaugeVoltage, kGaugeStateOfCharge}) {
     FakeGauge g;
     g.fail_read_cmd = cmd;
     Bq27220 gauge(g);

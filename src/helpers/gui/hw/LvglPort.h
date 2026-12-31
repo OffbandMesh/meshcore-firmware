@@ -18,9 +18,6 @@ namespace gui {
 // where the finger left.
 void lvglAttachTouch(TouchSource& touch, const TouchMapping& mapping);
 
-// The last mapped touch point, for the test screen's calibration readout.
-bool lvglLastTouch(uint16_t* x, uint16_t* y);
-
 // #2430: whether the current (or last) press was made while the e-paper panel refreshed,
 // and replayed to LVGL after it. Such a press lands on whatever the refresh drew,
 // not on what the finger was aimed at, so a control that must only act on a deliberate

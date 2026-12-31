@@ -4,8 +4,9 @@
 #include <Wire.h>
 #include "helpers/ESP32Board.h"
 #include <helpers/RefCountedDigitalPin.h>
-#include "helpers/power/Bq27220Wire.h"
+#include "helpers/power/Bq27220.h"
 #include "helpers/power/Bq25896Profile.h"
+#include "helpers/power/PowerChipWire.h"
 
 // #2359: the MIA-M10Q's power, as the GPS provider's power object.
 //
@@ -43,7 +44,9 @@ public:
 // examples/factory2/utilities.h, branch HD-V2-250915 (#2015).
 class TDeckProBoard : public ESP32Board {
 public:
-  TDeckProBoard() : _gauge_bus(Wire), _gauge(_gauge_bus) {}
+  TDeckProBoard()
+      : _gauge_bus(Wire, offband::power::kGaugeAddr), _gauge(_gauge_bus),
+        _charger(Wire, offband::power::kChargerAddr) {}
 
   TDeckProGpsPower gps_power;
 
@@ -72,8 +75,9 @@ public:
 private:
   // On the board Wire (SDA 13, SCL 14), shared with touch and the keyboard,
   // and only ever used from the loop task (plan row 3).
-  offband::power::Bq27220WireBus _gauge_bus;
+  offband::power::PowerChipWire _gauge_bus;
   offband::power::Bq27220 _gauge;
+  offband::power::PowerChipWire _charger;
 
   offband::power::GaugeReading _batt = {};
   bool _batt_have = false;

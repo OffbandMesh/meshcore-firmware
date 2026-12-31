@@ -31,7 +31,6 @@
 #include <helpers/gui/hw/Cst66xxTouch.h>
 #include <helpers/gui/hw/Gt911Touch.h>
 #include <helpers/gui/hw/GuiPanel.h>
-#include <helpers/gui/hw/HynProbe.h>
 #include <helpers/gui/hw/LvglPort.h>
 #include <helpers/gui/hw/TDeckInput.h>
 #include <helpers/gui/hw/Tca8418Keyboard.h>
@@ -41,6 +40,7 @@
 #if defined(OFFBAND_CUTOFF_TO_SAFEBOOT)
   #include <SafeBoot.h>                      // #2648: the cutoff hands off to SafeBoot's sleep
   #include <helpers/SafeBootEinkScreen.h>   // and leaves SafeBoot's words on the glass
+  #include <helpers/ui/VoltsText.h>
 #endif
 
 #include "../MyMesh.h"
@@ -51,7 +51,8 @@ extern MyMesh the_mesh;
 
 #ifdef OFFBAND_BATT_PROBE
 #include <Wire.h>
-#include <helpers/power/BatteryChips.h>
+#include <helpers/power/Bq27220.h>
+#include <helpers/power/PowerChipWire.h>
 
 // The T-Deck Pro battery probe (#2144, A1 #2311): what the BQ27220 gauge and
 // the BQ25896 charger hold, read at boot and every 60 s and logged, so the
@@ -67,52 +68,24 @@ extern MyMesh the_mesh;
 namespace {
 using namespace offband::power;
 
-bool gaugeWord(uint8_t cmd, uint16_t* out) {
-  Wire.beginTransmission(kGaugeAddr);
-  Wire.write(cmd);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom(int(kGaugeAddr), 2) != 2) return false;
-  uint8_t b[2];
-  b[0] = uint8_t(Wire.read());
-  b[1] = uint8_t(Wire.read());
-  *out = le16(b);
-  return true;
-}
-
-bool gaugeDeviceNumber(uint16_t* out) {
-  Wire.beginTransmission(kGaugeAddr);
-  Wire.write(kGaugeControl);
-  Wire.write(uint8_t(kGaugeCtlDeviceNumber & 0xFF));
-  Wire.write(uint8_t(kGaugeCtlDeviceNumber >> 8));
-  if (Wire.endTransmission() != 0) return false;
-  delay(2);   // the answer is ready about 1 ms after the query
-  return gaugeWord(kGaugeMacData, out);
-}
-
-size_t chargerRegs(uint8_t* r) {
-  Wire.beginTransmission(kChargerAddr);
-  Wire.write(uint8_t(0x00));
-  if (Wire.endTransmission(false) != 0) return 0;
-  const size_t n = Wire.requestFrom(int(kChargerAddr), int(kChargerRegCount));
-  for (size_t i = 0; i < n; i++) r[i] = uint8_t(Wire.read());
-  return n;
-}
-
 void logBatteryProbe(bool at_boot) {
+  PowerChipWire gauge_bus(Wire, kGaugeAddr);
+  PowerChipWire charger(Wire, kChargerAddr);
+  Bq27220 gauge(gauge_bus);
   if (at_boot) {
     uint16_t dev = 0;
-    const bool ok = gaugeDeviceNumber(&dev);
+    const bool ok = gauge.identify(&dev);
     mesh_log_line(MLOG_BOOT, "[batt] gauge id %s dev=0x%04x (want 0x%04x)\n", ok ? "ok" : "NO ANSWER",
                   unsigned(dev), unsigned(kGaugeDeviceNumber));
   }
 
   const uint32_t t0 = micros();
   uint16_t op = 0, mv = 0, cur = 0, avg = 0, soc = 0, rem = 0, fcc = 0, des = 0, temp = 0, bst = 0;
-  const bool g = gaugeWord(kGaugeOperationStatus, &op) && gaugeWord(kGaugeVoltage, &mv) &&
-                 gaugeWord(kGaugeCurrent, &cur) && gaugeWord(kGaugeAverageCurrent, &avg) &&
-                 gaugeWord(kGaugeStateOfCharge, &soc) && gaugeWord(kGaugeRemaining, &rem) &&
-                 gaugeWord(kGaugeFullCharge, &fcc) && gaugeWord(kGaugeDesignCapacity, &des) &&
-                 gaugeWord(kGaugeTemperature, &temp) && gaugeWord(kGaugeBatteryStatus, &bst);
+  const bool g = gauge.word(kGaugeOperationStatus, &op) && gauge.word(kGaugeVoltage, &mv) &&
+                 gauge.word(kGaugeCurrent, &cur) && gauge.word(kGaugeAverageCurrent, &avg) &&
+                 gauge.word(kGaugeStateOfCharge, &soc) && gauge.word(kGaugeRemaining, &rem) &&
+                 gauge.word(kGaugeFullCharge, &fcc) && gauge.word(kGaugeDesignCapacity, &des) &&
+                 gauge.word(kGaugeTemperature, &temp) && gauge.word(kGaugeBatteryStatus, &bst);
   if (!g) {
     mesh_log_line(MLOG_BOOT, "[batt] gauge read FAILED at 0x%02x\n", unsigned(kGaugeAddr));
   } else {
@@ -130,14 +103,13 @@ void logBatteryProbe(bool at_boot) {
   }
 
   uint8_t r[kChargerRegCount] = {};
-  const size_t n = chargerRegs(r);
+  const bool chg = charger.read(0x00, r, sizeof r);
   const uint32_t us = micros() - t0;   // all the reads, before any logging
-  const ChargerState c = decodeCharger(r, n);
-  if (!c.valid) {
-    mesh_log_line(MLOG_BOOT, "[batt] chg read FAILED at 0x%02x (%u of %u bytes)\n", unsigned(kChargerAddr),
-                  unsigned(n), unsigned(kChargerRegCount));
+  if (!chg) {
+    mesh_log_line(MLOG_BOOT, "[batt] chg read FAILED at 0x%02x\n", unsigned(kChargerAddr));
     return;
   }
+  const ChargerState c = decodeCharger(r, sizeof r);
   mesh_log_line(MLOG_BOOT,
                 "[batt] chg pg=%d vbus=%u(%s) vbus_gd=%d chrg=%s ichgr=%u ilim=%u%s ichg=%u vreg=%u sysmin=%u "
                 "pre=%u term=%u wd=%us adc=%s chg_en=%d hiz=%d otg=%d batfet_off=%d fault=0x%02x\n",
@@ -332,9 +304,6 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef GUI_PANEL_EINK
   if (panel) panel->replayInitTiming();   // its first log line went to UART0 only
 #endif
-#ifdef TOUCH_HYN_PROBE
-  logTouchChipProbe();
-#endif
   if (!_gui_ok) return;
 
 #if defined(PIN_TOUCH_SDA) && defined(PIN_TOUCH_SCL)
@@ -525,30 +494,6 @@ void UITask::logTouchInfo() {
   mesh_log_line(MLOG_BOOT, "[gui] cst66xx type=%08lx fw=%08lx proj=%08lx res=%ux%u int=%d rst=%d\n",
                 (unsigned long)i.chip_type, (unsigned long)i.fw_ver, (unsigned long)i.project_id, unsigned(i.res_x),
                 unsigned(i.res_y), int(PIN_TOUCH_INT), int(PIN_TOUCH_RST));
-}
-#endif
-
-#ifdef TOUCH_HYN_PROBE
-// Which Hynitron chip is at 0x1A (#2108, plan B1): each family's info read,
-// in LilyGo's order, a reset before each. Logged once capture is on.
-void UITask::logTouchChipProbe() {
-  using offband::gui::HynFamily;
-  for (HynFamily f : {HynFamily::Cst66xx, HynFamily::Cst3xx}) {
-    HynProbeResult r;
-    hynProbe(Wire, PIN_TOUCH_RST, f, &r);
-    mesh_log_line(MLOG_BOOT,
-                  "[gui] touch probe %s: ack=%d read=%d valid=%d type=%08lx fw=%08lx proj=%08lx res=%ux%u\n",
-                  offband::gui::hynFamilyName(f), int(r.acked), int(r.read_ok), int(r.valid),
-                  (unsigned long)r.info.chip_type, (unsigned long)r.info.fw_ver, (unsigned long)r.info.project_id,
-                  unsigned(r.info.res_x), unsigned(r.info.res_y));
-    char hex[3 * sizeof(r.raw) + 1];
-    for (size_t i = 0; i < sizeof(r.raw); i++) snprintf(hex + 3 * i, 4, " %02x", r.raw[i]);
-    mesh_log_line(MLOG_BOOT, "[gui] touch probe %s raw:%s\n", offband::gui::hynFamilyName(f), hex);
-  }
-  // The keyboard (TCA8418, 0x34) shares the bus: if it no longer answers, a
-  // probe left the touch chip holding the bus.
-  mesh_log_line(MLOG_BOOT, "[gui] touch probe bus after: keyboard 0x34 %s\n",
-                hynBusAnswers(Wire, 0x34) ? "answers" : "SILENT");
 }
 #endif
 
@@ -1669,8 +1614,8 @@ uint32_t UITask::paintLowBatteryScreen(uint16_t mv) {
   lv_obj_set_size(m, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(m, lv_color_white(), 0);
-  char volts[12];
-  offband::safeBootScreenVolts(volts, sizeof volts, mv);
+  char volts[offband::kVoltsTextLen];
+  offband::formatVolts(mv, volts, sizeof volts);
   offband::SafeBootScreenLine lines[8];
   const size_t n = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
   const lv_coord_t h = lv_disp_get_ver_res(nullptr);

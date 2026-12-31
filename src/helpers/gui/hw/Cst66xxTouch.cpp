@@ -20,9 +20,7 @@ bool Cst66xxTouch::begin(int rst, int irq) {
   _present = false;
   _tracker.reset();
   hynReset(rst);
-  uint8_t buf[kCst66xxInfoLen] = {};
-  bool read_ok = false;
-  if (!hyn66xxReadInfo(_wire, buf, &_info, &read_ok)) return false;
+  if (!hyn66xxReadInfo(_wire, &_info)) return false;
   // Normal mode once more after the info read, as the chip's own init does.
   hyn66xxNormalMode(_wire);
 
@@ -38,7 +36,7 @@ bool Cst66xxTouch::begin(int rst, int irq) {
 
 bool Cst66xxTouch::readReport(TouchPoint* p) {
   uint8_t buf[kCst66xxMaxReportLen];
-  bool ok = hynReadReg(_wire, kCst66xxReportReg, 4, buf, kCst66xxFirstReadLen);
+  bool ok = hynReadReg(_wire, kCst66xxReportReg, buf, kCst66xxFirstReadLen);
   size_t len = kCst66xxFirstReadLen;
   if (ok) {
     // More than one entry: the rest follows in a read of its own. A count
@@ -90,7 +88,7 @@ bool Cst66xxTouch::read(TouchPoint* p) {
   bool good = readReport(p) || readReport(p);
   // Tell the chip the report was taken, whether or not it read cleanly. A
   // failed ack is a bus error like any other.
-  if (!hynSendReg(_wire, kCst66xxReportAck, 4)) good = false;
+  if (!hynSendReg(_wire, kCst66xxReportAck)) good = false;
   if (good) {
     noteState(*p, true);
   } else {

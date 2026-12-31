@@ -24,9 +24,7 @@ EinkPush EinkPacer::due(uint32_t now_ms) const {
   // Unsigned subtraction, so millis() wrapping doesn't stall the panel.
   if (now_ms - _last_push_ms < (_keyed ? _key_gap_ms : _min_gap_ms)) return EinkPush::None;
   if (_dragging && now_ms - _hold_from_ms < _drag_hold_ms) return EinkPush::None;
-  if (_force_full) return EinkPush::Full;
-  if (_full_every != kEinkFullNever && _partials >= _full_every - 1) return EinkPush::Full;
-  return EinkPush::Partial;
+  return _force_full ? EinkPush::Full : EinkPush::Partial;
 }
 
 void EinkPacer::dragging(bool on, uint32_t now_ms) {
@@ -54,12 +52,7 @@ void EinkPacer::started(EinkPush kind) {
   _dirty = EinkArea();
   _keyed = false;
   _pushed_once = true;
-  if (kind == EinkPush::Full) {
-    _partials = 0;
-    _force_full = false;
-  } else if (_partials < 0xFF) {
-    _partials++;   // held at 255: with no timed full it would otherwise wrap
-  }
+  if (kind == EinkPush::Full) _force_full = false;
 }
 
 }  // namespace gui

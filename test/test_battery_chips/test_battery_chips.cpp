@@ -41,7 +41,6 @@ TEST(Charger, LilygoProfileDecodes) {
   EXPECT_EQ(s.vreg_mv, 4208);
   EXPECT_EQ(s.watchdog_s, 0);
   EXPECT_TRUE(s.chg_enabled);
-  EXPECT_TRUE(s.term_enabled);
   EXPECT_TRUE(s.adc_continuous);
   EXPECT_FALSE(s.hiz);
   EXPECT_FALSE(s.otg);
@@ -61,19 +60,47 @@ TEST(Charger, IlimPinBitIsReportedApartFromTheRegisterLimit) {
   EXPECT_EQ(s.ilim_ma, 1000);
 }
 
-TEST(Charger, PartNumberRegisterIsKeptRaw) {
-  uint8_t r[kChargerRegCount] = {};
-  r[0x14] = 0x02;
-  EXPECT_EQ(decodeCharger(r, sizeof r).reg14, 0x02);
-  r[0x14] = 0xA5;
-  EXPECT_EQ(decodeCharger(r, sizeof r).reg14, 0xA5);
-}
-
 TEST(Charger, ShortReadIsInvalid) {
   uint8_t r[kChargerRegCount];
   lilygoProfile(r);
   EXPECT_FALSE(decodeCharger(r, kChargerRegCount - 1).valid);
   EXPECT_FALSE(decodeCharger(nullptr, kChargerRegCount).valid);
+}
+
+// #2930: the board reads only the settings registers to log its profile.
+TEST(Charger, SettingsDecodeFromTheirOwnRegistersAlone) {
+  uint8_t r[kChargerRegCount];
+  lilygoProfile(r);
+  r[0x00] |= 0x80;                                     // HIZ
+  r[0x03] |= 0x20;                                     // OTG
+  r[0x07] |= 0x10;                                     // 40 s watchdog
+  uint8_t eight[kChargerSettingsCount];                // no more than the board reads
+  memcpy(eight, r, sizeof eight);
+  const ChargerSettings s = decodeChargerSettings(eight, sizeof eight);
+  ASSERT_TRUE(s.valid);
+  EXPECT_EQ(s.ilim_ma, 1000);
+  EXPECT_EQ(s.sysmin_mv, 3300);
+  EXPECT_EQ(s.ichg_ma, 512);
+  EXPECT_EQ(s.iprechg_ma, 128);
+  EXPECT_EQ(s.iterm_ma, 128);
+  EXPECT_EQ(s.vreg_mv, 4208);
+  EXPECT_EQ(s.watchdog_s, 40);
+  EXPECT_TRUE(s.hiz);
+  EXPECT_TRUE(s.otg);
+
+  // The whole-chip decode gives the same settings.
+  const ChargerState c = decodeCharger(r, sizeof r);
+  EXPECT_TRUE(c.valid);
+  EXPECT_EQ(c.vreg_mv, s.vreg_mv);
+  EXPECT_EQ(c.watchdog_s, s.watchdog_s);
+  EXPECT_EQ(c.hiz, s.hiz);
+}
+
+TEST(Charger, ShortSettingsReadIsInvalid) {
+  uint8_t r[kChargerRegCount];
+  lilygoProfile(r);
+  EXPECT_FALSE(decodeChargerSettings(r, kChargerSettingsCount - 1).valid);
+  EXPECT_FALSE(decodeChargerSettings(nullptr, kChargerSettingsCount).valid);
 }
 
 TEST(Charger, WatchdogEncodings) {
@@ -149,25 +176,13 @@ TEST(Gauge, OperationStatusSealedAndInitialized) {
   EXPECT_STREQ(gaugeSecName(s.sec), "sealed");
   EXPECT_TRUE(s.initcomp);
   EXPECT_FALSE(s.cfgupdate);
-  EXPECT_FALSE(s.calmd);
-  EXPECT_FALSE(s.edv2);
-  EXPECT_FALSE(s.vdq);
-  EXPECT_FALSE(s.smth);
-  EXPECT_FALSE(s.btpint);
 }
 
-TEST(Gauge, OperationStatusEachRemainingBit) {
-  EXPECT_TRUE(decodeGaugeOpStatus(0x0001).calmd);
-  EXPECT_TRUE(decodeGaugeOpStatus(0x0008).edv2);
-  EXPECT_TRUE(decodeGaugeOpStatus(0x0010).vdq);
-  EXPECT_TRUE(decodeGaugeOpStatus(0x0040).smth);
-  EXPECT_TRUE(decodeGaugeOpStatus(0x0080).btpint);
-  // Each bit alone sets only its own field.
-  const GaugeOpStatus s = decodeGaugeOpStatus(0x0040);
-  EXPECT_FALSE(s.edv2);
-  EXPECT_FALSE(s.vdq);
-  EXPECT_FALSE(s.btpint);
+TEST(Gauge, OperationStatusOtherBitsSetNothing) {
+  // CALMD, EDV2, VDQ, SMTH and BTPINT: around the fields in use, and not used.
+  const GaugeOpStatus s = decodeGaugeOpStatus(0x00D9);
   EXPECT_FALSE(s.initcomp);
+  EXPECT_FALSE(s.cfgupdate);
   EXPECT_EQ(s.sec, 0);
 }
 
@@ -186,10 +201,9 @@ TEST(Gauge, BatteryStatusBits) {
   EXPECT_TRUE(s.battpres);
   EXPECT_TRUE(s.fc);
   EXPECT_FALSE(s.fd);
-  EXPECT_FALSE(s.sysdwn);
-  const GaugeBattStatus z = decodeGaugeBattStatus(0x8002);   // FD, SYSDWN
+  const GaugeBattStatus z = decodeGaugeBattStatus(0x8002);   // FD, and SYSDWN which nothing uses
   EXPECT_TRUE(z.fd);
-  EXPECT_TRUE(z.sysdwn);
+  EXPECT_FALSE(z.dsg);
   EXPECT_FALSE(z.battpres);
 }
 

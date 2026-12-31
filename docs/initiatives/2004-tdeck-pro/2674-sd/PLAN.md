@@ -232,3 +232,19 @@ With Epics B, C and D built and on the bench, the owner asked for an audit of th
 | C1 | `SdArchive::catchUp()` walked the whole message store twice on every loop pass, with nothing to copy | It returns at once when the newest message is already on the card |
 | C2 | The SD card page redrew every 2 seconds, a visible flicker on e-paper | It redraws only when a value it shows differs |
 | C3 | `GuiSd::revision()` and `SdMonitor::revision()` had no caller and missed two of the shown values | Both are gone |
+
+**The merged battery, touch and GPS code ([#2930](https://github.com/OffbandMesh/meshcore-firmware/issues/2930)):**
+
+| # | Found | Fix |
+|---|---|---|
+| P1 | Reading the gauge and the charger over I2C was written out five times | `PowerChipWire` does all of it, SafeBoot's early reads included |
+| P2 | Each gauge read fetched nine values for the three in use, and a failure on a spare one threw away a good voltage | It reads status, voltage and percentage |
+| P3 | `safeBootScreenVolts()` repeated `formatVolts()` | `formatVolts()` everywhere |
+| P4 | The charger's settings were decoded in two places | `decodeChargerSettings()`; the profile log line now gives the watchdog in seconds |
+| P5 | A test had its own copy of SafeBoot's sampling loop | `safeBootSample()`, called by SafeBoot and the test |
+| P6 | Dead code: the touch chip probe, `lvglLastTouch()`, the timed full refresh, and chip fields only tests read | Gone |
+| P7 | The GPS power-off waited for the log twice | Once |
+
+The audit also found that the battery's gauge driver is our own, not LilyGo's library as the owner had ruled on 2026-12-12, and that the battery documents said otherwise. The documents are corrected; which driver stays is the owner's decision, tracked on #2930.
+
+**Left for later ([#2931](https://github.com/OffbandMesh/meshcore-firmware/issues/2931)):** nine copies that reach other boards and need testing there. The first is the low-voltage cutoff's timing and logging, which four screens each carry and which have drifted apart.

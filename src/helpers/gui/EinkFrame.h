@@ -55,17 +55,9 @@ struct EinkArea {
 
 enum class EinkPush : uint8_t { None, Partial, Full };
 
-// full_every: every Nth refresh is full; 0 means every one; this means none
-// (only the full refreshes requestFull() and the first push ask for).
-constexpr uint8_t kEinkFullNever = 0xFF;
-
-// Defaults: a second free after each refresh, and no full refresh on a timer.
-// The gap is a bench value to tune, not a measurement.
+// A second free after each refresh: a bench value to tune, not a measurement.
 #ifndef EINK_MIN_PUSH_GAP_MS
   #define EINK_MIN_PUSH_GAP_MS 1000
-#endif
-#ifndef EINK_FULL_EVERY
-  #define EINK_FULL_EVERY ::offband::gui::kEinkFullNever
 #endif
 
 // While a drag scrolls, the refresh waits for the lift, up to this long
@@ -87,10 +79,9 @@ constexpr uint8_t kEinkFullNever = 0xFF;
 
 class EinkPacer {
 public:
-  explicit EinkPacer(uint32_t min_gap_ms = EINK_MIN_PUSH_GAP_MS, uint8_t full_every = EINK_FULL_EVERY,
-                     uint32_t drag_hold_ms = EINK_DRAG_HOLD_MS, uint32_t key_gap_ms = EINK_KEY_GAP_MS)
+  explicit EinkPacer(uint32_t min_gap_ms = EINK_MIN_PUSH_GAP_MS, uint32_t drag_hold_ms = EINK_DRAG_HOLD_MS,
+                     uint32_t key_gap_ms = EINK_KEY_GAP_MS)
       : _min_gap_ms(min_gap_ms),
-        _full_every(full_every ? full_every : 1),
         _drag_hold_ms(drag_hold_ms),
         _key_gap_ms(key_gap_ms < min_gap_ms ? key_gap_ms : min_gap_ms) {}
   // Whether a finger is down and dragging something that scrolls. Called
@@ -140,7 +131,6 @@ public:
 private:
   EinkPush _running = EinkPush::None;
   uint32_t _min_gap_ms;
-  uint8_t _full_every;
   uint32_t _drag_hold_ms;
   uint32_t _key_gap_ms;   // never longer than _min_gap_ms
   bool _keyed = false;    // a key since the last refresh
@@ -148,7 +138,6 @@ private:
   uint32_t _hold_from_ms = 0;   // the drag's start, or its last refresh
   EinkArea _dirty;
   uint32_t _last_push_ms = 0;
-  uint8_t _partials = 0;   // partial refreshes since the last full one
   bool _pushed_once = false;
   bool _force_full = false;
 };

@@ -5,7 +5,7 @@
 //
 // The bus is an interface, so the whole command sequence, including the
 // capacity write, is host-tested against a simulated gauge (test_bq27220).
-// The ESP32 build hands it the board Wire (Bq27220Wire.h).
+// The ESP32 build hands it the board Wire (PowerChipWire.h).
 //
 // What is written, and only when the gauge's capacity differs from the
 // target (owner's ruling 2026-12-12 on #2144, plan §9 choice 2): the Design
@@ -26,6 +26,7 @@
 #include "../SafeBootWake.h"
 #include "BatteryCapacity.h"
 #include "BatteryChips.h"
+#include "PowerChipBus.h"
 
 namespace offband {
 namespace power {
@@ -78,31 +79,12 @@ inline void dmWriteFrame(uint16_t addr, uint16_t value, uint8_t out[4]) {
 // The length the chip wants at 0x61: address, data, checksum and length.
 constexpr uint8_t kDmWriteLen16 = 2 + 2 + 1 + 1;
 
-// ---- The bus -----------------------------------------------------------------
-
-class GaugeBus {
-public:
-  virtual ~GaugeBus() {}
-  // n bytes from command `cmd`. False on a NACK or a short read.
-  virtual bool read(uint8_t cmd, uint8_t* out, size_t n) = 0;
-  // n bytes written from command `cmd`. False on a NACK.
-  virtual bool write(uint8_t cmd, const uint8_t* data, size_t n) = 0;
-  virtual void delayMs(uint32_t ms) = 0;
-};
-
 // ---- The reading ---------------------------------------------------------------
 
 struct GaugeReading {
-  bool valid;          // every field below was read and is usable
+  bool valid;          // both fields below were read and are usable
   uint16_t mv;         // 0 when not valid: "no reading", never "empty"
-  int16_t ma;          // + while charging
-  int16_t avg_ma;
   uint16_t soc;        // %
-  uint16_t rem_mah;
-  uint16_t fcc_mah;
-  uint16_t design_mah;
-  uint16_t op;         // OperationStatus, raw
-  uint16_t bst;        // BatteryStatus, raw
 };
 
 // Whether a set of raw words is a reading to act on. Each rule names a way
@@ -148,7 +130,7 @@ public:
   static constexpr uint32_t kCfgTimeoutMs = 2000;
   static constexpr uint32_t kCfgPollMs = 10;
 
-  explicit Bq27220(GaugeBus& bus) : _bus(bus) {}
+  explicit Bq27220(PowerChipBus& bus) : _bus(bus) {}
 
   bool word(uint8_t cmd, uint16_t* out) {
     uint8_t b[2];
@@ -169,26 +151,18 @@ public:
     return word(kGaugeMacData, dev);
   }
 
-  // Every field, or nothing: a failed or implausible read is "no reading",
-  // with mv 0, so getBattMilliVolts() reports 0 (plan row 6).
+  // Both fields, or nothing: a failed or implausible read is "no reading",
+  // with mv 0, so getBattMilliVolts() reports 0 (plan row 6). Only what the
+  // firmware uses is fetched, so a fault on any other value can't cost a good
+  // voltage (#2930).
   bool read(GaugeReading* r) {
     *r = GaugeReading{};
-    uint16_t mv = 0, ma = 0, avg = 0, soc = 0, rem = 0, fcc = 0, des = 0, op = 0, bst = 0;
-    const bool ok = word(kGaugeOperationStatus, &op) && word(kGaugeVoltage, &mv) && word(kGaugeCurrent, &ma) &&
-                    word(kGaugeAverageCurrent, &avg) && word(kGaugeStateOfCharge, &soc) &&
-                    word(kGaugeRemaining, &rem) && word(kGaugeFullCharge, &fcc) &&
-                    word(kGaugeDesignCapacity, &des) && word(kGaugeBatteryStatus, &bst);
+    uint16_t mv = 0, soc = 0, op = 0;
+    const bool ok = word(kGaugeOperationStatus, &op) && word(kGaugeVoltage, &mv) && word(kGaugeStateOfCharge, &soc);
     if (!ok || !gaugeReadingUsable(mv, soc, op)) return false;
     r->valid = true;
     r->mv = mv;
-    r->ma = int16_t(ma);
-    r->avg_ma = int16_t(avg);
     r->soc = soc;
-    r->rem_mah = rem;
-    r->fcc_mah = fcc;
-    r->design_mah = des;
-    r->op = op;
-    r->bst = bst;
     return true;
   }
 
@@ -222,7 +196,7 @@ public:
   }
 
 private:
-  GaugeBus& _bus;
+  PowerChipBus& _bus;
 
   // Polls OperationStatus until CFGUPDATE reads `want`.
   bool waitCfgUpdate(bool want) {
@@ -273,7 +247,7 @@ private:
 constexpr uint32_t kGaugeBootInitWaitMs = 2000;   // TI gives about 1 s; LilyGo's library 2 s
 constexpr uint32_t kGaugeBootPollMs = 50;
 
-inline uint16_t gaugeBootMillivolts(Bq27220& g, GaugeBus& bus, uint32_t init_wait_ms) {
+inline uint16_t gaugeBootMillivolts(Bq27220& g, PowerChipBus& bus, uint32_t init_wait_ms) {
   for (uint32_t waited = 0;; waited += kGaugeBootPollMs) {
     GaugeReading r;
     if (g.read(&r)) return r.mv;

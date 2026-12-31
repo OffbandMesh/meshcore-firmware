@@ -305,7 +305,6 @@ static lv_indev_drv_t s_indev_drv;
 static TouchSource* s_touch = nullptr;
 static TouchMapping s_mapping = {};
 static lv_point_t s_last = {0, 0};
-static bool s_any_touch = false;
 // A failed read keeps a held press for a few polls, then lets it go
 // (TouchFrame.h, kReleaseAfterFailedReads).
 static FailedReadGuard s_guard;
@@ -574,7 +573,6 @@ static void touchReadCb(lv_indev_drv_t* drv, lv_indev_data_t* data) {
 #endif
       s_last.x = lv_coord_t(x);
       s_last.y = lv_coord_t(y);
-      s_any_touch = true;
 #ifdef OFFBAND_GUI_PERF
       dragMeterRead(x, y);
 #endif
@@ -597,13 +595,6 @@ void lvglAttachTouch(TouchSource& touch, const TouchMapping& mapping) {
   einkScrollAttach(&s_indev_drv);   // a drag stops where the finger does
 #endif
   s_indev = lv_indev_drv_register(&s_indev_drv);
-}
-
-bool lvglLastTouch(uint16_t* x, uint16_t* y) {
-  if (!s_any_touch) return false;
-  *x = uint16_t(s_last.x);
-  *y = uint16_t(s_last.y);
-  return true;
 }
 
 bool lvglPressCaughtInRefresh() { return s_press_caught; }
