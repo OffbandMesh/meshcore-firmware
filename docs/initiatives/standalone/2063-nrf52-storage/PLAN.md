@@ -53,7 +53,7 @@ A failed flush keeps the data in memory, retries on the next write or flush, and
 
 - [x] Tests cover a failed erase, a failed write, a busy flash, and recovery after each
 - [x] The failure appears in the log
-- [ ] A successful save still answers OK (needs the board, Task 5)
+- [x] A successful save still answers OK (set PIN on the 30S, Task 5)
 
 Result, 2026-12-31: all 7 fault tests pass. A failed page stays in memory and is retried at most every 5 seconds, so dead flash can't hold the main loop until the watchdog resets the board.
 
@@ -71,11 +71,13 @@ Result, 2026-12-31: all 6 storage tests pass. The rule sits on the LittleFS call
 
 ### 5. Hardware check on the 30S
 
-- [ ] Back up the kit first
-- [ ] Repeated pairings while contacts are being saved, with no storage errors
-- [ ] The pairing and the PIN both survive a restart
+- [x] Back up the kit first
+- [x] Repeated pairings while contacts are being saved, with no storage errors
+- [x] The pairing and the PIN both survive a restart
 - [ ] A forced mount failure leaves the storage untouched
 - [ ] The same pairing check on one other nRF52 board
+
+Result so far, 2026-12-31: 10 of 10 pairings worked, each timed to finish near a contacts save (1.31 s before to 0.52 s after). No storage error was logged, and the pairing, PIN, node name and last contact change survived a restart. The firmware doesn't log when a save starts, so the overlap is inferred from the timing.
 
 ## Not covered
 
