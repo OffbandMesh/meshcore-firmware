@@ -29,6 +29,13 @@
    the data they read; the page is served by the site's existing pipeline.
 4. **What crosses the repo boundary is data, not rendered HTML.** Agreed in the same exchange.
    The site's Hugo templates render it. Rationale in §3.2.
+5. **No new credential.** The owner pointed out a token for the docs path already exists.
+   Verified: `PROJECT_PAT` is in this repo's secrets and already reaches `offband-site`. §3.3.
+6. **The published dataset may carry its own history.** Owner: *"Okay on history."* Epic B
+   appends a summary row per run rather than recomputing from expiring artifacts.
+7. **The path is `/firmware-status/`.** Owner, 2026-12-31.
+8. **`diag-builds` is listed separately**, never folded into release download totals. Owner,
+   2026-12-31.
 
 ## 1. Verified facts
 
@@ -50,6 +57,8 @@ Established 2026-12-31 by direct read of live sources, not inference.
 | `offband-site` | private repo, Hugo, default branch `main` | `gh repo view` |
 | Its deploy | `deploy-cloudflare.yml`, on push to `main` → `wrangler pages deploy public` | the workflow file |
 | Its Pages Functions | present, used for the flasher's GitHub token | `functions/`, `scripts/set-pages-github-token.sh` |
+| **Secrets on this repo** | exactly one: `PROJECT_PAT`, updated 2026-12-31 | `actions/secrets` API |
+| **It already reaches `offband-site`** | `docs-notify.yml` POSTs `repos/OffbandMesh/offband-site/dispatches` with it | the workflow file |
 
 ### 1.1 The fact that most shapes the design
 
@@ -117,29 +126,59 @@ Four reasons, in the order they matter:
    legible log. A daily commit of regenerated HTML is noise that hides the one time something
    real changed.
 
-### 3.3 The credential, stated plainly
+### 3.3 The credential — already exists, nothing to mint
 
-**There is no version of cross-repo publishing that avoids a credential.** All three shapes
-need one, and the choice is only about which repo stores it:
+An earlier revision of this plan called for minting a classic PAT and treated it as the thing
+blocking Epic B. **That was wrong, and the owner caught it.** `PROJECT_PAT` is already a secret
+on this repository and already reaches `offband-site`:
 
-| Shape | Token needed | Verdict |
+```yaml
+# .github/workflows/docs-notify.yml  (#2046)
+env:
+  GH_TOKEN: ${{ secrets.PROJECT_PAT }}
+run: >-
+  python scripts/docs_site_dispatch.py "$SOURCE_SHA" |
+  gh api repos/OffbandMesh/offband-site/dispatches --method POST --input -
+```
+
+`POST /repos/{owner}/{repo}/dispatches` requires **write** access to the target repository, so
+a token that can send that dispatch can also push a commit. Epic B needs no new credential and
+no owner action. The first Epic B run is what proves it rather than infers it.
+
+It is a runner secret used by a workflow, not any person's or agent's `gh` auth.
+
+#### Why the docs pattern does not simply transfer
+
+`docs-notify.yml` fires a dispatch and lets the site do the work: *"The site validates the
+payload and builds the current firmware-base head itself; the SHA is a notification, not a
+checkout."* That works because the content the site needs — `docs/user/**` — is **public repo
+source**, fetchable with no credential at all.
+
+The dashboard's input is a **CI artifact**, which is not publicly fetchable; reading it needs
+`actions:read` even on a public repository. So a dispatch-and-pull shape would *add* a
+credential on the site side rather than avoid one — unless the dataset were committed into
+this repo first, which means a bot commit per night on `firmware-base`, exactly what #2524's
+Epic A declined to introduce.
+
+| Shape | What it costs now | Verdict |
 |---|---|---|
-| **(a) firmware pushes to site** | write to `offband-site`, stored in firmware | **recommended** |
-| (b) site pulls from firmware on a schedule | `actions:read` on firmware (artifacts need auth even on a public repo) | adds latency; the page can silently serve stale data when the pull fails |
-| (c) firmware fires `repository_dispatch`, site pulls | dispatch write on `offband-site`, *and* (b)'s read | both tokens, two failure points |
+| **(a) firmware pushes the dataset to the site** | nothing — `PROJECT_PAT` already has the access | **chosen** |
+| (b) site pulls firmware's artifact on a schedule | a new `actions:read` token on the site, plus latency and silent staleness | no |
+| (c) dispatch, then site pulls | (b)'s token *and* the dispatch, two failure points | no |
 
-(a) is recommended because the data moves with the event that produced it, and a failed push
-is a failed job on the run that generated the data — attributable, and visible in the same
-place as the nightly itself.
-
-**Per the OffbandMesh org PAT policy this must be a classic PAT with `repo` scope.** The org
-rejects fine-grained PATs with >366-day lifetime for this class of access, which is why
-`PROJECT_PAT` is already a classic PAT. Minting it is an owner action.
+#### Handling
 
 Storing a write token in a **public** repository's secrets is safe against the obvious attack:
-GitHub does not expose secrets to workflows triggered by forked PRs. It is still a real
-credential with write access to the site, so: the push job is the only job that can see it,
-scoped by `environment:`, and it never runs on `pull_request`.
+GitHub does not expose secrets to workflows triggered by forked PRs. Two notes that are real
+rather than theatre:
+
+- **This widens what a `PROJECT_PAT` compromise does.** Today the token's uses here are a board
+  sync and a docs *notification*; Epic B makes it write content to the site. The scope of the
+  token does not change — it could already do this — but the number of jobs holding it does.
+  The push job is therefore the only job that sees it, scoped by `environment:`, and it never
+  runs on `pull_request`.
+- `docs-notify.yml` deliberately has **no `workflow_dispatch`**, because that would run a
+  branch's own copy of the file with the PAT. Epic B's workflow follows the same rule.
 
 ## 4. Epic A — the dataset
 
@@ -170,6 +209,10 @@ board-shipping question with no page in existence.**
       "downloads": 1352, "asset_count": 249,
       "assets": [ { "name": "...", "board": "...", "role": "...", "downloads": 28 } ] }
   ],
+  "rolling": [                       // diag-builds et al: never folded into release totals
+    { "tag": "diag-builds", "downloads": 22, "asset_count": 6,
+      "note": "rolling pre-release; assets are replaced in place" }
+  ],
   "history": [ { "date": "2026-12-31", "total": 687, "pass": 603, "fail": 84 } ]
 }
 ```
@@ -186,6 +229,11 @@ already does, so the page can sort by them without the page knowing anything abo
 - **Scan its own output** for credential patterns, RFC1918 addresses and device identities, and
   fail on a hit. Criterion 9 asks for the output to be verified, so the check runs on the
   generated file, not on the generator.
+- **Keep rolling pre-releases out of release totals** (ruling 8). A release whose assets are
+  replaced in place — `diag-builds` today — goes in `rolling`, never in `releases`, and never
+  contributes to a per-board or per-role sum. Detected by the rolling tag set, not by the
+  `prerelease` flag: tagged betas like `offband-v1.6.0-beta1` *are* real releases with stable
+  assets and belong in the totals.
 - Record `generated` so the page can state its own age.
 
 ### 4.3 Tests (positive and negative, in CI, per the standing rule)
@@ -200,16 +248,27 @@ already does, so the page can sort by them without the page knowing anything abo
 | Survey from a run whose conclusion is `failure` | **ingests normally** — the §1.1 regression |
 | Output containing a planted fake token / `192.168.x.x` | exit non-zero |
 | Releases API returns an empty list | exit non-zero (we have 8 releases; zero means a broken call) |
+| Fixture containing `diag-builds` | lands in `rolling`, contributes 0 to every release total |
+| Fixture containing `offband-v1.6.0-beta1` | lands in `releases` and **does** count — a `prerelease` flag is not what separates them |
+| `history` given a prior dataset | appends one row, leaves existing rows byte-identical |
 
 ## 5. Epic B — the publish path
 
 **Lands in `meshcore-firmware`.**
 
 - A job that runs on nightly completion (`workflow_run`) and on release publish, generates the
-  dataset, and pushes it to `offband-site` at `data/status/status.json`.
+  dataset, and pushes it to `offband-site` at `data/firmware_status.json` (Hugo reads
+  `data/` automatically; the filename becomes the template's key).
+- Authenticates with the existing **`PROJECT_PAT`** (§3.3). Nothing to mint.
+- **No `workflow_dispatch`**, for the reason `docs-notify.yml` gives: it would run a branch's
+  own copy of the workflow file with the PAT.
 - Commits with a message naming the source run, so the site repo's history says where each
   figure came from.
-- **Appends one row to `history`** rather than recomputing it (see §7, open question 2).
+- **Appends one row to `history`** (ruling 6) by reading the dataset already in the site repo
+  and adding to it. It never recomputes history from artifacts, which expire at 90 days, and
+  it never rewrites an existing row — so the trend survives retention and is append-only by
+  construction. ~60 bytes a night; the site repo becomes the history store as a side effect,
+  outside the firmware repo, which is what the 2026-12-27 deferral was about.
 - **A failed push is a failed job**, loud, not `|| true`. The page's staleness banner is the
   second line of defence, not the first.
 
@@ -217,9 +276,11 @@ already does, so the page can sort by them without the page knowing anything abo
 
 **Lands in `offband-site`. Can be built in parallel against a committed sample dataset.**
 
-- Hugo templates reading `data/status/status.json`: build health, the failing set grouped by
+**Served at `/firmware-status/`** (ruling 7).
+
+- Hugo templates reading `data/firmware_status.json`: build health, the failing set grouped by
   error class, per-release and per-asset downloads sortable by board and role, recent run
-  outcomes.
+  outcomes, and rolling pre-releases in their own panel, labelled as not comparable.
 - **Every panel names its source and the time it was generated.** Criterion 5.
 - **A staleness banner.** If `generated` is older than 48 hours the page says so at the top,
   prominently, with the age. A dashboard that silently shows four-day-old numbers is the
@@ -231,23 +292,20 @@ already does, so the page can sort by them without the page knowing anything abo
   fails if present, run in the site's existing `node --test` step.
 - A note where downloads are shown: **GitHub counts asset fetches, not installs.**
 
-## 7. Open questions for the owner
+## 7. Questions put to the owner — all answered 2026-12-31
 
-1. **Mint the classic PAT with `repo` scope on `offband-site`?** (§3.3.) Nothing in Epic B can
-   land without it. Epic A does not need it.
-2. **May the published dataset carry its own history?** The nightly's artifacts are retained 90
-   days and the owner **deferred a result-history mechanism on 2026-12-27**. That deferral was
-   about a history store inside the firmware repo. A dashboard needs a trend line, and the
-   cheapest honest source is to append one ~60-byte summary row per night to the published
-   dataset, which makes the site repo the history store as a side effect — unbounded, free, and
-   outside the firmware repo. The alternative is recomputing the trend by downloading up to 90
-   artifacts on every run, which is slow, API-heavy and still truncates at 90 days. **Checking
-   this is not a quiet re-opening of a deferred decision.**
-3. **What URL path?** `/status/` is the obvious one. Anything unguessable is security theatre —
-   the ruling is "not linked", not "not findable".
-4. **Does `diag-builds` belong in the download figures?** It is a rolling pre-release whose
-   assets are replaced in place, so its counts are not comparable to a tagged release. Suggest
-   listing it separately rather than folding it into totals.
+| Question | Answer | Where it lands |
+|---|---|---|
+| Mint a classic PAT for `offband-site`? | **Not needed** — the owner pointed out one exists; `PROJECT_PAT` already reaches the site | §3.3, rewritten |
+| May the dataset carry its own history? | **Yes** — *"Okay on history."* | §5, append-only |
+| URL path? | **`/firmware-status/`** | §6 |
+| Does `diag-builds` belong in the totals? | **Listed separately** | §4.2, `rolling` |
+
+**Nothing is blocked on the owner.** The plan is executable end to end as written.
+
+One decision deliberately left for later, not a blocker: whether the page is ever linked from
+the site. Ruling 1 says not until the owner has confirmed its accuracy, and that is a separate
+conversation after Epic C.
 
 ## 8. Risks
 
@@ -260,17 +318,19 @@ already does, so the page can sort by them without the page knowing anything abo
 | Download counts read as install counts | stated on the page where they appear |
 | Survey schema changes under us | generator pins `schema: 1` and refuses unknown versions |
 | A credential reaches the published output | output scanned in CI, not the generator |
+| `PROJECT_PAT` now writes content, not just a dispatch | one job holds it, scoped by `environment:`, never on `pull_request`, no `workflow_dispatch` (§3.3) |
+| `history` silently rewritten or lost on a bad run | append-only by construction; a test asserts existing rows stay byte-identical |
 | Numbers are wrong and a decision gets made on them | owner confirms accuracy against sources before anything links to it (criterion 10) |
 
 ## 9. Sequencing
 
 1. **Epic A** — the dataset and its tests. No credential, no cross-repo anything. Merges and is
    useful on its own: it answers #2524 from the command line.
-2. **Owner mints the PAT** (open question 1). Blocks only Epic B.
-3. **Epic B** — the publish path. Needs A merged and the PAT.
-4. **Epic C** — the page. Developable against a sample dataset in parallel with B; verifiable
-   end to end once B is pushing.
-5. **Owner confirms accuracy** against the underlying sources. Only then is linking it even a
+2. **Epic B** — the publish path. Needs A merged. **No owner action**: `PROJECT_PAT` is already
+   in place and already reaches the site (§3.3).
+3. **Epic C** — the page at `/firmware-status/`. Developable against a sample dataset in
+   parallel with B; verifiable end to end once B is pushing.
+4. **Owner confirms accuracy** against the underlying sources. Only then is linking it even a
    question, and that is a separate conversation per ruling 1.
 
 Epics A and C touch different repositories and share only the dataset's schema, so they are
