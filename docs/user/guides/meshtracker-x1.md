@@ -34,8 +34,10 @@ What has been checked, and how. "One unit" is a single X1 on a test bench.
 | Frequency change without a restart | Not on a radio. The fix is tested on a computer against a model of the radio chip. |
 | Repeater and room server | On one unit: each answered its USB console, sent an advert another radio received, and listened to the mesh. Switching to each and back kept the companion's pairing. |
 | USB companion | Built, not run on a radio. |
-| The LED's once-a-second dip over a lit color | On one unit, Bluetooth companion charging on USB: the radio's own log counted one dip a second. The rule for every color, and the LED switch, are tested on a computer. The other LED states on this page are not yet checked on a radio. |
-| The green blink on the repeater and the room server | Not yet run on a radio. |
+| The LED's once-a-second dip over a lit color | On one unit, Bluetooth companion charging on USB: the radio's own log counted one dip a second. On battery, the color flashes ran and the radio's log counted each one. The rule for every color, and the LED switch, are tested on a computer. |
+| A hung radio's LED | On one unit: a test build stopped its own main loop. The LED froze, and the watchdog restarted the radio 30 seconds later with the color sweep. |
+| The green blink on the repeater and the room server | On one unit: each blinked green, `led off` turned the LED off and kept it off, and `led on` brought it back. |
+| Dark after turning off | On one unit, with the app connected: after a hold, the radio's log showed all three LED pins off before the radio turned off, and the LED was dark. |
 | Low-battery sleep and wake | Not tested on a radio. The rules are tested on a computer. |
 | GPS power save | Not on an X1. The same rules run on the T1000-E and the QCC badge. |
 
@@ -69,7 +71,7 @@ On a companion:
 | Double press | Sends an advert, so nearby radios learn about yours. |
 | Triple press | Steps the radio's notification setting All → Self → None → All. |
 | Four presses | Turns GPS on or off. |
-| Hold | Turns the radio off. The green LED lights while you hold; let go and it goes dark. Press the button to turn it back on. |
+| Hold | Turns the radio off. It plays its shutdown chime, then goes dark. If you are still holding when the chime ends, the green LED stays lit until you let go. Press the button to turn it back on. |
 
 These are the defaults. The client can assign other actions to the double, triple and
 four-press sequences. Holding the button in the first eight seconds after it starts opens
