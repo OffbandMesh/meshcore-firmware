@@ -472,6 +472,17 @@ protected:
   }
 
 public:
+  // #2855 (plan A3/A9): the notify scope's and the alert output's SET, each as ONE function,
+  // so the 0xC5 handler, a button action and a later CLI key (Epic #2186) cannot drift.
+  // Each validates, persists only on a real change, applies always, and returns the value as
+  // stored. An invalid value changes nothing and returns the stored value.
+  uint8_t setNotifyScope(uint8_t want);
+  uint8_t setAlertOutput(uint8_t want);
+  // Whether this board offers the alert output: the UI's answer, because only a UI that
+  // reads the setting at notify() may advertise it (today ui-orig on a board with sound and
+  // a motor).
+  bool hasAlertOutput() const { return _ui != NULL && _ui->hasAlertOutput(); }
+
   // #1525: set the tune one channel plays, and persist it. `stored` is the ENCODED byte
   // from offband::encodeChannelTune, so kChannelTuneUnset clears the choice.
   //

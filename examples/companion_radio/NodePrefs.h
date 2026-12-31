@@ -56,7 +56,9 @@ public:
   uint32_t ble_pin = 0;
   uint8_t  advert_loc_policy = 0;
   uint8_t  buzzer_quiet = 0;
-  uint8_t  vibe_quiet = 0;
+  // #2855: vibe_quiet was removed. It had no writer anywhere (no 0xC5 sub-code, CLI key or
+  // button action); alert_output below replaces it. A prefs.json that still carries the
+  // old "vibe_q" key loads without it.
   uint8_t  gps_enabled = 0;      // GPS enabled flag (0=disabled, 1=enabled)  // gps-writer: declaration default
   uint32_t gps_interval = 0;     // GPS read interval in seconds
   // #1555: HOW GPS runs while it is enabled -- On or Power save. **Not whether it is on;
@@ -158,7 +160,6 @@ private:
       def("defs_key", (void *) _parent->default_scope_key, sizeof(_parent->default_scope_key));
       def("pin", _parent->ble_pin);
       def("buzz_q", _parent->buzzer_quiet);
-      def("vibe_q", _parent->vibe_quiet);
       def("auto_add", _parent->autoadd_config);    // bitmask for auto-add contacts config
       def("man_add", _parent->manual_add_contacts);
       def("tel_base", _parent->telemetry_mode_base);
@@ -186,6 +187,11 @@ public:
   // because the scope constants are defined below this struct; MyMesh.cpp static_asserts
   // that 1 is still SELF.
   uint8_t notify_scope = 1;       // #510: NOTIFY_SCOPE_SELF
+  // #2855: how an alert the scope allows is delivered -- 0 tune + vibe (default), 1 tune
+  // only, 2 vibe only, 3 off (helpers/ui/AlertOutput.h). Device-level, never per channel
+  // (owner, 2026-12-29). It decides how, never whether, so it never touches the drivers'
+  // own mute: the power-off chime and the button confirmations still play.
+  uint8_t alert_output = 0;
   uint8_t button_actions[4] = {0, 0, 0, 0};  // #509
   uint8_t ui_led_enabled = 1;     // #542 B1
   uint8_t ui_display_mode = 0;    // #542 B1
@@ -258,6 +264,7 @@ private:
       def("disp", _parent->ui_display_mode);      // #542 B1
       def("rot", _parent->ui_display_rotation);   // #1990
       def("notify", _parent->notify_scope);       // #510
+      def("alert_out", _parent->alert_output);    // #2855
       def("tz", _parent->ui_tz);                  // #1233
       def("txt", _parent->ui_text_size);          // #1238, #1362: navigation screens
       def("mtxt", _parent->ui_msg_text_size);     // #1362: message screens

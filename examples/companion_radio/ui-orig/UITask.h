@@ -99,6 +99,15 @@ public:
   bool playTriggerTune() override;
 #endif
   void applyBuzzerMute(bool quiet) override;
+  // #2855: ui-orig reads alert_output in alertFor(); the setting means something only with
+  // both outputs.
+  bool hasAlertOutput() const override {
+#if defined(PIN_BUZZER) && defined(HAS_DRV2605)
+    return true;
+#else
+    return false;
+#endif
+  }
   // #509: button-action dispatch. Every press sequence resolves through
   // runButtonAction() against the stored matrix, so a sequence can be reassigned
   // from the client without editing a handler.
