@@ -17,6 +17,9 @@ typedef struct { void* unused; } StaticSemaphore_t;
 #define portMAX_DELAY 0xffffffffu
 #define pdTRUE 1
 #define pdFALSE 0
+// Only one simulated task runs at a time, so there is nothing to shut out.
+#define taskENTER_CRITICAL() ((void)0)
+#define taskEXIT_CRITICAL() ((void)0)
 
 SemaphoreHandle_t xSemaphoreCreateBinary(void);
 SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t* storage);

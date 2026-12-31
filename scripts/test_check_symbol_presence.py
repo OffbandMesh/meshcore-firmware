@@ -330,6 +330,20 @@ def test_check_symbols_catches_each_unlinked_capability():
                         % missing)
 
 
+def test_check_symbols_catches_forbidden_symbols():
+    print("check_symbols: a symbol that must not be linked fails, on its own family only")
+    for rule_id, families, symbol, _ in chk.FORBIDDEN:
+        for family, role, syms in FIXTURES:
+            probs, _ = chk.check_symbols(syms + [symbol], family, role, min_symbols=0)
+            caught = any(p.startswith(rule_id + ":") for p in probs)
+            expect(caught == (family in families),
+                   "%s/%s with %s linked: caught=%s" % (family, role, symbol, caught))
+        # Exact names only: a longer name that contains it is a different function.
+        probs, _ = chk.check_symbols(NRF52_COMPANION + [symbol + "_other"], "nrf52",
+                                     "companion", min_symbols=0)
+        expect(not probs, "%s_other does not trip %s" % (symbol, rule_id))
+
+
 def test_check_symbols_catches_wrong_family():
     print("check_symbols: family mix-ups and unclassifiable input")
     probs, _ = chk.check_symbols(NRF52_COMPANION, "esp32", "companion", min_symbols=0)
@@ -736,6 +750,7 @@ def main():
     test_role_scoping_is_load_bearing_both_ways()
     test_check_symbols_accepts_good_artifacts()
     test_check_symbols_catches_each_unlinked_capability()
+    test_check_symbols_catches_forbidden_symbols()
     test_check_symbols_catches_wrong_family()
     test_check_symbols_enforces_the_coverage_floor()
     test_elf_reader()

@@ -40,10 +40,12 @@ If two writers can't break the current logic, the hypothesis is wrong. Work stop
 
 One lock covers each whole read, write, flush and erase, including the wait for the flash to finish. Any leftover completion signal is cleared before an operation starts.
 
-- [ ] The test from Task 1 passes
-- [ ] A build check fails if an nRF52 image still links the old functions
-- [ ] RAM and flash use compared before and after
-- [ ] Page erases counted with two writers active, so the lock doesn't add needless flash wear
+- [x] The test from Task 1 passes
+- [x] A build check fails if an nRF52 image still links the old functions
+- [x] RAM and flash use compared before and after
+- [x] Page erases counted with two writers active, so the lock doesn't add needless flash wear
+
+Result, 2026-12-31: nothing is lost at any of the 15 arrival times, and no two flash operations overlap. Page erases go from 5 with one writer to at most 6 with two. The 30S Bluetooth companion grows by 152 bytes of RAM and 192 bytes of flash. `check_symbol_presence.py` accepts the new image and rejects one built without the change.
 
 ### 3. Failed writes are reported
 
