@@ -68,6 +68,60 @@ against that list before assigning it. Offband has hit this defect class repeate
 - #719 — heltec_rc32: `SENSOR_POWER_CTRL_PIN` is GPIO46, a boot strap (closed as refuted
   for the RST symptom, but the hygiene point stands)
 
+### Radio hardware — Seeed MeshTracker X1 and T1000-E (#2976)
+
+Both are sealed nRF52840 trackers with internal antennas, so neither can take the cabled transmit
+test in [`docs/rf-bench-measurement.md`](docs/rf-bench-measurement.md). These facts come from the
+firmware, the radio library and the regulatory filings instead. **Neither board's output has been
+measured by us.**
+
+| | MeshTracker X1 | T1000-E |
+|---|---|---|
+| LoRa chip | Semtech LR2021 (`variants/meshtracker_x1`) | Semtech LR1110 (`variants/t1000-e`) |
+| Offband power setting | `LORA_TX_POWER=22` | `LORA_TX_POWER=22` |
+| Amplifier Offband uses | Sub-GHz amplifier, range −9 to +22 dBm | High-power amplifier: RadioLib picks it for any setting above 14 (range −9 to +22 dBm); the low-power one (−17 to +14 dBm) only at 14 or below |
+| 2.4 GHz LoRa | The chip has a separate 2.4 GHz amplifier (−19 to +12 dBm). Seeed lists the board as 863–928 MHz only and describes no 2.4 GHz LoRa path, so treat it as unavailable until a schematic shows otherwise | Not in the chip |
+| FCC ID | Z4T-TRACKER-X1 (granted 2026-12-03) | Z4T-T1000-E (granted 2024-09-19) |
+| FCC conducted output, 902–928 MHz | 0.0122 W (902.3–914.9 and 902.5–926.5 MHz), 0.012 W (902.2–927.8), 0.0121 W and 0.01 W (903.0–914.2). About **10.9 dBm** | 0.12 W (902.5–926.5 MHz), 0.11 W (902.2–927.8). About **20.8 dBm** |
+| FCC conducted output, 2402–2480 MHz | 0.0015 W (about 1.8 dBm); the grant doesn't name the radio | 0.0047 W (about 6.7 dBm); the grant doesn't name the radio |
+| LoRa antenna | Internal; type and gain **not published** | PCB antenna, max gain **−0.45 dBi** at 920–928 MHz (Seeed's TELEC filing) |
+| 2.4 GHz antenna | Internal; type and gain **not published** | Ceramic antenna, max gain **2.09 dBi** (TELEC filing) |
+| Seeed's sensitivity claim | "up to −141 dBm" (no SF or bandwidth given) | Not published |
+| Battery | 1100 mAh | Not checked |
+| Schematic | Confidential in the FCC filing; not published | Confidential in the FCC filing; not published |
+
+The dBm figures are our conversions of the grants' watt figures. Both grants say the power listed
+is conducted. The T1000-E's antenna gain comes from its Japanese filing, which covers 920–928 MHz,
+the nearest band with a published figure.
+
+**What the table does and doesn't settle:**
+
+- **The X1's grant lists about 11 dB less conducted output than the T1000-E's,** and about 11 dB
+  below the 22 dBm Offband sets on the X1. The filing doesn't say why: the power Seeed tested at,
+  or a limit in the board's radio circuit, are both possible. Until the X1 is measured, do not
+  assume it puts out 22 dBm, or that it matches the T1000-E on the air.
+- **Both chips' sub-GHz amplifiers reach +22 dBm,** so any difference between the boards comes from
+  the board around the chip: the amplifier supply, the matching circuit and the antenna.
+- **The LR2021 is newer, not better at everything.** It adds 2.4 GHz, FLRC and more modulations; the
+  LR1110 has a GNSS and Wi-Fi scanner the LR2021 lacks. For sub-GHz LoRa at 22 dBm, the two chips
+  are rated the same.
+
+**Still unknown, and where it would come from:**
+
+- The X1's antenna type and gain: its FCC exhibits "ANT Test Report 1" and "ANT Test Report 2"
+  (fccid.io refused automated reads on 2026-12-31; open them in a browser).
+- The setting behind each grant's power figure: the FCC test reports.
+- Over-the-air output of each board: a side-by-side radiated comparison on the bench, same
+  position and distance for both. That gives a relative figure, not absolute output.
+
+Sources: [FCC Z4T-TRACKER-X1](https://fccid.io/Z4T-TRACKER-X1) ·
+[FCC Z4T-T1000-E](https://fccid.io/Z4T-T1000-E) ·
+[T1000-E TELEC filing](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/114993369-TELEC.pdf) ·
+[X1 wiki](https://wiki.seeedstudio.com/meshtracker_x1_intro/) ·
+[T1000-E wiki](https://wiki.seeedstudio.com/t1000_e_intro/) ·
+[Semtech LR2021](https://www.semtech.com/products/wireless-rf/lora-plus/LR2021) ·
+RadioLib `LR2021::checkOutputPower` and `LR1110::setOutputPower`.
+
 ## Reading an ESP32-S3 ROM boot banner
 
 A reset emits a banner on UART0 before any firmware exists. Reading it correctly matters —
