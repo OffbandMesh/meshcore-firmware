@@ -2180,7 +2180,14 @@ void GuiShell::fillChips() {
       const char* text = cannedFor(i);
       lv_obj_t* chip = chipBox(_chips, h, _t, _look, false);
       lv_obj_t* cl = label(chip, FontRole::BodySmall, _t.ink2);
-      userText(cl, text);
+      if (_model->altPicksReply()) {   // the number is the key that goes with Alt, never part of the reply
+        char shown[kCannedLen + 2];
+        snprintf(shown, sizeof shown, "%d %s", i + 1, text);
+        userText(cl, shown);
+        lv_obj_set_style_pad_hor(chip, 5, 0);   // the default four fit the T-Deck's width, numbers and all
+      } else {
+        userText(cl, text);
+      }
       lv_obj_center(cl);
       lv_obj_set_user_data(chip, const_cast<char*>(text));
       lv_obj_add_event_cb(
@@ -2300,8 +2307,8 @@ void GuiShell::buildKeyboard(lv_obj_t* scr) {
   buildKeys();
 }
 
-// Compose with a hardware keyboard (mockup 2): the two keys that aren't
-// obvious, on one line at the foot.
+// Compose with a hardware keyboard (mockup 2): what Enter does, on one line at
+// the foot. Backspace on an empty draft stays put (#2166), so it has no hint.
 void GuiShell::buildKeyHint(lv_obj_t* scr) {
   lv_obj_t* h = box(scr, _lay.content_w, kKeyHintH);
   lv_obj_set_pos(h, 0, _lay.h - kKeyHintH);
@@ -2318,9 +2325,6 @@ void GuiShell::buildKeyHint(lv_obj_t* scr) {
   } else {
     label(h, FontRole::BodySmall, _t.ink2, "Enter");
     _hint_send = label(h, FontRole::BodySmall, _t.dim, "send");   // "mention" while suggestions show (#2234)
-    lv_obj_set_style_pad_right(_hint_send, 8, 0);
-    label(h, FontRole::BodySmall, _t.ink2, "⌫");
-    label(h, FontRole::BodySmall, _t.dim, "on empty: back");
   }
   // Sticky keys (Epic Q #1740, mockup 3): the latched modifiers, at the right.
   lv_obj_t* gap = box(h, 0, 1);

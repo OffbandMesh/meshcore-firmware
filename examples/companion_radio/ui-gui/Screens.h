@@ -276,6 +276,9 @@ public:
   // Hold a key for its symbol, in the same four states (Off / On its own
   // setting, Absent and Refused the keyboard's).
   virtual StickyKeys holdSymbols() { return StickyKeys::Absent; }
+  // Alt with 1-4 picks a canned reply on this keyboard right now, so Compose
+  // numbers the reply buttons (owner, 2026-12-31, #2866).
+  virtual bool altPicksReply() { return false; }
   // The modifiers waiting for the next key, for the compose foot line: bit
   // 0 Shift, 1 Sym, 2 Alt latched for one key; bits 4, 5, 6 the same locked.
   // A held modifier is not shown: the finger on it says it already.
@@ -360,6 +363,7 @@ public:
   // Display › Keyboard if that page is open with no sheet over it.
   void keyboardModeChanged() {
     if (_tab == Tab::Setup && _set_page == SetPage::Display && _ss == SetSheet::None) rebuild();
+    if (_composing) fillChips();   // the reply buttons gain or lose their numbers
   }
   // A physical keyboard is present (the T-Deck): text fields drop the
   // on-screen keys and take the room, and Compose shows a one-line key hint

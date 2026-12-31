@@ -106,7 +106,10 @@ public:
   void sendAdvert() override {}
   void loraPopover() override {}
   size_t composeBudget(int) override { return 140; }
-  const char* cannedText(int) override { return ""; }
+  std::string canned0;   // reply 1 as Setup saved it, or empty for the default
+  const char* cannedText(int i) override { return i == 0 ? canned0.c_str() : ""; }
+  bool alt_picks = false;   // a keyboard whose Alt+1-4 picks a canned reply
+  bool altPicksReply() override { return alt_picks; }
   bool sendText(int, const char*, size_t) override {
     sends++;
     return true;
@@ -1745,6 +1748,61 @@ TEST_F(TypeToReply, CanShowsEveryCannedReplyWhereAFingerCanReachIt) {
     }
   }
   lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+}
+
+// Where Alt+1-4 picks a reply, its button carries the number (owner,
+// 2026-12-31). The T-Deck is landscape: all four must still fit there.
+TEST_F(TypeToReply, WhereAltPicksAReplyItsButtonCarriesTheNumber) {
+  model->alt_picks = true;
+  shell->setLayout(layoutFor(90));
+  lv_disp_set_rotation(nullptr, LV_DISP_ROT_90);
+  shell->setHardwareKeyboard(true);
+  openThreadOnly();
+  ASSERT_TRUE(tap("Can"));
+  lv_obj_update_layout(lv_scr_act());
+  for (const char* text : {"1 On my way", "2 Copy that", "3 Check-in OK", "4 Need help"}) {
+    lv_obj_t* l = labelOf(text);
+    ASSERT_NE(l, nullptr) << text;
+    EXPECT_LE(lv_obj_get_parent(l)->coords.x2, shell->_chips->coords.x2) << text << " runs off the row";
+  }
+  ASSERT_TRUE(tap("2 Copy that"));
+  pump();
+  EXPECT_STREQ(shell->_draft.text(), "Copy that") << "the number is not part of the reply";
+  lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+}
+
+TEST_F(TypeToReply, ALongSavedReplyKeepsAllItsTextBesideTheNumber) {
+  model->alt_picks = true;
+  model->canned0 = std::string(kCannedLen - 1, 'm');
+  openCompose();
+  EXPECT_NE(labelOf(("1 " + model->canned0).c_str()), nullptr);
+}
+
+// The keyboard can enter or leave the mode that reports Alt while a message is
+// open: the numbers follow, and the draft stays.
+TEST_F(TypeToReply, TheNumbersFollowTheKeyboardMode) {
+  openCompose();
+  type("ok");
+  EXPECT_NE(labelOf("Copy that"), nullptr);
+  EXPECT_EQ(labelOf("2 Copy that"), nullptr) << "a number with no key behind it";
+  model->alt_picks = true;
+  shell->keyboardModeChanged();
+  EXPECT_NE(labelOf("2 Copy that"), nullptr);
+  model->alt_picks = false;
+  shell->keyboardModeChanged();
+  EXPECT_EQ(labelOf("2 Copy that"), nullptr);
+  EXPECT_STREQ(shell->_draft.text(), "ok");
+}
+
+// Backspace on an empty draft stays put (#2166), so nothing may say it goes back.
+TEST_F(TypeToReply, NegativeTheHintDoesNotSayBackspaceGoesBack) {
+  shell->setHardwareKeyboard(true);
+  openCompose();
+  EXPECT_NE(labelOf("send"), nullptr);
+  EXPECT_EQ(labelOf("on empty: back"), nullptr);
+  shell->typeKey(KeyKind::Backspace, 0);
+  pump();
+  EXPECT_TRUE(shell->composing());
 }
 
 // The same row carries the mention suggestions, which are drawn before the

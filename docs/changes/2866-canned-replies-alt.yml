@@ -10,8 +10,11 @@ reason: >-
   message field and Enter sends it, as before. The reply buttons, and the Can
   button that leads to them, work again on every GUI board: they were drawn
   with no height. On the color T-Deck, rolling the trackball left no longer goes
-  back; Backspace, the back arrow and a swipe right still do. The T-Deck Pro's Alt types the
-  key's symbol, so there the replies are the buttons only. Neither board has a
+  back; Backspace, the back arrow and a swipe right still do. While Alt picks a
+  reply, its button shows the number, like "1 On my way". The key hint under a
+  message no longer says Backspace on an empty message goes back, which it
+  stopped doing in #2166. The T-Deck Pro's Alt types the key's symbol, so there
+  the replies are the buttons only, with no numbers. Neither board has a
   published guide (docs/user has none, and docs/user/features.yml has no entry
   for them). The T-Deck Pro's draft,
   docs/initiatives/2004-tdeck-pro/2005-bringup/GUIDE-DRAFT.md, is updated in

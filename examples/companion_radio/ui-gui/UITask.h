@@ -150,6 +150,7 @@ public:
   int channelSlots(offband::gui::ChannelSlot* out, int max) override;
   StickyKeys stickyKeys() override;   // Epic Q (#1740)
   StickyKeys holdSymbols() override;
+  bool altPicksReply() override;
   uint8_t latchedMods() override;
   bool conferenceSwitch() override;   // Epic Y (#2632)
   void setConferenceSwitch(bool on, offband::gui::ConferenceResult* out) override;
