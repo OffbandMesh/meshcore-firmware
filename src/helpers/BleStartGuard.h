@@ -19,12 +19,14 @@ enum class BleOffReason : uint8_t {
 };
 
 // Measured on the Heltec V4 R8 GUI build, Arduino 3.3.11:
-// - A start took 63,496 to 63,636 B of internal RAM at its lowest point, with Wi-Fi off
+// - A start took 63,440 to 63,704 B of internal RAM at its lowest point, with Wi-Fi off
 //   and on, and the phone app's connection and a contact save need about 7 KB after it.
 //   The free limit covers those with about 11 KB over.
 // - With Wi-Fi on, off left 103,912 B free in blocks of up to 26,612 B, which Bluetooth
 //   had just come out of. The largest-block limit has to allow that.
-// The largest-block limit is provisional until the largest single request is measured.
+// - The largest single request in a start was 8,836 B, with Wi-Fi off and on. The
+//   largest-block limit is a little under twice that. Plain malloc isn't in that figure,
+//   but on these boards it takes anything over 4,096 B from PSRAM.
 constexpr uint32_t kBleStartMinFreeB = 81920;
 constexpr uint32_t kBleStartMinLargestB = 16384;
 
