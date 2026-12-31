@@ -392,6 +392,10 @@ const uint8_t* MyMesh::lookupSentPktHash(uint32_t msg_timestamp, uint8_t channel
 }
 
 void MyMesh::writeOKFrame() {
+  if (_cmd_save_failed) {   // #2948: never answer OK for settings that a restart would lose
+    writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+    return;
+  }
   uint8_t buf[1];
   buf[0] = RESP_CODE_OK;
   _serial->writeFrame(buf, 1);
@@ -2880,6 +2884,7 @@ void MyMesh::begin(bool has_display) {
 
   // load persisted prefs
   _store->loadPrefs(_prefs);
+  offband::nameForUnreadableStorage(_prefs.node_name, sizeof(_prefs.node_name), self_id.pub_key);   // #2949
 #ifdef OFFBAND_GUI
   _prefs.gui.sanitize();   // #1457: a hand-edited or corrupt file must not reach the GUI as-is
 #endif
@@ -3507,6 +3512,7 @@ uint8_t MyMesh::setAlertOutput(uint8_t want) {
 }
 
 void MyMesh::handleCmdFrame(size_t len) {
+  _cmd_save_failed = false;   // #2948
 #ifdef OFFBAND_OBSERVER
   // Epic F (#161): the Offband config command routes to its own observer-only handler.
   if (cmd_frame[0] == offband::CMD_OFFBAND_CONFIG) {
@@ -6080,8 +6086,11 @@ void MyMesh::checkCLIRescueCmd() {
       const char* config = &cli_command[4];
       if (memcmp(config, "pin ", 4) == 0) {
         if (setBlePin(uint32_t(atol(&config[4])))) {   // #2222: used from the next pairing
-          savePrefs();
-          Serial.printf("  > pin is now %06lu\n", (unsigned long)_prefs.ble_pin);
+          if (savePrefs()) {
+            Serial.printf("  > pin is now %06lu\n", (unsigned long)_prefs.ble_pin);
+          } else {
+            Serial.printf("  Error: the pin was not saved, so a restart will lose it\n");   // #2948
+          }
         } else {
           Serial.printf("  Error: a pin is 0, or six digits\n");
         }
@@ -6090,7 +6099,11 @@ void MyMesh::checkCLIRescueCmd() {
       }
     } else if (strcmp(cli_command, "rebuild") == 0) {
       bool success = _store->formatFileSystem();
-      if (success) {
+      if (success && offband::identityStorageUnreadable()) {
+        // #2949: nothing to rebuild from; the identity in use here is a temporary one. When
+        // only the contacts were unreadable, the identity is real and is put back below.
+        Serial.println("  > erase done, nothing to rebuild. Restart the board to start over");
+      } else if (success) {
         _store->saveMainIdentity(self_id);
         savePrefs();
         saveContacts();

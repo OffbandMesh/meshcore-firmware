@@ -16,6 +16,7 @@
 #include <helpers/StaticPoolPacketManager.h>
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/IdentityStore.h>
+#include <helpers/StorageState.h>   // #2949
 #include <RTClib.h>
 #include <target.h>
 
@@ -338,6 +339,8 @@ public:
         file.close();
       }
     }
+
+    offband::nameForUnreadableStorage(_prefs.node_name, sizeof(_prefs.node_name), self_id.pub_key);   // #2949
 
     loadContacts();
     _public = addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure Andy's public channel

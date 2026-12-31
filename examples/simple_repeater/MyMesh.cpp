@@ -1321,6 +1321,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+  offband::nameForUnreadableStorage(_prefs.node_name, sizeof(_prefs.node_name), self_id.pub_key);   // #2949
   acl.load(_fs, self_id);
   // TODO: key_store.begin();
   region_map.load(_fs);
@@ -1401,6 +1402,7 @@ void MyMesh::applyTempRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, 
 
 bool MyMesh::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+  offband::allowStorageErase();   // #2949
   return InternalFS.format();
 #elif defined(RP2040_PLATFORM)
   return LittleFS.format();

@@ -596,6 +596,18 @@ void setup() {
       ExtraFS.begin();
   #endif
   #endif
+  #ifdef DISPLAY_CLASS
+  if (disp != NULL && offband::storageUnreadable()) {   // #2949
+    disp->startFrame();
+    disp->setTextSize(1);
+    disp->drawTextCentered(disp->width() / 2, 8, "STORAGE ERROR");
+    disp->drawTextCentered(disp->width() / 2, 24, offband::identityStorageUnreadable()
+                                                      ? "Temporary identity" : "Contacts unreadable");
+    disp->drawTextCentered(disp->width() / 2, 40, "Changes not saved");
+    disp->endFrame();
+    delay(5000);
+  }
+  #endif
   store.begin();
   the_mesh.begin(
     #ifdef DISPLAY_CLASS

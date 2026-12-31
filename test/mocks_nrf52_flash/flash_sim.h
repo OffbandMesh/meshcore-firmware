@@ -72,6 +72,8 @@ struct Sim {
   uint32_t fail_from = 0;
   uint32_t fail_to = 0;
   bool fail_this_op = false;
+  // The same for refusing a request as busy, counted down one request at a time.
+  uint32_t refuse_as_busy = 0;
 
   std::mutex m;
   std::condition_variable cv;
@@ -216,7 +218,7 @@ inline void reset() {
   s.stuck = false;
   s.page_erases = s.busy_refusals = s.ops_started = 0;
   s.bad_address_refusals = s.bad_address_reads = 0;
-  s.fail_from = s.fail_to = 0;
+  s.fail_from = s.fail_to = s.refuse_as_busy = 0;
   for (SimSem* p : s.sems) p->available = p->is_mutex;
 }
 
@@ -233,6 +235,10 @@ inline uint32_t startOp(bool erase, uint32_t addr, uint32_t const* src, uint32_t
   if (addr % 4 != 0 || addr < kBase || addr > kEnd - len) {
     s.bad_address_refusals++;
     return NRF_ERROR_INVALID_ADDR;
+  }
+  if (s.refuse_as_busy > 0) {
+    s.refuse_as_busy--;
+    return NRF_ERROR_BUSY;
   }
   if (s.op_active) {
     s.busy_refusals++;
@@ -297,6 +303,8 @@ void delay(uint32_t ms) {
   yieldNow(lock);
   s.tasks[t_self].sleeping = false;
 }
+
+uint32_t millis(void) { return flashsim::sim().now; }
 
 uint32_t sd_softdevice_is_enabled(uint8_t* enabled) {
   *enabled = 1;

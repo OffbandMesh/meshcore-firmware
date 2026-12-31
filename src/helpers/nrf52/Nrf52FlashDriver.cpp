@@ -16,6 +16,7 @@
 #include "nrf_sdm.h"
 #include "nrf_soc.h"
 #include "rtos.h"
+#include "Nrf52FlashDriver.h"
 #include <string.h>
 
 // The PC-side test maps board addresses onto its simulated flash.
@@ -28,6 +29,7 @@ namespace {
 constexpr uint32_t PAGE_SIZE = 4096;
 constexpr uint32_t NO_PAGE = 0xFFFFFFFF;
 constexpr int MAX_ATTEMPTS = 20;
+constexpr uint32_t RETRY_PAUSE_MS = 5000;
 
 #ifdef NRF52840_XXAA
 constexpr uint32_t BOOTLOADER_START = 0xF4000;
@@ -43,6 +45,8 @@ volatile uint32_t _op_result = NRF_EVT_FLASH_OPERATION_SUCCESS;
 
 uint8_t _page[PAGE_SIZE] __attribute__((aligned(4)));
 uint32_t _page_addr = NO_PAGE;
+offband::Nrf52FlashFaults _faults = {0, 0, false};
+uint32_t _failed_at = 0;
 
 class FlashLock {
 public:
@@ -92,21 +96,57 @@ bool program(uint32_t addr, const uint8_t* src, uint32_t len) {
   return false;
 }
 
-void flushPage() {
-  if (_page_addr == NO_PAGE) return;
+// False when the page could not be written. It then stays buffered, because the erase may
+// have gone through and left this copy as the only one; the next write or flush retries.
+bool flushPage() {
+  if (_page_addr == NO_PAGE) return true;
+  // LittleFS erases a block with one write per byte, and each failed attempt takes seconds.
+  // Without this pause a dead flash would hold the main loop until the watchdog fires.
+  if (_faults.page_waiting && millis() - _failed_at < RETRY_PAUSE_MS) return false;
   if (memcmp(NRF52_FLASH_PTR(_page_addr), _page, PAGE_SIZE) != 0) {
     ledOn(LED_BUILTIN);
     // Half a page at a time: the SoftDevice can assert on a whole-page write.
     // https://devzone.nordicsemi.com/f/nordic-q-a/40088/sd_flash_write-cause-nrf_fault_id_sd_assert
-    if (erasePage(_page_addr) && program(_page_addr, _page, PAGE_SIZE / 2)) {
-      program(_page_addr + PAGE_SIZE / 2, _page + PAGE_SIZE / 2, PAGE_SIZE / 2);
-    }
+    const bool written = erasePage(_page_addr) && program(_page_addr, _page, PAGE_SIZE / 2) &&
+                         program(_page_addr + PAGE_SIZE / 2, _page + PAGE_SIZE / 2, PAGE_SIZE / 2);
     ledOff(LED_BUILTIN);
+    if (!written) {
+      _faults.failed_flushes++;
+      _faults.page_waiting = true;
+      _failed_at = millis();
+      return false;
+    }
   }
   _page_addr = NO_PAGE;
+  _faults.page_waiting = false;
+  return true;
+}
+
+bool isBlankPage(uint32_t addr) {
+  const uint8_t* p = NRF52_FLASH_PTR(addr & ~(PAGE_SIZE - 1));
+  for (uint32_t i = 0; i < PAGE_SIZE; i++) {
+    if (p[i] != 0xFF) return false;
+  }
+  return true;
+}
+
+// Zero is the only result InternalFS and CustomLFS treat as a failed write.
+int refuseWrite() {
+  _faults.refused_writes++;
+  return 0;
 }
 
 }  // namespace
+
+namespace offband {
+
+bool storageEraseAllowed();  // Nrf52StorageGuard.cpp
+
+// No lock: the main loop polls this, and must not wait there for another task's flash
+// operation. A save asks after its own flush has returned, so its result is already in.
+Nrf52FlashFaults nrf52FlashFaults() { return _faults; }
+
+}  // namespace offband
 
 extern "C" {
 
@@ -127,17 +167,24 @@ void __wrap_flash_nrf5x_flush(void) {
 
 bool __wrap_flash_nrf5x_erase(uint32_t addr) {
   FlashLock lock;
+  // #2949: only the filesystems' begin() calls this, to clear a region that didn't mount.
+  // Data there is not theirs to destroy.
+  const bool blank = isBlankPage(addr);
+  if (!blank && !offband::storageEraseAllowed()) return false;
   // Drop a buffered copy of this page, or a later flush would write it back.
-  if (_page_addr == (addr & ~(PAGE_SIZE - 1))) _page_addr = NO_PAGE;
-  return erasePage(addr);
+  if (_page_addr == (addr & ~(PAGE_SIZE - 1))) {
+    _page_addr = NO_PAGE;
+    _faults.page_waiting = false;
+  }
+  return blank || erasePage(addr);
 }
 
 int __wrap_flash_nrf5x_write(uint32_t dst, const void* src, uint32_t len) {
-  // Never the SoftDevice below or the bootloader above.
-  if (dst < (uint32_t)(uintptr_t)__flash_arduino_start) return -1;
-  if (dst >= BOOTLOADER_START || len > BOOTLOADER_START - dst) return -1;
-
   FlashLock lock;
+  // Never the SoftDevice below or the bootloader above.
+  if (dst < (uint32_t)(uintptr_t)__flash_arduino_start) return refuseWrite();
+  if (dst >= BOOTLOADER_START || len > BOOTLOADER_START - dst) return refuseWrite();
+
   const uint8_t* from = (const uint8_t*)src;
   uint32_t left = len;
   while (left > 0) {
@@ -145,7 +192,7 @@ int __wrap_flash_nrf5x_write(uint32_t dst, const void* src, uint32_t len) {
     const uint32_t page = dst - offset;
     const uint32_t n = left < PAGE_SIZE - offset ? left : PAGE_SIZE - offset;
     if (page != _page_addr) {
-      flushPage();
+      if (!flushPage()) return refuseWrite();
       memcpy(_page, NRF52_FLASH_PTR(page), PAGE_SIZE);
       _page_addr = page;
     }

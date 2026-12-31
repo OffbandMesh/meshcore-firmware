@@ -51,9 +51,11 @@ Result, 2026-12-31: nothing is lost at any of the 15 arrival times, and no two f
 
 A failed flush keeps the data in memory, retries on the next write or flush, and records the failure. `savePrefs()` returns false when its data didn't reach flash, and the set-PIN command answers with an error instead of OK.
 
-- [ ] Tests cover a failed erase, a failed write, a busy flash, and recovery after each
-- [ ] The failure appears in the log
-- [ ] A successful save still answers OK
+- [x] Tests cover a failed erase, a failed write, a busy flash, and recovery after each
+- [x] The failure appears in the log
+- [ ] A successful save still answers OK (needs the board, Task 5)
+
+Result, 2026-12-31: all 7 fault tests pass. A failed page stays in memory and is retried at most every 5 seconds, so dead flash can't hold the main loop until the watchdog resets the board.
 
 ### 4. Unreadable storage is not erased silently
 
@@ -61,9 +63,11 @@ A failed flush keeps the data in memory, retries on the next write or flush, and
 - Storage that holds data but won't mount is left untouched. The board starts with a temporary identity, saves nothing, and says so on its screen and in the log.
 - Only a deliberate command erases it.
 
-- [ ] Tests cover blank, healthy, and damaged storage
-- [ ] The 30S case is one of them: first page blank, other pages full
-- [ ] Both filesystems follow the same rule, in every nRF52 role
+- [x] Tests cover blank, healthy, and damaged storage
+- [x] The 30S case is one of them: first page blank, other pages full
+- [x] Both filesystems follow the same rule, in every nRF52 role (tests pass for both, and for the external chip some boards use; companion, repeater, room server, sensor, terminal chat and KISS modem all build)
+
+Result, 2026-12-31: all 6 storage tests pass. The rule sits on the LittleFS calls themselves, so it also covers the Bluetooth library's own start of the settings storage.
 
 ### 5. Hardware check on the 30S
 
@@ -80,7 +84,7 @@ A failed flush keeps the data in memory, retries on the next write or flush, and
 
 ## Delivery
 
-One Epic, one branch, one PR, with Tasks 1 to 4 as separate commits. Each flash of a board is its own approval.
+One Epic, one branch, one PR. Tasks 1 and 2 are separate commits. Tasks 3 and 4 share one, because they change the same functions and were built and tested together. Each flash of a board is its own approval.
 
 ## Owner decision (2026-12-31)
 

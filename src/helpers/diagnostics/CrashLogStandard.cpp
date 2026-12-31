@@ -4,6 +4,7 @@
 #include "ResetTrace.h"        // #2263: what each core was doing at the last reset
 #include "PanicRecord.h"       // #2267: and where the last panic was
 #include "ForcedCrash.h"       // #2268: the bench's on-purpose resets
+#include "../StorageState.h"   // #2948: failed flash writes, #2949: unreadable storage
 #include "../../MeshCore.h"    // MainBoard: getResetReason() / getResetReasonString()
 #include "../../SafeBoot.h"    // #2310: how many sleeps a SafeBoot hold took
 
@@ -58,12 +59,14 @@ void crashLogStandardTick(uint32_t now_ms) {
   // Before this only the observer did (from heartbeatTick()), so every other
   // role's prev_boot_lasted read 0 by construction.
   crashLogUptimeTick(now_ms);
+  storageLogTick(now_ms);
 }
 
 #else  // host build or explicit per-board opt-out -> no-ops
 
 void crashLogStandardInit(mesh::MainBoard&, const char*) {}
-void crashLogStandardTick(uint32_t) {}
+// A board that opts out of CrashLog (RC52) still reports its storage.
+void crashLogStandardTick(uint32_t now_ms) { storageLogTick(now_ms); }
 
 #endif
 
