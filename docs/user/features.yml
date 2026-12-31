@@ -425,10 +425,12 @@ features:
       screens in test_gui_shell_flows, on a lit panel and on e-paper; when the radio starts,
       looks, joins and stops in test_wifi_lifecycle; list order and password rules in
       test_wifi_networks. Turning Wi-Fi on and off beside a connected phone ran on a Heltec
-      V4 R8 TFT on 2026-12-31. Choosing and joining a network on the radio, and reconnecting
-      after a restart, ran on the same board that day with no phone connected. Forgetting a
-      network, a wrong password and a hidden network have NOT been run on any board yet, and
-      the other three boards have NOT been checked with Wi-Fi and a phone. Not in any release.
+      V4 R8 TFT on 2026-12-31. So did choosing and joining a network, a refused wrong
+      password, and forgetting the network, all with a phone connected; and reconnecting
+      after a restart, with no phone. A hidden network, changing from one saved network to
+      another, and a wrong password while another network is saved have NOT been run on any
+      board yet, and the other three boards have NOT been checked with Wi-Fi and a phone.
+      Not in any release.
     evidence:
       - path: examples/companion_radio/ui-gui/WifiScreens.cpp
         contains: ['"Couldn''t join. Check the password."', '"At least 8 characters"', '"Leave empty if it has no password"', '"This radio sees 2.4 GHz networks only."', '"Connected, not saved"', '"Couldn''t erase it. It''s still saved."', '"Save anyway"']
