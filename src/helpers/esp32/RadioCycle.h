@@ -4,11 +4,19 @@
 // -D OFFBAND_RADIO_CYCLE. It stops after OFFBAND_RADIO_CYCLE_ROUNDS with both on, so the
 // same image can then be tested by hand. It doesn't start after a crash, so a fault it
 // finds can't restart the radio over and over. Nothing it does is stored.
+//
+// It also logs the largest single block of internal RAM Bluetooth asks for as it starts,
+// which its memory rule needs (BleStartGuard.h). The heap has no hook for that in this
+// framework build, so the linker routes its calls through the wrappers below. Add:
+// -Wl,--wrap=heap_caps_malloc,--wrap=heap_caps_calloc,--wrap=heap_caps_malloc_prefer
 
 #if defined(ESP32) && defined(OFFBAND_RADIO_CYCLE)
 
 #include <esp_heap_caps.h>
+#include <esp_attr.h>
 #include <esp_system.h>
+#include <soc/soc.h>
+#include <stdarg.h>
 #include <stdint.h>
 
 #include <MeshLog.h>
@@ -25,6 +33,50 @@
 #ifndef OFFBAND_RADIO_CYCLE_ROUNDS
   #define OFFBAND_RADIO_CYCLE_ROUNDS 20
 #endif
+
+namespace offband {
+// Every task's requests while it is on, so the figure can be too high but not too low.
+struct AllocWatch {
+  volatile bool on = false;
+  volatile uint32_t calls = 0, largest = 0, failed = 0;
+  // Always inlined into the wrappers, which are in IRAM: an IRAM_ATTR member of a class
+  // defined in a header doesn't link here.
+  __attribute__((always_inline)) inline void note(const void* p, uint32_t size) {
+    if (!on) return;
+    const uint32_t at = (uint32_t)p;
+    if (p && (at < SOC_DRAM_LOW || at >= SOC_DRAM_HIGH)) return;   // PSRAM
+    calls = calls + 1;
+    if (!p) failed = failed + 1;
+    if (size > largest) largest = size;
+  }
+};
+static DRAM_ATTR AllocWatch g_alloc_watch;   // main.cpp is the only file that includes this
+}  // namespace offband
+
+extern "C" {
+void* __real_heap_caps_malloc(size_t size, uint32_t caps);
+void* __real_heap_caps_calloc(size_t n, size_t size, uint32_t caps);
+void* IRAM_ATTR __wrap_heap_caps_malloc(size_t size, uint32_t caps) {
+  void* p = __real_heap_caps_malloc(size, caps);
+  offband::g_alloc_watch.note(p, size);
+  return p;
+}
+void* IRAM_ATTR __wrap_heap_caps_calloc(size_t n, size_t size, uint32_t caps) {
+  void* p = __real_heap_caps_calloc(n, size, caps);
+  offband::g_alloc_watch.note(p, n * size);
+  return p;
+}
+// Tries each set of capabilities in turn, as the real one does.
+void* IRAM_ATTR __wrap_heap_caps_malloc_prefer(size_t size, size_t num, ...) {
+  void* p = nullptr;
+  va_list caps;
+  va_start(caps, num);
+  while (num-- && !p) p = __real_heap_caps_malloc(size, va_arg(caps, uint32_t));
+  va_end(caps);
+  offband::g_alloc_watch.note(p, size);
+  return p;
+}
+}
 
 namespace offband {
 
@@ -65,7 +117,12 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
       break;
     case 1:
     case 4:
+      g_alloc_watch.calls = g_alloc_watch.largest = g_alloc_watch.failed = 0;
+      g_alloc_watch.on = true;
       ifaces.enableBluetooth();
+      g_alloc_watch.on = false;
+      mesh_log_line(MLOG_BOOT, "[cycle] ble start asked: largest single=%u requests=%u failed=%u\n",
+                    (unsigned)g_alloc_watch.largest, (unsigned)g_alloc_watch.calls, (unsigned)g_alloc_watch.failed);
       break;
     case 2:
       link.setMode(WifiMode::Off);

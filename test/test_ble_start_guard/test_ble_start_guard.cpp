@@ -71,6 +71,14 @@ TEST(BleStartGuard, RefusesNoMemoryAtAll) { EXPECT_FALSE(bleStartHasMemory(0, 0)
 // What Bluetooth and the companion interface took at boot on the Heltec V4 R8.
 TEST(BleStartGuard, TheLimitCoversWhatItTookAtBoot) { EXPECT_GE(kBleStartMinFreeB, 64460u); }
 
+// What the first bench run on that board was left with after Bluetooth went off with
+// Wi-Fi up. Bluetooth had just come out of that space, and was refused it.
+TEST(BleStartGuard, AllowsTheSpaceBluetoothJustCameOutOf) { EXPECT_TRUE(bleStartHasMemory(103912, 26612)); }
+
+// A start there took 63,636 B at its lowest point. One that leaves nothing for a phone
+// and a contact save is no use.
+TEST(BleStartGuard, LeavesRoomForAPhoneAfterTheStart) { EXPECT_GE(kBleStartMinFreeB, 63636u + 4652u + 2048u + 8192u); }
+
 // Wi-Fi up and Bluetooth still loaded left 39,692 B on that board: never enough for
 // another copy of it.
 TEST(BleStartGuard, RefusesTheRamLeftBesideWifi) { EXPECT_FALSE(bleStartHasMemory(39692, 26612)); }
