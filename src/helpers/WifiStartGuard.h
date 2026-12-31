@@ -10,8 +10,10 @@
 //   same boot use it again. So a later session needs about 31,800 B (worked out from
 //   those two readings, not measured).
 // - A contact save takes up to 4,652 B, and a BLE connection about 2 KB on an older image.
-// - A first start worked with a largest block of 31,732 B, the smallest tried, and a
-//   later one with 24,564 B.
+// - The largest single request, from a start until it was connected, was 6,656 B, first
+//   start or later (#2955). The largest-block limit is a little under twice that. It was
+//   24,564 B, the smallest block a later start had been tried with, and that refused a
+//   job with 66,116 B free in blocks of up to 23,540 B.
 // Each free limit covers its session, the save and the connection, with 8 KB or more over.
 
 #include <stdint.h>
@@ -25,16 +27,14 @@ constexpr uint32_t kWifiMallocInternalMaxB = 512;
 
 // The first start since boot.
 constexpr uint32_t kWifiFirstStartMinFreeB = 65536;
-constexpr uint32_t kWifiFirstStartMinLargestB = 31732;
 // Any start after one that worked.
 constexpr uint32_t kWifiLaterStartMinFreeB = 49152;
-constexpr uint32_t kWifiLaterStartMinLargestB = 24564;
+// Every start.
+constexpr uint32_t kWifiStartMinLargestB = 12288;
 
-// Both limits, because held memory lowered free RAM and the largest block together
-// in every reading, so the readings can't say which of the two a start depends on.
 constexpr bool wifiStartHasMemory(uint32_t internal_free, uint32_t internal_largest, bool started_before) {
   return internal_free >= (started_before ? kWifiLaterStartMinFreeB : kWifiFirstStartMinFreeB) &&
-         internal_largest >= (started_before ? kWifiLaterStartMinLargestB : kWifiFirstStartMinLargestB);
+         internal_largest >= kWifiStartMinLargestB;
 }
 
 }  // namespace offband

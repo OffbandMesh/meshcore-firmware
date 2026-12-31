@@ -29,22 +29,34 @@ TEST(WifiStartGuard, AllowsALaterStartWhileContactsAreBeingSaved) {
   EXPECT_TRUE(wifiStartHasMemory(60708, 24564, kLater));
 }
 
+// #2955: both read on a V4 R8 after a job, 2026-12-31. The old limit of 24,564 B refused
+// a job at the first, for want of a block no start asks for, and would have at the second.
+TEST(WifiStartGuard, AllowsAJobSoonAfterAnother) {
+  EXPECT_TRUE(wifiStartHasMemory(66116, 23540, kLater));
+  EXPECT_TRUE(wifiStartHasMemory(66232, 22516, kLater));
+}
+
 TEST(WifiStartGuard, AllowsExactlyTheMinimum) {
-  EXPECT_TRUE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiFirstStartMinLargestB, kFirst));
-  EXPECT_TRUE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiLaterStartMinLargestB, kLater));
+  EXPECT_TRUE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiStartMinLargestB, kFirst));
+  EXPECT_TRUE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiStartMinLargestB, kLater));
 }
 
 TEST(WifiStartGuard, RefusesOneByteUnderEitherLimit) {
-  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB - 1, kWifiFirstStartMinLargestB, kFirst));
-  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiFirstStartMinLargestB - 1, kFirst));
-  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB - 1, kWifiLaterStartMinLargestB, kLater));
-  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiLaterStartMinLargestB - 1, kLater));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB - 1, kWifiStartMinLargestB, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiFirstStartMinFreeB, kWifiStartMinLargestB - 1, kFirst));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB - 1, kWifiStartMinLargestB, kLater));
+  EXPECT_FALSE(wifiStartHasMemory(kWifiLaterStartMinFreeB, kWifiStartMinLargestB - 1, kLater));
+}
+
+// A start's largest single request, measured, fits the limit with half as much again over.
+TEST(WifiStartGuard, TheBlockLimitCoversTheLargestRequest) {
+  constexpr uint32_t kLargestRequestB = 6656;
+  EXPECT_GE(kWifiStartMinLargestB, kLargestRequestB + kLargestRequestB / 2);
 }
 
 // What is enough for a later start is not enough for the first one.
 TEST(WifiStartGuard, RefusesAFirstStartOnALaterStartsMemory) {
   EXPECT_FALSE(wifiStartHasMemory(60708, 42996, kFirst));
-  EXPECT_FALSE(wifiStartHasMemory(83552, 30708, kFirst));
 }
 
 TEST(WifiStartGuard, RefusesTheLevelThatFailedOnTheBoard) {

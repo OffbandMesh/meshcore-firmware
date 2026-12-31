@@ -100,7 +100,7 @@ TEST(WifiLifecycle, RefusesWithoutTheMemoryAndNeverStarts) {
 TEST(WifiLifecycle, ALaterStartIsAllowedOnMemoryThatRefusesTheFirst) {
   Sim s;
   s.in.internal_free = kWifiLaterStartMinFreeB;
-  s.in.internal_largest = kWifiLaterStartMinLargestB;
+  s.in.internal_largest = kWifiStartMinLargestB;
   s.in.wanted = true;
   EXPECT_EQ(s.tick(), WifiAction::Refuse);
   s.in.started_before = true;
@@ -120,7 +120,7 @@ TEST(WifiLifecycle, ALaterStartIsStillRefusedBelowItsOwnLimit) {
 
 TEST(WifiLifecycle, RefusalRetriesOnlyAfterTheWait) {
   Sim s;
-  s.in.internal_largest = kWifiFirstStartMinLargestB - 1;
+  s.in.internal_largest = kWifiStartMinLargestB - 1;
   s.in.wanted = true;
   s.tick();
   s.in.internal_largest = kPlentyLargest;
