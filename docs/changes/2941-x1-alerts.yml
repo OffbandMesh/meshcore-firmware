@@ -1,0 +1,17 @@
+schema_version: 1
+issue: 2941
+impact: updated
+guides:
+  - docs/user/guides/meshtracker-x1.md
+reason: >-
+  The MeshTracker X1's alerts (Epic #2855). Its motor now vibrates only for an
+  arriving message the notification setting allows, where it used to vibrate for
+  every message. A new radio-wide alert setting picks tune and vibration, tune
+  only, vibration only or off; a button sequence can be assigned to step it, and
+  under vibration only the button confirmations become clicks. The X1 now plays
+  client-chosen tunes and the send tick as the T1000-E does. The X1 guide gains
+  step 6 for all of this, a check, a troubleshooting row and a "Checked" row
+  saying none of it has run on a radio yet. The T1000-E is unchanged for its
+  users: its notify path picks up the same decision, which never vibrates there
+  because it has no motor. The client's control for the setting is
+  meshcore-client#1479; the guide says the client does not offer it yet.
