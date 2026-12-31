@@ -7,6 +7,10 @@
 
 #include <Arduino.h>
 #include <MeshLog.h>
+#ifdef OFFBAND_BENCH_SOAK
+  #include <esp_heap_caps.h>
+  #include <helpers/diagnostics/BenchSoak.h>   // #2674 E1: bench only, set by no build config
+#endif
 #include <helpers/diagnostics/ResetTrace.h>   // #2263
 
 using namespace offband::gui;
@@ -16,6 +20,9 @@ namespace {
 constexpr const char* kDir = "/sd/offband";
 constexpr const char* kRecPath = "/sd/offband/msgarc.bin";
 constexpr const char* kThrPath = "/sd/offband/msgthr.bin";
+#ifdef OFFBAND_BENCH_SOAK
+constexpr const char* kSoakPath = "/sd/offband/soak.tmp";
+#endif
 // Records copied per loop tick. Each is one 192-byte write plus a header
 // flush per slice; small enough that a tick stays short.
 constexpr size_t kSlice = 16;
@@ -61,7 +68,73 @@ bool GuiSd::openArchive(MsgStore& live) {
   return false;
 }
 
+#ifdef OFFBAND_BENCH_SOAK
+// #2674 E1: one block written, and one written half a file ago read back and checked,
+// on every loop pass while the soak wants all three devices busy. The file is removed
+// when that part ends.
+bool GuiSd::soak(uint32_t now_ms) {
+  using namespace offband::soak;
+  static Every s_report(kReportMs);
+  static uint32_t s_total = 0, s_slowest = 0;
+  if (g_phase != Phase::AllThree) {
+    if (_soak.isOpen()) {
+      mesh_log_line(MLOG_BOOT, "[soak] card done: %lu blocks, %lu wrong\n", (unsigned long)s_total,
+                    (unsigned long)_soak_bad);
+      soakClose(true);
+    }
+    return true;
+  }
+  if (!_soak_buf) {
+    _soak_buf = static_cast<uint32_t*>(heap_caps_malloc(kBlockBytes, MALLOC_CAP_DMA));
+    if (!_soak_buf) {
+      if (s_report.due(now_ms)) mesh_log_line(MLOG_BOOT, "[soak] no memory for the card's block\n");
+      return true;
+    }
+  }
+  const uint32_t t0 = millis();
+  bool ok = _soak.isOpen() || _soak.open(kSoakPath);
+  if (ok) {
+    fillBlock(_soak_buf, kBlockBytes, _soak_n);
+    ok = _soak.writeAt(blockOffset(_soak_n), _soak_buf, kBlockBytes);
+  }
+  if (ok && _soak_n % 16 == 15) ok = _soak.flush();
+  if (ok && _soak_n >= kReadBack) {
+    const uint32_t back = _soak_n - kReadBack;
+    ok = _soak.readAt(blockOffset(back), _soak_buf, kBlockBytes);
+    if (ok && !blockMatches(_soak_buf, kBlockBytes, back)) {
+      _soak_bad++;
+      mesh_log_line(MLOG_BOOT, "[soak] card block %lu read back wrong\n", (unsigned long)back);
+    }
+  }
+  if (!ok) {
+    mesh_log_line(MLOG_BOOT, "[soak] card error at block %lu\n", (unsigned long)_soak_n);
+    return false;
+  }
+  _soak_n++;
+  s_total++;
+  const uint32_t took = millis() - t0;
+  if (took > s_slowest) s_slowest = took;
+  if (s_report.due(now_ms)) {
+    mesh_log_line(MLOG_BOOT, "[soak] card: %lu blocks, %lu wrong, slowest %lu ms\n", (unsigned long)s_total,
+                  (unsigned long)_soak_bad, (unsigned long)s_slowest);
+    s_slowest = 0;
+  }
+  return true;
+}
+
+void GuiSd::soakClose(bool remove_file) {
+  _soak.close();
+  _soak_n = 0;   // a file opened again is written, and checked, from its start
+  free(_soak_buf);
+  _soak_buf = nullptr;
+  if (remove_file) remove(kSoakPath);
+}
+#endif
+
 void GuiSd::closeArchive() {
+#ifdef OFFBAND_BENCH_SOAK
+  soakClose(false);   // the card is going or gone
+#endif
   if (_arch.ready()) {
     _last_through = _arch.archivedThrough();
     _had_card = true;
@@ -139,6 +212,12 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
 #endif
   if (!_mon.working() || !_arch.ready()) return;
   offband::ResetTraceScope rt(offband::Activity::SdWrite);   // #2263: catch-up and rewrites below
+#ifdef OFFBAND_BENCH_SOAK
+  if (!soak(now_ms)) {
+    cardFailed(now_ms);
+    return;
+  }
+#endif
 
   bool ok = true;
   const uint32_t t0 = millis();

@@ -30,6 +30,9 @@
 #include <helpers/ChannelSlotGuard.h>   // #1865: no channel written over another
 #include <helpers/ChannelKeys.h>        // #1896: Public's key, for the slot guard
 #include <helpers/BlePin.h>             // #2222: a PIN set while running is used at once
+#ifdef OFFBAND_BENCH_SOAK
+  #include <helpers/diagnostics/BenchSoak.h>   // #2674 E1: bench only, set by no build config
+#endif
 #ifdef PIN_BUZZER
   #include "ToneEngine.h"   // #1788: the tune sub-codes reach the UI's engine
 #endif
@@ -1066,6 +1069,29 @@ void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
   }
 
   if (!is_new) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
+
+#ifdef OFFBAND_BENCH_SOAK
+  // #2674 E1: a repeater heard directly is the bench sender. Its advert's own time is
+  // its number. The reply is a zero-hop ACK that no radio is waiting for: one short
+  // packet, which the sender only counts.
+  if (contact.type == ADV_TYPE_REPEATER && (path_len & 63) == 0 && offband::soak::g_phase != offband::soak::Phase::Done) {
+    static uint32_t s_heard = 0, s_replies = 0;
+    s_heard++;
+    if (offband::soak::g_phase == offband::soak::Phase::AllThree) {
+      mesh::Packet* reply = createAck(contact.last_advert_timestamp);
+      if (reply) {
+        s_replies++;
+        sendZeroHop(reply);
+      } else {
+        mesh_log_line(MLOG_BOOT, "[soak] no packet free for a reply\n");
+      }
+    }
+    mesh_log_line(MLOG_BOOT, "[soak] heard %lu from %02X at %lu, replies %lu, direct sent %lu\n",
+                  (unsigned long)s_heard, unsigned(contact.id.pub_key[0]),
+                  (unsigned long)contact.last_advert_timestamp, (unsigned long)s_replies,
+                  (unsigned long)getNumSentDirect());
+  }
+#endif
 }
 
 static int sort_by_recent(const void *a, const void *b) {

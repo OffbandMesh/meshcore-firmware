@@ -10,6 +10,10 @@
 #include <esp_heap_caps.h>
 #include <helpers/diagnostics/HeapStages.h>   // #2515
 #include <helpers/diagnostics/ResetTrace.h>   // #2263
+#ifdef OFFBAND_BENCH_SOAK
+  #include <Preferences.h>
+  #include <helpers/diagnostics/BenchSoak.h>   // #2674 E1: bench only, set by no build config
+#endif
 #include <helpers/ChannelKeys.h>
 #include <lvgl.h>
 
@@ -2406,9 +2410,50 @@ void UITask::notify(UIEventType t) {
 #endif
 }
 
+#ifdef OFFBAND_BENCH_SOAK
+// #2674 E1: the unattended soak's clock and its screen. "Always on" keeps the screen
+// lit without counting as somebody using it, so flash saves run as they do on a desk.
+// A finished soak is remembered by build, so a restart doesn't run it again.
+void UITask::pollSoak(uint32_t now) {
+  using namespace offband::soak;
+  static bool s_begun = false, s_ended = false;
+  static Every s_redraw(kRedrawMs);
+  if (s_ended) return;
+  if (!s_begun) {
+    s_begun = true;
+    Preferences p;
+    p.begin("bench-soak", true);
+    s_ended = p.getString("done", "") == OFFBAND_VERSION;
+    p.end();
+    mesh_log_line(MLOG_BOOT, "[soak] %s\n", s_ended ? "already run on this build" : "starts by itself");
+    if (s_ended) return;
+    _always_on = true;
+  }
+  const Phase ph = phaseAt(now);
+  if (ph != g_phase) {
+    mesh_log_line(MLOG_BOOT, "[soak] phase: %s\n", phaseName(ph));
+    g_phase = ph;
+  }
+  if (ph == Phase::Done) {
+    s_ended = true;
+    _always_on = false;
+    Preferences p;
+    p.begin("bench-soak", false);
+    p.putString("done", OFFBAND_VERSION);
+    p.end();
+    return;
+  }
+  if (ph != Phase::Settle && s_redraw.due(now)) lv_obj_invalidate(lv_scr_act());
+}
+#endif
+
 void UITask::loop() {
   if (!_gui_ok) return;
   const uint32_t now = millis();
+
+#ifdef OFFBAND_BENCH_SOAK
+  pollSoak(now);
+#endif
 
 #ifdef OFFBAND_BATT_PROBE
   static uint32_t s_next_batt = 60000;

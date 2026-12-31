@@ -176,6 +176,9 @@ private:
   void pollButtons(uint32_t now);
   void pollKeys(uint32_t now);   // the T-Deck's keyboard and trackball (J4 #1727)
   void pollTouchLate(uint32_t now);
+#ifdef OFFBAND_BENCH_SOAK
+  void pollSoak(uint32_t now);   // #2674 E1
+#endif
   void attachTouch();
   void logTouchProbe();
   void logTouchInfo();   // the CST66xx's info block, once the driver is up (#2110)

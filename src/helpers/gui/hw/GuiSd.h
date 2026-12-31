@@ -69,6 +69,14 @@ private:
   offband::gui::SdArchive _arch;
   SdFile _rec, _thr;
   SdDiagLog _diag;   // diag builds only (OFFBAND_SD_DIAG_LOG)
+#ifdef OFFBAND_BENCH_SOAK
+  bool soak(uint32_t now_ms);   // #2674 E1: false when the card failed
+  void soakClose(bool remove_file);
+  SdFile _soak;
+  uint32_t* _soak_buf = nullptr;
+  uint32_t _soak_n = 0;      // blocks written since the file was opened
+  uint32_t _soak_bad = 0;    // read back wrong, since boot
+#endif
   uint32_t _owner = 0;
   bool _begun = false;
   uint32_t _last_through = 0;   // the card's cursor when it was last open
