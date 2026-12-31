@@ -351,6 +351,16 @@ RULES = [
 ]
 
 
+# Plain C names that must NOT be in the image: (rule id, families, symbol, why).
+FORBIDDEN = [
+    ("nrf52-unlocked-flash-driver", ("nrf52",), "flash_cache_flush",
+     "#2947: the framework's flash driver has no lock, and two tasks writing through it "
+     "destroy the settings storage (#2063). The --wrap flags in [nrf52_base] send every "
+     "call to helpers/nrf52/Nrf52FlashDriver.cpp instead, so nothing should pull the "
+     "framework's in. An env that replaces the inherited build_flags loses them."),
+]
+
+
 def length_token(name):
     """Itanium-ABI source-name token: 'markBootValid' -> '13markBootValid'."""
     return "%d%s" % (len(name), name)
@@ -762,6 +772,11 @@ def check_symbols(symbols, family, role, rules=None, min_symbols=MIN_SYMBOLS):
                 % (rule.rule_id, rule.describe(), rule.pattern(), rule.why))
         else:
             matches[rule.rule_id] = hit
+
+    present = set(symbols)
+    for rule_id, families, symbol, why in FORBIDDEN:
+        if family in families and symbol in present:
+            problems.append("%s: %s is linked and must not be. %s" % (rule_id, symbol, why))
     return (problems, matches)
 
 
@@ -821,7 +836,7 @@ def main(argv=None):
             print("  %-32s %s" % (rule.rule_id, hit if hit else "MISSING"))
 
     if problems:
-        print("FAIL: %s (%s/%s): %d unlinked capability/ies:"
+        print("FAIL: %s (%s/%s): %d problem(s):"
               % (env, family, role, len(problems)), file=sys.stderr)
         for p in problems:
             print("  - %s" % p, file=sys.stderr)
