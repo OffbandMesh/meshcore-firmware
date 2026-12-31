@@ -61,7 +61,16 @@ UI_ROOT = os.path.join("examples", "companion_radio")
 # only shrink.
 KNOWN_GAPS = {
     "ui-tiny": 2621,               # T-Echo Card; no unit on the owner's bench to verify
-    "ui-orig:compiled-out": 2622,  # MeshTracker X1, R1Neo, WisMesh Tag, ThinkNode M3
+    "ui-orig:compiled-out": 2622,  # R1Neo, WisMesh Tag, ThinkNode M3
+}
+
+# Envs that must build the ToneEngine whatever KNOWN_GAPS says, each with the issue that
+# put it here. A family-wide gap would otherwise turn one of these losing its engine into a
+# NOTE. An env listed here that no longer builds a ui-* family with PIN_BUZZER fails too, so
+# a rename cannot drop it from the check without anyone noticing.
+REQUIRED_ENGINE_ENVS = {
+    "MeshTracker_X1_companion_radio_ble": 2855,   # tune parity with the T1000-E
+    "MeshTracker_X1_companion_radio_usb": 2855,
 }
 
 _LITERAL_OR_COMMENT = re.compile(
@@ -286,17 +295,34 @@ def _check_families(root, config):
     return families, per_key
 
 
-def check_tree(root, config, known_gaps=None, notes=None):
+def check_tree(root, config, known_gaps=None, notes=None, required_envs=None):
     """Findings for the repo at root against a resolved config.
 
-    Findings under a known_gaps key go to `notes` (a list, if given) instead.
+    Findings under a known_gaps key go to `notes` (a list, if given) instead, except those
+    for an env in required_envs, which always fail. main() passes REQUIRED_ENGINE_ENVS;
+    the default is none, so a synthetic config is not judged against real env names.
     """
     known_gaps = KNOWN_GAPS if known_gaps is None else known_gaps
+    required_envs = {} if required_envs is None else required_envs
     raw = _check_families(root, config)
     if raw is None:
         return ["no env defines PIN_BUZZER and builds a ui-* family, so nothing was confirmed"]
     families, per_key = raw
     findings = []
+    built = {e for envs in families.values() for e in envs}
+    for env_name, issue in sorted(required_envs.items()):
+        if env_name not in built:
+            findings.append("[env:%s] must build the ToneEngine (#%d), but it no longer builds a "
+                            "ui-* family with PIN_BUZZER" % (env_name, issue))
+            continue
+        tag = "[env:%s]" % env_name
+        for key, items in per_key.items():
+            if not key.endswith(":compiled-out"):
+                continue
+            mine = [i for i in items if i.startswith(tag + " ")]
+            if mine:
+                findings.extend("%s; it must build the engine (#%d)" % (i, issue) for i in mine)
+                per_key[key] = [i for i in items if i not in mine]
     for key, items in sorted(per_key.items()):
         if key in known_gaps and items:
             if notes is not None:
@@ -348,7 +374,7 @@ def main():
         print("FAIL: %s" % e)
         return 1
     notes = []
-    findings = check_tree(root, config, notes=notes)
+    findings = check_tree(root, config, notes=notes, required_envs=REQUIRED_ENGINE_ENVS)
     for n in notes:
         print("NOTE: " + n)
     for f in findings:

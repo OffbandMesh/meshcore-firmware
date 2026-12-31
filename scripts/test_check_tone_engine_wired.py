@@ -230,6 +230,31 @@ def main():
         expect(f == [] and has(notes, "[env:off]"), "a known compiled-out gap is a note")
         f = chk.check_tree(root, cfg2[:1], known_gaps={})
         expect(f == [], "an env that defines the guard macro passes")
+        # #2855: a required env fails even under a family-wide gap; a required env that
+        # builds the engine passes; one that no longer exists fails.
+        notes = []
+        cfg3 = cfg2 + [env("off2", ["-D PIN_BUZZER=1"], ui="ui-orig")]
+        f = chk.check_tree(root, cfg3, known_gaps={"ui-orig:compiled-out": 3}, notes=notes,
+                           required_envs={"off": 9})
+        expect(len(f) == 1 and "[env:off]" in f[0] and "must build the engine (#9)" in f[0],
+               "a required env that compiles the engine out fails despite the gap")
+        expect(not has(notes, "[env:off]") and has(notes, "[env:off2]"),
+               "a required env's finding is not also a note; the others still are")
+        f = chk.check_tree(root, cfg2, known_gaps={"ui-orig:compiled-out": 3},
+                           required_envs={"off": 9})
+        expect(has(f, "ui-orig:compiled-out (#3), but it no longer fails"),
+               "a gap left holding only a required env is stale")
+        f = chk.check_tree(root, cfg2, known_gaps={"ui-orig:compiled-out": 3},
+                           required_envs={"on": 9})
+        expect(f == [], "a required env that builds the engine passes")
+        f = chk.check_tree(root, cfg2, known_gaps={"ui-orig:compiled-out": 3},
+                           required_envs={"gone": 9})
+        expect(has(f, "[env:gone] must build the ToneEngine (#9), but it no longer builds"),
+               "a required env that no longer exists fails")
+        f = chk.check_tree(root, cfg2[:1], known_gaps={}, required_envs={"onn": 9})
+        expect(len(f) == 1 and "[env:onn]" in f[0], "a required env name matches exactly")
+        expect({"MeshTracker_X1_companion_radio_ble", "MeshTracker_X1_companion_radio_usb"}
+               <= set(chk.REQUIRED_ENGINE_ENVS), "both X1 companion envs are required")
     finally:
         shutil.rmtree(root)
     root = make_tree({"ui-orig": (H_GUI, CPP_GUI)})
