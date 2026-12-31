@@ -766,6 +766,20 @@ LilyGo_T-Echo_Card_room_server
 LilyGo_T_Impulse_Plus_companion_radio_ble
 LilyGo_T_Impulse_Plus_repeater
 
+# LilyGo_TBeam_1W
+# Added 2026-12-31 (Epic #2910), owner ruling: "Add G2, G3, and T-Beam 1W to the
+# release matrix." A new board in the release, not a role added to a shipping one.
+# It is on default_16MB.csv (#2900). SafeBoot is OFF on this board (#2901), so it
+# has NO firmware low-voltage cutoff; re-enabling waits on a measured unit (#604).
+# Built locally from the #2910 branch. NOT in the ci.yml matrix (owner, 2026-12-31);
+# covered by the nightly wide sweep, which is not a merge gate.
+# The wifi companion, ESP-NOW bridge and kiss_modem envs are left out, by this
+# file's role rules.
+LilyGo_TBeam_1W_companion_radio_ble
+LilyGo_TBeam_1W_companion_radio_usb
+LilyGo_TBeam_1W_repeater
+LilyGo_TBeam_1W_room_server
+
 # LilyGo_TETH_Elite_sx1262
 LilyGo_TETH_Elite_sx1262_companion_radio_ble
 LilyGo_TETH_Elite_sx1262_companion_radio_usb
@@ -853,7 +867,8 @@ RAK_3112_sensor
 #   releases." They could not ship before: the board's 16 MB of flash was on the
 #   core's 4 MB table and the repeater did not fit its 1.25 MB slot (#2900). Built
 #   locally from the #2910 branch on default_16MB.csv. NOT in the ci.yml matrix;
-#   covered by the nightly wide sweep, which is not a merge gate.
+#   covered by the nightly wide sweep, which is not a merge gate. (The G3's repeater
+#   is in the ci.yml matrix; see below.)
 #   Logging repeater and ESP-NOW bridge envs are left out, by this file's role rules.
 Station_G2_companion_radio_ble
 Station_G2_companion_radio_usb
@@ -862,6 +877,8 @@ Station_G2_room_server
 
 # Station_G3_ESP32
 # Repeater and room server added 2026-12-30 (#2911, Epic #2910), as for the G2 above.
+# Station_G3_ESP32_repeater IS in the ci.yml matrix (owner-approved 2026-12-31); the
+# other three are covered by the nightly wide sweep only.
 Station_G3_ESP32_companion_radio_ble
 Station_G3_ESP32_companion_radio_usb
 Station_G3_ESP32_repeater

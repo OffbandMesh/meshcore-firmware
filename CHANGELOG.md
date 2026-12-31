@@ -41,6 +41,13 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
   backbone repeaters, and until now only their companion builds were released, because
   the repeater did not fit the old 1.25 MB slot. Both roles are in the web flasher.
 
+- **LilyGo T-Beam 1W images**: Bluetooth companion, USB companion, repeater and room
+  server, in the release and the web flasher. This is the first Offband release for this
+  board, so there is no older install to erase. **SafeBoot is off on the T-Beam 1W, so it
+  has no firmware low-voltage cutoff.** Its battery thresholds haven't been checked on a
+  real unit yet. See
+  [Power and recovery](docs/user/guides/power-and-recovery.md).
+
 - A factory-fresh companion now starts with four channels beyond Public — `#test`, `#echo`,
   `#offband` and `#bot` — so a new radio can be checked and can find other people without
   typing a channel name first. `#test` and `#echo` arrive silently, since they carry

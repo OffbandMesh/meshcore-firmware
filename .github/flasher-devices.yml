@@ -705,6 +705,15 @@ devices:
     envs:
       LilyGo_T_Impulse_Plus_companion_radio_ble: companionBle
       LilyGo_T_Impulse_Plus_repeater: repeater
+  - id: lilygo_tbeam_1w
+    name: LilyGo T-Beam 1W
+    maker: lilygo
+    type: esp32
+    envs:
+      LilyGo_TBeam_1W_companion_radio_ble: companionBle
+      LilyGo_TBeam_1W_companion_radio_usb: companionUsb
+      LilyGo_TBeam_1W_repeater: repeater
+      LilyGo_TBeam_1W_room_server: roomServer
   - id: lilygo_teth_elite_sx1262
     name: LilyGo TETH Elite (SX1262)
     maker: lilygo

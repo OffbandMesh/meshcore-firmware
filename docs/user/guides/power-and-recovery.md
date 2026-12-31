@@ -15,6 +15,7 @@ This bounded guide covers SafeBoot and ESP32 boot-safety source paths used by
 Heltec V3/V4 companion-observer and repeater images. Source was checked in
 `offband-v1.6.0-beta1` and current firmware. SafeBoot is conditional on platform,
 battery sensing and build flags; it is not a universal board-support declaration.
+One board is named below because it has SafeBoot turned off: the LilyGo T-Beam 1W.
 No low-voltage, OTA failure or recovery trial was performed for this guide.
 
 ## Before you start
@@ -37,6 +38,12 @@ SafeBoot runs early, before normal high-current initialization. With a supported
 battery measurement it can return to sleep instead of completing startup. It uses
 thresholds, hysteresis, retry backoff and a cooldown after unclean resets. Build
 defaults are not a measurement or guarantee for your particular battery/board.
+
+**The LilyGo T-Beam 1W has SafeBoot turned off.** Its battery thresholds have not
+been checked against a meter on a real unit, so its images ship without SafeBoot
+and with no firmware low-voltage cutoff. A T-Beam 1W keeps running until its
+battery or its battery protection stops it. If you leave one on battery
+unattended, use a pack with its own protection circuit.
 
 ### 2. Look for evidence rather than assuming corruption
 
