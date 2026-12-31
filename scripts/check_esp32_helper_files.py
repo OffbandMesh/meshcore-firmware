@@ -26,6 +26,8 @@ chains, so only PlatformIO knows what an env really ends up with):
    exactly where OFFBAND_WIFI_LINK is defined.
 4. ESPNOWRadio.cpp is compiled only where one of the env's variant directories
    includes ESPNOWRadio.h, which is to say it is the env's radio.
+5. Every touchscreen env (OFFBAND_GUI) defines OFFBAND_WIFI_LINK, release and diag
+   alike. Without it the env still builds, and its Wi-Fi settings are just not there.
 
 A missing file the env needs is a link error, so rules 2 to 4 mostly catch the silent
 direction: a file compiled that the env does not use.
@@ -47,6 +49,7 @@ ESPNOW_SRC = "helpers/esp32/ESPNOWRadio.cpp"
 ESPNOW_HDR = re.compile(r'#include\s*[<"]helpers/esp32/ESPNOWRadio\.h[>"]')
 WIFI_SSID = re.compile(r"-D\s*WIFI_SSID\b")
 WIFI_LINK = re.compile(r"-D\s*OFFBAND_WIFI_LINK\b")   # not OFFBAND_WIFI_LINK_CYCLE and the like
+GUI = re.compile(r"-D\s*OFFBAND_GUI(?![A-Za-z0-9_])")   # not OFFBAND_GUI_PERF
 VARIANT_DIR = re.compile(r"variants/([A-Za-z0-9_\-]+)")
 COMPANION = "examples/companion_radio"
 
@@ -109,6 +112,10 @@ def evaluate(config, uses_espnow):
             findings.append(
                 "%s: OFFBAND_WIFI_LINK without SerialWifiInterface.cpp, its TCP transport. Take "
                 "both from [gui_wifi_link]." % name)
+        if GUI.search(flags) and not has_link:
+            findings.append(
+                "%s: a touchscreen build (OFFBAND_GUI) without OFFBAND_WIFI_LINK, so it has no "
+                "Wi-Fi. Take the flags and files from [gui_wifi_link]." % name)
         if has_ssid and COMPANION in src and not compiles(src, WIFI_SRC):
             findings.append(
                 "%s: a Wi-Fi companion (WIFI_SSID) that does not compile "
