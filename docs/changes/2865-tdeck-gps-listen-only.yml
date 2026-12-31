@@ -1,0 +1,8 @@
+schema_version: 1
+issue: 2865
+impact: none
+reason: >-
+  On the color T-Deck, starting the GPS no longer takes GPIO43 from the
+  diagnostic log. The radio still reads the GPS the same way, on GPIO44. It can
+  no longer send the GPS commands, and nothing on this board sends any. No
+  setting, screen or message changes.
