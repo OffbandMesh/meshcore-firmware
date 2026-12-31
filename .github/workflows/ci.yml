@@ -871,6 +871,16 @@ jobs:
       - name: Only the heartbeat and the RGB driver write the nRF52 status LED
         run: python scripts/check_heartbeat_pin_writers.py
 
+      # #378. CrashLog and ResetTrace keep their records in .noinit so they survive a reset.
+      # #361 placed it after .data, inside Reset_Handler's flash-to-RAM copy loop, so every reset
+      # filled it from erased flash and no nRF52 record ever survived. It must sit after .bss,
+      # outside both startup loops. Self-test first. Both BLOCK.
+      - name: nRF52 retained-section placement guard self-test
+        run: python scripts/test_check_nrf52_noinit_placement.py
+
+      - name: The nRF52 retained section sits outside the startup copy and zero loops
+        run: python scripts/check_nrf52_noinit_placement.py
+
       # #2855 (plan #2854). The X1 vibrated on every channel message with the scope on Self:
       # newMsg() triggered the motor for every stored message, around the notify decision.
       # The motor may be reached only from notify(), through the alert decision. Both BLOCK.
