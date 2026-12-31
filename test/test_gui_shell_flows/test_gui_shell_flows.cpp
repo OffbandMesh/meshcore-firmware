@@ -1715,6 +1715,70 @@ TEST_F(TypeToReply, TouchingACannedReplyPutsItInTheDraft) {
   EXPECT_STREQ(shell->_draft.text(), "Copy that");
 }
 
+// tap() sends its event to the button whether or not it can be seen, so it
+// passed while every canned reply was drawn 0 px tall (owner bench,
+// 2026-12-31). These look at the screen as a finger does.
+TEST_F(TypeToReply, CanShowsEveryCannedReplyWhereAFingerCanReachIt) {
+  for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+    for (bool hw_kb : {false, true}) {
+      SCOPED_TRACE(testing::Message() << "rotation " << rot << ", keyboard " << hw_kb);
+      shell->setLayout(layoutFor(rot));
+      lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+      shell->setHardwareKeyboard(hw_kb);
+      openThreadOnly();
+      ASSERT_TRUE(tap("Can"));
+      ASSERT_TRUE(shell->composing());
+      for (const char* text : {"On my way", "Copy that", "Check-in OK", "Need help"}) {
+        lv_obj_update_layout(lv_scr_act());
+        lv_obj_t* l = labelOf(text);
+        ASSERT_NE(l, nullptr) << text;
+        lv_obj_t* chip = lv_obj_get_parent(l);
+        EXPECT_GE(lv_obj_get_height(chip), lv_obj_get_height(l)) << text << " is cut off";
+        // Landscape, the T-Deck: all four fit. Upright, the row slides.
+        if (rot) EXPECT_LE(chip->coords.x2, shell->_chips->coords.x2) << text << " runs off the row";
+        lv_obj_scroll_to_view(chip, LV_ANIM_OFF);
+        EXPECT_LE(chip->coords.x2, shell->_chips->coords.x2) << text << " can't be brought into view";
+        lv_point_t p = {lv_coord_t((l->coords.x1 + l->coords.x2) / 2), lv_coord_t((l->coords.y1 + l->coords.y2) / 2)};
+        EXPECT_EQ(lv_indev_search_obj(lv_scr_act(), &p), chip) << "a touch on \"" << text << "\" misses it";
+      }
+      EXPECT_FALSE(lv_obj_has_flag(shell->_chips, LV_OBJ_FLAG_GESTURE_BUBBLE)) << "sliding the row would go back";
+      shell->leaveCompose();
+      pump();
+    }
+  }
+  lv_disp_set_rotation(nullptr, LV_DISP_ROT_NONE);
+}
+
+// The same row carries the mention suggestions, which are drawn before the
+// screen is laid out when a draft with an open "@" is rebuilt.
+TEST_F(TypeToReply, SuggestionsKeepTheirHeightWhenTheScreenIsRebuilt) {
+  openCompose();
+  type("@");
+  ASSERT_GT(shell->_nmention, 0u);
+  shell->rebuild();
+  pump();
+  lv_obj_update_layout(lv_scr_act());
+  ASSERT_GT(lv_obj_get_child_cnt(shell->_chips), 0u);
+  lv_obj_t* chip = lv_obj_get_child(shell->_chips, 0);
+  EXPECT_EQ(lv_obj_get_height(chip), lv_obj_get_height(shell->_chips));
+  EXPECT_GT(lv_obj_get_width(chip), 20);
+}
+
+// The trackball rolled left while writing, or while reading a conversation,
+// stays where it is (owner bench, 2026-12-31). Backspace is still Back.
+TEST_F(TypeToReply, NegativeTheBallRolledLeftNeverLeavesTheDraftOrTheConversation) {
+  shell->setHardwareKeyboard(true);
+  const int t = openThreadOnly();
+  shell->action(mapInput(InputEvent::TrackLeft, true, false));
+  pump();
+  EXPECT_EQ(shell->_thread, t) << "it left the conversation";
+  type("half a message");
+  shell->action(mapInput(InputEvent::TrackLeft, true, false));
+  pump();
+  EXPECT_TRUE(shell->composing()) << "it left the draft";
+  EXPECT_STREQ(shell->_draft.text(), "half a message");
+}
+
 TEST_F(TypeToReply, NegativeOnTheChatListACannedKeyOpensNothing) {
   shell->showTab(Tab::Chat);
   pump();

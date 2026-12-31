@@ -2142,6 +2142,12 @@ void GuiShell::buildCompose(lv_obj_t* scr) {
   lv_obj_set_pos(_chips, 8, kStatusH + 28 + gap + draft_h + gap);
   lv_obj_set_flex_flow(_chips, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(_chips, 4, 0);
+  // Four replies are wider than an upright screen, so the row slides, as the
+  // tab strip does. A swipe on it is never the swipe that goes back.
+  makeScrollable(_chips);
+  lv_obj_set_scroll_dir(_chips, LV_DIR_HOR);
+  lv_obj_clear_flag(_chips, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  lv_obj_clear_flag(_chips, LV_OBJ_FLAG_GESTURE_BUBBLE);
   _nmention = 0;
   fillChips();
 
@@ -2165,6 +2171,9 @@ static lv_obj_t* chipBox(lv_obj_t* row, int16_t h, const ThemeTokens& t, const L
 void GuiShell::fillChips() {
   if (!_chips) return;
   lv_obj_clean(_chips);
+  // A row just built measures 0 until it's laid out, and its chips were drawn
+  // 0 px tall: there, but unseen and out of a finger's reach (#2866 bench).
+  lv_obj_update_layout(_chips);
   const int16_t h = lv_obj_get_height(_chips);
   if (_nmention == 0) {
     for (int i = 0; i < kCannedReplies; i++) {
