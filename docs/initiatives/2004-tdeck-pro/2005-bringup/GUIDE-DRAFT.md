@@ -33,7 +33,7 @@ What has been checked, and how:
 | Offband GUI on the e-paper panel | On a T-Deck Pro V1.1: the screens drew in black and white; a partial refresh took 0.7–0.8 s and a full one 1.2 s. |
 | Touch | On a T-Deck Pro V1.1 with the CST3530 touch chip: taps landed where touched, in every corner; taps made while the screen was still changing were kept; a drag stopped when the finger lifted; a hold opened the LoRa details. |
 | Keyboard | Not yet checked on a radio. The key layout and modifiers are tested in CI against the keycaps' layout; a press of every key on a T-Deck Pro V1.1 is the next check. |
-| Radio | On a T-Deck Pro V1.1, it received timed packets from a second radio for hours: none lost in 40 minutes with the screen redrawing every 2 seconds, and 4 of 742 lost with the screen, card and radio all busy. Sending a message from the screen is not yet checked. |
+| Radio | On a T-Deck Pro V1.1, it received timed packets from a second radio for hours: none lost in 40 minutes with the screen redrawing every 2 seconds, and 4 of 742 lost with the screen, card and radio all busy. It also sends messages. |
 | GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
 | GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
