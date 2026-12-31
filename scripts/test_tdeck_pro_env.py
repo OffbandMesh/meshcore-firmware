@@ -10,9 +10,8 @@ SPI bus, SCK 36 / MOSI 33 / MISO 47. A pin routes to one SPI peripheral at a tim
     the radio carries LilyGo's V1.1 settings: TCXO 2.4 V, DIO2 as RF switch, 140 mA
     every env in the variant is a _diag env carrying the fleet diag surface (bring-up
         directive 2026-08-22), and each one is in the CI build matrix
-    the GUI env (#2009) draws through the e-paper GuiPanel, and it alone turns on the
-        GUI's card driver (PIN_SD_CS, on the parked pin), which runs the bus through the
-        IDF; its diag image copies the log to the card
+    the GUI env (#2009) draws through the e-paper GuiPanel, and its diag image copies the
+        log to the card (the card's own pin is check_tdeck_pro_shared_bus.py's)
     the GUI env builds the 1-bit font set (fonts_eink/), which holds the same fonts as
         fonts/, every one at 1 bpp
     the GUI env selects the cst66xx touch driver (#2110, #2111) with INT 12 and RST 38,
@@ -655,13 +654,6 @@ def failures(ini, target, board, ci, display=None, panel=None, fonts=None, uitas
         for name, value in want.items():
             if flag(secs[s], name) != value:
                 out.append("[%s] must set %s=%s; got %r" % (s, name, value, flag(secs[s], name)))
-    for s, body in secs.items():
-        if s != GUI_ENV and has_flag(body, "PIN_SD_CS"):
-            out.append("[%s] sets PIN_SD_CS: only the GUI env's radio shares the bus with the card's "
-                       "driver" % s)
-    if flag(secs[GUI_ENV], "PIN_SD_CS") != HW_PINS["TDECK_PRO_SD_CS"]:
-        out.append("[%s] must set PIN_SD_CS=%s, the pin the board parks (TDECK_PRO_SD_CS); got %r"
-                   % (GUI_ENV, HW_PINS["TDECK_PRO_SD_CS"], flag(secs[GUI_ENV], "PIN_SD_CS")))
     if not has_flag(secs[GUI_ENV], "OFFBAND_SD_DIAG_LOG"):
         out.append("[%s] must set OFFBAND_SD_DIAG_LOG: a diag image copies its log to the card" % GUI_ENV)
 
@@ -780,19 +772,6 @@ def test_negative_octal_psram_is_caught():
 
 def test_negative_the_board_default_psram_mode_is_caught():
     _fails_with("memory_type = qio_qspi", ini=_sub(_real()[0], "board_build.arduino.memory_type = qio_qspi\n", ""))
-
-
-def test_negative_the_card_driver_on_every_env_is_caught():
-    _fails_with("[LilyGo_TDeck_Pro_hw] sets PIN_SD_CS", ini=_sub(
-        _real()[0], "  -D TDECK_PRO_SD_CS=48\n", "  -D TDECK_PRO_SD_CS=48\n  -D PIN_SD_CS=48\n"))
-
-
-def test_negative_the_card_on_another_pin_is_caught():
-    _fails_with("must set PIN_SD_CS=48", ini=_sub(_real()[0], "  -D PIN_SD_CS=48\n", "  -D PIN_SD_CS=47\n"))
-
-
-def test_negative_the_card_left_off_is_caught():
-    _fails_with("must set PIN_SD_CS=48", ini=_sub(_real()[0], "  -D PIN_SD_CS=48\n", ""))
 
 
 def test_negative_the_card_log_left_out_is_caught():

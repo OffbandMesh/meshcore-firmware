@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "helpers/FixedEventQueue.h"
 #include "helpers/gui/EinkFrame.h"
 #include "helpers/gui/EinkInput.h"
 #include "helpers/gui/GuiTheme.h"
@@ -463,8 +464,10 @@ TEST(EinkPacerSteps, NothingIsDueWhileARefreshRuns) {
   EinkPacer p = keyPacerAfterFirst();
   p.mark(10, 10, 20, 20);
   ASSERT_EQ(p.due(1000), EinkPush::Partial);
+  EXPECT_EQ(p.running(), EinkPush::None);
   p.started(EinkPush::Partial);
   EXPECT_TRUE(p.busy());
+  EXPECT_EQ(p.running(), EinkPush::Partial);   // which one, for the log
   p.mark(30, 30, 40, 40);
   p.requestFull();
   p.keyed();
@@ -595,17 +598,18 @@ TEST(GlassHold, ARefreshThatNeverStartsCannotKeepAPressForGood) {
   EXPECT_FALSE(h.keepBack(true, 1000));
 }
 
-TEST(HeldEvents, ComeBackInOrderAndSayWhenFull) {
-  HeldEvents<int> h;
+// The queue the GUI keeps side-button presses in (UITask::_held_buttons).
+TEST(HeldButtons, ComeBackInOrderAndSayWhenFull) {
+  offband::FixedEventQueue<int, 8> h;
   int e = -1;
-  EXPECT_FALSE(h.take(&e));
-  for (int i = 0; i < HeldEvents<int>::kCap; i++) EXPECT_TRUE(h.add(i));
-  EXPECT_FALSE(h.add(99));
-  for (int i = 0; i < HeldEvents<int>::kCap; i++) {
-    ASSERT_TRUE(h.take(&e));
+  EXPECT_FALSE(h.pop(e));
+  for (int i = 0; i < 8; i++) EXPECT_TRUE(h.push(i));
+  EXPECT_FALSE(h.push(99));
+  for (int i = 0; i < 8; i++) {
+    ASSERT_TRUE(h.pop(e));
     EXPECT_EQ(e, i);
   }
-  EXPECT_FALSE(h.take(&e));
+  EXPECT_FALSE(h.pop(e));
 }
 
 int main(int argc, char** argv) {

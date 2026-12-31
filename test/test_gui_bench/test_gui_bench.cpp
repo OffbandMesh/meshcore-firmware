@@ -28,6 +28,7 @@
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/GuiTheme.h>
 #include <helpers/gui/MsgStore.h>
+#include <helpers/gui/Uc8253.h>
 
 using namespace offband::gui;
 
@@ -199,27 +200,9 @@ void reportCounters(const char* what, uint64_t total_us) {
 
 // --------------------------------------------------------------- the panel
 
-// GxEPD2_BW<GDEQ031T10>'s frame buffer: 240x320, 1 bit a pixel. drawPixel
-// stands in for Adafruit_GFX's: a virtual call, the rotation switch and the
-// bounds check, then the bit (GxEPD2_BW.h drawPixel).
-struct FakeEpd {
-  uint8_t buf[240 * 320 / 8];
-  int rotation = 0;
-  virtual ~FakeEpd() {}
-  virtual void drawPixel(int16_t x, int16_t y, uint16_t color) {
-    if (x < 0 || x >= 240 || y < 0 || y >= 320) return;
-    switch (rotation) {
-      case 1: { int16_t t = x; x = 240 - y - 1; y = t; } break;
-      case 2: x = 240 - x - 1; y = 320 - y - 1; break;
-      case 3: { int16_t t = x; x = y; y = 320 - t - 1; } break;
-    }
-    const uint32_t i = uint32_t(x) / 8 + uint32_t(y) * (240 / 8);
-    if (color) buf[i] |= uint8_t(1 << (7 - x % 8));
-    else buf[i] &= uint8_t(~(1 << (7 - x % 8)));
-  }
-};
-
-FakeEpd* g_epd = new FakeEpd();
+// The panel's frame buffer, drawn into as the e-paper port does (EinkPanel.cpp
+// setInk): one ucSetPixel() per pixel.
+uint8_t g_frame[kUcFrameBytes];
 EinkPacer g_pacer;
 uint64_t g_flush_us = 0;      // time in the flush (the per-pixel copy)
 uint32_t g_flush_px = 0;
@@ -231,7 +214,7 @@ void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
   // #2168 prototype: straight into the 1-bit buffer, a byte at a time where
   // the row allows, no call per pixel (rotation 0, the portrait layout).
   for (lv_coord_t y = area->y1; y <= area->y2; y++) {
-    uint8_t* row = g_epd->buf + uint32_t(y) * (240 / 8);
+    uint8_t* row = g_frame + size_t(y) * kUcStride;
     lv_coord_t x = area->x1;
     while (x <= area->x2) {
       if ((x & 7) == 0 && x + 7 <= area->x2) {
@@ -251,7 +234,7 @@ void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
 #else
   for (lv_coord_t y = area->y1; y <= area->y2; y++) {
     for (lv_coord_t x = area->x1; x <= area->x2; x++) {
-      g_epd->drawPixel(x, y, einkInk(lv_color_brightness(*px++)) ? 0 : 1);
+      ucSetPixel(g_frame, 0, x, y, einkInk(lv_color_brightness(*px++)));
     }
   }
 #endif
@@ -981,7 +964,7 @@ TEST_F(Bench, WhereARebuildGoes) {
 // baseline is kept beside the results.
 uint64_t frameHash() {
   uint64_t h = 1469598103934665603ull;   // FNV-1a
-  for (uint8_t b : g_epd->buf) h = (h ^ b) * 1099511628211ull;
+  for (uint8_t b : g_frame) h = (h ^ b) * 1099511628211ull;
   return h;
 }
 
@@ -995,8 +978,8 @@ void dumpFrame(const char* name) {
   FILE* f = fopen(path.c_str(), "wb");
   if (!f) return;
   fprintf(f, "P4\n240 320\n");
-  // PBM: 1 is black. The buffer: 1 is white (GxEPD_WHITE), so invert.
-  for (uint8_t b : g_epd->buf) fputc(uint8_t(~b), f);
+  // PBM: 1 is black. The buffer: 1 is white, so invert.
+  for (uint8_t b : g_frame) fputc(uint8_t(~b), f);
   fclose(f);
 }
 

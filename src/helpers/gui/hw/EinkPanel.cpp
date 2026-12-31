@@ -183,10 +183,11 @@ Uc8253::Result stepRefresh() {
   if (r == Uc8253::Result::Running) return r;
 #ifdef OFFBAND_BUS_BASELINE
   offband::busbase::g_refreshing = false;
-  mesh_log_line(MLOG_BOOT, "[bus] refresh %s total %lu busy %lu data %lu ms, %lu passes, longest gap %lu ms\n",
-                s_uc.lastWasFull() ? "full" : "partial", (unsigned long)(s_meter.totalUs(end) / 1000),
-                (unsigned long)(s_meter.busyUs(end) / 1000), (unsigned long)(s_meter.dataUs() / 1000),
-                (unsigned long)s_meter.passes(), (unsigned long)(s_meter.longestGapUs() / 1000));
+  // The whole time is noteRefresh()'s line; this one splits it.
+  mesh_log_line(MLOG_BOOT, "[bus] refresh %s busy %lu data %lu ms, %lu passes, longest gap %lu ms\n",
+                s_uc.lastWasFull() ? "full" : "partial", (unsigned long)(s_meter.busyUs(end) / 1000),
+                (unsigned long)(s_meter.dataUs() / 1000), (unsigned long)s_meter.passes(),
+                (unsigned long)(s_meter.longestGapUs() / 1000));
 #endif
   if (r == Uc8253::Result::Failed) {
     mesh_log_line(MLOG_BOOT, "[gui] eink: %s gave up after %lu ms: %s (BUSY limit %lu ms)\n", s_what,
@@ -277,9 +278,10 @@ void GuiPanel::setBrightness(uint8_t pct) {
 
 void GuiPanel::turnOn() {
   if (!_ready || _on) return;
-  _on = true;
-  _need_full = true;   // the controller lost its image: the next refresh resets it
+  _on = true;   // the next refresh wakes the controller, in full: mustBeFull()
 }
+
+bool GuiPanel::mustBeFull() const { return s_uc.mustBeFull(); }
 
 void GuiPanel::turnOff() {
   if (!_ready || !_on) return;
@@ -297,7 +299,7 @@ bool GuiPanel::start(bool full, int16_t x1, int16_t y1, int16_t x2, int16_t y2) 
   if (!_ready || !_on) return false;
   UcWindow w = kUcWhole;
   if (!full && !ucWindowFor(s_rotation, x1, y1, x2, y2, &w)) return false;
-  full = full || s_uc.mustBeFull();
+  full = full || mustBeFull();
   s_x1 = x1;
   s_y1 = y1;
   s_x2 = x2;

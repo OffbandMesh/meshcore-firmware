@@ -37,7 +37,6 @@ static bool s_press_caught = false;   // #2430: see lvglPressCaughtInRefresh(); 
 // a second. The main loop runs through a refresh (#2674 D1): each lvglLoop()
 // moves it on a step.
 static EinkPacer s_pacer;
-static EinkPush s_running = EinkPush::None;   // the refresh on its way to the glass
 
 static void ackFlush(lv_disp_drv_t* drv) { (void)drv; }
 
@@ -96,7 +95,6 @@ static bool startRefresh(EinkPush kind) {
     return false;
   }
   s_pacer.started(kind);
-  s_running = kind;
   // With reads still waiting from the last refresh the queue simply goes on.
   if (s_queue.empty()) s_queue.start(touchPressed(), s_indev ? s_indev->proc.pr_timestamp : 0);
   pauseTouch(true);
@@ -106,8 +104,7 @@ static bool startRefresh(EinkPush kind) {
 // The refresh has ended, on the glass or not.
 static void endRefresh(GuiPanel::Refresh r) {
   const uint32_t done = millis();
-  const EinkPush kind = s_running;
-  s_running = EinkPush::None;
+  const EinkPush kind = s_pacer.running();
   if (r == GuiPanel::Refresh::Failed) {
     s_pacer.failed(done, s_disp_drv.hor_res, s_disp_drv.ver_res);
   } else {
@@ -156,7 +153,7 @@ static void refreshIfDue() {
 #endif
     return;
   }
-  if (s_panel->takeNeedFull()) s_pacer.requestFull();
+  if (s_panel->mustBeFull()) s_pacer.requestFull();
   const uint32_t now = millis();
   // A finger down on something LVGL is scrolling: draw where the swipe ends.
   s_pacer.dragging(touchPressed() && s_indev && lv_indev_get_scroll_obj(s_indev), now);
@@ -335,7 +332,7 @@ static void queueTouch(uint32_t now) {
   // doesn't dim or sleep under it.
   if (p.pressed) lv_disp_trig_activity(nullptr);
   #ifdef OFFBAND_GUI_PERF
-  if (s_running != EinkPush::None && p.pressed) {
+  if (s_pacer.busy() && p.pressed) {
     if (!s_busy_first.pressed) s_busy_first = p;
     s_busy_last = p;
   }
@@ -411,7 +408,7 @@ void lvglSetKeyWaiting(bool (*waiting)(uint32_t* at)) {
 
 bool lvglRefreshing() {
 #ifdef GUI_PANEL_EINK
-  return s_running != EinkPush::None;
+  return s_pacer.busy();
 #else
   return false;
 #endif
@@ -616,7 +613,7 @@ void lvglLoop() {
   lv_timer_handler();
 #ifdef GUI_PANEL_EINK
   if (!s_panel) return;
-  if (s_running == EinkPush::None) {
+  if (!s_pacer.busy()) {
     refreshIfDue();
     return;
   }
@@ -631,7 +628,7 @@ uint32_t lvglPaintBeforeSleep() {
   if (!s_panel || !s_panel->isOn()) return 0;
   const uint32_t t0 = millis();
   // A refresh already on its way ends first: nothing may be sent into it.
-  if (s_running != EinkPush::None) finishRefresh();
+  if (s_pacer.busy()) finishRefresh();
   lv_refr_now(nullptr);   // what changed, into the frame buffer
   const EinkPush kind = s_pacer.beforeSleep();
   const bool painted = kind != EinkPush::None && startRefresh(kind);

@@ -20,6 +20,7 @@
 #include <helpers/TimeZones.h>
 #include <helpers/gui/ClockPolicy.h>
 #include <helpers/gui/EinkFrame.h>   // kEinkTheme
+#include <helpers/gui/EinkInput.h>   // keyGoesFirst
 #include <helpers/gui/GuiViews.h>
 #include <helpers/gui/GuiSounds.h>   // #2614: the GUI's switches, before the tune engine
 #ifdef PIN_BUZZER
@@ -454,7 +455,7 @@ static InputEvent clicksEvent(uint8_t n) {
 void UITask::button(InputEvent ev, uint32_t now) {
   if (!lvglRefreshing()) {
     handle(ev, now);
-  } else if (!_held_buttons.add({ev, now})) {
+  } else if (!_held_buttons.push({ev, now})) {
     mesh_log_line(MLOG_BOOT, "[gui] button lost: too many in one refresh\n");
   }
 }
@@ -462,7 +463,7 @@ void UITask::button(InputEvent ev, uint32_t now) {
 void UITask::pollButtons(uint32_t now) {
   if (!lvglRefreshing()) {
     ButtonPress b{};
-    while (_held_buttons.take(&b)) handle(b.ev, b.at);
+    while (_held_buttons.pop(b)) handle(b.ev, b.at);
   }
   PressKind kind;
   if (_usr.update(digitalRead(PIN_USER_BTN) == LOW, now, &kind)) {
