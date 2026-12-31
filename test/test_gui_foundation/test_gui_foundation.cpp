@@ -368,12 +368,13 @@ TEST(InputMap, TouchAndKeyboard) {
 }
 
 // The T-Deck (J4 #1727): the trackball moves, and Backspace is its Back
-// because the keyboard has no Esc.
+// because the keyboard has no Esc. Rolled left the ball does nothing: as Back
+// it dropped a half-written message (owner bench, 2026-12-31, #2866).
 TEST(InputMap, TrackballMovesAndBackspaceGoesBack) {
   EXPECT_EQ(mapInput(InputEvent::TrackUp, true, false), Action::Prev);
   EXPECT_EQ(mapInput(InputEvent::TrackDown, true, false), Action::Next);
   EXPECT_EQ(mapInput(InputEvent::TrackRight, true, false), Action::Next);
-  EXPECT_EQ(mapInput(InputEvent::TrackLeft, true, false), Action::Back);
+  EXPECT_EQ(mapInput(InputEvent::TrackLeft, true, false), Action::None);
   EXPECT_EQ(mapInput(InputEvent::KeyBackspace, true, false), Action::Back);
 }
 

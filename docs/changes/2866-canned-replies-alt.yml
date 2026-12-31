@@ -7,7 +7,10 @@ reason: >-
   canned replies are still the buttons under the message field. On the color
   T-Deck, Alt with a key printed 1 to 4 puts one in too, while Sticky keys or
   Hold for symbols is on (both are on by default). The reply goes in the
-  message field and Enter sends it, as before. The T-Deck Pro's Alt types the
+  message field and Enter sends it, as before. The reply buttons, and the Can
+  button that leads to them, work again on every GUI board: they were drawn
+  with no height. On the color T-Deck, rolling the trackball left no longer goes
+  back; Backspace, the back arrow and a swipe right still do. The T-Deck Pro's Alt types the
   key's symbol, so there the replies are the buttons only. Neither board has a
   published guide (docs/user has none, and docs/user/features.yml has no entry
   for them). The T-Deck Pro's draft,

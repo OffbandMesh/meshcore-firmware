@@ -39,9 +39,12 @@ Action mapInput(InputEvent ev, bool screen_on, bool pocket_locked) {
     case InputEvent::AuxPress:
     case InputEvent::TrackUp:
       return Action::Prev;
-    case InputEvent::TrackLeft:
     case InputEvent::KeyBackspace:
       return Action::Back;
+    // Not Back: a ball that drifted left while typing dropped the draft, then
+    // left the conversation (owner bench, 2026-12-31, #2866).
+    case InputEvent::TrackLeft:
+      return Action::None;
     case InputEvent::UsrHold:
     case InputEvent::TouchTap:
     case InputEvent::KeyEnter:
