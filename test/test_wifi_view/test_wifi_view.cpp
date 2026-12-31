@@ -13,7 +13,12 @@ using namespace offband::gui;
 namespace {
 
 const char* hint(bool on, WifiState s, WifiOffReason r, bool after, bool* warn) {
-  return wifiHint(on, s, r, after, warn);
+  return wifiHint(on, false, s, r, after, warn);
+}
+
+// A job has Wi-Fi with the switch off.
+const char* jobHint(WifiState s, WifiOffReason r, bool after, bool* warn) {
+  return wifiHint(false, true, s, r, after, warn);
 }
 
 }  // namespace
@@ -117,6 +122,25 @@ TEST(WifiHint, OnClearsOffAfterRestart) {
   // Negative: once it's on again, the restart note must not linger.
   bool warn = true;
   EXPECT_STREQ(hint(true, WifiState::Up, WifiOffReason::None, true, &warn), "Connected");
+  EXPECT_FALSE(warn);
+}
+
+TEST(WifiHint, AJobWithTheSwitchOffSaysWhyWifiIsOn) {   // #2955
+  bool warn = true;
+  EXPECT_STREQ(jobHint(WifiState::Associating, WifiOffReason::None, false, &warn), "Connecting…");
+  EXPECT_FALSE(warn);
+  EXPECT_STREQ(jobHint(WifiState::Up, WifiOffReason::None, false, &warn), "On for a download");
+  EXPECT_FALSE(warn);
+  EXPECT_STREQ(jobHint(WifiState::Off, WifiOffReason::Dropped, false, &warn), "Network dropped");
+  EXPECT_TRUE(warn);
+  // Negative: "Off after a restart" isn't true while it's on.
+  EXPECT_STREQ(jobHint(WifiState::Up, WifiOffReason::None, true, &warn), "On for a download");
+  EXPECT_FALSE(warn);
+}
+
+TEST(WifiHint, AJobWithTheSwitchOnChangesNothing) {
+  bool warn = true;
+  EXPECT_STREQ(wifiHint(true, true, WifiState::Up, WifiOffReason::None, false, &warn), "Connected");
   EXPECT_FALSE(warn);
 }
 

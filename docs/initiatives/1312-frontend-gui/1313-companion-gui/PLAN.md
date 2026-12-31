@@ -404,6 +404,7 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 - A network picked on the radio is tried before it replaces the saved one, so a mistyped password can't lose the one that works.
 - Each GUI build takes Wi-Fi from one shared section in `platformio.ini`, and `check_esp32_helper_files.py` fails a build that has only part of it.
 - Message-request notices go to each client that opted in, and to no other.
+- On demand isn't a setting. One job at a time asks for Wi-Fi and gives it back (`WifiJob.h`), whatever the switch says, through the same lifecycle and memory rule. A job that can't get a first connection fails once, with its reason. A drop after that is retried. Turning the switch off stops the job. Apps can't connect while only a job has Wi-Fi up.
 - If a board can't meet the memory rule, memory is freed for it. The rule isn't loosened.
 - Bluetooth off shuts the whole Bluetooth stack down on the touchscreen builds, so its memory comes back, and on starts it again without a restart (owner, 2026-12-31). Turning it on has its own memory rule (`BleStartGuard.h`), because the library waits forever for a start that ran out of memory.
 
@@ -420,8 +421,9 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 | W12 | #2927 | Balanced sharing of the radio between Wi-Fi and Bluetooth, as the observer does |
 | W13 | #2937 | Choose, join and forget a network on the radio |
 | W14 | #2944 | Bluetooth off shuts the whole stack down, and on starts it again without a restart |
+| W15 | #2955 | Wi-Fi on demand, for O4f: up for one job, then fully off again |
 | | #2165 | Each boot's crash record on the SD card, for reboots away from a computer |
-| To file | | Wi-Fi on demand for O4f; the 100-cycle test of both radios |
+| To file | | The 100-cycle test of both radios |
 
 **Stops**
 - The owner's yes on mockups before the network-entry screen is built (given 2026-12-31).

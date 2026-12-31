@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <helpers/WifiJob.h>
 #include <helpers/WifiLifecycle.h>
 #include <helpers/WifiNetworks.h>
 
@@ -24,12 +25,21 @@ public:
   // The network this radio remembers (config/WifiStore.h). At boot; false if there is none.
   bool loadStored();
 
-  void setMode(WifiMode mode) { _mode = mode; }
+  // The Wi-Fi switch. Off means off: it stops a job too.
+  void setMode(WifiMode mode);
   WifiMode mode() const { return _mode; }
 
-  // On demand: Wi-Fi stays up while anything holds it.
-  void hold() { if (_holds < 255) _holds++; }
-  void release() { if (_holds > 0) _holds--; }
+  // On demand (#2955): Wi-Fi for one job, whatever the switch says. Poll jobState() after
+  // beginJob(); a drop goes back to Waiting. endJob() when done, cancelled or failed, and
+  // with the switch off Wi-Fi then shuts down. `name` is for the log and must be a literal.
+  // False if another job has it, and then endJob() isn't the caller's to call.
+  bool beginJob(const char* name);
+  void endJob();
+  WifiJobState jobState() const { return _job.state; }
+  WifiJoinFail jobFail() const { return _job.fail; }
+
+  // The switch is on or a job has it: whether Wi-Fi is meant to be up.
+  bool wanted() const { return wifiWanted(_mode, _job.wants()); }
 
   // A scan in the background, once Wi-Fi is up. A blocking scan holds the loop about 3.4 s.
   void requestScan() { _scan_wanted = true; }
@@ -41,7 +51,7 @@ public:
 
   // For Settings › Connectivity (#2117). The network's name; never the password.
   const char* ssid() const { return _ssid; }
-  // "10.0.0.42:5000" while up; false and empty otherwise.
+  // "10.0.0.42:5000" while apps can connect; false and empty otherwise.
   bool address(char* out, size_t n) const;
 
   // The network list (#2117). While it is open the radio is on, joined or not, and the
@@ -70,6 +80,8 @@ private:
   void perform(WifiAction action, uint32_t now_ms);
   void beginJoin();
   void leaveNetwork();
+  void serveApps(bool on);
+  void logJob(const char* what);
   void keepPicked();
   void failPick(WifiJoinFail why);
   void dropAsked();
@@ -81,7 +93,9 @@ private:
   SerialWifiInterface& _iface;
   uint16_t _port;
   WifiMode _mode = WifiMode::Off;
-  uint8_t _holds = 0;
+  WifiJob _job;
+  const char* _job_name = "";
+  bool _serving = false;          // the TCP server is listening
   WifiLife _life;
   uint32_t _phase_ms = 0;
   bool _start_failed = false;

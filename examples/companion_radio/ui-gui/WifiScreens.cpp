@@ -61,7 +61,7 @@ bool GuiShell::netConnected(char* ssid, size_t n) {
   DeviceInfo d{};
   _model->deviceInfo(&d);
   textf(ssid, n, "%s", d.wifi_ssid);
-  return ssid[0] && d.wifi_on && d.wifi_state == offband::WifiState::Up;
+  return ssid[0] && (d.wifi_on || d.wifi_job) && d.wifi_state == offband::WifiState::Up;
 }
 
 lv_obj_t* GuiShell::netRow(lv_obj_t* body, uint8_t id, const char* ssid, const WifiNetwork* n, const char* hint,

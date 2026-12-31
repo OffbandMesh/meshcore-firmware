@@ -27,25 +27,28 @@ inline WifiBoot wifiAtBoot(bool stored_on, bool unclean_reset) {
 
 // Hidden when off, dim while connecting, signal color when connected. On but
 // down for a reason (mockup W4) shows no icon: nothing is connected or trying.
+// `wanted`: the switch is on, or a job has Wi-Fi up (#2955).
 enum class WifiIcon : uint8_t { Hidden, Connecting, Connected };
 
-inline WifiIcon wifiIcon(bool on, WifiState state) {
-  if (!on) return WifiIcon::Hidden;
+inline WifiIcon wifiIcon(bool wanted, WifiState state) {
+  if (!wanted) return WifiIcon::Hidden;
   if (state == WifiState::Up) return WifiIcon::Connected;
   if (state == WifiState::Associating) return WifiIcon::Connecting;
   return WifiIcon::Hidden;
 }
 
 // The switch row's hint: what the radio is doing, not what was asked. `warn`
-// is set for the amber reasons.
-inline const char* wifiHint(bool on, WifiState state, WifiOffReason reason, bool off_after_restart, bool* warn) {
+// is set for the amber reasons. `job`: a job wants Wi-Fi, so with the switch off the radio
+// is on all the same, and this says so (#2955).
+inline const char* wifiHint(bool on, bool job, WifiState state, WifiOffReason reason, bool off_after_restart,
+                            bool* warn) {
   bool w = false;
   const char* s;
-  if (!on) {
+  if (!on && !job) {
     w = off_after_restart;
     s = off_after_restart ? "Off after a restart" : "Off";
   } else if (state == WifiState::Up) {
-    s = "Connected";
+    s = on ? "Connected" : "On for a download";
   } else if (state == WifiState::Associating) {
     s = "Connecting…";
   } else {

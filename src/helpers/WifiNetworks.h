@@ -97,8 +97,9 @@ inline bool wifiPasswordOk(const char* pw, bool may_be_open) {
   return true;
 }
 
-// Why a picked network didn't work.
-enum class WifiJoinFail : uint8_t { None, Password, NotFound, NoMemory, StartFailed, Other };
+// Why a picked network didn't work, or why a job (WifiJob.h) couldn't have Wi-Fi. The last
+// two are a job's only: no network is saved, or Wi-Fi was turned off.
+enum class WifiJoinFail : uint8_t { None, Password, NotFound, NoMemory, StartFailed, Other, NoNetwork, SwitchedOff };
 
 // `off_reason` when Wi-Fi itself couldn't start; otherwise the driver's last disconnect code
 // (WifiDisconnectReason.h), 0 if it gave none before the time ran out.

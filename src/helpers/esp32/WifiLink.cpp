@@ -68,6 +68,35 @@ bool WifiLink::loadStored() {
   return have;
 }
 
+void WifiLink::setMode(WifiMode mode) {
+  _mode = mode;
+  if (mode != WifiMode::Off || !_job.wants()) return;
+  _job.stop(WifiJoinFail::SwitchedOff);
+  logJob("failed");
+}
+
+// ---------------------------------------------------------------- on demand
+
+bool WifiLink::beginJob(const char* name) {
+  if (!_job.begin()) return false;
+  _job_name = name;
+  logJob("begin");
+  return true;
+}
+
+void WifiLink::endJob() {
+  if (_job.state == WifiJobState::None) return;
+  logJob("end");
+  _job.end();
+}
+
+void WifiLink::logJob(const char* what) {
+  mesh_log_line(MLOG_BOOT, "[wifi] job %s %s why=%u switch=%u state=%s int free=%u largest=%u\n", _job_name, what,
+                (unsigned)_job.fail, (unsigned)_mode, wifiStateName(_life.state),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+
 // ---------------------------------------------------------------- the network list
 
 void WifiLink::openList() {
@@ -168,14 +197,14 @@ bool WifiLink::forget() {
   if (!ok) return false;
   if (WifiStore::putEnabled(false) != WifiStoreResult::Ok) log("switch-not-stored", -1);
   setCredentials("", "");
-  _mode = WifiMode::Off;
+  setMode(WifiMode::Off);
   return true;
 }
 
 bool WifiLink::address(char* out, size_t n) const {
   if (!out || n == 0) return false;
   out[0] = '\0';
-  if (_life.state != WifiState::Up) return false;
+  if (!_serving) return false;
   const IPAddress ip = WiFi.localIP();
   snprintf(out, n, "%u.%u.%u.%u:%u", unsigned(ip[0]), unsigned(ip[1]), unsigned(ip[2]), unsigned(ip[3]),
            unsigned(_port));
@@ -184,9 +213,9 @@ bool WifiLink::address(char* out, size_t n) const {
 
 void WifiLink::log(const char* what, int result) {
   mesh_log_line(MLOG_BOOT,
-                "[wifi] %s result=%d state=%s reason=%s mode=%u holds=%u int free=%u min=%u largest=%u\n",
+                "[wifi] %s result=%d state=%s reason=%s switch=%u job=%u int free=%u min=%u largest=%u\n",
                 what, result, wifiStateName(_life.state), wifiOffReasonName(_life.reason), (unsigned)_mode,
-                (unsigned)_holds, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)_job.wants(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
@@ -194,7 +223,8 @@ void WifiLink::log(const char* what, int result) {
 void WifiLink::tick(uint32_t now_ms) {
   wifiStationLogDrain();   // first, so the driver's reason comes before our own line about it
   WifiInputs in;
-  in.wanted = wifiWanted(_mode, _holds);
+  in.wanted = wanted();
+  in.job_asking = _job.asking();
   in.has_credentials = _ssid[0] != 0;
   in.phase_elapsed_ms = now_ms - _phase_ms;
   in.start_failed = _start_failed;
@@ -218,7 +248,24 @@ void WifiLink::tick(uint32_t now_ms) {
   _life = step.next;
   if (step.phase_changed) _phase_ms = now_ms;
   perform(step.action, now_ms);
+  serveApps(wifiServesApps(_mode, _life.state));   // after perform(), which can turn the switch on
+  const WifiJobState was = _job.state;
+  _job.follow(step, refusal);
+  if (_job.state != was) {
+    logJob(_job.state == WifiJobState::Ready    ? "ready"
+           : _job.state == WifiJobState::Failed ? "failed"
+                                                : "waiting");
+  }
   scanTick(now_ms);
+}
+
+// The switch can turn on while a job already has Wi-Fi up, so this follows both.
+void WifiLink::serveApps(bool on) {
+  if (on == _serving) return;
+  _serving = on;
+  if (!on) return _iface.stop();
+  _iface.start(_port);
+  mesh_log_line(MLOG_BOOT, "[wifi] listening port=%u rssi=%d\n", (unsigned)_port, (int)WiFi.RSSI());
 }
 
 // The radio is on and the machine chose to join: the picked network, or the saved one.
@@ -233,7 +280,7 @@ void WifiLink::beginJoin() {
 
 void WifiLink::leaveNetwork() {
   wifiStationLogLeaving();
-  _iface.stop();
+  serveApps(false);   // before the network goes, so the client is closed properly
   _on_other = false;
   _joins = 0;
   WiFi.disconnect();
@@ -280,10 +327,8 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
       log("gave-up", 0);
       return;
 
-    case WifiAction::Listen:
+    case WifiAction::Connected:
       if (_on_other) keepPicked();
-      _iface.start(_port);
-      mesh_log_line(MLOG_BOOT, "[wifi] listening port=%u rssi=%d\n", (unsigned)_port, (int)WiFi.RSSI());
       log("up", 0);
       return;
 

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include "helpers/WifiJob.h"
 #include "helpers/WifiLifecycle.h"
 
 using namespace offband;
@@ -19,6 +20,7 @@ struct Sim {
   uint32_t phase_start = 1000;
   WifiInputs in;
   WifiAction last = WifiAction::None;
+  WifiStep last_step;
   int starts = 0;
   int shutdowns = 0;
 
@@ -36,6 +38,7 @@ struct Sim {
     if (s.action == WifiAction::Start) starts++;
     if (s.action == WifiAction::Shutdown) shutdowns++;
     last = s.action;
+    last_step = s;
     return s.action;
   }
 
@@ -51,7 +54,7 @@ struct Sim {
     in.wanted = true;
     ASSERT_EQ(tick(), WifiAction::Start);
     in.associated = true;
-    ASSERT_EQ(tick(), WifiAction::Listen);
+    ASSERT_EQ(tick(), WifiAction::Connected);
     ASSERT_EQ(life.state, WifiState::Up);
   }
 };
@@ -240,11 +243,11 @@ TEST(WifiLifecycle, AHundredCyclesEachEndOffWithOneShutdownPerStart) {
   EXPECT_EQ(s.shutdowns, 100);
 }
 
-TEST(WifiLifecycle, WantedFollowsTheMode) {
-  EXPECT_FALSE(wifiWanted(WifiMode::Off, 3));
-  EXPECT_TRUE(wifiWanted(WifiMode::AlwaysOn, 0));
-  EXPECT_FALSE(wifiWanted(WifiMode::OnDemand, 0));
-  EXPECT_TRUE(wifiWanted(WifiMode::OnDemand, 1));
+TEST(WifiLifecycle, WantedByTheSwitchOrAJob) {
+  EXPECT_FALSE(wifiWanted(WifiMode::Off, false));
+  EXPECT_TRUE(wifiWanted(WifiMode::AlwaysOn, false));
+  EXPECT_TRUE(wifiWanted(WifiMode::Off, true));
+  EXPECT_TRUE(wifiWanted(WifiMode::AlwaysOn, true));
 }
 
 TEST(WifiLifecycle, HeapIsReadOnlyWhenAStartIsBeingConsidered) {
@@ -317,7 +320,7 @@ struct Pick : Sim {
       failed = true;
       in.trying = false;
     }
-    if (a == WifiAction::Listen) {
+    if (a == WifiAction::Connected) {
       listens++;
       if (in.on_other) {
         joined = true;
@@ -390,7 +393,7 @@ TEST(WifiNetworkList, APickedNetworkIsJoinedAndKept) {
   p.pick();
   EXPECT_EQ(p.step(), WifiAction::Join);
   p.in.associated = true;
-  EXPECT_EQ(p.step(), WifiAction::Listen);
+  EXPECT_EQ(p.step(), WifiAction::Connected);
   EXPECT_TRUE(p.joined);
   p.in.looking = false;
   p.run(60000);
@@ -591,6 +594,317 @@ TEST(WifiNetworkList, ABenchScanRequestAloneChangesNothing) {
   p.in.wanted = true;
   EXPECT_EQ(p.step(), WifiAction::Start);
   EXPECT_EQ(p.life.state, WifiState::Associating);
+}
+
+// ---------------------------------------------------------------- on demand (#2955)
+//
+// JobSim passes the switch and the job in, and the step back to the job, as
+// WifiLink::tick() does. An access point answers in 500 ms unless `ap` is off.
+struct JobSim : Pick {
+  WifiMode mode = WifiMode::Off;
+  WifiJob job;
+  bool ap = true;
+  uint8_t refusal = 0;
+
+  void pass() {
+    in.wanted = wifiWanted(mode, job.wants());
+    in.job_asking = job.asking();
+    if (life.state == WifiState::Associating && ap && now - phase_start >= 500) in.associated = true;
+    step();
+    if (joined) mode = WifiMode::AlwaysOn;   // a picked network turns the switch on
+    job.follow(last_step, refusal);
+  }
+  void go(uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 10) {
+      now += 10;
+      pass();
+    }
+  }
+  void switchOff() {
+    mode = WifiMode::Off;
+    job.stop(WifiJoinFail::SwitchedOff);
+  }
+  void drop() {
+    ap = false;
+    in.associated = false;
+  }
+};
+
+TEST(WifiJob, BringsWifiUpWithTheSwitchOffAndShutsItDownAfter) {
+  JobSim s;
+  s.go(1000);
+  EXPECT_EQ(s.starts, 0);
+  ASSERT_TRUE(s.job.begin());
+  EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+  s.go(2000);
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+  EXPECT_EQ(s.life.state, WifiState::Up);
+  s.go(60000);
+  EXPECT_EQ(s.life.state, WifiState::Up);
+  s.job.end();
+  s.go(kWifiShutdownPauseMs + 100);
+  EXPECT_EQ(s.life.state, WifiState::Off);
+  EXPECT_EQ(s.life.reason, WifiOffReason::None);
+  s.go(5 * kWifiRetryMs);
+  EXPECT_EQ(s.starts, 1);
+  EXPECT_EQ(s.shutdowns, 1);
+  EXPECT_EQ(s.mode, WifiMode::Off);
+}
+
+TEST(WifiJob, WithTheSwitchOnItUsesTheConnectionAndLeavesItAlone) {
+  JobSim s;
+  s.mode = WifiMode::AlwaysOn;
+  s.go(2000);
+  ASSERT_EQ(s.life.state, WifiState::Up);
+  ASSERT_TRUE(s.job.begin());
+  s.pass();
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+  s.job.end();
+  s.go(60000);
+  EXPECT_EQ(s.life.state, WifiState::Up);
+  EXPECT_EQ(s.starts, 1);
+  EXPECT_EQ(s.leaves, 0);
+  EXPECT_EQ(s.shutdowns, 0);
+}
+
+TEST(WifiJob, TheSwitchTurnedOnDuringAJobKeepsWifiUpAfterIt) {
+  JobSim s;
+  s.job.begin();
+  s.go(2000);
+  s.mode = WifiMode::AlwaysOn;
+  s.go(100);
+  s.job.end();
+  s.go(60000);
+  EXPECT_EQ(s.life.state, WifiState::Up);
+  EXPECT_EQ(s.starts, 1);
+  EXPECT_EQ(s.shutdowns, 0);
+}
+
+TEST(WifiJob, TurningTheSwitchOffStopsIt) {
+  JobSim s;
+  s.mode = WifiMode::AlwaysOn;
+  s.job.begin();
+  s.go(2000);
+  ASSERT_EQ(s.job.state, WifiJobState::Ready);
+  s.switchOff();
+  s.go(kWifiShutdownPauseMs + 100);
+  EXPECT_EQ(s.job.state, WifiJobState::Failed);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::SwitchedOff);
+  EXPECT_EQ(s.life.state, WifiState::Off);
+  s.go(5 * kWifiRetryMs);
+  EXPECT_EQ(s.starts, 1);
+}
+
+TEST(WifiJob, OnlyOneAtATime) {
+  JobSim s;
+  ASSERT_TRUE(s.job.begin());
+  EXPECT_FALSE(s.job.begin());
+  s.go(2000);
+  EXPECT_FALSE(s.job.begin());
+  EXPECT_EQ(s.job.state, WifiJobState::Ready) << "a refused begin() disturbed the job";
+  s.switchOff();
+  EXPECT_FALSE(s.job.begin()) << "a failed job is its owner's until it ends it";
+  s.job.end();
+  EXPECT_TRUE(s.job.begin());
+  EXPECT_EQ(s.job.fail, WifiJoinFail::None);
+}
+
+TEST(WifiJob, NoSavedNetworkFailsOnceAndStartsNothing) {
+  JobSim s;
+  s.in.has_credentials = false;
+  s.job.begin();
+  s.go(5 * kWifiRetryMs);
+  EXPECT_EQ(s.job.state, WifiJobState::Failed);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::NoNetwork);
+  EXPECT_EQ(s.starts, 0);
+  EXPECT_EQ(s.refusals, 1);
+}
+
+TEST(WifiJob, HearsThereIsNoNetworkEvenIfTheSwitchAlreadyDid) {
+  JobSim s;
+  s.mode = WifiMode::AlwaysOn;
+  s.in.has_credentials = false;
+  s.go(1000);
+  ASSERT_EQ(s.refusals, 1);
+  s.job.begin();
+  s.go(1000);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::NoNetwork);
+  EXPECT_EQ(s.refusals, 2);
+}
+
+TEST(WifiJob, NoMemoryFailsOnceAndIsNotTriedAgainLater) {
+  JobSim s;
+  s.in.internal_free = kWifiFirstStartMinFreeB - 1;
+  s.job.begin();
+  s.pass();
+  EXPECT_EQ(s.job.state, WifiJobState::Failed);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::NoMemory);
+  s.in.internal_free = kPlenty;
+  s.go(5 * kWifiRetryMs);
+  EXPECT_EQ(s.starts, 0);
+  EXPECT_EQ(s.refusals, 1);
+}
+
+TEST(WifiJob, ANetworkThatDoesntAnswerFailsOnceWithTheDriversReason) {
+  struct Case {
+    uint8_t refusal;
+    WifiJoinFail fail;
+  } cases[] = {{201, WifiJoinFail::NotFound}, {15, WifiJoinFail::Password}, {0, WifiJoinFail::Other}};
+  for (const Case& c : cases) {
+    JobSim s;
+    s.ap = false;
+    s.refusal = c.refusal;
+    s.job.begin();
+    s.go(kWifiAssociateTimeoutMs - 100);
+    EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+    s.go(5 * kWifiRetryMs);
+    EXPECT_EQ(s.job.state, WifiJobState::Failed);
+    EXPECT_EQ(s.job.fail, c.fail);
+    EXPECT_EQ(s.starts, 1);
+    EXPECT_EQ(s.life.state, WifiState::Off);
+  }
+}
+
+TEST(WifiJob, WithTheSwitchOnItsFailureLeavesTheSwitchRetrying) {
+  JobSim s;
+  s.mode = WifiMode::AlwaysOn;
+  s.ap = false;
+  s.job.begin();
+  s.go(kWifiAssociateTimeoutMs + 100);
+  ASSERT_EQ(s.job.state, WifiJobState::Failed);
+  s.ap = true;
+  s.go(kWifiRetryMs + 5000);
+  EXPECT_EQ(s.life.state, WifiState::Up);
+  EXPECT_EQ(s.job.state, WifiJobState::Failed) << "a job that was told it failed came back by itself";
+}
+
+TEST(WifiJob, IsTriedAtOnceWhileTheSwitchWaitsToRetry) {
+  JobSim s;
+  s.mode = WifiMode::AlwaysOn;
+  s.in.internal_free = kWifiFirstStartMinFreeB - 1;
+  s.go(1000);
+  ASSERT_EQ(s.life.reason, WifiOffReason::NoMemory);
+  s.in.internal_free = kPlenty;
+  s.go(100);
+  ASSERT_EQ(s.starts, 0) << "the switch's own retry waits";
+  s.job.begin();
+  s.go(2000);
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+}
+
+TEST(WifiJob, AFailedStartFailsIt) {
+  JobSim s;
+  s.ap = false;
+  s.job.begin();
+  s.pass();
+  ASSERT_EQ(s.starts, 1);
+  s.in.start_failed = true;
+  s.pass();
+  EXPECT_EQ(s.job.fail, WifiJoinFail::StartFailed);
+  s.in.start_failed = false;
+  s.go(5 * kWifiRetryMs);
+  EXPECT_EQ(s.starts, 1);
+}
+
+TEST(WifiJob, AfterAFailedStartWithTheSwitchOnItFailsWithoutAnother) {
+  JobSim s;
+  s.ap = false;
+  s.mode = WifiMode::AlwaysOn;
+  s.pass();
+  s.in.start_failed = true;
+  s.pass();
+  s.in.start_failed = false;
+  s.go(1000);
+  s.job.begin();
+  s.go(1000);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::StartFailed);
+  EXPECT_EQ(s.starts, 1);
+}
+
+TEST(WifiJob, ADropIsReportedAndRetriedUntilItIsBack) {
+  JobSim s;
+  s.job.begin();
+  s.go(2000);
+  ASSERT_EQ(s.job.state, WifiJobState::Ready);
+  s.drop();
+  s.pass();
+  EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+  // Two tries time out, and one is refused for memory. None of them ends the job.
+  s.go(2 * (kWifiRetryMs + kWifiAssociateTimeoutMs) + 5000);
+  EXPECT_GE(s.starts, 3);
+  EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+  s.in.internal_free = 1000;
+  s.go(2 * (kWifiRetryMs + kWifiAssociateTimeoutMs));
+  EXPECT_GE(s.refusals, 1);
+  EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+  s.in.internal_free = kPlenty;
+  s.ap = true;
+  s.go(kWifiRetryMs + 5000);
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+}
+
+TEST(WifiJob, CancelledWhileConnectingShutsDown) {
+  JobSim s;
+  s.ap = false;
+  s.job.begin();
+  s.go(1000);
+  s.job.end();
+  s.go(kWifiShutdownPauseMs + 100);
+  EXPECT_EQ(s.life.state, WifiState::Off);
+  EXPECT_EQ(s.job.state, WifiJobState::None);
+  EXPECT_EQ(s.shutdowns, 1);
+}
+
+TEST(WifiJob, BegunDuringTheLastOnesShutdownIsntBlamedForIt) {
+  JobSim s;
+  s.ap = false;
+  s.job.begin();
+  while (s.job.state == WifiJobState::Waiting && s.now < 100000) s.go(10);
+  ASSERT_EQ(s.life.state, WifiState::Draining);
+  ASSERT_EQ(s.life.reason, WifiOffReason::AssociateTimeout);
+  s.job.end();
+  s.ap = true;
+  s.job.begin();
+  s.go(kWifiShutdownPauseMs + 2000);
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+  EXPECT_EQ(s.shutdowns, 1);   // the shutdown finished first, then a clean start
+  EXPECT_EQ(s.starts, 2);
+}
+
+TEST(WifiJob, ANetworkPickedDuringItMovesItOver) {
+  JobSim s;
+  s.job.begin();
+  s.go(2000);
+  s.pick();
+  s.go(50);
+  EXPECT_EQ(s.job.state, WifiJobState::Waiting);
+  s.go(3000);
+  EXPECT_TRUE(s.joined);
+  EXPECT_EQ(s.job.state, WifiJobState::Ready);
+  s.job.end();
+  s.go(5000);
+  EXPECT_EQ(s.life.state, WifiState::Up) << "the picked network turned the switch on";
+}
+
+TEST(WifiJob, AppsConnectOnlyWithTheSwitchOn) {
+  EXPECT_TRUE(wifiServesApps(WifiMode::AlwaysOn, WifiState::Up));
+  EXPECT_FALSE(wifiServesApps(WifiMode::Off, WifiState::Up)) << "a job alone opened the port";
+  for (WifiState s : {WifiState::Off, WifiState::Associating, WifiState::Draining, WifiState::Ready})
+    EXPECT_FALSE(wifiServesApps(WifiMode::AlwaysOn, s));
+}
+
+TEST(WifiJob, AHundredJobsEachEndOffWithOneShutdownPerStart) {
+  JobSim s;
+  for (int i = 0; i < 100; i++) {
+    ASSERT_TRUE(s.job.begin());
+    s.go(1000);
+    ASSERT_EQ(s.job.state, WifiJobState::Ready);
+    s.job.end();
+    s.go(kWifiShutdownPauseMs + 100);
+    ASSERT_EQ(s.life.state, WifiState::Off);
+  }
+  EXPECT_EQ(s.starts, 100);
+  EXPECT_EQ(s.shutdowns, 100);
 }
 
 TEST(TcpSendCursor, ASlowClientIsSentToAPieceAtATime) {

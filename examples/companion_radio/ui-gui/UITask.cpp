@@ -949,7 +949,7 @@ StatusReadings UITask::statusReadings(uint32_t now) {
 
   r.ble = bleIcon(isBluetoothEnabled(), hasConnection());
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
-  r.wifi = wifiIcon(wifi_link.mode() != offband::WifiMode::Off, wifi_link.state());
+  r.wifi = wifiIcon(wifi_link.wanted(), wifi_link.state());
 #else
   r.wifi = WifiIcon::Hidden;
 #endif
@@ -1736,6 +1736,7 @@ void UITask::deviceInfo(DeviceInfo* d) {
   d->wifi_built = true;
   d->wifi_on = wifi_link.mode() != offband::WifiMode::Off;
   d->wifi_off_after_restart = _wifi_off_after_restart;
+  d->wifi_job = !d->wifi_on && wifi_link.wanted();
   d->wifi_state = wifi_link.state();
   d->wifi_reason = wifi_link.offReason();
   snprintf(d->wifi_ssid, sizeof d->wifi_ssid, "%s", wifi_link.ssid());
