@@ -1408,6 +1408,16 @@ ShellModel::StickyKeys UITask::stickyKeys() { return rawKeyFeature(_prefs ? _pre
 
 ShellModel::StickyKeys UITask::holdSymbols() { return rawKeyFeature(_prefs ? _prefs->gui.hold_symbols : 0); }
 
+// Only the T-Deck's raw mode reports Alt as Alt; the T-Deck Pro's types the
+// key's symbol (#2866).
+bool UITask::altPicksReply() {
+#ifdef TDECK_KEYBOARD
+  return _kb_ok && s_keyboard.mode() == TDeckKeyboard::Mode::Raw;
+#else
+  return false;
+#endif
+}
+
 uint8_t UITask::latchedMods() {
 #ifdef TDECK_KEYBOARD
   if (_kb_ok && s_keyboard.mode() == TDeckKeyboard::Mode::Raw) {

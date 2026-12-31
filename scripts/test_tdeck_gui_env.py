@@ -164,10 +164,11 @@ def hw_keyboard_failures(screens, uitask):
     h = re.search(r"void\s+GuiShell::buildKeyHint\(lv_obj_t\*\s*scr\)\s*\{(.*?)\n\}", sc, re.S)
     words = re.findall(r'"([^"]*)"', h.group(1)) if h else []
     # Joining a channel reads "Enter join" (Epic R mockup 10); Compose reads
-    # "Enter send" and "⌫ on empty: back" (mockup 2). Both owner-approved.
-    if words != ["Enter", "join", "Enter", "send", "⌫", "on empty: back"]:
-        out.append("the key hint must read exactly 'Enter join' (joining a channel) and 'Enter send' / "
-                   "'⌫ on empty: back' (Compose), as owner-approved; got %r" % words)
+    # "Enter send". Both owner-approved. "⌫ on empty: back" (mockup 2) is gone
+    # (owner, 2026-12-31): Backspace on an empty draft stays put since #2166.
+    if words != ["Enter", "join", "Enter", "send"]:
+        out.append("the key hint must read exactly 'Enter join' (joining a channel) and 'Enter send' "
+                   "(Compose), as owner-approved; got %r" % words)
     return out
 
 
@@ -465,7 +466,7 @@ def test_negative_stepping_with_no_keys_is_caught():
 
 
 def test_negative_changed_hint_wording_is_caught():
-    _fails_with("must read exactly", screens=_real()[6].replace('"on empty: back"', '"empty: go back"'))
+    _fails_with("must read exactly", screens=_real()[6].replace('_t.dim, "send")', '_t.dim, "sends")'))
 
 
 if __name__ == "__main__":
