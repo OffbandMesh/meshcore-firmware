@@ -45,6 +45,10 @@ def run() -> int:
                   ".github/workflows/diag.yml": "env:\n  PLATFORMIO_BUILD_FLAGS: -D OFFBAND_DIAG_FORCED_CRASH\n"})
     expect("flag injected by a workflow is caught", len(c.check(in_wf)) == 1)
 
+    soak = tree({"platformio.ini": "[env:a]\n",
+                 "variants/x/platformio.ini": "[env:x_diag]\nbuild_flags =\n  -D OFFBAND_BENCH_SOAK\n"})
+    expect("the soak flag in a variant env is caught (#2674)", len(c.check(soak)) == 1)
+
     commented = tree({"platformio.ini": "[env:a]\n; never set OFFBAND_DIAG_FORCED_CRASH here\n",
                       ".github/workflows/ci.yml": "# OFFBAND_DIAG_FORCED_CRASH stays out\n"})
     expect("a comment that names the flag is not a hit", c.check(commented) == [])

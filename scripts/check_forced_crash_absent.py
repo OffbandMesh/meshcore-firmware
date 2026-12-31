@@ -14,6 +14,9 @@ carry it to testers, whose boards would then reset three times after every
 power-up. This check closes that gap: the flag must not appear in any
 platformio.ini or workflow at all.
 
+OFFBAND_BENCH_SOAK (#2674 E1) is held to the same rule: it keeps the T-Deck
+Pro's screen redrawing and its card writing for hours after a boot.
+
 Exit 0 when clean, 1 with every offending file and line when not.
 """
 from __future__ import annotations
@@ -22,7 +25,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-FLAG = "OFFBAND_DIAG_FORCED_CRASH"
+FLAGS = ("OFFBAND_DIAG_FORCED_CRASH", "OFFBAND_BENCH_SOAK")
 
 
 def config_files(root: Path) -> list[Path]:
@@ -36,7 +39,7 @@ def offending_lines(path: Path) -> list[tuple[int, str]]:
     hits = []
     for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         code = line.split(";", 1)[0] if path.suffix == ".ini" else line.split("#", 1)[0]
-        if FLAG in code:
+        if any(flag in code for flag in FLAGS):
             hits.append((n, line.strip()))
     return hits
 
@@ -56,11 +59,11 @@ def main() -> int:
         return 1
     problems = check(REPO)
     if problems:
-        print(f"{FLAG} must never be set in a build config; it makes the board reset itself on purpose:")
+        print("bench-only flags must never be set in a build config; they make a board reset or wear itself on purpose:")
         for p in problems:
             print(f"  {p}")
         return 1
-    print(f"check_forced_crash_absent: OK ({len(files)} config files, none set {FLAG})")
+    print(f"check_forced_crash_absent: OK ({len(files)} config files, none set {' or '.join(FLAGS)})")
     return 0
 
 
