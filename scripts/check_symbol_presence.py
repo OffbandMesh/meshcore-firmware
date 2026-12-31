@@ -360,6 +360,17 @@ FORBIDDEN = [
      "framework's in. An env that replaces the inherited build_flags loses them."),
 ]
 
+_GUARD_WHY = (
+    "#2949: without helpers/nrf52/Nrf52StorageGuard.cpp in this call, one failed mount "
+    "erases the node's identity. The linker keeps this name only when the matching --wrap "
+    "flag from [nrf52_base] is in effect.")
+
+# Plain C names that MUST be in the image: (rule id, families, symbol, why).
+REQUIRED_C = [
+    ("nrf52-storage-guard-mount", ("nrf52",), "__wrap_lfs_mount", _GUARD_WHY),
+    ("nrf52-storage-guard-format", ("nrf52",), "__wrap_lfs_format", _GUARD_WHY),
+]
+
 
 def length_token(name):
     """Itanium-ABI source-name token: 'markBootValid' -> '13markBootValid'."""
@@ -777,6 +788,9 @@ def check_symbols(symbols, family, role, rules=None, min_symbols=MIN_SYMBOLS):
     for rule_id, families, symbol, why in FORBIDDEN:
         if family in families and symbol in present:
             problems.append("%s: %s is linked and must not be. %s" % (rule_id, symbol, why))
+    for rule_id, families, symbol, why in REQUIRED_C:
+        if family in families and symbol not in present:
+            problems.append("%s: %s is not linked. %s" % (rule_id, symbol, why))
     return (problems, matches)
 
 
