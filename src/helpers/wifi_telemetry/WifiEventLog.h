@@ -5,12 +5,13 @@
 // a second. The router logged the leave as reason 8 ("sending station is
 // leaving"), so the station itself left, but nothing on the device said so, or
 // what had just called into Wi-Fi. This line closes that gap. It is on in every
-// build that carries the Wi-Fi telemetry transport, not an opt-in.
+// build that carries the Wi-Fi telemetry transport or a GUI board's Wi-Fi
+// (#1981), not an opt-in. WifiStationLog.cpp is the ESP32 side both use.
 //
 // The events arrive on the Arduino WiFi event task, which has little stack. So
 // that task formats nothing (#2377): it applies the event to the track and
 // queues a fixed record holding a snapshot of it. loopTask drains the queue in
-// WifiMqttTransport::loop(), formats each record and sends it through MeshLog,
+// wifiStationLogDrain(), formats each record and sends it through MeshLog,
 // so the line reaches the capture ring and caplog forward as well as the
 // console. The snapshot is taken at the event, so a begin() or end() that runs
 // on loopTask before the drain cannot change the line's timings.
@@ -150,8 +151,8 @@ constexpr size_t kWifiEventQueueDepth = 16;
 
 using WifiEventQueue = FixedEventQueue<WifiEventRecord, kWifiEventQueueDepth>;
 
-// The single process-wide queue. The WiFi event task pushes; the telemetry
-// transport drains it on loopTask.
+// The single process-wide queue. The WiFi event task pushes; wifiStationLogDrain()
+// empties it on loopTask.
 inline WifiEventQueue& wifiEventQueue() {
     static WifiEventQueue q;
     return q;
