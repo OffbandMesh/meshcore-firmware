@@ -36,10 +36,6 @@
   #include "helpers/PadBeacon.h"   // #1210: diag ID line on each spare pad
 #endif
 
-#if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
-  #include "helpers/esp32/WifiProbe.h"   // #1918: Wi-Fi memory probe, diag images only
-#endif
-
 #ifdef OFFBAND_OBSERVER
   #include "helpers/wifi_observer/WifiObserver.h"
   #include "helpers/diagnostics/CrashLog.h"
@@ -112,8 +108,8 @@ MultiSerialInterface interface_manager;
 // #1942: Wi-Fi turned on and off while running, behind the memory rule. Never with
 // WIFI_SSID, which starts Wi-Fi at boot without it.
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
-  #if defined(WIFI_SSID) || defined(OFFBAND_WIFI_PROBE)
-    #error "OFFBAND_WIFI_LINK, WIFI_SSID and OFFBAND_WIFI_PROBE each start Wi-Fi; a build has one"
+  #ifdef WIFI_SSID
+    #error "OFFBAND_WIFI_LINK and WIFI_SSID each start Wi-Fi; a build has one"
   #endif
   #ifndef TCP_PORT
     #define TCP_PORT 5000
@@ -1003,10 +999,6 @@ void loop() {
 
 #if defined(OFFBAND_PAD_BEACON)
   offband::padBeaconTick(millis());         // #1210: one ID line per spare pad, once a second
-#endif
-
-#if defined(OFFBAND_WIFI_PROBE) && defined(ESP32)
-  offband::wifiProbeTick(millis(), !the_mesh.hasPendingWork());   // #1918: Wi-Fi's cost in internal RAM, diag images only
 #endif
 
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
