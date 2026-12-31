@@ -80,9 +80,9 @@ measured by us.**
 | LoRa chip | Semtech LR2021 (`variants/meshtracker_x1`) | Semtech LR1110 (`variants/t1000-e`) |
 | Offband power setting | `LORA_TX_POWER=22` | `LORA_TX_POWER=22` |
 | Amplifier Offband uses | Sub-GHz amplifier, range −9 to +22 dBm | High-power amplifier: RadioLib picks it for any setting above 14 (range −9 to +22 dBm); the low-power one (−17 to +14 dBm) only at 14 or below |
-| 2.4 GHz LoRa | The chip has a separate 2.4 GHz amplifier (−19 to +12 dBm). Seeed lists the board as 863–928 MHz only and describes no 2.4 GHz LoRa path, so treat it as unavailable until a schematic shows otherwise | Not in the chip |
+| 2.4 GHz LoRa | The chip has a separate 2.4 GHz amplifier (−19 to +12 dBm). Seeed markets the board as 863–928 MHz LoRa and describes no 2.4 GHz LoRa path. Whether the chip's 2.4 GHz output reaches an antenna is **unverified**: the schematic is confidential, and the grant's 2402–2480 MHz line doesn't say which radio it covers (Bluetooth is also there) | Not in the chip |
 | FCC ID | Z4T-TRACKER-X1 (granted 2026-12-03) | Z4T-T1000-E (granted 2024-09-19) |
-| FCC conducted output, 902–928 MHz | 0.0122 W (902.3–914.9 and 902.5–926.5 MHz), 0.012 W (902.2–927.8), 0.0121 W and 0.01 W (903.0–914.2). About **10.9 dBm** | 0.12 W (902.5–926.5 MHz), 0.11 W (902.2–927.8). About **20.8 dBm** |
+| FCC conducted output, 902–928 MHz | 0.0122 W (902.3–914.9 and 902.5–926.5 MHz), 0.012 W (902.2–927.8), 0.0121 W and 0.01 W (903.0–914.2). **10.0 to 10.9 dBm** | 0.12 W (902.5–926.5 MHz), 0.11 W (902.2–927.8). **20.4 to 20.8 dBm** |
 | FCC conducted output, 2402–2480 MHz | 0.0015 W (about 1.8 dBm); the grant doesn't name the radio | 0.0047 W (about 6.7 dBm); the grant doesn't name the radio |
 | LoRa antenna | Internal; type and gain **not published** | PCB antenna, max gain **−0.45 dBi** at 920–928 MHz (Seeed's TELEC filing) |
 | 2.4 GHz antenna | Internal; type and gain **not published** | Ceramic antenna, max gain **2.09 dBi** (TELEC filing) |
@@ -96,12 +96,15 @@ the nearest band with a published figure.
 
 **What the table does and doesn't settle:**
 
-- **The X1's grant lists about 11 dB less conducted output than the T1000-E's,** and about 11 dB
-  below the 22 dBm Offband sets on the X1. The filing doesn't say why: the power Seeed tested at,
-  or a limit in the board's radio circuit, are both possible. Until the X1 is measured, do not
-  assume it puts out 22 dBm, or that it matches the T1000-E on the air.
-- **Both chips' sub-GHz amplifiers reach +22 dBm,** so any difference between the boards comes from
-  the board around the chip: the amplifier supply, the matching circuit and the antenna.
+- **The X1's grant lists about 10 dB less conducted output than the T1000-E's** (10.0–10.9 against
+  20.4–20.8 dBm), and about 11 dB below the 22 dBm Offband sets on the X1. The filings don't say
+  why. A grant records the output at the settings the lab tested with: the power setting, the
+  modulation and bandwidth, and which rule section the test was under. So the gap may be Seeed's
+  test setting, a limit in the board's radio circuit, or both. Until the X1 is measured on Offband
+  firmware, do not assume it puts out 22 dBm, or that it matches the T1000-E on the air.
+- **Both chips' sub-GHz amplifiers are rated to +22 dBm,** so at the same setting, a difference in
+  real output between the boards would come from the board around the chip: the amplifier supply,
+  the matching circuit and the antenna.
 - **The LR2021 is newer, not better at everything.** It adds 2.4 GHz, FLRC and more modulations; the
   LR1110 has a GNSS and Wi-Fi scanner the LR2021 lacks. For sub-GHz LoRa at 22 dBm, the two chips
   are rated the same.
