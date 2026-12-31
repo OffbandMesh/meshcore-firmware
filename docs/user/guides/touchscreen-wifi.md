@@ -62,8 +62,10 @@ If you use the radio by itself or only over Wi-Fi, you can turn Bluetooth off wi
 **Bluetooth** switch in Settings › Connectivity. This shuts Bluetooth down completely and
 frees the memory it was using. A connected phone is disconnected, and Wi-Fi stays as it was.
 
-Turn the switch on to use Bluetooth again; the radio doesn't need a restart. Bluetooth
-also comes back on by itself whenever the radio restarts.
+Turn the switch on to use Bluetooth again; the radio doesn't need a restart. Your phone
+stays paired. If Bluetooth was off for more than a few seconds, the app may have stopped
+trying to reconnect, so reconnect from the app. Bluetooth also comes back on by itself
+whenever the radio restarts.
 
 ## Check it worked
 
