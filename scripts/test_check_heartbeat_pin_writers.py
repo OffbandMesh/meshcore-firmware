@@ -64,6 +64,12 @@ def main():
     expect(lines("guarded_write.cpp", "src/helpers/NRF52Board.cpp") == [],
            "a digitalWrite outside ui-* is not rule 1's business")
 
+    print("rule 3: Bluefruit's connection LED is switched off in code (#2889)")
+    expect(chk.check_ble_conn_led(fixture("ble_conn_led_off.cpp")) == [],
+           "an autoConnLed(false) call in code passes")
+    expect(len(chk.check_ble_conn_led(fixture("ble_conn_led_commented.cpp"))) == 1,
+           "a commented-out call, one in a string, or autoConnLed(true) fails")
+
     print("condition evaluation")
     expect(chk.evaluate("!defined(NRF52_PLATFORM)") == chk.F, "!defined(NRF52_PLATFORM) is false")
     expect(chk.evaluate("defined(X) && !defined(NRF52_PLATFORM)") == chk.F, "X && !NRF52 is false")

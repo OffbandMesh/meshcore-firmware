@@ -182,8 +182,18 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
   char* charpin = s_pin_ascii;
   snprintf(charpin, sizeof(s_pin_ascii), "%lu", (unsigned long)pin_code);
   
-  // If we want to control BLE LED ourselves, uncomment this:
-  // Bluefruit.autoConnLed(false);
+  // #2889: Bluefruit's connection LED blinks LED_BLUE while advertising and holds it on while
+  // connected, with digitalWrite from its own timer. Where the RGB status driver owns that pin
+  // (plan #2873: one driver owns all three colors), those writes sit hidden under the driver's
+  // PWM and land the moment the pins are released before SYSTEM_OFF: the X1 powered off with
+  // blue lit. The driver is the pin's only writer, so the library's LED is switched off there.
+  // Keyed on the pins themselves, the same test NRF52Board.h uses to define
+  // OFFBAND_RGB_STATUS_LED: that header is not included here, so its flag would compile out.
+#if defined(PIN_STATUS_LED_R) && defined(PIN_STATUS_LED_G) && defined(PIN_STATUS_LED_B) && defined(LED_BLUE)
+  if (LED_BLUE == PIN_STATUS_LED_R || LED_BLUE == PIN_STATUS_LED_G || LED_BLUE == PIN_STATUS_LED_B) {
+    Bluefruit.autoConnLed(false);
+  }
+#endif
   Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
   Bluefruit.begin();
  
