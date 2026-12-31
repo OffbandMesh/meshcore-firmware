@@ -18,6 +18,10 @@ What it checks
 2. Anywhere under src/ or examples/, an analogWrite on one of those pins fails unless it is in
    the RGB driver's own file (src/helpers/nrf52/RgbStatusLed.h), whatever region it is in:
    PWM on the heartbeat pin is the defect, and only the driver may own it.
+3. src/helpers/nrf52/SerialBLEInterface.cpp calls Bluefruit.autoConnLed(false) in code, not in
+   a comment (#2889). Bluefruit's default connection LED digitalWrites LED_BLUE from its own
+   timer; on the X1 that is the RGB driver's blue pin, and the writes landed after the pins were
+   released before SYSTEM_OFF, so the radio powered off with blue lit.
 
 How a region is judged: the script keeps a stack of nested #if / #ifdef / #ifndef / #elif /
 #else / #endif branches. Each branch's condition is evaluated with NRF52_PLATFORM defined, in
@@ -252,6 +256,23 @@ def check_source(relpath, text):
     return findings
 
 
+BLE_FILE = os.path.join("src", "helpers", "nrf52", "SerialBLEInterface.cpp")
+BLE_LED_OFF = re.compile(r"\bBluefruit\s*\.\s*autoConnLed\s*\(\s*false\s*\)")
+
+
+def check_ble_conn_led(text):
+    """Rule 3 (#2889): the BLE setup switches Bluefruit's connection LED off, in code.
+
+    Bluefruit's default connection LED digitalWrites LED_BLUE from its own timer. On the X1 that
+    is the RGB driver's blue pin; the writes hide under the driver's PWM and land when the pins
+    are released before SYSTEM_OFF, so the radio powered off with blue lit. A commented-out call
+    is what the file had, so comments are blanked before matching."""
+    if BLE_LED_OFF.search(blank_comments_and_strings(text)):
+        return []
+    return [(0, "Bluefruit.autoConnLed(false) is missing or commented out: Bluefruit's "
+                "connection LED writes LED_BLUE, the RGB driver's pin on the X1 (#2889)", "")]
+
+
 def iter_sources(root):
     for top in WIDE_DIRS:
         base = os.path.join(root, top)
@@ -282,6 +303,14 @@ def main(argv):
         print("check_heartbeat_pin_writers: no examples/companion_radio/ui-* source found under %s"
               % root)
         return 1
+    ble_full = os.path.join(root, BLE_FILE)
+    if not os.path.isfile(ble_full):
+        print("check_heartbeat_pin_writers: %s not found under %s"
+              % (BLE_FILE.replace(os.sep, "/"), root))
+        return 1
+    with open(ble_full, encoding="utf-8", errors="replace") as fh:
+        for no, rule, line in check_ble_conn_led(fh.read()):
+            findings.append((BLE_FILE, no, rule, line))
     for rel, no, rule, line in findings:
         print("%s:%d: %s\n    %s" % (rel.replace(os.sep, "/"), no, rule, line))
     if findings:
