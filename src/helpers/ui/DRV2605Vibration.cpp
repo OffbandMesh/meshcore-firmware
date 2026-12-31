@@ -28,7 +28,9 @@ DRV2605Vibration::Result DRV2605Vibration::trigger(bool force) {
   if (!force && _last_trigger != 0 && now - _last_trigger < VIBRATION_TIMEOUT) return Cooldown;
   _last_trigger = now;
   drv.setWaveform(0, DRV2605_EFFECT);
-  drv.setWaveform(1, 0);   // pause
+  // #2855: a wait is MSB-set, in 10 ms units. The 0 that stood here is the sequence
+  // terminator, so every alert played one pulse and slot 2 never ran.
+  drv.setWaveform(1, 0x80 | 10);   // pause, 100 ms
   drv.setWaveform(2, DRV2605_EFFECT);
   drv.setWaveform(3, 0);   // end of sequence
   drv.go();
