@@ -33,11 +33,11 @@ What has been checked, and how:
 | Offband GUI on the e-paper panel | On a T-Deck Pro V1.1: the screens drew in black and white; a partial refresh took 0.7–0.8 s and a full one 1.2 s. |
 | Touch | On a T-Deck Pro V1.1 with the CST3530 touch chip: taps landed where touched, in every corner; taps made while the screen was still changing were kept; a drag stopped when the finger lifted; a hold opened the LoRa details. |
 | Keyboard | Not yet checked on a radio. The key layout and modifiers are tested in CI against the keycaps' layout; a press of every key on a T-Deck Pro V1.1 is the next check. |
-| Radio | On a T-Deck Pro V1.1, it powered up and read the noise floor. Sending and receiving not yet tested. |
+| Radio | On a T-Deck Pro V1.1, it received timed packets from a second radio for hours: none lost in 40 minutes with the screen redrawing every 2 seconds, and 4 of 742 lost with the screen, card and radio all busy. Sending a message from the screen is not yet checked. |
 | GPS On | On a T-Deck Pro V1.1: a position about 13 seconds after start, and 49 seconds on a later start, in the same spot. |
 | GPS turned off and on | On a T-Deck Pro V1.1: the GPS's power was cut for a fifth of a second and came back cleanly. Its next position took 35 minutes (see step 6). |
 | GPS Power save, and the GPS row in Settings | Tested in CI. Not yet checked on a radio. |
-| Micro-SD card, and receiving while the screen redraws | Tested in CI. Not yet checked on a radio. |
+| Micro-SD card | On a T-Deck Pro V1.1: **Format card** fixed a card that couldn't be read; the message history was copied to it; it was found at start; pulled out and put back while the radio ran, it caught up on what it had missed. Moving a card between radios is not yet checked. |
 | Battery level and size | On a T-Deck Pro V1.1 with the stock battery: the gauge took 1,400 mAh at the first start and kept it across a restart; the screen showed the gauge's 96% and 1,400 mAh; with the cable pulled it ran on, reported battery power and drew about 0.1 A, and plugged back in it reported charging. |
 
 ## Before you start
@@ -259,8 +259,8 @@ a card it works as before, from its own memory.
   card can't be read. It asks first.
 - **A card from another radio** is not mixed with yours: its messages are set aside on the
   card, and yours start a new history.
-  <!-- DRAFT: not yet checked on a T-Deck Pro; bench task #2919. The text build doesn't use
-       the card. -->
+  <!-- DRAFT: this last point is not yet checked on a T-Deck Pro. The rest was, in bench task
+       #2919. The text build doesn't use the card. -->
 
 ## Not yet supported
 

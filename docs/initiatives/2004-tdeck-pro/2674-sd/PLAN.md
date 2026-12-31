@@ -108,8 +108,8 @@ In this Feature by the owner's ruling (§9 choice 2).
 
 | Task | Pts |
 |---|---|
-| **E1 · Soak on `tdeck-pro-1`:** to the owner's design (§9 choice 3). For 2 hours, `hv4-r2-saw-1` sends a numbered message every 10 s, while the Pro writes to the card continuously and refreshes the panel every 2 s. Pass: every number received, every reply sent, no SPI or card error. Before and after timings go on #2674. The board runs it by itself ([#2932](https://github.com/OffbandMesh/meshcore-firmware/issues/2932), `src/helpers/diagnostics/BenchSoak.h`): built with `OFFBAND_BENCH_SOAK` on the command line, 40 minutes of redraws alone for D3, then the soak. | 3 |
-| **E2 · Owner's bench result, and OUTCOMES.md.** | 2 |
+| **E1 · Soak on `tdeck-pro-1`:** to the owner's design (§9 choice 3). For 2 hours, `hv4-r2-saw-1` sends a numbered message every 10 s, while the Pro writes to the card continuously and refreshes the panel every 2 s. Pass: every number received, every reply sent, no SPI or card error. Before and after timings go on #2674. The board runs it by itself ([#2932](https://github.com/OffbandMesh/meshcore-firmware/issues/2932), `src/helpers/diagnostics/BenchSoak.h`): built with `OFFBAND_BENCH_SOAK` on the command line, 40 minutes of redraws alone for D3, then the soak. **Result, 2026-12-31:** no SPI or card error, but 4 of 742 timed packets lost. The owner decided the same day that the lost packets are fixed after this Feature's PR, on [#1503](https://github.com/OffbandMesh/meshcore-firmware/issues/1503). | 3 |
+| **E2 · Owner's bench result, and [OUTCOMES.md](OUTCOMES.md)** ([#2951](https://github.com/OffbandMesh/meshcore-firmware/issues/2951)). | 2 |
 
 ## 4. Order and dependencies
 
