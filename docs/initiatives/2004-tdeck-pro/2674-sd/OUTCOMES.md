@@ -41,7 +41,7 @@ All on `tdeck-pro-1`, with a second radio sending one timed packet every 10 s.
 
 ## Owner's bench result
 
-2026-12-31, on `tdeck-pro-1`: "Yes, all looks good," when asked whether it looks right, takes taps and typing, and sends a message. The owner still finds it slow and suspected redraws that had never been dealt with. The log from that session supports it: see "What's left".
+2026-12-31, on `tdeck-pro-1`: "Yes, all looks good," when asked whether it looks right, takes taps and typing, and sends a message. The unit's log covers the screens and the taps. It doesn't show a letter typed or a message sent from the screen on this version: the only keys logged since the flash are Alt, Sym and Backspace. The radio itself sends, as the soak's replies show. The owner still finds it slow and suspected redraws that had never been dealt with. The log from that session supports it: see "What's left".
 
 ## What we learned on the way
 
