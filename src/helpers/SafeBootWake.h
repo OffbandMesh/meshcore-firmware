@@ -177,6 +177,32 @@ inline bool safeBootShouldProceed(uint16_t mv, int stable, int needed, uint16_t 
   return !woke_from_safeboot && !last_reset_unclean;
 }
 
+// What SafeBoot's battery samples add up to, for safeBootShouldProceed().
+struct SafeBootSamples {
+  bool plausible;  // false: a sample was no reading, so the boot goes ahead
+  uint16_t mv;     // the last sample
+  int stable;      // how many at the end, in a row, cleared the wake line
+};
+
+// `needed` samples, `interval_ms` apart, to ride out coupling noise. The first implausible
+// one ends it at once. `read()` returns millivolts and `wait(ms)` sleeps, so the host tests
+// run the loop the boards run.
+template <typename ReadFn, typename WaitFn>
+inline SafeBootSamples safeBootSample(int needed, uint16_t wake_mv, uint32_t interval_ms, ReadFn read,
+                                      WaitFn wait) {
+  SafeBootSamples s = {true, 0, 0};
+  for (int i = 0; i < needed; i++) {
+    s.mv = read();
+    if (!safeBootReadingIsPlausible(s.mv)) {
+      s.plausible = false;
+      return s;
+    }
+    s.stable = s.mv >= wake_mv ? s.stable + 1 : 0;
+    wait(interval_ms);
+  }
+  return s;
+}
+
 // #2730: a boot refused for a low cell goes ahead when the board's charger reports
 // external power. On external power the charger runs the system rail from the input,
 // so a low cell is no brownout risk, and a radio held asleep on USB stays dark until

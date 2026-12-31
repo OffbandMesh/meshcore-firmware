@@ -51,25 +51,15 @@ inline uint16_t le16(const uint8_t* b) { return uint16_t(b[0] | (uint16_t(b[1]) 
 // OperationStatus (0x3A). SEC is the seal state: 3 sealed, 2 unsealed,
 // 1 full access, 0 not a state the chip reports.
 struct GaugeOpStatus {
-  bool calmd;
   uint8_t sec;
-  bool edv2;
-  bool vdq;
   bool initcomp;   // the gauge has finished initializing
-  bool smth;
-  bool btpint;
   bool cfgupdate;  // in CONFIG UPDATE mode: its readings aren't normal
 };
 
 inline GaugeOpStatus decodeGaugeOpStatus(uint16_t v) {
   GaugeOpStatus s;
-  s.calmd = v & 0x0001;
   s.sec = uint8_t((v >> 1) & 0x03);
-  s.edv2 = v & 0x0008;
-  s.vdq = v & 0x0010;
   s.initcomp = v & 0x0020;
-  s.smth = v & 0x0040;
-  s.btpint = v & 0x0080;
   s.cfgupdate = v & 0x0400;
   return s;
 }
@@ -86,7 +76,6 @@ inline const char* gaugeSecName(uint8_t sec) {
 // BatteryStatus (0x0A), the bits the probe reports.
 struct GaugeBattStatus {
   bool dsg;       // discharging (or relaxing)
-  bool sysdwn;    // the gauge says the system should shut down
   bool battpres;  // a battery is present
   bool fc;        // full charge
   bool fd;        // full discharge
@@ -95,7 +84,6 @@ struct GaugeBattStatus {
 inline GaugeBattStatus decodeGaugeBattStatus(uint16_t v) {
   GaugeBattStatus s;
   s.dsg = v & 0x0001;
-  s.sysdwn = v & 0x0002;
   s.battpres = v & 0x0008;
   s.fc = v & 0x0200;
   s.fd = v & 0x8000;
@@ -110,9 +98,11 @@ inline int16_t gaugeDeciCelsius(uint16_t deci_kelvin) { return int16_t(int32_t(d
 constexpr uint8_t kChargerAddr = 0x6B;
 constexpr size_t kChargerRegCount = 0x15;   // REG00..REG14
 
-struct ChargerState {
+constexpr size_t kChargerSettingsCount = 0x08;   // REG00..REG07
+
+// What the charger is set to do.
+struct ChargerSettings {
   bool valid;            // false: too few registers to decode
-  // Settings
   bool hiz;              // REG00 b7: input high-impedance (USB not used)
   bool ilim_pin;         // REG00 b6 EN_ILIM: the ILIM pin's limit also applies,
                          // and the lower of it and ilim_ma wins
@@ -125,10 +115,12 @@ struct ChargerState {
   uint16_t iprechg_ma;   // REG05 b7:4, 64 + 64/LSB
   uint16_t iterm_ma;     // REG05 b3:0, 64 + 64/LSB
   uint16_t vreg_mv;      // REG06 b7:2, 3840 + 16/LSB, top codes clamp to 4608
-  bool term_enabled;     // REG07 b7
   uint8_t watchdog_s;    // REG07 b5:4: 0 off, 40, 80, 160
+};
+
+// The settings, and what it is doing.
+struct ChargerState : ChargerSettings {
   bool batfet_disabled;  // REG09 b5: the battery is disconnected
-  // Status
   uint8_t vbus_stat;     // REG0B b7:5
   uint8_t chrg_stat;     // REG0B b4:3: 0 none, 1 pre-charge, 2 fast, 3 done
   bool power_good;       // REG0B b2
@@ -139,7 +131,6 @@ struct ChargerState {
   bool vbus_gd;          // REG11 b7: VBUS attached
   uint16_t vbusv_mv;     // REG11 b6:0, 2600 + 100/LSB, only when vbus_gd
   uint16_t ichgr_ma;     // REG12 b6:0, 50/LSB
-  uint8_t reg14;         // part number and revision, raw
 };
 
 inline uint16_t chargerAdcMv(uint8_t raw, uint16_t base, uint16_t step) {
@@ -147,9 +138,9 @@ inline uint16_t chargerAdcMv(uint8_t raw, uint16_t base, uint16_t step) {
   return v ? uint16_t(base + v * step) : 0;
 }
 
-inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
-  ChargerState s = {};
-  if (!r || n < kChargerRegCount) return s;
+inline ChargerSettings decodeChargerSettings(const uint8_t* r, size_t n) {
+  ChargerSettings s = {};
+  if (!r || n < kChargerSettingsCount) return s;
   s.valid = true;
   s.hiz = r[0x00] & 0x80;
   s.ilim_pin = r[0x00] & 0x40;
@@ -163,9 +154,15 @@ inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
   s.iterm_ma = uint16_t(64 + (r[0x05] & 0x0F) * 64);
   const uint8_t vreg = (r[0x06] >> 2) & 0x3F;
   s.vreg_mv = vreg > 0x30 ? 4608 : uint16_t(3840 + vreg * 16);
-  s.term_enabled = r[0x07] & 0x80;
   static const uint8_t kWd[4] = {0, 40, 80, 160};
   s.watchdog_s = kWd[(r[0x07] >> 4) & 0x03];
+  return s;
+}
+
+inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
+  ChargerState s = {};
+  if (!r || n < kChargerRegCount) return s;
+  static_cast<ChargerSettings&>(s) = decodeChargerSettings(r, n);
   s.batfet_disabled = r[0x09] & 0x20;
   s.vbus_stat = (r[0x0B] >> 5) & 0x07;
   s.chrg_stat = (r[0x0B] >> 3) & 0x03;
@@ -176,7 +173,6 @@ inline ChargerState decodeCharger(const uint8_t* r, size_t n) {
   s.vbus_gd = r[0x11] & 0x80;
   s.vbusv_mv = s.vbus_gd ? chargerAdcMv(r[0x11], 2600, 100) : 0;
   s.ichgr_ma = uint16_t((r[0x12] & 0x7F) * 50);
-  s.reg14 = r[0x14];
   return s;
 }
 

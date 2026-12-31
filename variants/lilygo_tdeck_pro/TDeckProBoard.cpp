@@ -2,7 +2,6 @@
 #include "TDeckProBoard.h"
 #include <MeshLog.h>
 #include <helpers/BootBeacon.h>
-#include <helpers/LogMirrorUart.h>
 #include "esp_system.h"
 #include <helpers/sensors/SharedPadGpsPower.h>
 #include "driver/gpio.h"
@@ -45,25 +44,6 @@ int TDeckProBoard::getBattPercent() {
 
 // --- #2561 (B1): the charger, read and written on the board Wire ------------
 
-namespace {
-// `n` charger registers from `first`, in one transfer.
-bool chargerRead(uint8_t first, uint8_t* out, size_t n) {
-  using offband::power::kChargerAddr;
-  Wire.beginTransmission(kChargerAddr);
-  Wire.write(first);
-  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(int(kChargerAddr), int(n)) != int(n)) return false;
-  for (size_t i = 0; i < n; i++) out[i] = uint8_t(Wire.read());
-  return true;
-}
-
-bool chargerWrite(uint8_t reg, uint8_t value) {
-  Wire.beginTransmission(offband::power::kChargerAddr);
-  Wire.write(reg);
-  Wire.write(value);
-  return Wire.endTransmission() == 0;
-}
-}  // namespace
-
 // Writes the profile, reads REG00..REG07 back into `regs` (kProfileSpan
 // bytes), and logs the result by field. Returns what didn't take (0: all did);
 // everything when the write or the read-back failed.
@@ -71,8 +51,8 @@ uint8_t TDeckProBoard::applyChargerProfile(uint8_t* regs, const char* why) {
   using namespace offband::power;
   uint8_t vals[kProfileRegCount];
   bool ok = encodeChargerProfile(kTDeckProChargerProfile, vals);
-  for (size_t i = 0; ok && i < kProfileRegCount; i++) ok = chargerWrite(kProfileRegs[i], vals[i]);
-  const bool read_back = ok && chargerRead(0x00, regs, kProfileSpan);
+  for (size_t i = 0; ok && i < kProfileRegCount; i++) ok = _charger.write(kProfileRegs[i], &vals[i], 1);
+  const bool read_back = ok && _charger.read(0x00, regs, kProfileSpan);
   const uint8_t miss = read_back ? chargerProfileMismatch(kTDeckProChargerProfile, regs, kProfileSpan) : kProfAll;
   _chg_writes++;
   if (!read_back) {
@@ -81,11 +61,10 @@ uint8_t TDeckProBoard::applyChargerProfile(uint8_t* regs, const char* why) {
     return miss;
   }
   // What the charger holds now, decoded from the read-back, not the profile.
-  mesh_log_line(MLOG_BOOT, "[batt] charger profile %s: %s, mismatch=0x%02x ichg=%u ilim=%u vreg=%u sysmin=%u wd=%u (#%lu)\n",
-                why, miss ? "NOT HELD" : "held", unsigned(miss), unsigned((regs[0x04] & 0x7F) * 64),
-                unsigned(100 + (regs[0x00] & 0x3F) * 50), unsigned(3840 + ((regs[0x06] >> 2) & 0x3F) * 16),
-                unsigned(3000 + ((regs[0x03] >> 1) & 0x07) * 100), unsigned((regs[0x07] >> 4) & 0x03),
-                (unsigned long)_chg_writes);
+  const ChargerSettings s = decodeChargerSettings(regs, kProfileSpan);
+  mesh_log_line(MLOG_BOOT, "[batt] charger profile %s: %s, mismatch=0x%02x ichg=%u ilim=%u vreg=%u sysmin=%u wd=%us (#%lu)\n",
+                why, miss ? "NOT HELD" : "held", unsigned(miss), unsigned(s.ichg_ma), unsigned(s.ilim_ma),
+                unsigned(s.vreg_mv), unsigned(s.sysmin_mv), unsigned(s.watchdog_s), (unsigned long)_chg_writes);
   return miss;
 }
 
@@ -118,7 +97,7 @@ void TDeckProBoard::logChargeBlock(bool started, uint8_t reg0b) {
   // what holds now. REG0C..REG10 in one transfer each time.
   uint8_t a[kChargerRegTs - kChargerRegFault + 1] = {};
   uint8_t b[sizeof a] = {};
-  const bool ok = chargerRead(kChargerRegFault, a, sizeof a) && chargerRead(kChargerRegFault, b, sizeof b);
+  const bool ok = _charger.read(kChargerRegFault, a, sizeof a) && _charger.read(kChargerRegFault, b, sizeof b);
   const uint8_t ts = b[kChargerRegTs - kChargerRegFault];
   const uint16_t ts_pm = chargerTsPermille(ts);
   mesh_log_line(MLOG_BOOT,
@@ -135,7 +114,7 @@ void TDeckProBoard::refreshCharger() {
   const uint32_t now = millis();
   if (readDue(_ext_have, _ext_at, now, kBattReadMs)) {
     uint8_t r[kChargerRegStatus + 1];
-    const bool ok = chargerRead(0x00, r, sizeof r);
+    const bool ok = _charger.read(0x00, r, sizeof r);
     // A failed read keeps the last answer for a few reads, then reads as "on
     // battery", so a charger that stops answering can't switch the cutoff off.
     _ext = externalAfterRead(ok, ok ? r[kChargerRegStatus] : 0, _ext, _ext_fails);
@@ -198,10 +177,11 @@ void TDeckProBoard::begin() {
   // (ESP32Board::begin() starts it on SDA 13 / SCL 14).
   // What the charger held before, logged so a capture shows what was replaced.
   uint8_t r[offband::power::kProfileSpan] = {};
-  if (chargerRead(0x00, r, sizeof r)) {
-    mesh_log_line(MLOG_BOOT, "[batt] charger before profile: mismatch=0x%02x ichg=%u wd=%u\n",
+  if (_charger.read(0x00, r, sizeof r)) {
+    const offband::power::ChargerSettings s = offband::power::decodeChargerSettings(r, sizeof r);
+    mesh_log_line(MLOG_BOOT, "[batt] charger before profile: mismatch=0x%02x ichg=%u wd=%us\n",
                   unsigned(offband::power::chargerProfileMismatch(offband::power::kTDeckProChargerProfile, r, sizeof r)),
-                  unsigned((r[0x04] & 0x7F) * 64), unsigned((r[0x07] >> 4) & 0x03));
+                  unsigned(s.ichg_ma), unsigned(s.watchdog_s));
   }
   _chg_failed = applyChargerProfile(r, "boot") != 0;
   _chg_failed_at = millis();
@@ -266,9 +246,6 @@ void TDeckProGpsPower::run(bool on) {
         mesh_log_line(MLOG_DEBUG, "[gps] power off: P6 log dark until GPS is on again\n");
         break;
       case offband::PadStep::DrainLog:
-#if defined(OFFBAND_LOG_MIRROR_ACTIVE)
-        offband_log_mirror_flush();
-#endif
         waitLogTxIdle();
         break;
       case offband::PadStep::DetachLogTx:

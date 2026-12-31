@@ -29,7 +29,7 @@ constexpr uint32_t kSustainMs = 300000;
 constexpr uint32_t kTickMs = 8000;
 
 // A gauge as the driver's read() sees it: the standard commands, or a NACK.
-class Gauge : public GaugeBus {
+class Gauge : public PowerChipBus {
 public:
   std::map<uint8_t, uint16_t> regs;
   bool answers = true;
@@ -39,13 +39,7 @@ public:
 
   explicit Gauge(uint16_t mv) {
     regs[kGaugeVoltage] = mv;
-    regs[kGaugeCurrent] = uint16_t(int16_t(-120));
-    regs[kGaugeAverageCurrent] = uint16_t(int16_t(-118));
     regs[kGaugeStateOfCharge] = 20;
-    regs[kGaugeRemaining] = 280;
-    regs[kGaugeFullCharge] = 1400;
-    regs[kGaugeDesignCapacity] = 1400;
-    regs[kGaugeBatteryStatus] = 0x0000;
   }
 
   bool read(uint8_t cmd, uint8_t* out, size_t n) override {
@@ -201,19 +195,18 @@ constexpr int kSamples = 8;  // DEFAULT_SAFE_BOOT_STABLE_SAMPLES
 
 enum class Gate { ContinueNoReading, Boot, Sleep };
 
-// SafeBoot's checkAndMaybeSleep() with the gauge as its source: eight samples, any
-// implausible one continues the boot as "no reading", then the decision.
+// SafeBoot's checkAndMaybeSleep() with the gauge as its source: the samples, then the
+// decision. An implausible sample continues the boot as "no reading".
 Gate gate(Gauge& g, bool woke = false, bool unclean = false, bool cooldown = false) {
-  uint16_t mv = 0;
-  int stable = 0;
-  for (int i = 0; i < kSamples; i++) {
-    Bq27220 drv(g);
-    const uint16_t s = gaugeBootMillivolts(drv, g, kGaugeBootInitWaitMs);
-    if (!safeBootReadingIsPlausible(s)) return Gate::ContinueNoReading;
-    stable = s >= kWakeMv ? stable + 1 : 0;
-    mv = s;
-  }
-  return safeBootShouldProceed(mv, stable, kSamples, kWakeMv, kSleepMv, cooldown, woke, unclean)
+  const SafeBootSamples s = safeBootSample(
+      kSamples, kWakeMv, 100,
+      [&g] {
+        Bq27220 drv(g);
+        return gaugeBootMillivolts(drv, g, kGaugeBootInitWaitMs);
+      },
+      [](uint32_t) {});
+  if (!s.plausible) return Gate::ContinueNoReading;
+  return safeBootShouldProceed(s.mv, s.stable, kSamples, kWakeMv, kSleepMv, cooldown, woke, unclean)
              ? Gate::Boot
              : Gate::Sleep;
 }

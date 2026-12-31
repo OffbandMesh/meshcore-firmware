@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-using offband::gui::kHynAddr;
+using namespace offband::gui;
 
 void hynReset(int rst) {
   if (rst < 0) return;
@@ -13,9 +13,9 @@ void hynReset(int rst) {
   delay(50);
 }
 
-bool hynSendReg(TwoWire& w, uint32_t reg, uint8_t reg_len, bool stop) {
+bool hynSendReg(TwoWire& w, uint32_t reg, bool stop) {
   w.beginTransmission(kHynAddr);
-  for (int i = reg_len - 1; i >= 0; i--) w.write(uint8_t(reg >> (8 * i)));
+  for (int shift = 24; shift >= 0; shift -= 8) w.write(uint8_t(reg >> shift));
   return w.endTransmission(stop) == 0;
 }
 
@@ -25,29 +25,27 @@ bool hynReadMore(TwoWire& w, uint8_t* buf, size_t len) {
   return true;
 }
 
-bool hynReadReg(TwoWire& w, uint32_t reg, uint8_t reg_len, uint8_t* buf, size_t len) {
-  if (!hynSendReg(w, reg, reg_len, false)) return false;
+bool hynReadReg(TwoWire& w, uint32_t reg, uint8_t* buf, size_t len) {
+  if (!hynSendReg(w, reg, false)) return false;
   return hynReadMore(w, buf, len);
 }
 
 void hyn66xxNormalMode(TwoWire& w) {
-  hynSendReg(w, 0xD0000400, 4);
+  hynSendReg(w, 0xD0000400);
   delay(1);
-  hynSendReg(w, 0xD0000400, 4);
-  hynSendReg(w, 0xD0000000, 4);
-  hynSendReg(w, 0xD0000C00, 4);
-  hynSendReg(w, 0xD0000100, 4);
+  hynSendReg(w, 0xD0000400);
+  hynSendReg(w, 0xD0000000);
+  hynSendReg(w, 0xD0000C00);
+  hynSendReg(w, 0xD0000100);
 }
 
-bool hyn66xxReadInfo(TwoWire& w, uint8_t* buf, offband::gui::HynInfo* info, bool* read_ok) {
+bool hyn66xxReadInfo(TwoWire& w, HynInfo* info) {
   hyn66xxNormalMode(w);
-  bool ok = false, valid = false;
+  uint8_t buf[kCst66xxInfoLen];
   for (uint8_t attempt = 0; attempt < 4; attempt++) {
-    ok = hynReadReg(w, 0xD0030000, 4, buf, offband::gui::kCst66xxInfoLen);
-    if (ok && (valid = offband::gui::parseCst66xxInfo(buf, offband::gui::kCst66xxInfoLen, info))) break;
+    if (hynReadReg(w, 0xD0030000, buf, sizeof buf) && parseCst66xxInfo(buf, sizeof buf, info)) return true;
     delay(1);
-    hynSendReg(w, 0xD0000400, 4);
+    hynSendReg(w, 0xD0000400);
   }
-  if (read_ok) *read_ok = ok;
-  return valid;
+  return false;
 }

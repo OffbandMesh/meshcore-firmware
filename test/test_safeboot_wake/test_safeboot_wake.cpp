@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <vector>
 
 #include <helpers/SafeBootDisplay.h>
 #include <helpers/SafeBootGps.h>
@@ -17,6 +18,7 @@
 #include <helpers/SafeBootHold.h>
 #include <helpers/SafeBootPowerHold.h>
 #include <helpers/SafeBootEinkScreen.h>
+#include <helpers/ui/VoltsText.h>
 
 using namespace offband;
 
@@ -241,22 +243,48 @@ TEST(SafeBootEinkScreen, AGoodReadingRefusedForACooldownSaysNothing) {
   EXPECT_FALSE(safeBootShouldPaintScreen(0, 4200, 4050));
 }
 
-TEST(SafeBootEinkScreen, TheReadingIsShownInVoltsAsTheHomeTabShowsIt) {
-  char buf[12];
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3931), "3.93 V");
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3935), "3.94 V");   // rounds half up
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3934), "3.93 V");
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 3995), "4.00 V");   // carries into the volt
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 4005), "4.01 V");
-  EXPECT_STREQ(safeBootScreenVolts(buf, sizeof buf, 0), "0.00 V");
-  char tiny[4];
-  EXPECT_STREQ(safeBootScreenVolts(tiny, sizeof tiny, 3931), "3.9");
-  EXPECT_EQ(safeBootScreenVolts(nullptr, 8, 3931), nullptr);
+// #2930: the samples SafeBoot decides on.
+namespace {
+struct Sampler {
+  std::vector<uint16_t> mv;   // what each read returns
+  size_t reads = 0;
+  std::vector<uint32_t> waits;
+  SafeBootSamples run(int needed, uint16_t wake_mv) {
+    return safeBootSample(needed, wake_mv, 100, [this] { return mv.at(reads++); },
+                          [this](uint32_t ms) { waits.push_back(ms); });
+  }
+};
+}  // namespace
+
+TEST(SafeBootSample, EverySampleOverTheWakeLineIsStable) {
+  Sampler s{{3700, 3710, 3705}};   // the line itself counts
+  const SafeBootSamples r = s.run(3, 3700);
+  EXPECT_TRUE(r.plausible);
+  EXPECT_EQ(r.stable, 3);
+  EXPECT_EQ(r.mv, 3705);
+  EXPECT_EQ(s.waits, (std::vector<uint32_t>{100, 100, 100}));
+}
+
+TEST(SafeBootSample, ADipStartsTheCountAgain) {
+  Sampler s{{3800, 3800, 3699, 3800}};
+  const SafeBootSamples r = s.run(4, 3700);
+  EXPECT_TRUE(r.plausible);
+  EXPECT_EQ(r.stable, 1);
+  EXPECT_EQ(r.mv, 3800);
+}
+
+TEST(SafeBootSample, AnImplausibleSampleEndsItAtOnce) {
+  Sampler s{{3300, 0, 3300}};
+  const SafeBootSamples r = s.run(3, 3700);
+  EXPECT_FALSE(r.plausible);
+  EXPECT_EQ(r.mv, 0);
+  EXPECT_EQ(s.reads, 2u);          // the third is never taken
+  EXPECT_EQ(s.waits.size(), 1u);   // and nothing waits on the way out
 }
 
 TEST(SafeBootEinkScreen, EveryLineFitsThePanelAndNoneOverlap) {
-  char volts[12];
-  safeBootScreenVolts(volts, sizeof volts, 65535);   // the widest reading there can be
+  char volts[kVoltsTextLen];
+  formatVolts(65535, volts, sizeof volts);   // the widest reading there can be
   SafeBootScreenLine lines[8];
   const size_t n = safeBootScreenLines(volts, lines, 8);
   ASSERT_GE(n, 3u);

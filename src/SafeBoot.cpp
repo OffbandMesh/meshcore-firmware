@@ -32,15 +32,17 @@
   #include <SPI.h>
   #include <GxEPD2_BW.h>
   #include "helpers/SafeBootEinkScreen.h"  // #2648: the e-paper says why the board is dark
+  #include "helpers/ui/VoltsText.h"
 #endif
 #if defined(SAFEBOOT_GAUGE_BQ27220)
   #include <Wire.h>
   #include "helpers/power/Bq27220.h"       // #2564: the cell voltage from the fuel gauge
-  #include "helpers/power/Bq27220Wire.h"
+  #include "helpers/power/PowerChipWire.h"
 #endif
 #if defined(SAFEBOOT_CHARGER_BQ25896)
   #include <Wire.h>
   #include "helpers/power/BatteryChips.h"  // the charger's power-good bit
+  #include "helpers/power/PowerChipWire.h"
 #endif
 // #1691: SOS before a refusing board goes dark.
 //
@@ -419,7 +421,7 @@ uint16_t readGaugeMillivoltsEarly()
 {
     if (!Wire.begin(SAFEBOOT_GAUGE_SDA, SAFEBOOT_GAUGE_SCL))
         return 0;
-    offband::power::Bq27220WireBus bus(Wire);
+    offband::power::PowerChipWire bus(Wire, offband::power::kGaugeAddr);
     offband::power::Bq27220 gauge(bus);
     const uint16_t mv = offband::power::gaugeBootMillivolts(gauge, bus, offband::power::kGaugeBootInitWaitMs);
     Wire.end();
@@ -436,13 +438,8 @@ bool chargerStatusEarly(uint8_t* reg0b)
     *reg0b = 0;
     if (!Wire.begin(SAFEBOOT_GAUGE_SDA, SAFEBOOT_GAUGE_SCL))
         return false;
-    bool ok = false;
-    Wire.beginTransmission(offband::power::kChargerAddr);
-    Wire.write(offband::power::kChargerRegStatus);
-    if (Wire.endTransmission(false) == 0 && Wire.requestFrom(int(offband::power::kChargerAddr), 1) == 1) {
-        *reg0b = (uint8_t)Wire.read();
-        ok = true;
-    }
+    offband::power::PowerChipWire charger(Wire, offband::power::kChargerAddr);
+    const bool ok = charger.read(offband::power::kChargerRegStatus, reg0b, 1);
     Wire.end();
     return ok;
 }
@@ -958,8 +955,8 @@ void safeBootPaintScreen(uint16_t mv, uint16_t attempts_before)
     epd->setRotation(0);
     epd->setFullWindow();
 
-    char volts[12];
-    offband::safeBootScreenVolts(volts, sizeof volts, mv);
+    char volts[offband::kVoltsTextLen];
+    offband::formatVolts(mv, volts, sizeof volts);
     offband::SafeBootScreenLine lines[8];
     const size_t count = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
     epd->firstPage();
@@ -1228,24 +1225,17 @@ void SafeBoot::checkAndMaybeSleep()
     bool forceCooldown = g_lastResetUnclean && (g_wokeFromSafeBoot || st.flags != 0);
 
     // Lightweight Vbat read (with a few samples to ride out coupling noise).
-    uint16_t mv = 0;
-    int stable = 0;
-    for (int i = 0; i < DEFAULT_SAFE_BOOT_STABLE_SAMPLES; i++) {
-        uint16_t s = readVbatMillivoltsLight();
-        if (!offband::safeBootReadingIsPlausible(s)) {
-            // Sensor not ready / no battery rail -- bail out and continue
-            // boot. Powered-from-USB nodes hit this path.
-            g_settled = true;
-            mesh_log_print(MLOG_BOOT, "[SafeBoot] Vbat read %u mV, below 1000 so taken as no reading -- continuing boot\r\n",
-                           (unsigned)s);
-            return;
-        }
-        if (s >= DEFAULT_SAFE_BOOT_WAKE_MV)
-            stable++;
-        else
-            stable = 0;
-        mv = s;
-        delay(DEFAULT_SAFE_BOOT_SAMPLE_INTERVAL_MS);
+    const offband::SafeBootSamples vbat = offband::safeBootSample(
+        DEFAULT_SAFE_BOOT_STABLE_SAMPLES, DEFAULT_SAFE_BOOT_WAKE_MV, DEFAULT_SAFE_BOOT_SAMPLE_INTERVAL_MS,
+        []() { return readVbatMillivoltsLight(); }, [](uint32_t ms) { delay(ms); });
+    const uint16_t mv = vbat.mv;
+    if (!vbat.plausible) {
+        // Sensor not ready / no battery rail -- bail out and continue
+        // boot. Powered-from-USB nodes hit this path.
+        g_settled = true;
+        mesh_log_print(MLOG_BOOT, "[SafeBoot] Vbat read %u mV, below 1000 so taken as no reading -- continuing boot\r\n",
+                       (unsigned)mv);
+        return;
     }
 
 #if defined(SAFEBOOT_LOG_VDD) && defined(NRF52_PLATFORM)
@@ -1262,7 +1252,7 @@ void SafeBoot::checkAndMaybeSleep()
     //   - Otherwise (between sleep & wake, or forced cooldown)      -> sleep
     //   (#2564: the matrix is offband::safeBootShouldProceed(), host-tested.)
     bool proceed = offband::safeBootShouldProceed(
-        mv, stable, DEFAULT_SAFE_BOOT_STABLE_SAMPLES, DEFAULT_SAFE_BOOT_WAKE_MV,
+        mv, vbat.stable, DEFAULT_SAFE_BOOT_STABLE_SAMPLES, DEFAULT_SAFE_BOOT_WAKE_MV,
         DEFAULT_SAFE_BOOT_SLEEP_MV, forceCooldown, g_wokeFromSafeBoot, g_lastResetUnclean);
 #if defined(SAFEBOOT_CHARGER_BQ25896)
     // #2730: on external power, boot (see safeBootBootsToCharge()). The charger is

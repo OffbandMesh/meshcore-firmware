@@ -123,19 +123,19 @@ TEST(EinkArea, AnEmptyRectangleAddsNothing) {
 }
 
 TEST(EinkPacer, NothingDrawnNothingPushed) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   EXPECT_EQ(p.due(0), EinkPush::None);
   EXPECT_EQ(p.due(100000), EinkPush::None);
 }
 
 TEST(EinkPacer, FirstRefreshIsFullAndImmediate) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   EXPECT_EQ(p.due(5), EinkPush::Full);
 }
 
 TEST(EinkPacer, WaitsOutTheGapThenGoesPartial) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   p.pushed(p.due(0), 0);
   EXPECT_TRUE(p.dirty().empty());
@@ -145,7 +145,7 @@ TEST(EinkPacer, WaitsOutTheGapThenGoesPartial) {
 }
 
 TEST(EinkPacer, FramesInsideTheGapMergeIntoOneRefresh) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   p.mark(10, 10, 20, 20);
@@ -155,27 +155,8 @@ TEST(EinkPacer, FramesInsideTheGapMergeIntoOneRefresh) {
   EXPECT_EQ(p.dirty().y2, 210);
 }
 
-TEST(EinkPacer, EveryNthRefreshIsFull) {
-  EinkPacer p(1000, 4);
-  uint32_t t = 0;
-  p.mark(0, 0, 1, 1);
-  p.pushed(p.due(t), t);   // the first, full
-  for (int round = 0; round < 3; round++) {
-    for (int i = 0; i < 3; i++) {
-      t += 1000;
-      p.mark(0, 0, 1, 1);
-      EXPECT_EQ(p.due(t), EinkPush::Partial) << round << "/" << i;
-      p.pushed(EinkPush::Partial, t);
-    }
-    t += 1000;
-    p.mark(0, 0, 1, 1);
-    EXPECT_EQ(p.due(t), EinkPush::Full) << round;
-    p.pushed(EinkPush::Full, t);
-  }
-}
-
 TEST(EinkPacer, RequestFullTakesTheNextRefreshOnly) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::Full, 0);
   p.requestFull();
@@ -188,7 +169,7 @@ TEST(EinkPacer, RequestFullTakesTheNextRefreshOnly) {
 }
 
 TEST(EinkPacer, SurvivesMillisWrap) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::Full, 0xFFFFFF00u);
   p.mark(0, 0, 1, 1);
@@ -197,16 +178,16 @@ TEST(EinkPacer, SurvivesMillisWrap) {
 }
 
 TEST(EinkPacer, NoneIsNotCountedAsAPush) {
-  EinkPacer p(1000, 20);
+  EinkPacer p(1000);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::None, 0);
   EXPECT_EQ(p.due(0), EinkPush::Full);   // still the first refresh
 }
 
-TEST(EinkPacer, NeverMeansNoFullRefreshOnATimer) {
-  // The default since the B6 bench (#2113): partial after partial, past any
+TEST(EinkPacer, NoRefreshIsFullOnATimer) {
+  // The owner's ruling on the B6 bench (#2113): partial after partial, past any
   // count the old every-20th rule would have used.
-  EinkPacer p(1000, kEinkFullNever);
+  EinkPacer p(1000);
   uint32_t t = 0;
   p.mark(0, 0, 1, 1);
   EXPECT_EQ(p.due(t), EinkPush::Full);   // start-up is still full
@@ -219,9 +200,9 @@ TEST(EinkPacer, NeverMeansNoFullRefreshOnATimer) {
   }
 }
 
-TEST(EinkPacer, NeverStillHonorsARequestedFull) {
-  // A wake or a turn still asks for one, and gets it.
-  EinkPacer p(1000, kEinkFullNever);
+TEST(EinkPacer, ARequestedFullIsHonoredAfterManyPartials) {
+  // A wake or a turn asks for one, and gets it.
+  EinkPacer p(1000);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::Full, 0);
   for (uint32_t t = 1000; t <= 300000; t += 1000) {
@@ -236,32 +217,11 @@ TEST(EinkPacer, NeverStillHonorsARequestedFull) {
   EXPECT_EQ(p.due(302000), EinkPush::Partial);
 }
 
-TEST(EinkPacer, TheDefaultIsNoTimedFull) {
-  EinkPacer p;
-  uint32_t t = 0;
-  p.mark(0, 0, 1, 1);
-  p.pushed(p.due(t), t);
-  for (int i = 0; i < 60; i++) {
-    t += EINK_MIN_PUSH_GAP_MS;
-    p.mark(0, 0, 1, 1);
-    ASSERT_EQ(p.due(t), EinkPush::Partial) << i;
-    p.pushed(EinkPush::Partial, t);
-  }
-}
-
-TEST(EinkPacer, ZeroFullEveryMeansEveryRefreshIsFull) {
-  EinkPacer p(1000, 0);
-  p.mark(0, 0, 1, 1);
-  p.pushed(EinkPush::Full, 0);
-  p.mark(0, 0, 1, 1);
-  EXPECT_EQ(p.due(1000), EinkPush::Full);
-}
-
 // #2113 B6 bench: a swipe drew a refresh at its start and another after the
 // gap. A drag that scrolls now holds the refresh until the lift.
 namespace {
 EinkPacer pacedAfterFirst() {
-  EinkPacer p(1000, kEinkFullNever, 1500);
+  EinkPacer p(1000, 1500);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   return p;
@@ -309,7 +269,7 @@ TEST(EinkPacer, ADragDoesNotShortenTheGap) {
 }
 
 TEST(EinkPacer, TheFirstRefreshIsNeverHeld) {
-  EinkPacer p(1000, kEinkFullNever, 1500);
+  EinkPacer p(1000, 1500);
   p.dragging(true, 0);
   p.mark(0, 0, 239, 319);
   EXPECT_EQ(p.due(10), EinkPush::Full);
@@ -318,7 +278,7 @@ TEST(EinkPacer, TheFirstRefreshIsNeverHeld) {
 // #2218: before the panel sleeps, the lock screen goes out at once, whole.
 
 TEST(EinkPacer, BeforeSleepSendsAtOnceInsideTheGap) {
-  EinkPacer p(1000, kEinkFullNever);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   p.mark(0, 0, 239, 319);   // the lock screen, drawn 10 ms after a refresh
@@ -327,7 +287,7 @@ TEST(EinkPacer, BeforeSleepSendsAtOnceInsideTheGap) {
 }
 
 TEST(EinkPacer, BeforeSleepIsFullEvenForAPartialChange) {
-  EinkPacer p(1000, kEinkFullNever);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   p.mark(10, 10, 20, 20);
@@ -336,7 +296,7 @@ TEST(EinkPacer, BeforeSleepIsFullEvenForAPartialChange) {
 }
 
 TEST(EinkPacer, BeforeSleepIgnoresADragHold) {
-  EinkPacer p(1000, kEinkFullNever, 1500);
+  EinkPacer p(1000, 1500);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   p.dragging(true, 2000);
@@ -346,7 +306,7 @@ TEST(EinkPacer, BeforeSleepIgnoresADragHold) {
 }
 
 TEST(EinkPacer, BeforeSleepSendsNothingWhenTheGlassIsCurrent) {
-  EinkPacer p(1000, kEinkFullNever);
+  EinkPacer p(1000);
   EXPECT_EQ(p.beforeSleep(), EinkPush::None);   // nothing drawn yet
   p.mark(0, 0, 239, 319);
   p.pushed(p.beforeSleep(), 0);
@@ -358,7 +318,7 @@ TEST(EinkPacer, BeforeSleepSendsNothingWhenTheGlassIsCurrent) {
 // already on the glass nothing is drawn, so nothing is sent until the screen
 // changes, and that first change goes out full.
 TEST(EinkPacer, AWakeWithNothingDrawnSendsNothing) {
-  EinkPacer p(1000, kEinkFullNever);
+  EinkPacer p(1000);
   p.mark(0, 0, 239, 319);
   p.pushed(p.beforeSleep(), 0);
   p.requestFull();
@@ -370,7 +330,7 @@ TEST(EinkPacer, AWakeWithNothingDrawnSendsNothing) {
 // #2164: a key press takes the short gap, for the one refresh that shows it.
 namespace {
 EinkPacer keyPacerAfterFirst() {
-  EinkPacer p(1000, kEinkFullNever, 1500, 200);
+  EinkPacer p(1000, 1500, 200);
   p.mark(0, 0, 239, 319);
   p.pushed(EinkPush::Full, 0);
   return p;
@@ -421,7 +381,7 @@ TEST(EinkPacer, AKeyInsideTheGapStillMergesFrames) {
 }
 
 TEST(EinkPacer, TheKeyGapSurvivesMillisWrap) {
-  EinkPacer p(1000, kEinkFullNever, 1500, 200);
+  EinkPacer p(1000, 1500, 200);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::Full, 0xFFFFFF80u);
   p.keyed();
@@ -431,7 +391,7 @@ TEST(EinkPacer, TheKeyGapSurvivesMillisWrap) {
 }
 
 TEST(EinkPacer, AKeyGapIsNeverLongerThanTheFullGap) {
-  EinkPacer p(1000, kEinkFullNever, 1500, 5000);
+  EinkPacer p(1000, 1500, 5000);
   p.mark(0, 0, 1, 1);
   p.pushed(EinkPush::Full, 0);
   p.keyed();

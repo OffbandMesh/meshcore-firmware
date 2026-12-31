@@ -55,7 +55,7 @@ INI = VARIANT / "platformio.ini"
 TARGET = VARIANT / "target.cpp"
 BOARD = VARIANT / "TDeckProBoard.cpp"
 BOARD_H = VARIANT / "TDeckProBoard.h"
-GAUGE_WIRE = ROOT / "src" / "helpers" / "power" / "Bq27220Wire.h"
+GAUGE_WIRE = ROOT / "src" / "helpers" / "power" / "PowerChipWire.h"
 CHARGER_PROFILE = ROOT / "src" / "helpers" / "power" / "Bq25896Profile.h"
 # Plan §9 choice 3 (b), LilyGo's profile for this cell, in the constant's field order:
 # input limit, minimum system, fast charge, pre-charge, termination (mA / mV), target.
@@ -596,10 +596,11 @@ def battery_failures(board_h, board, gauge_wire, main, root_ini):
     if blocked is None or not re.search(r"\bchargeBlockFeed\s*\(", blocked):
         out.append("TDeckProBoard::isChargeBlocked() must feed the charge-block detector from the "
                    "charger read (chargeBlockFeed) (#2731)")
-    if not re.search(r"_gauge_bus\s*[({]\s*Wire\s*[)}]", h):
-        out.append("TDeckProBoard.h must build the fuel gauge on the board's Wire (_gauge_bus(Wire)): "
-                   "it shares SDA 13 / SCL 14 with the charger, touch and the keyboard")
-    for where, code in (("TDeckProBoard.h", h), ("TDeckProBoard.cpp", cpp), ("Bq27220Wire.h", _cpp_code(gauge_wire))):
+    for member, addr, what in (("_gauge_bus", "kGaugeAddr", "fuel gauge"), ("_charger", "kChargerAddr", "charger")):
+        if not re.search(r"\b%s\s*[({]\s*Wire\s*,\s*(?:\w+::)*%s\s*[)}]" % (member, addr), h):
+            out.append("TDeckProBoard.h must build the %s on the board's Wire, at its own address "
+                       "(%s(Wire, %s)): it shares SDA 13 / SCL 14 with touch and the keyboard" % (what, member, addr))
+    for where, code in (("TDeckProBoard.h", h), ("TDeckProBoard.cpp", cpp), ("PowerChipWire.h", _cpp_code(gauge_wire))):
         if re.search(r"\bWire1\b|\bTwoWire\s*[({]|\bTwoWire\s+\w+\s*[({=;]", code):
             out.append("%s opens a second I2C controller: the gauge and charger are on the board's Wire" % where)
         if re.search(r"\b\w+\s*(?:\.|->)\s*begin\s*\(\s*(?:PIN_BOARD_SDA|13\b|\))", code):
@@ -1016,13 +1017,24 @@ def test_negative_the_percent_override_dropped_is_caught():
 
 
 def test_negative_the_gauge_on_a_second_wire_is_caught():
-    _batt_fails_with("on the board's Wire (_gauge_bus(Wire))", board_h=_sub(
-        BOARD_H.read_text(), "_gauge_bus(Wire)", "_gauge_bus(Wire1)"))
+    _batt_fails_with("must build the fuel gauge on the board's Wire", board_h=_sub(
+        BOARD_H.read_text(), "_gauge_bus(Wire,", "_gauge_bus(Wire1,"))
 
 
-def test_negative_the_charger_on_a_second_controller_is_caught():
-    _batt_fails_with("TDeckProBoard.cpp opens a second I2C controller", board=_sub(
-        BOARD.read_text(), "Wire.beginTransmission(kChargerAddr);", "Wire1.beginTransmission(kChargerAddr);"))
+def test_negative_the_charger_on_a_second_wire_is_caught():
+    _batt_fails_with("must build the charger on the board's Wire", board_h=_sub(
+        BOARD_H.read_text(), "_charger(Wire,", "_charger(Wire1,"))
+
+
+def test_negative_the_charger_at_the_gauges_address_is_caught():
+    _batt_fails_with("must build the charger on the board's Wire", board_h=_sub(
+        BOARD_H.read_text(), "_charger(Wire, offband::power::kChargerAddr)",
+        "_charger(Wire, offband::power::kGaugeAddr)"))
+
+
+def test_negative_a_second_controller_in_the_board_code_is_caught():
+    _batt_fails_with("TDeckProBoard.cpp opens a second I2C controller",
+                     board=BOARD.read_text() + "\nvoid extra() { Wire1.beginTransmission(0x6B); }\n")
 
 
 def test_negative_a_new_twowire_in_the_board_is_caught():
@@ -1032,7 +1044,7 @@ def test_negative_a_new_twowire_in_the_board_is_caught():
 
 
 def test_negative_the_gauge_bus_starting_the_bus_is_caught():
-    _batt_fails_with("Bq27220Wire.h starts an I2C bus", gauge_wire=_sub(
+    _batt_fails_with("PowerChipWire.h starts an I2C bus", gauge_wire=_sub(
         GAUGE_WIRE.read_text(), "    _wire.beginTransmission(_addr);", "    _wire.begin(13, 14);\n    _wire.beginTransmission(_addr);"))
 
 
@@ -1125,7 +1137,8 @@ def test_negative_a_host_test_without_the_speed_set_is_caught():
 
 
 def test_prose_and_brace_init_are_not_flagged():
-    h = _sub(BOARD_H.read_text(), "_gauge_bus(Wire)", "_gauge_bus{Wire}")
+    h = _sub(BOARD_H.read_text(), "_gauge_bus(Wire, offband::power::kGaugeAddr)",
+             "_gauge_bus{Wire, offband::power::kGaugeAddr}")
     h = _sub(h, "  offband::power::Bq27220 _gauge;\n",
              "  offband::power::Bq27220 _gauge;\n  /* never Wire1, never Wire.begin(13, 14) */\n  // nor TwoWire(1)\n")
     got = battery_failures(h, BOARD.read_text(), GAUGE_WIRE.read_text(), MAIN.read_text(), ROOT_INI.read_text())

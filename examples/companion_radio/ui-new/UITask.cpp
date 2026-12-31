@@ -1951,8 +1951,8 @@ void UITask::loop() {
       // #2648: the same words SafeBoot leaves (SafeBootEinkScreen.h), which an e-paper keeps
       // while the board is dark, then SafeBoot's sleep, which starts it again once charged.
       if (_display != NULL) {
-        char volts[12];
-        offband::safeBootScreenVolts(volts, sizeof volts, raw_mv);
+        char volts[offband::kVoltsTextLen];
+        offband::formatVolts(raw_mv, volts, sizeof volts);
         offband::SafeBootScreenLine lines[8];
         const size_t n = offband::safeBootScreenLines(volts, lines, sizeof lines / sizeof lines[0]);
         _display->startFrame();
