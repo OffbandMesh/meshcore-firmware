@@ -225,14 +225,15 @@ check("a file that cannot be parsed is reported, not skipped",
 repo = HERE.parent
 real, third, declared = cpd.findings_for(str(repo))
 check("the repository itself passes", real == [], f"got {real}")
-check("it found the six known third-party imports", len(third) == 6, f"got {sorted(third)}")
+# #2938 added bleak, meshcore and winrt (the companion drive scripts).
+check("it found the nine known third-party imports", len(third) == 9, f"got {sorted(third)}")
 check(
     "it found exactly the expected import names",
-    sorted(third) == ["PIL", "paho", "pytest", "requests", "serial", "yaml"],
+    sorted(third) == ["PIL", "bleak", "meshcore", "paho", "pytest", "requests", "serial", "winrt", "yaml"],
     f"got {sorted(third)}",
 )
 check("every one of them is mapped", all(i in cpd.IMPORT_TO_DIST for i in third), f"got {sorted(third)}")
-check("six packages are declared", len(declared) == 6, f"got {sorted(declared)}")
+check("nine packages are declared", len(declared) == 9, f"got {sorted(declared)}")
 
 # ------------------------------------------------------------ 11. import shapes
 # This group and the next came out of an adversarial review. None of these shapes

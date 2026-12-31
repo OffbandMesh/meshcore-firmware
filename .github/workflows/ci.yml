@@ -427,6 +427,12 @@ jobs:
       - name: Size-matrix tool self-test
         run: python scripts/test_size_matrix.py
 
+      # #2938. The companion drive scripts read the bench BLE PIN from the gitignored
+      # HARDWARE.local.md and must never print it. This is the PIN loader, the address
+      # parser and the safe-field filter; no radio or BLE stack is needed. BLOCKS.
+      - name: Companion drive self-test
+        run: python scripts/test_companion_drive.py
+
       # #2232: the broker pool's worker connects on its own timer, so every owner that
       # drives a pool must report its link with setLinkUp(). A repeater that did not
       # crash-looped at boot with a wss slot enabled; one that never sets it now never
