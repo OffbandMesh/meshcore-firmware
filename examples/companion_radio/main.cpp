@@ -973,10 +973,11 @@ static void emitRadioStatusLine() {
 
 static void emitMemStatusLine() {
   mesh_log_line(MLOG_BOOT,
-                "[mem] up=%lus link=%d int free=%u min=%u largest=%u "
+                "[mem] up=%lus batt=%umV link=%d int free=%u min=%u largest=%u "
                 "psram free=%u min=%u largest=%u fs used=%luK total=%luK"
                 " tbl_psram=%u tbl_int=%u" MEM_LV_FMT "\n",
                 (unsigned long)(millis() / 1000UL),
+                (unsigned)board.getBattMilliVolts(),   // #2165: the battery just before a power loss
                 (int)interface_manager.isConnected(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),

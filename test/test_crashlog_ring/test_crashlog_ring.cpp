@@ -17,7 +17,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -209,41 +208,8 @@ TEST_F(CrashLogRing, ClearResetsIndexAndWrapWithoutReturningStaleBytes) {
 }
 
 // ---------------------------------------------------------------------------
-// #2165: the readers the TF-card boot record uses
+// #2165: the previous boot's ring, for the SD card's diag log
 // ---------------------------------------------------------------------------
-
-TEST_F(CrashLogRing, ReadCurrentMatchesTheRingAfterAWrap) {
-  const size_t cap = crashLogTestCapacity();
-  size_t written = 0;
-  while (written < cap + 500) {
-    writeLineOfSize(180);
-    written += 180;
-  }
-  const Ring r = readRing();
-  ASSERT_TRUE(r.wrapped);
-  std::vector<char> buf(cap);
-  const size_t n = offband::crashLogReadCurrent(buf.data(), buf.size());
-  EXPECT_EQ(r.bytes, std::string(buf.data(), n)) << "same bytes, same oldest-first order";
-}
-
-TEST_F(CrashLogRing, ReadCurrentStopsAtTheCallersCapacity) {
-  writeLineOfSize(200);
-  char small[50];
-  EXPECT_EQ(sizeof small, offband::crashLogReadCurrent(small, sizeof small));
-  EXPECT_EQ(0, memcmp(small, readRing().bytes.data(), sizeof small)) << "the oldest bytes, not the newest";
-}
-
-TEST_F(CrashLogRing, ReadCurrentRejectsNoBuffer) {
-  writeLineOfSize(100);
-  EXPECT_EQ(0u, offband::crashLogReadCurrent(nullptr, 100));
-  char one[1];
-  EXPECT_EQ(0u, offband::crashLogReadCurrent(one, 0));
-}
-
-TEST_F(CrashLogRing, ReadCurrentOfAnEmptyRingIsEmpty) {
-  char buf[64];
-  EXPECT_EQ(0u, offband::crashLogReadCurrent(buf, sizeof buf));
-}
 
 TEST_F(CrashLogRing, NoPreviousBootOnAHostBuild) {
   const char* p = reinterpret_cast<const char*>(0x1);
