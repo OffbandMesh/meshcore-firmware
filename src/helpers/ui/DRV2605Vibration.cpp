@@ -21,16 +21,18 @@ void DRV2605Vibration::begin() {
   _ready = true;
 }
 
-void DRV2605Vibration::trigger(bool force) {
-  if (!_ready || _quiet) return;
+DRV2605Vibration::Result DRV2605Vibration::trigger(bool force) {
+  if (!_ready) return NotReady;
+  if (_quiet) return Quiet;
   unsigned long now = millis();
-  if (!force && _last_trigger != 0 && now - _last_trigger < VIBRATION_TIMEOUT) return;
+  if (!force && _last_trigger != 0 && now - _last_trigger < VIBRATION_TIMEOUT) return Cooldown;
   _last_trigger = now;
   drv.setWaveform(0, DRV2605_EFFECT);
   drv.setWaveform(1, 0);   // pause
   drv.setWaveform(2, DRV2605_EFFECT);
   drv.setWaveform(3, 0);   // end of sequence
   drv.go();
+  return Fired;
 }
 
 void DRV2605Vibration::loop() {

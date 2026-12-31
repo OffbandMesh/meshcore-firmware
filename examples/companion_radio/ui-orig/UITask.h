@@ -11,6 +11,7 @@
 
 #include "../AbstractUITask.h"
 #include "../NodePrefs.h"
+#include <helpers/ui/AlertOutput.h>
 
 #include "Button.h"
 
@@ -54,6 +55,12 @@ class UITask : public AbstractUITask {
 #ifdef PIN_USER_BTN_ANA
   Button* _userButtonAnalog = nullptr;
 #endif
+
+  // #2855: how this alert is delivered (helpers/ui/AlertOutput.h), and the motor half of
+  // it. Every alert reaches the motor through vibrateFor(), never from newMsg(): the scope
+  // decides whether notify() is called at all, so vibration follows it.
+  offband::AlertDelivery alertFor(UIEventType t) const;
+  void vibrateFor(UIEventType t, const offband::AlertDelivery& d);
 
   void renderCurrScreen();
   void userLedHandler();

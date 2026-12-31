@@ -21,8 +21,21 @@
 
 class DRV2605Vibration {
 public:
+  // #2855: what trigger() did, so a diag build can log it. On a sealed unit the log is
+  // the only way to tell "the motor was never asked" from "asked, and suppressed".
+  enum Result : uint8_t { Fired, NotReady, Quiet, Cooldown };
+  static const char* resultName(Result r) {
+    switch (r) {
+      case Fired:    return "fired";
+      case NotReady: return "driver not ready";
+      case Quiet:    return "quiet";
+      case Cooldown: return "cooldown";
+    }
+    return "?";
+  }
+
   void begin();       // power up and init the DRV2605
-  void trigger(bool force = false);   // trigger vibration; force skips the cooldown
+  Result trigger(bool force = false);   // trigger vibration; force skips the cooldown
   void loop();        // no-op, the DRV2605 plays effects autonomously
   bool isVibrating();
   void stop();        // stop vibration immediately
