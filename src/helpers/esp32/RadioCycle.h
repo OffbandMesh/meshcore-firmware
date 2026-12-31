@@ -6,8 +6,9 @@
 // same image can then be tested by hand. It doesn't start after a crash, so a fault it
 // finds can't restart the radio over and over. Nothing it does is stored.
 //
-// It also logs the largest single block of internal RAM Bluetooth asks for as it starts,
-// which its memory rule needs (BleStartGuard.h). The heap has no hook for that in this
+// It also logs the largest single block of internal RAM that Bluetooth asks for as it
+// starts, and that Wi-Fi asks for from its start until it is connected, which their memory
+// rules need (BleStartGuard.h, WifiStartGuard.h). The heap has no hook for that in this
 // framework build, so the linker routes its calls through the wrappers below. Add:
 // -Wl,--wrap=heap_caps_malloc,--wrap=heap_caps_calloc,--wrap=heap_caps_malloc_prefer
 
@@ -50,6 +51,15 @@ struct AllocWatch {
     if (!p) failed = failed + 1;
     if (size > largest) largest = size;
   }
+  void begin() {
+    calls = largest = failed = 0;
+    on = true;
+  }
+  void end(const char* what) {
+    on = false;
+    mesh_log_line(MLOG_BOOT, "[cycle] %s asked: largest single=%u requests=%u failed=%u\n", what, (unsigned)largest,
+                  (unsigned)calls, (unsigned)failed);
+  }
 };
 static DRAM_ATTR AllocWatch g_alloc_watch;   // main.cpp is the only file that includes this
 }  // namespace offband
@@ -91,8 +101,14 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
   static uint32_t s_round = 1;
   static uint8_t s_step = 0;
   static const char* s_last = "start";
+  static bool s_wifi_starting = false;   // the watch is on, until it is connected or the step ends
 
-  if (s_round > OFFBAND_RADIO_CYCLE_ROUNDS + 1 || (int32_t)(now_ms - s_next_ms) < 0) return;
+  const bool due = (int32_t)(now_ms - s_next_ms) >= 0;
+  if (s_wifi_starting && (due || link.state() == WifiState::Up)) {
+    s_wifi_starting = false;
+    g_alloc_watch.end(link.state() == WifiState::Up ? "wifi start" : "wifi start (not connected)");
+  }
+  if (s_round > OFFBAND_RADIO_CYCLE_ROUNDS + 1 || !due) return;
   if (s_round == 1 && s_step == 0) {
     const esp_reset_reason_t why = esp_reset_reason();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT) {
@@ -101,7 +117,7 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
       return;
     }
   }
-  mesh_log_line(MLOG_BOOT, "[cycle] settled after=%s ble=%d phone=%d wifi=%s job=%u fail=%u int free=%u largest=%u\n",
+  mesh_log_line(MLOG_BOOT, "[cycle] settled after=%s ble=%d app=%d wifi=%s job=%u fail=%u int free=%u largest=%u\n",
                 s_last, (int)ifaces.isBluetoothEnabled(), (int)ifaces.isConnected(), wifiStateName(link.state()),
                 (unsigned)link.jobState(), (unsigned)link.jobFail(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -113,18 +129,19 @@ inline void radioCycleTick(MultiSerialInterface& ifaces, WifiLink& link, uint32_
   }
 
   s_last = kNames[kSteps[s_step]];
+  if ((kSteps[s_step] == WifiOn || kSteps[s_step] == JobBegin) && link.state() == WifiState::Off) {
+    s_wifi_starting = true;
+    g_alloc_watch.begin();
+  }
   mesh_log_line(MLOG_BOOT, "[cycle] round=%lu step=%u %s\n", (unsigned long)s_round, (unsigned)s_step, s_last);
   switch (kSteps[s_step]) {
     case BleOff:
       ifaces.disableBluetooth();
       break;
     case BleOn:
-      g_alloc_watch.calls = g_alloc_watch.largest = g_alloc_watch.failed = 0;
-      g_alloc_watch.on = true;
+      g_alloc_watch.begin();
       ifaces.enableBluetooth();
-      g_alloc_watch.on = false;
-      mesh_log_line(MLOG_BOOT, "[cycle] ble start asked: largest single=%u requests=%u failed=%u\n",
-                    (unsigned)g_alloc_watch.largest, (unsigned)g_alloc_watch.calls, (unsigned)g_alloc_watch.failed);
+      g_alloc_watch.end("ble start");
       break;
     case WifiOff:
       link.setMode(WifiMode::Off);
