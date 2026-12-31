@@ -209,6 +209,8 @@ public:
   bool setLogLevel(int) override { return true; }
   bool advertNow() override { return true; }
   bool syncTimeFromGps() override { return false; }
+  SdView sd{};
+  void sdView(SdView* out) override { *out = sd; }
   int reboots = 0;
   void reboot() override { reboots++; }
   uint16_t deleteAllPaths() override { return 0; }
@@ -2646,6 +2648,83 @@ TEST_F(Requests, NegativeAnOrdinaryDmHasNoRequestLine) {
   pump();
   EXPECT_FALSE(shows("message request"));
   EXPECT_FALSE(shows("Not accepted"));
+}
+
+// ------------------------------------------------- the SD card page (#2929)
+
+// Settings > SD card with a working card. The page looks at the card every 2 s
+// and is redrawn only when something on it has changed: on e-paper a redraw is
+// a flicker the reader sees.
+class SdPage : public Gui {
+protected:
+  bool redrawn = false;
+  uint32_t now = 100000;
+
+  void SetUp() override {
+    Gui::SetUp();
+    model->sd.state = SdState::Working;
+    model->sd.usage_ok = true;
+    model->sd.total = 31900000000ULL;
+    model->sd.free_bytes = 31800000000ULL;
+    model->sd.on_card = 100;
+    snprintf(model->sd.card, sizeof model->sd.card, "31.9 GB FAT32");
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Sd);
+    pump();
+    ASSERT_TRUE(shows("Messages on card"));
+  }
+  // Two seconds pass. True if the page was built again.
+  bool tick() {
+    redrawn = false;
+    lv_obj_add_event_cb(shell->_set_body, [](lv_event_t* e) { *static_cast<bool*>(lv_event_get_user_data(e)) = true; },
+                        LV_EVENT_DELETE, &redrawn);
+    now += 2000;
+    shell->updateSetup(now);
+    const bool was = redrawn;
+    if (!was) lv_obj_remove_event_cb_with_user_data(shell->_set_body, nullptr, &redrawn);
+    pump();
+    return was;
+  }
+};
+
+TEST_F(SdPage, NegativeNothingChangedIsNoRedraw) {
+  for (int i = 0; i < 5; i++) EXPECT_FALSE(tick()) << "redraw " << i;
+}
+
+TEST_F(SdPage, NegativeAChangeTooSmallToShowIsNoRedraw) {
+  model->sd.free_bytes -= 200000;   // the card log's writes: 31.8 GB and 0.1 GB either way
+  EXPECT_FALSE(tick());
+}
+
+TEST_F(SdPage, ANewMessageOnTheCardIsRedrawnOnce) {
+  model->sd.on_card = 101;
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(labelOf("101"));
+  EXPECT_FALSE(tick()) << "redrawn again with nothing new";
+}
+
+TEST_F(SdPage, SpaceTakenIsRedrawn) {
+  model->sd.free_bytes = 28900000000ULL;
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(labelOf("28.9 GB"));
+  EXPECT_TRUE(labelOf("3.0 GB"));
+}
+
+TEST_F(SdPage, APulledCardAndWhatWaitsForItAreRedrawn) {
+  model->sd = SdView{};
+  model->sd.state = SdState::Removed;
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(shows("Not detected"));
+  model->sd.waiting = 3;
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(shows("3 messages"));
+  EXPECT_FALSE(tick());
+}
+
+TEST_F(SdPage, AnotherCardIsRedrawn) {
+  snprintf(model->sd.card, sizeof model->sd.card, "31.9 GB exFAT");
+  EXPECT_TRUE(tick());
+  EXPECT_TRUE(shows("exFAT"));
 }
 
 int main(int argc, char** argv) {

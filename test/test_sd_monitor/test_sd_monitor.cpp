@@ -138,21 +138,6 @@ TEST(SdMonitor, NothingHappensBetweenAsks) {
   for (uint32_t t = 1; t < SdMonitor::kProbeMs; t += 97) EXPECT_EQ(SdAction::None, m.poll(t)) << t;
 }
 
-TEST(SdMonitor, TheRevisionMovesOnlyOnAChange) {
-  SdMonitor m;
-  const uint32_t r0 = m.revision();
-  m.poll(0);
-  m.mountResult(MountOutcome::NoCard, 0);
-  EXPECT_EQ(r0, m.revision()) << "no card at boot is no change";
-  m.poll(SdMonitor::kRetryMs);
-  m.mountResult(MountOutcome::Ok, SdMonitor::kRetryMs);
-  const uint32_t r1 = m.revision();
-  EXPECT_NE(r0, r1);
-  m.poll(SdMonitor::kRetryMs + SdMonitor::kProbeMs);
-  m.probeResult(true, SdMonitor::kRetryMs + SdMonitor::kProbeMs);
-  EXPECT_EQ(r1, m.revision()) << "a healthy probe is no change";
-}
-
 // The clock wraps after 49 days; asking must keep working across it.
 TEST(SdMonitor, KeepsAskingAcrossTheClockWrap) {
   SdMonitor m;
@@ -266,29 +251,27 @@ TEST(SdMonitor, AProbeAnswerWhileNotWorkingIsIgnored) {
   SdMonitor m;
   m.poll(0);
   m.mountResult(MountOutcome::NoCard, 0);
-  const uint32_t r = m.revision();
   m.probeResult(false, 10);
   EXPECT_EQ(SdState::NeverSeen, m.state());
-  EXPECT_EQ(r, m.revision());
   EXPECT_NE(SdAction::Unmount, m.poll(SdMonitor::kRetryMs));
 }
 
-TEST(SdMonitor, AStillMissingCardIsNoNewChange) {
+TEST(SdMonitor, AStillMissingCardStaysRemoved) {
   SdMonitor m;
   mountAt(m, 0);
   m.poll(SdMonitor::kProbeMs);
   m.probeResult(false, SdMonitor::kProbeMs);
   m.poll(SdMonitor::kProbeMs);
   m.unmounted(SdMonitor::kProbeMs);
-  const uint32_t r = m.revision();
+  ASSERT_EQ(SdState::Removed, m.state());
   m.unmounted(SdMonitor::kProbeMs + 1);   // a second report changes nothing
   uint32_t t = SdMonitor::kProbeMs + SdMonitor::kRetryMs;
   for (int i = 0; i < 3; i++) {
     ASSERT_EQ(SdAction::Mount, m.poll(t));
     m.mountResult(MountOutcome::NoCard, t);
+    EXPECT_EQ(SdState::Removed, m.state());
     t += SdMonitor::kRetryMs;
   }
-  EXPECT_EQ(r, m.revision()) << "Removed -> Removed redraws the screen for nothing";
 }
 
 TEST(SdText, TheSettingsListValue) {

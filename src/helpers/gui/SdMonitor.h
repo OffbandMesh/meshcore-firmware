@@ -55,18 +55,14 @@ public:
   SdState state() const { return _state; }
   SdIcon icon() const;
   bool working() const { return _state == SdState::Working; }
-  // Bumped on every state change, so a screen redraws only when needed.
-  uint32_t revision() const { return _revision; }
   uint32_t retryDelayMs() const { return _delay; }
 
 private:
-  void set(SdState s);
   SdState _state = SdState::NeverSeen;
   bool _unmount_due = false;
   bool _asked = false;       // a mount has been tried since boot
   uint32_t _next = 0;        // when to ask next
   uint32_t _delay = kRetryMs;
-  uint32_t _revision = 0;
 };
 
 // Settings text (I9). Bytes as the page shows them: "28.9 GB", "512 MB".

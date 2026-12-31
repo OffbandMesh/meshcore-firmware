@@ -218,12 +218,18 @@ size_t SdArchive::catchUp(MsgStore& live, size_t budget, bool* ok) {
   if (ok) *ok = ready();
   if (!ready()) return 0;
   alignLive(live);
+  // Nothing newer than the card holds. The caller asks on every loop pass, and
+  // finding that out the long way reads the whole store twice (#2929).
+  if (live.lastSeq() <= _through) return 0;
   uint32_t through = _through;
   uint32_t stored = _stored;
   size_t done = 0;
   while (done < budget) {
     const uint32_t seq = live.nextSeqAfter(through);
-    if (seq == 0) break;
+    if (seq == 0) {
+      through = live.lastSeq();   // the newest seqs name no message any more (a cut-short load)
+      break;
+    }
     const MsgRecord* m = live.msg(seq);
     const Thread* t = m ? live.threadAt(m->thread) : nullptr;
     // A message whose thread is gone can't be labeled; it's skipped, not
