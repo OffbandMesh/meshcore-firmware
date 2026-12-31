@@ -98,18 +98,57 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   ui_started_at = millis();
 }
 
+// #2855: the scope and the channel modes have already decided this alert happens, or
+// notify() would not have been called. This decides how: sound, vibration, both or
+// neither. Only a message arrival vibrates (#1419).
+offband::AlertDelivery UITask::alertFor(UIEventType t) const {
+  const bool arrival = t == UIEventType::contactMessage || t == UIEventType::channelMessage ||
+                       t == UIEventType::roomMessage;
+#ifdef PIN_BUZZER
+  const bool has_sound = true;
+#else
+  const bool has_sound = false;
+#endif
+#ifdef HAS_DRV2605
+  const bool has_motor = true;
+#else
+  const bool has_motor = false;
+#endif
+  const uint8_t output = offband::ALERT_OUTPUT_TUNE_VIBE;
+  return offband::alertDelivery(output, arrival, has_sound, has_motor);
+}
+
+// Outside every sound guard, so a board with a motor and no buzzer still vibrates.
+void UITask::vibrateFor(UIEventType t, const offband::AlertDelivery& d) {
+#ifdef HAS_DRV2605
+  if (d.vibrate) {
+    const DRV2605Vibration::Result r = vibration.trigger();
+    MESH_DEBUG_PRINTLN("[alert] ev=%d sound=%d vibe=1 motor=%s", (int)t, (int)d.sound,
+                       DRV2605Vibration::resultName(r));
+    return;
+  }
+#endif
+  MESH_DEBUG_PRINTLN("[alert] ev=%d sound=%d vibe=0", (int)t, (int)d.sound);
+}
+
 #if defined(PIN_BUZZER) && defined(OFFBAND_UI_ORIG_TUNE_ENGINE)
 // #1957: the defaults in Tunes.h are the melodies below, so an unconfigured board sounds
 // the same. What changes is that a client can now choose.
 void UITask::notify(UIEventType t) {
+  const offband::AlertDelivery d = alertFor(t);
   offband::ToneEvent ev;
-  if (offband::toneEventFor(t, ev)) _tones.playEvent(ev);
+  if (d.sound && offband::toneEventFor(t, ev)) _tones.playEvent(ev);
+  vibrateFor(t, d);
 }
 
 void UITask::notifyChannel(uint8_t channel_idx) {
-  ChannelDetails ch;
-  _tones.playChannel(the_mesh.getChannel(channel_idx, ch) ? ch.tune
-                                                          : offband::kChannelTuneUnset);
+  const offband::AlertDelivery d = alertFor(UIEventType::channelMessage);
+  if (d.sound) {
+    ChannelDetails ch;
+    _tones.playChannel(the_mesh.getChannel(channel_idx, ch) ? ch.tune
+                                                            : offband::kChannelTuneUnset);
+  }
+  vibrateFor(UIEventType::channelMessage, d);
 }
 
 // #2085: reports whether the buzzer took the request. The engine already honors quiet and
@@ -121,8 +160,9 @@ bool UITask::playTriggerTune() {
 }
 #else
 void UITask::notify(UIEventType t) {
+  const offband::AlertDelivery d = alertFor(t);
 #if defined(PIN_BUZZER)
-switch(t){
+if (d.sound) switch(t){
   case UIEventType::contactMessage:
     // gemini's pick
     buzzer.play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
@@ -140,6 +180,7 @@ switch(t){
     break;
 }
 #endif
+  vibrateFor(t, d);
 //  Serial.print("DBG:  Alert user -> ");
 //  Serial.println((int) t);
 }
@@ -173,9 +214,8 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   _msgcount = msgcount;
   showMessageWaiting(msgcount);
 
-#ifdef HAS_DRV2605
-  vibration.trigger();   // vibrate even while the app is connected (honors quiet + cooldown)
-#endif
+  // #2855: no vibration here. newMsg() runs for every stored message, whatever the notify
+  // scope said; the motor is reached only from notify(), through vibrateFor().
 
   if (path_len == 0xFF) {
     sprintf(_origin, "(F) %s", from_name);

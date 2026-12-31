@@ -846,6 +846,15 @@ jobs:
       - name: Only the heartbeat and the RGB driver write the nRF52 status LED
         run: python scripts/check_heartbeat_pin_writers.py
 
+      # #2855 (plan #2854). The X1 vibrated on every channel message with the scope on Self:
+      # newMsg() triggered the motor for every stored message, around the notify decision.
+      # The motor may be reached only from notify(), through the alert decision. Both BLOCK.
+      - name: Vibration wiring guard self-test
+        run: python scripts/test_check_vibration_wiring.py
+
+      - name: The vibration motor is reached only through the alert decision
+        run: python scripts/check_vibration_wiring.py
+
       # #1083 / #1159 / #1160 (epic #446). For fifteen months the ESP32 repeater
       # and companion never armed their task watchdog: startWatchdog()/feedWatchdog()
       # sat inside `#if defined(NRF52_PLATFORM)`. It compiled, it linked, and a
