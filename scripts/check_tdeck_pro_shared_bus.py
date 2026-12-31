@@ -117,8 +117,8 @@ def card_failures(ini):
     if got is not None and parked != got:
         out.append("[%s] parks TDECK_PRO_SD_CS=%s at boot but the GUI env's card is on PIN_SD_CS=%s: "
                    "they must be the same GPIO" % (HW, parked, got))
-    for name in (HW, TEXT_ENV):
-        if flag(secs[name], "PIN_SD_CS") is not None:
+    for name, body in secs.items():
+        if name != GUI_ENV and flag(body, "PIN_SD_CS") is not None:
             out.append("[%s] sets PIN_SD_CS: only the GUI env joins the card to the bus "
                        "(the text UI env stays as it is, plan §9 choice 4)" % name)
     return out

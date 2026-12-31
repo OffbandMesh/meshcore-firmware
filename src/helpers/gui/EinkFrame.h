@@ -125,7 +125,9 @@ public:
   // It didn't finish, so what is on the glass is unknown: the whole w x h
   // screen goes out again, in full, after the gap.
   void failed(uint32_t now_ms, int16_t w, int16_t h);
-  bool busy() const { return _busy; }
+  // The refresh on its way to the glass; None between them.
+  EinkPush running() const { return _running; }
+  bool busy() const { return _running != EinkPush::None; }
 
   // started() and finished() in one, for a refresh that blocked.
   void pushed(EinkPush kind, uint32_t now_ms) {
@@ -136,7 +138,7 @@ public:
   const EinkArea& dirty() const { return _dirty; }
 
 private:
-  bool _busy = false;
+  EinkPush _running = EinkPush::None;
   uint32_t _min_gap_ms;
   uint8_t _full_every;
   uint32_t _drag_hold_ms;

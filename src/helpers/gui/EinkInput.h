@@ -54,29 +54,5 @@ private:
   uint32_t _since = 0;
 };
 
-// Side-button events from a refresh, for after it.
-template <typename Event>
-class HeldEvents {
-public:
-  static constexpr uint8_t kCap = 8;
-  // False when full: the event is lost, and the caller says so.
-  bool add(Event e) {
-    if (_n == kCap) return false;
-    _ev[_n++] = e;
-    return true;
-  }
-  bool take(Event* e) {
-    if (!_n) return false;
-    *e = _ev[0];
-    for (uint8_t i = 1; i < _n; i++) _ev[i - 1] = _ev[i];
-    _n--;
-    return true;
-  }
-
-private:
-  Event _ev[kCap] = {};
-  uint8_t _n = 0;
-};
-
 }  // namespace gui
 }  // namespace offband

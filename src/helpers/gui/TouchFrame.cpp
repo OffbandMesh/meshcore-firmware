@@ -215,9 +215,7 @@ bool TouchQueue::offer(const TouchPoint& p, uint32_t ms) {
 }
 
 bool TouchQueue::take(TouchPoint* p, uint32_t* ms) {
-  if (_count == 0) return false;
-  if (p) *p = _q[_head];
-  if (ms) *ms = _ms[_head];
+  if (!peek(p, ms)) return false;
   _head = uint8_t((_head + 1) % kTouchQueueLen);
   if (--_count == 0) _tail_is_held = false;
   return true;

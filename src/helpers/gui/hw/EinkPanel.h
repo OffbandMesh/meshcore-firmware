@@ -73,12 +73,9 @@ public:
   // UART0. This logs the measured init time, or what went wrong, again once
   // capture is on.
   void replayInitTiming();
-  // True once after a wake: the next refresh has to be full.
-  bool takeNeedFull() {
-    const bool n = _need_full;
-    _need_full = false;
-    return n;
-  }
+  // The controller has lost the image it compares with (asleep, or reset
+  // after a fault), so the next refresh is full whatever start() asks for.
+  bool mustBeFull() const;
 
   void clear() override {}
   void startFrame(ColorVal bkg = UIColor::window_bkg) override { (void)bkg; }
@@ -101,6 +98,5 @@ private:
   const char* _init_fault = nullptr;   // why the first refresh didn't finish, if it didn't
   bool _ready = false;
   bool _on = false;
-  bool _need_full = false;
   uint32_t _init_ms = 0;
 };

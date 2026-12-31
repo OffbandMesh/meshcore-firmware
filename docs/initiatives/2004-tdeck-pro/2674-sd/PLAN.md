@@ -209,3 +209,18 @@ Gemini (`gemini-3.8-flash`, thinking low) reviewed the draft on 2026-12-26 for $
 | 11 | B1 is too big for one task. | **Taken:** split into B1 (core) and B2 (partial windows). |
 | 12 | A radio transfer that can't take the lock loses the packet; reset the radio on failure. | **No change:** the lock waits without a limit, and everything on the bus runs in one task (row 14), so it can't time out behind a card write. |
 | 13 | §9 choice 1, option B: Arduino's SD library does use DMA. | **Refuted:** its `sd_diskio.cpp` goes through `SPIClass::writeBytes` / `transferBytes`, and the 3.3.11 SPI HAL runs no DMA transfer. |
+
+## 12. Duplicate-code audit (2026-12-30)
+
+With Epics B, C and D built and on the bench, the owner asked for an audit of the T-Deck Pro code: anything duplicated, bloated, or written new where the codebase already had it. Four read-only reviews covered the screen and bus, the power code, input and GPS, and the diagnostics and scripts. Each finding below was checked by hand against the source before an issue was filed.
+
+**This Feature's own code ([#2928](https://github.com/OffbandMesh/meshcore-firmware/issues/2928)):**
+
+| # | Found | Fix |
+|---|---|---|
+| S1 | `HeldEvents`, a queue for buttons pressed during a refresh, repeated `FixedEventQueue` | `FixedEventQueue<ButtonPress, 8>`; the class is gone and its test runs on the shared queue |
+| S2 | "The next refresh must be full" was kept by the panel driver and again by `GuiPanel` | The driver's alone; the port reads it through `GuiPanel::mustBeFull()` |
+| S3 | "A refresh is running" was kept by the pacer and again by the LVGL port | The pacer's alone: `EinkPacer::running()` says which kind |
+| S4 | The rule that only the GUI env sets `PIN_SD_CS` was in two guard scripts | `check_tdeck_pro_shared_bus.py` alone, now over every section |
+| S5 | Each refresh's total time was logged twice | The `[gui]` line has the total; the `[bus]` line has how it splits |
+| S6 | `TouchQueue::take()` repeated `peek()`; the GUI bench test had its own copy of the pixel writer | `take()` calls `peek()`; the test calls `ucSetPixel()` |

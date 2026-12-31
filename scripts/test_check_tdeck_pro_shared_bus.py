@@ -181,6 +181,13 @@ def test_negative_the_card_cs_in_the_hw_section_is_caught():
     _fails_with("[%s] sets PIN_SD_CS" % chk.HW, ini=ini)
 
 
+def test_negative_the_card_cs_in_any_other_section_is_caught():
+    ini = _in_section(_real()[0], "tdeck_pro_diag", "build_flags =", "build_flags =\n  -D PIN_SD_CS=48")
+    _fails_with("[tdeck_pro_diag] sets PIN_SD_CS", ini=ini)
+    ini = _real()[0] + "\n[env:LilyGo_TDeck_Pro_another]\nbuild_flags =\n  -D PIN_SD_CS\n"
+    _fails_with("[env:LilyGo_TDeck_Pro_another] sets PIN_SD_CS", ini=ini)
+
+
 def test_negative_a_renamed_gui_env_is_not_a_silent_pass():
     ini = _real()[0].replace("[%s]" % chk.GUI_ENV, "[env:LilyGo_TDeck_Pro_gui_renamed]")
     _fails_with("is missing from platformio.ini", ini=ini)
