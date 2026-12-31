@@ -75,9 +75,11 @@ Result, 2026-12-31: all 6 storage tests pass. The rule sits on the LittleFS call
 - [x] Repeated pairings while contacts are being saved, with no storage errors
 - [x] The pairing and the PIN both survive a restart
 - [ ] A forced mount failure leaves the storage untouched
-- [ ] The same pairing check on one other nRF52 board
+- [x] The same pairing check on one other nRF52 board (SenseCAP T1000-E)
 
 Result so far, 2026-12-31: 10 of 10 pairings worked, each timed to finish near a contacts save (1.31 s before to 0.52 s after). No storage error was logged, and the pairing, PIN, node name and last contact change survived a restart. The firmware doesn't log when a save starts, so the overlap is inferred from the timing.
+
+On the T1000-E, 20 of 20 pairings worked, and all 350 contacts survived both restarts. One save of 350 contacts holds the main loop for 5.6 to 5.8 s with the fix and 5.8 to 6.0 s without it, so the fix doesn't slow it down. Once, during a pairing, a heartbeat came about 11 s late; the cause isn't known. Shortening contacts saves is separate work (#2323).
 
 ## Not covered
 
