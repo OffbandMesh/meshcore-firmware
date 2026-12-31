@@ -71,6 +71,7 @@
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/BaseSerialInterface.h>
 #include <helpers/IdentityStore.h>
+#include <helpers/StorageState.h>  // #2949: storage that holds data but won't mount
 #include <helpers/BlockStore.h>   // #241: portable pubkey block list (receive-side)
 #include <helpers/ClientSet.h>    // #2924: which clients opted in to introduction notices
 #include <helpers/CutStream.h>    // #1891: a stream stopped because its client left
@@ -469,6 +470,8 @@ protected:
   bool onChannelLoaded(uint8_t channel_idx, const ChannelDetails& ch) override { return setChannel(channel_idx, ch); }
   bool getChannelForSave(uint8_t channel_idx, ChannelDetails& ch) override { return getChannel(channel_idx, ch); }
 
+  bool _cmd_save_failed = false;   // #2948: settings didn't save during this client command
+
   void clearPendingReqs() {
     pending_login = pending_status = pending_telemetry = pending_discovery = pending_req = 0;
   }
@@ -500,7 +503,9 @@ public:
   bool savePrefs() {   // #1194: false when the store could not write them
     _prefs.node_lat = sensors.node_lat;
     _prefs.node_lon = sensors.node_lon;
-    return _store->savePrefs(_prefs);
+    const bool saved = _store->savePrefs(_prefs);
+    if (!saved) _cmd_save_failed = true;   // #2948: writeOKFrame() then reports it
+    return saved;
   }
 
 #if ENV_INCLUDE_GPS == 1

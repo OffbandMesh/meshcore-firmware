@@ -2,6 +2,8 @@
 #include "DataStore.h"
 #include <helpers/prefs/PrefsLayout.h>   // #627
 #include <helpers/ClockSanity.h>
+#include <helpers/SaveCheck.h>           // #2948: did a save reach flash?
+#include <helpers/StorageState.h>        // #2949
 #include <MeshLog.h>                     // #631 diagnostics: OFFBAND_FORCE_CAPLOG
 #include <helpers/ui/TuneSlots.h>        // #1523: the tune in the channel record's spare field
 #include <helpers/ChannelNotify.h>       // #606: the notify mode beside it, and the one writer
@@ -193,6 +195,7 @@ bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
 
 bool DataStore::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+  offband::allowStorageErase();   // #2949
   if (_fsExtra == nullptr) {
     return _fs->format();
   } else {
@@ -356,11 +359,12 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {
 
 bool DataStore::savePrefs(NodePrefs& _prefs) {
   offband::ResetTraceScope rt(offband::Activity::FlashWrite, offband::kRtFilePrefs);   // #2263
+  offband::SaveCheck check;   // #2948
   File file = openWrite(_fs, "/prefs.json");
   if (file) {
     bool success = _prefs.saveSerial(file);
     file.close();
-    return success;
+    return success && check.reachedFlash();
   }
   return false;
 }

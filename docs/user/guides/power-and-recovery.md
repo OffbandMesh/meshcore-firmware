@@ -81,6 +81,26 @@ before/after versions and `[SAFETY]` evidence before trying again. Do not assume
 repeated resets or a full erase are the correct next step. This guide does not
 provide a universal recovery command or button for all image/bootloader combinations.
 
+### 4. If an nRF52 radio is named "Storage error"
+
+This applies to nRF52 boards, in builds after `offband-v1.7.1`. Earlier builds erased
+storage they couldn't read and started as a new node without saying so.
+
+A node named `Storage error` followed by four characters found data in its settings
+storage that it couldn't read. It left that data alone and is running on a temporary
+identity with default settings. **Nothing you change is saved**, so commands that save a
+setting answer with an error. A companion with a screen also shows `STORAGE ERROR` for
+five seconds at startup.
+
+If the startup screen says `Contacts unreadable`, the identity and settings are fine.
+Only contacts and channels are affected, and changes to them aren't saved.
+
+- To try to recover the old identity or settings, don't erase anything. Ask for support
+  first and say what the radio was doing before it happened.
+- To start over, connect over USB, send the `erase` command and restart the radio. On a
+  companion the command is in CLI Rescue. This deletes the identity, settings, contacts,
+  channels and Bluetooth pairings, and others will see a new node.
+
 ## Check it worked
 
 After power is restored, verify normal boot and the expected version, then check
@@ -101,7 +121,8 @@ boot-validation log alone does not establish a complete functional recovery.
 
 SafeBoot policy is built into the image; this guide does not prescribe changing
 voltage thresholds to force a weak node to run. Wake behavior and sensing differ
-by board, so nRF52 recovery is outside this ESP32-focused guide.
+by board, so apart from unreadable storage (step 4), nRF52 recovery is outside this
+ESP32-focused guide.
 
 Before a destructive recovery, request support with the collected evidence and
 confirm the exact image and procedure. A full erase can destroy identity and

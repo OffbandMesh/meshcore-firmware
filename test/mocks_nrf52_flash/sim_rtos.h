@@ -27,6 +27,7 @@ SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t* storage);
 int xSemaphoreTake(SemaphoreHandle_t sem, uint32_t ticks);
 int xSemaphoreGive(SemaphoreHandle_t sem);
 void delay(uint32_t ms);
+uint32_t millis(void);
 
 #define NRF_SUCCESS 0u
 #define NRF_ERROR_TIMEOUT 13u

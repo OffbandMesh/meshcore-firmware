@@ -7,6 +7,7 @@
   #include <Preferences.h>   // #627: cw_boot marker probe
 #endif
 #include "ClockSanity.h"  // #607
+#include "SaveCheck.h"    // #2948: did a save reach flash?
 #include "diagnostics/CrashLog.h"   // #1075: the [shutdown] line
 #include "TxtDataHelpers.h"
 #include "AdvertDataHelpers.h"
@@ -606,6 +607,13 @@ void CommonCLI::loadPrefsUpstreamInt(FILESYSTEM* fs, const char* filename) {
 }
 
 bool CommonCLI::savePrefs(FILESYSTEM* fs) {
+  const bool saved = writePrefs(fs);
+  if (!saved) _save_failed = true;   // #2948: handleCommand() then reports it
+  return saved;
+}
+
+bool CommonCLI::writePrefs(FILESYSTEM* fs) {
+  offband::SaveCheck check;   // #2948
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   fs->remove("/prefs.json");
   File file = fs->open("/prefs.json", FILE_O_WRITE);
@@ -617,7 +625,7 @@ bool CommonCLI::savePrefs(FILESYSTEM* fs) {
   if (file) {
     bool success = _prefs->saveSerial(file);
     file.close();
-    return success;
+    return success && check.reachedFlash();
   }
   return false;
 }
@@ -645,6 +653,13 @@ uint8_t CommonCLI::buildAdvertData(uint8_t node_type, uint8_t* app_data) {
 }
 
 void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* reply) {
+  _save_failed = false;
+  runCommand(sender_timestamp, command, reply);
+  // #2948: whatever the command answered, settings that a restart would lose are an error.
+  if (_save_failed) strcpy(reply, "Error: not saved, storage write failed");
+}
+
+void CommonCLI::runCommand(uint32_t sender_timestamp, char* command, char* reply) {
 #ifdef OFFBAND_CLI_TRACE
     // #657 DIAGNOSTIC -- opt-in via -D OFFBAND_CLI_TRACE, never in a shipping
     // image. `led` and `display` fall through to "Unknown command" on the

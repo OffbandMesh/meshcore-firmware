@@ -1,4 +1,5 @@
 #include "IdentityStore.h"
+#include "SaveCheck.h"
 
 bool IdentityStore::load(const char *name, mesh::LocalIdentity& id) {
   bool loaded = false;
@@ -43,6 +44,7 @@ bool IdentityStore::load(const char *name, mesh::LocalIdentity& id, char display
 }
 
 bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id) {
+  offband::SaveCheck check;   // #2948
   char filename[40];
   sprintf(filename, "%s/%s.id", _dir, name);
 
@@ -57,14 +59,16 @@ bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id) {
   if (file) {
     bool success = id.writeTo(file);
     file.close();
+    success = success && check.reachedFlash();
     MESH_DEBUG_PRINTLN("IdentityStore::save() write - %s", success ? "OK" : "Err");
-    return true;
+    return success;
   }
   MESH_DEBUG_PRINTLN("IdentityStore::save() failed");
   return false;
 }
 
 bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id, const char display_name[]) {
+  offband::SaveCheck check;   // #2948
   char filename[40];
   sprintf(filename, "%s/%s.id", _dir, name);
 
@@ -77,17 +81,17 @@ bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id, const 
   File file = _fs->open(filename, "w", true);
 #endif
   if (file) {
-    id.writeTo(file);
+    bool success = id.writeTo(file);
 
     uint8_t tmp[32];
     memset(tmp, 0, sizeof(tmp));
     int n = strlen(display_name);
     if (n > sizeof(tmp)-1) n = sizeof(tmp)-1;
     memcpy(tmp, display_name, n);
-    file.write(tmp, sizeof(tmp));
+    success = file.write(tmp, sizeof(tmp)) == sizeof(tmp) && success;
 
     file.close();
-    return true;
+    return success && check.reachedFlash();
   }
   return false;
 }

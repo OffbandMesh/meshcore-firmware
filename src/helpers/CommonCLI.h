@@ -2,6 +2,7 @@
 
 #include "Mesh.h"
 #include <helpers/IdentityStore.h>
+#include <helpers/StorageState.h>      // #2949: storage that holds data but won't mount
 #include <helpers/PathHashDefault.h>   // #1753: the shared default path-hash mode
 #include <helpers/SensorManager.h>
 #include <helpers/ClientACL.h>
@@ -410,9 +411,12 @@ class CommonCLI {
   RegionMap* _region_map;
   ClientACL* _acl;
   char tmp[PRV_KEY_SIZE*2 + 4];
+  bool _save_failed = false;   // #2948: settings didn't save during this command
 
   mesh::RTCClock* getRTCClock() { return _rtc; }
   void savePrefs();
+  bool writePrefs(FILESYSTEM* fs);
+  void runCommand(uint32_t sender_timestamp, char* command, char* reply);
   void loadPrefsInt(FILESYSTEM* _fs, const char* filename);
   // #627: stock-MeshCore variant of the legacy reader (differs only at 290-294),
   // and the evidence gatherer that decides which of the two to use.

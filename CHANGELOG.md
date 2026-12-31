@@ -57,6 +57,18 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
   never touched, so an update adds, removes and reorders nothing
   ([#2810](https://github.com/OffbandMesh/meshcore-firmware/issues/2810)).
 
+### Fixed
+
+- **nRF52 radios no longer lose their identity and settings when two saves overlap**
+  ([#2063](https://github.com/OffbandMesh/meshcore-firmware/issues/2063)). Pairing a phone
+  while contacts were being saved could overwrite the settings storage. All writes to the
+  chip's internal flash now take turns.
+- **An nRF52 radio that can't read its storage no longer erases it.** It starts with a
+  temporary identity, is named `Storage error` plus four characters, and saves nothing until
+  you erase it yourself. See
+  [Power and recovery](docs/user/guides/power-and-recovery.md).
+- **A setting that didn't save now answers with an error on nRF52**, instead of OK.
+
 ## [2.0.0] - 2026-12-28
 
 > **XIAO ESP32-C3, XIAO ESP32-C6 and MeshSmith Photon C6 owners: this update needs one USB

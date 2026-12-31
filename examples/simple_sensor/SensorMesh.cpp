@@ -747,6 +747,7 @@ void SensorMesh::begin(FILESYSTEM* fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+  offband::nameForUnreadableStorage(_prefs.node_name, sizeof(_prefs.node_name), self_id.pub_key);   // #2949
 
   acl.load(_fs, self_id);
   region_map.load(_fs);
@@ -792,6 +793,7 @@ void SensorMesh::begin(FILESYSTEM* fs) {
 
 bool SensorMesh::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+    offband::allowStorageErase();   // #2949
     return InternalFS.format();
 #elif defined(RP2040_PLATFORM)
     return LittleFS.format();
