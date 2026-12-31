@@ -88,8 +88,6 @@ EXEMPT = {
         ("flag", "WITH_ESPNOW_BRIDGE", "the ESP-NOW bridge"),
     "src/helpers/wifi_telemetry/WifiMqttTransport.cpp":
         ("flag", "ENABLE_WIFI_TELEMETRY", "the telemetry repeater's MQTT link"),
-    "src/helpers/esp32/WifiProbe.cpp":
-        ("flag", "OFFBAND_WIFI_PROBE", "the #1918 diag probe, which measures starts without the rule"),
     "src/helpers/wifi_observer/WifiBootstrap.cpp":
         ("src", "helpers/wifi_observer", "the observer's Wi-Fi"),
     "src/helpers/esp32/ESPNOWRadio.cpp":
