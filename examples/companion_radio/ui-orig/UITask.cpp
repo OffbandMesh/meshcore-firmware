@@ -122,16 +122,21 @@ offband::AlertDelivery UITask::alertFor(UIEventType t) const {
 }
 
 // Outside every sound guard, so a board with a motor and no buzzer still vibrates.
-void UITask::vibrateFor(UIEventType t, const offband::AlertDelivery& d) {
+// `tone` is what the sound path did: the engine's result ("played", "busy", "quiet",
+// "notfound"), "fixed" for a fixed melody, or "none" when nothing was asked of the buzzer.
+// One line per alert carries the decision and what both drivers did with it (plan section 4).
+void UITask::vibrateFor(UIEventType t, const offband::AlertDelivery& d, const char* tone) {
 #ifdef HAS_DRV2605
   if (d.vibrate) {
     const DRV2605Vibration::Result r = vibration.trigger();
-    MESH_DEBUG_PRINTLN("[alert] ev=%d sound=%d vibe=1 motor=%s", (int)t, (int)d.sound,
+    MESH_DEBUG_PRINTLN("[alert] ev=%d out=%d sound=%d tone=%s vibe=1 motor=%s", (int)t,
+                       _node_prefs ? (int)_node_prefs->alert_output : -1, (int)d.sound, tone,
                        DRV2605Vibration::resultName(r));
     return;
   }
 #endif
-  MESH_DEBUG_PRINTLN("[alert] ev=%d sound=%d vibe=0", (int)t, (int)d.sound);
+  MESH_DEBUG_PRINTLN("[alert] ev=%d out=%d sound=%d tone=%s vibe=0", (int)t,
+                     _node_prefs ? (int)_node_prefs->alert_output : -1, (int)d.sound, tone);
 }
 
 #if defined(PIN_BUZZER) && defined(OFFBAND_UI_ORIG_TUNE_ENGINE)
@@ -140,18 +145,21 @@ void UITask::vibrateFor(UIEventType t, const offband::AlertDelivery& d) {
 void UITask::notify(UIEventType t) {
   const offband::AlertDelivery d = alertFor(t);
   offband::ToneEvent ev;
-  if (d.sound && offband::toneEventFor(t, ev)) _tones.playEvent(ev);
-  vibrateFor(t, d);
+  const char* tone = "none";
+  if (d.sound && offband::toneEventFor(t, ev)) tone = offband::ToneEngine::playName(_tones.playEvent(ev));
+  vibrateFor(t, d, tone);
 }
 
 void UITask::notifyChannel(uint8_t channel_idx) {
   const offband::AlertDelivery d = alertFor(UIEventType::channelMessage);
+  const char* tone = "none";
   if (d.sound) {
     ChannelDetails ch;
-    _tones.playChannel(the_mesh.getChannel(channel_idx, ch) ? ch.tune
-                                                            : offband::kChannelTuneUnset);
+    tone = offband::ToneEngine::playName(
+        _tones.playChannel(the_mesh.getChannel(channel_idx, ch) ? ch.tune
+                                                                : offband::kChannelTuneUnset));
   }
-  vibrateFor(UIEventType::channelMessage, d);
+  vibrateFor(UIEventType::channelMessage, d, tone);
 }
 
 // #2085: reports whether the buzzer took the request. The engine already honors quiet and
@@ -164,17 +172,21 @@ bool UITask::playTriggerTune() {
 #else
 void UITask::notify(UIEventType t) {
   const offband::AlertDelivery d = alertFor(t);
+  const char* tone = "none";
 #if defined(PIN_BUZZER)
 if (d.sound) switch(t){
   case UIEventType::contactMessage:
     // gemini's pick
     buzzer.play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
+    tone = "fixed";
     break;
   case UIEventType::channelMessage:
     buzzer.play("kerplop:d=16,o=6,b=120:32g#,32c#");
+    tone = "fixed";
     break;
   case UIEventType::ack:
     buzzer.play("ack:d=32,o=8,b=120:c");
+    tone = "fixed";
     break;
   case UIEventType::roomMessage:
   case UIEventType::newContactMessage:
@@ -183,7 +195,7 @@ if (d.sound) switch(t){
     break;
 }
 #endif
-  vibrateFor(t, d);
+  vibrateFor(t, d, tone);
 //  Serial.print("DBG:  Alert user -> ");
 //  Serial.println((int) t);
 }

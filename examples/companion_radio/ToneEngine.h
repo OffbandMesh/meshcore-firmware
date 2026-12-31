@@ -95,13 +95,25 @@ public:
 
   // The tune an event plays: the stored choice, else this board's compiled default --
   // which, for every event, is exactly the melody the UIs used to hard-code.
-  void playEvent(ToneEvent e) { playId(effectiveTone(_prefs, e), TonePriority::Event); }
+  // #2855: both return what the buzzer did, so an alert's log line can say it.
+  TonePlay playEvent(ToneEvent e) { return playId(effectiveTone(_prefs, e), TonePriority::Event); }
 
   // #1524: a channel message. `stored` is the channel's tune byte as /channels2 holds it;
   // a channel that has chosen nothing inherits the event's tune.
-  void playChannel(uint8_t stored) {
-    playId(resolveChannelTune(stored, effectiveTone(_prefs, ToneEvent::ChannelMessage)),
-           TonePriority::Event);
+  TonePlay playChannel(uint8_t stored) {
+    return playId(resolveChannelTune(stored, effectiveTone(_prefs, ToneEvent::ChannelMessage)),
+                  TonePriority::Event);
+  }
+
+  // #2855: a TonePlay in words, for the [alert] log line.
+  static const char* playName(TonePlay r) {
+    switch (r) {
+      case TonePlay::Played:       return "played";
+      case TonePlay::RefusedBusy:  return "busy";
+      case TonePlay::RefusedQuiet: return "quiet";
+      case TonePlay::NotFound:     return "notfound";
+    }
+    return "?";
   }
 
   // Whether the picker would offer this id: a named builtin, or a slot that holds a tune.
