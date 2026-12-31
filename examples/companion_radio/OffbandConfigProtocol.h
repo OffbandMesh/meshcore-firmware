@@ -84,7 +84,8 @@ namespace offband {
 //           hatch and must never be user-remappable, or a board can be rendered
 //           unrecoverable by a bad assignment.
 // action  : 0 none, 1 send advert, 2 toggle GPS, 3 cycle notify scope,
-//           4 battery/status beep
+//           4 battery/status beep, 5 cycle alert output (#2855: only where the
+//           alert output exists, tag 0x0B; elsewhere a SET of it is reason 1)
 // mask    : bit N set = action N is supported ON THIS BOARD. Required by #474 --
 //           the client renders the DEVICE-reported action set, never a hardcoded
 //           list. A buzzer-less board clears bit 3/4; a GPS-less board clears bit 2.

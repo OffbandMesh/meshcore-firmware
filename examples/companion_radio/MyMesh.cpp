@@ -4384,15 +4384,18 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (sub == offband::OFFBAND_UI_MATRIX_GET) {
       // mask: which actions this BOARD can do. #474 requires the client render the
       // device-reported set, never a hardcoded list.
-      uint8_t mask = (1 << OFFBAND_UI_ACTION_NONE) | (1 << OFFBAND_UI_ACTION_ADVERT);
 #ifdef ENV_INCLUDE_GPS
-      mask |= (1 << OFFBAND_UI_ACTION_GPS_TOGGLE);
+      const bool has_gps = true;
+#else
+      const bool has_gps = false;
 #endif
 #ifdef PIN_BUZZER
-      // Both of these need a speaker: one cycles the sound mode, the other IS a sound.
-      mask |= (1 << OFFBAND_UI_ACTION_CYCLE_SCOPE);
-      mask |= (1 << OFFBAND_UI_ACTION_BATTERY_BEEP);
+      const bool has_sound = true;
+#else
+      const bool has_sound = false;
 #endif
+      // #2855: the rule is NodePrefs.h's buttonActionMask(), host-tested.
+      const uint8_t mask = offband::buttonActionMask(has_gps, has_sound, hasAlertOutput());
       out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
       out_frame[1] = sub;
       out_frame[2] = mask;
@@ -4431,6 +4434,14 @@ void MyMesh::handleCmdFrame(size_t len) {
         return;
       }
 #endif
+      // #2855: the cycle-alert action only where the alert output exists.
+      if (action == OFFBAND_UI_ACTION_CYCLE_ALERT && !hasAlertOutput()) {
+        out_frame[0] = offband::RESP_CODE_OFFBAND_DEVICE_UI;
+        out_frame[1] = offband::OFFBAND_UI_ERR;
+        out_frame[2] = offband::OFFBAND_UI_ERR_UNSUPPORTED_ACTION;
+        _serial->writeFrame(out_frame, 3);
+        return;
+      }
       if (_prefs.button_actions[seq] != action) {
         _prefs.button_actions[seq] = action;
         savePrefs();

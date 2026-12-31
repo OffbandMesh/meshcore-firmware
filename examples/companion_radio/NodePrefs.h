@@ -348,7 +348,26 @@ public:
 #define OFFBAND_UI_ACTION_GPS_TOGGLE    2
 #define OFFBAND_UI_ACTION_CYCLE_SCOPE   3
 #define OFFBAND_UI_ACTION_BATTERY_BEEP  4
-#define OFFBAND_UI_ACTION_COUNT         5
+#define OFFBAND_UI_ACTION_CYCLE_ALERT   5   // #2855: steps the alert output (absorbs #658)
+#define OFFBAND_UI_ACTION_COUNT         6
+
+namespace offband {
+// #2855: which actions this board can do, as the 0xC5 0x03 matrix mask (bit N = action N).
+// Pulled out of MyMesh so the host suite reaches every combination. The cycle-alert action
+// is offered exactly where the alert output is (tag 0x0B): both sound and a motor, on a UI
+// that reads the setting.
+inline uint8_t buttonActionMask(bool has_gps, bool has_sound, bool has_alert_output) {
+  uint8_t mask = (1 << OFFBAND_UI_ACTION_NONE) | (1 << OFFBAND_UI_ACTION_ADVERT);
+  if (has_gps) mask |= (1 << OFFBAND_UI_ACTION_GPS_TOGGLE);
+  if (has_sound) {
+    // Both of these need a speaker: one cycles the sound mode, the other IS a sound.
+    mask |= (1 << OFFBAND_UI_ACTION_CYCLE_SCOPE);
+    mask |= (1 << OFFBAND_UI_ACTION_BATTERY_BEEP);
+  }
+  if (has_alert_output) mask |= (1 << OFFBAND_UI_ACTION_CYCLE_ALERT);
+  return mask;
+}
+}  // namespace offband
 
 // #510: values for NodePrefs::notify_scope. Kept as an enum-like constant set rather
 // than a bare magic number so the CLI, the button handler and the config command all

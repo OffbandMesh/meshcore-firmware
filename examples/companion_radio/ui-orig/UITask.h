@@ -61,6 +61,9 @@ class UITask : public AbstractUITask {
   // decides whether notify() is called at all, so vibration follows it.
   offband::AlertDelivery alertFor(UIEventType t) const;
   void vibrateFor(UIEventType t, const offband::AlertDelivery& d);
+  // #2855 (plan R1): button confirmations, which are not alerts.
+  bool confirmByPulse(uint8_t pulses);
+  void confirmAck();
 
   void renderCurrScreen();
   void userLedHandler();
@@ -113,6 +116,7 @@ public:
   // from the client without editing a handler.
   void runButtonAction(uint8_t seq, uint8_t action);
   void cycleNotifyScope();
+  void cycleAlertOutput();   // #2855
   void loop() override;
 
   void shutdown(bool restart = false);
