@@ -57,6 +57,8 @@ The rules
    turns the full shutdown on wherever OFFBAND_GUI is defined, disable() calls
    stopStack(), stopStack() calls `NimBLEDevice::deinit(true)`, and checkRecvFrame(),
    which runs on every pass of the main loop, returns first while the stack is down.
+   startStack() passes `false` to the server's setCallbacks(), or the shutdown deletes
+   the interface object itself.
 
 GUI envs are the ones whose resolved build_flags define OFFBAND_GUI. The ini files are
 resolved here, `extends` and `${section.key}` both, because a GUI env's flags and
@@ -350,6 +352,11 @@ def check_ble(sources, problems):
         problems.append("%s: disable() never calls stopStack(), so off gives no memory back" % BLE_FILE)
     if not re.search(r"\bNimBLEDevice\s*::\s*deinit\s*\(\s*true\s*\)", code[stop[0]:stop[1]]):
         problems.append("%s: stopStack() never calls NimBLEDevice::deinit(true)" % BLE_FILE)
+    # The server deletes its callbacks object with itself unless told not to, and ours is
+    # a global: the first full shutdown on a radio crashed on exactly this.
+    if not re.search(r"\bpServer\s*->\s*setCallbacks\s*\(\s*this\s*,\s*false\s*\)", code[start[0]:start[1]]):
+        problems.append("%s: startStack() must call pServer->setCallbacks(this, false), or the shutdown deletes this "
+                        "object" % BLE_FILE)
     if not re.match(r"\{\s*if\s*\(\s*!\s*pServer\s*\)\s*return\s+0\s*;", code[recv[0]:recv[1]]):
         problems.append("%s: checkRecvFrame() doesn't return first while the stack is down" % BLE_FILE)
     if not re.search(r"#\s*ifdef\s+OFFBAND_GUI\s+#\s*define\s+OFFBAND_BLE_FULL_OFF\b", sources[BLE_HEADER][1]):
