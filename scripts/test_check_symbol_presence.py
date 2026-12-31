@@ -137,7 +137,8 @@ ESP32_OBSERVER = (UNIVERSAL + OBSERVER_CRASHLOG + ["_ZN7offband18crashLogUptimeT
 # (#378), so the rule is scoped to esp32 and the nRF52 fixture must not supply it --
 # otherwise the "every applicable rule matched" count would hide the scoping.
 NRF52_COMPANION = (UNIVERSAL + STANDARD_CRASHLOG
-                   + ["_ZN7offband20crashLogStandardTickEm"] + NRF52_BOARD)
+                   + ["_ZN7offband20crashLogStandardTickEm"] + NRF52_BOARD
+                   + ["__wrap_lfs_mount", "__wrap_lfs_format"])   # #2949
 
 # One entry per family/role pair the CI build matrix actually produces;
 # test_every_matrix_env_classifies asserts that correspondence in both directions, so a
@@ -342,6 +343,18 @@ def test_check_symbols_catches_forbidden_symbols():
         probs, _ = chk.check_symbols(NRF52_COMPANION + [symbol + "_other"], "nrf52",
                                      "companion", min_symbols=0)
         expect(not probs, "%s_other does not trip %s" % (symbol, rule_id))
+
+
+def test_check_symbols_requires_plain_c_symbols():
+    print("check_symbols: a plain C symbol that must be linked, on its own family only")
+    for rule_id, families, symbol, _ in chk.REQUIRED_C:
+        for family, role, syms in FIXTURES:
+            # The unwrapped LittleFS name must not stand in for the wrapped one.
+            reduced = [s for s in syms if s != symbol] + [symbol.replace("__wrap_", "")]
+            probs, _ = chk.check_symbols(reduced, family, role, min_symbols=0)
+            caught = any(p.startswith(rule_id + ":") for p in probs)
+            expect(caught == (family in families),
+                   "%s/%s without %s: caught=%s" % (family, role, symbol, caught))
 
 
 def test_check_symbols_catches_wrong_family():
@@ -751,6 +764,7 @@ def main():
     test_check_symbols_accepts_good_artifacts()
     test_check_symbols_catches_each_unlinked_capability()
     test_check_symbols_catches_forbidden_symbols()
+    test_check_symbols_requires_plain_c_symbols()
     test_check_symbols_catches_wrong_family()
     test_check_symbols_enforces_the_coverage_floor()
     test_elf_reader()
