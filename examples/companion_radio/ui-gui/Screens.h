@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include <helpers/WifiNetworks.h>
+#include <helpers/gui/BleView.h>
 #include <helpers/gui/ChannelAdd.h>
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/GuiPrefs.h>
@@ -103,6 +104,7 @@ enum class SetPage : uint8_t {
 // Connectivity, Power, Debug and About (G5): what the device reads now.
 struct DeviceInfo {
   bool ble_on, phone;                    // Bluetooth on; a phone connected
+  offband::BleOffReason ble_reason;      // #2944: why it didn't come on
   uint32_t pin_stored, pin_active;       // pinText()
   uint16_t batt_mv;
   int batt_pct;

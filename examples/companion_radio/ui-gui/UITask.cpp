@@ -1730,6 +1730,7 @@ void UITask::lowBatteryShutdown(uint16_t mv) {
 void UITask::deviceInfo(DeviceInfo* d) {
   *d = DeviceInfo{};
   d->ble_on = isBluetoothEnabled();
+  d->ble_reason = bleOffReason();
   d->phone = hasConnection();
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
   d->wifi_built = true;
@@ -1815,11 +1816,13 @@ bool UITask::wifiForget() {
 }
 #endif
 
-// Until the next boot, as the phone's own toggle on ui-new.
+// Until the next boot, as the phone's own toggle on ui-new. Turning it on can be refused
+// for lack of memory (#2944), so the log says what happened, not only what was asked.
 void UITask::setBleOn(bool on) {
   if (on) enableBluetooth();
   else disableBluetooth();
-  mesh_log_line(MLOG_BOOT, "[gui] bluetooth %s\n", on ? "on" : "off");
+  mesh_log_line(MLOG_BOOT, "[gui] bluetooth %s, now %s reason=%s\n", on ? "on" : "off",
+                isBluetoothEnabled() ? "on" : "off", offband::bleOffReasonName(bleOffReason()));
 }
 
 // As the phone's CMD_SET_DEVICE_PIN: 0, or six digits. The next pairing uses

@@ -123,7 +123,15 @@ public:
         return iface.instance->isEnabled();
       }
     }
-    return false; 
+    return false;
+  }
+
+  // #2944: why Bluetooth didn't come on when it was last turned on.
+  offband::BleOffReason bleOffReason() const override {
+    for (const auto& iface : _interfaces) {
+      if (iface.instance && iface.type == InterfaceType::Bluetooth) return iface.instance->bleOffReason();
+    }
+    return offband::BleOffReason::None;
   }
 
   // enable all interfaces

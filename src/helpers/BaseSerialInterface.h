@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "BleStartGuard.h"
+
 #define MAX_FRAME_SIZE  176   // +4 for transport codes (region scoping)
 
 class BaseSerialInterface {
@@ -38,6 +40,10 @@ public:
   // #2222: the PIN the next pairing uses, set while running. Only a Bluetooth
   // interface has one; the rest ignore it.
   virtual void setPin(uint32_t pin) { (void)pin; }
+
+  // #2944: why it didn't come on when it was last enabled. Only a Bluetooth interface
+  // that shuts its whole stack down can be refused a start; the rest have no reason.
+  virtual offband::BleOffReason bleOffReason() const { return offband::BleOffReason::None; }
 
   // #453: payload bytes a builder may emit given `header_bytes` of fixed frame
   // prefix, i.e. maxFrameSize() - header, FLOORED AT 0 so it can never underflow

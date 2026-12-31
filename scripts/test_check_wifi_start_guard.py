@@ -104,7 +104,36 @@ build_flags = -D WIFI_SSID='"x"' -D ADMIN_PASSWORD='"p"'
 build_src_filter = +<helpers/wifi_observer/*.cpp>
 """
 
+BLE = """\
+void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code) {
+  startStack();
+}
+bool SerialBLEInterface::startStack() {
+  if (!NimBLEDevice::init(dev_name)) return false;
+  return true;
+}
+void SerialBLEInterface::stopStack() {
+  const bool ok = NimBLEDevice::deinit(true);
+}
+bool SerialBLEInterface::restartStack() {
+  if (!offband::bleStartHasMemory(free_before, largest_before)) return false;
+  return startStack();
+}
+void SerialBLEInterface::enable() {
+  if (!pServer && !restartStack()) return;
+}
+void SerialBLEInterface::disable() {
+  stopStack();
+}
+size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
+  if (!pServer) return 0;
+  return pServer->getConnectedCount();
+}
+"""
+
 FILES = {
+    "src/helpers/esp32/SerialBLEInterface.cpp": BLE,
+    "src/helpers/esp32/SerialBLEInterface.h": "#ifdef OFFBAND_GUI\n  #define OFFBAND_BLE_FULL_OFF\n#endif\n",
     "src/helpers/WifiLifecycle.h": LIFECYCLE,
     "src/helpers/esp32/WifiLink.cpp": LINK,
     "examples/companion_radio/main.cpp":
@@ -304,6 +333,46 @@ def main():
 
     p = run({"src/helpers/esp32/WifiLink.cpp": None})
     expect(has(p, "WifiLink.cpp not found"), "a missing WifiLink.cpp fails")
+
+    # Rule 5: Bluetooth (#2944).
+    ble = "src/helpers/esp32/SerialBLEInterface.cpp"
+    header = "src/helpers/esp32/SerialBLEInterface.h"
+
+    p = run({"src/helpers/New.cpp": "void h() { NimBLEDevice::init(\"x\"); }\n"})
+    expect(has(p, "src/helpers/New.cpp:1: NimBLEDevice::init()"), "Bluetooth started from another file fails")
+
+    p = run({"src/helpers/New.cpp": "// NimBLEDevice::init(name) in a comment\n"})
+    expect(p == [], "a comment naming NimBLEDevice::init() is not a start")
+
+    p = run({ble: BLE.replace("  stopStack();\n", "  stopStack();\n  NimBLEDevice::init(\"x\");\n")})
+    expect(has(p, "NimBLEDevice::init() outside startStack()"), "a start elsewhere in the Bluetooth class fails")
+
+    p = run({ble: BLE.replace("!restartStack()", "!startStack()")})
+    expect(has(p, "startStack() called outside"), "an enable() that skips the memory rule fails")
+
+    p = run({ble: BLE.replace("  if (!offband::bleStartHasMemory(free_before, largest_before)) return false;\n", "")})
+    expect(has(p, "never calls bleStartHasMemory"), "a restart that never asks the memory rule fails")
+
+    p = run({ble: BLE.replace("  if (!offband::bleStartHasMemory(", "  startStack();\n  if (!offband::bleStartHasMemory(")})
+    expect(has(p, "before bleStartHasMemory"), "a restart that asks the memory rule too late fails")
+
+    p = run({ble: BLE.replace("disable() {\n  stopStack();", "disable() {")})
+    expect(has(p, "disable() never calls stopStack()"), "an off that leaves Bluetooth loaded fails")
+
+    p = run({ble: BLE.replace("deinit(true)", "deinit(false)")})
+    expect(has(p, "never calls NimBLEDevice::deinit(true)"), "a shutdown that keeps the server's memory fails")
+
+    p = run({ble: BLE.replace("  if (!pServer) return 0;\n", "")})
+    expect(has(p, "doesn't return first while the stack is down"), "a loop that uses Bluetooth while it's down fails")
+
+    p = run({header: "#define OFFBAND_BLE_FULL_OFF_X\n"})
+    expect(has(p, "no longer turns on the full shutdown"), "a GUI build without the full shutdown fails")
+
+    p = run({ble: BLE.replace("::restartStack() {", "::restartAll() {")})
+    expect(has(p, "restartStack() not found"), "a renamed restart is a broken check, not a clean one")
+
+    p = run({ble: None})
+    expect(has(p, "SerialBLEInterface.cpp or its header not found"), "a missing Bluetooth class fails")
 
     real = chk.check_tree(chk.REPO_ROOT)
     expect(real == [], "the real tree passes (got %r)" % real)

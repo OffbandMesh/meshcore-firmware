@@ -3,6 +3,10 @@
 #include "../BleReasonStrings.h"   // #1070: shared disconnect-reason decode
 #include "../../MeshLog.h"
 #include "../diagnostics/ResetTrace.h"   // #2263
+#ifdef OFFBAND_BLE_FULL_OFF
+  #include <esp_bt.h>
+  #include <esp_heap_caps.h>
+#endif
 
 // #1070: selective BLE diagnostics. Event-level lines only -- connect, MTU,
 // auth, disconnect with a decoded reason, advertising state, and a once-per-
@@ -182,14 +186,10 @@ static void tracePrint(const ble_trace::Event& ev) {
   }
 }
 
-// On the main loop: print what the host task recorded, then once a second
-// sample the host's advertising state, logging each change, and a heartbeat
-// every 60 s so a long silence reads as "still stuck", not "loop dead".
-void SerialBLEInterface::traceAdvState() {
-  // A few records per loop pass: each line can busy-wait ~9 ms on the UART
-  // mirror, and a full ring printed at once would stall the loop ~200 ms.
+// On the main loop: print what the host task recorded, up to `most` events.
+void SerialBLEInterface::traceDrain(int most) {
   ble_trace::Event ev;
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < most; i++) {
     portENTER_CRITICAL(&s_trace_mux);
     const bool got = s_trace_ring.pop(&ev);
     portEXIT_CRITICAL(&s_trace_mux);
@@ -200,6 +200,15 @@ void SerialBLEInterface::traceAdvState() {
   const uint16_t dropped = s_trace_ring.takeDropped();
   portEXIT_CRITICAL(&s_trace_mux);
   if (dropped) mesh_log_line(MLOG_BOOT, "[ble-trace] dropped=%u (ring full)\n", (unsigned)dropped);
+}
+
+// On the main loop: print what was recorded, then once a second sample the
+// host's advertising state, logging each change, and a heartbeat every 60 s so
+// a long silence reads as "still stuck", not "loop dead".
+void SerialBLEInterface::traceAdvState() {
+  // A few records per loop pass: each line can busy-wait ~9 ms on the UART
+  // mirror, and a full ring printed at once would stall the loop ~200 ms.
+  traceDrain(6);
 
   const unsigned long now = millis();
   if (now - _adv_trace_at < 1000) return;
@@ -229,15 +238,28 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
     sprintf(name, "%02X%02X%02X%02X%02X%02X",    // modify (IN-OUT param)
           addr[5], addr[4], addr[3], addr[2], addr[1], addr[0]);
   }
+  _prefix = prefix;
+  _name = name;
+  startStack();   // logs a failure; enable() then leaves Bluetooth off
+}
+
+// Starts the whole NimBLE stack and builds the companion service on it: at boot from
+// begin(), and after a full shutdown from restartStack() (#2944).
+bool SerialBLEInterface::startStack() {
   char dev_name[32+16];
-  sprintf(dev_name, "%s%s", prefix, name);
+  snprintf(dev_name, sizeof(dev_name), "%s%s", _prefix, _name);
 
   // Create the BLE Device
-  NimBLEDevice::init(dev_name);
+  if (!NimBLEDevice::init(dev_name)) {
+    mesh_log_line(MLOG_BOOT, "[ble] stack start failed\n");
+    return false;
+  }
 #ifdef OFFBAND_BLE_TRACE
   {
     // #1830: chained, so NimBLE-Arduino's reset and sync handlers still run.
-    // Once only: a second begin() would chain the wrappers to themselves.
+    // Once per stack start: init() puts its own handlers back, and chaining twice
+    // would chain the wrappers to themselves. A stack start also empties the host's
+    // listener list, so the listener is registered again below.
     if (ble_hs_cfg.reset_cb != traceHostReset) {
       s_prev_reset_cb = ble_hs_cfg.reset_cb;
       s_prev_sync_cb = ble_hs_cfg.sync_cb;
@@ -272,7 +294,7 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
   //   no input on the peripheral).
   NimBLEDevice::setSecurityAuth(/*bonding*/ true, /*mitm*/ true, /*sc*/ true);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
-  NimBLEDevice::setSecurityPasskey(pin_code);
+  NimBLEDevice::setSecurityPasskey(_pin_code);
 
   //NimBLEDevice::setPower(ESP_PWR_LVL_N8);
 
@@ -317,7 +339,68 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
   pAdvertising->addServiceUUID(SERVICE_UUID);
   pAdvertising->enableScanResponse(true);
   pAdvertising->setName(dev_name);
+  return true;
 }
+
+#ifdef OFFBAND_BLE_FULL_OFF
+// #2944: both run on the main loop, never in a NimBLE callback: they wait for the
+// NimBLE task, so a callback calling them would wait for itself.
+
+// Gives back everything NimBLE and the controller took. The library waits for a phone's
+// disconnect to finish, 2 s at most if the phone has gone out of range. Paired phones
+// stay paired: their keys are in NVS.
+void SerialBLEInterface::stopStack() {
+  offband::ResetTraceScope rt(offband::Activity::BleStack, 0);
+  const uint32_t began = millis();
+  const uint32_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  const uint32_t largest_before = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  const bool ok = NimBLEDevice::deinit(true);   // true: the server and all it holds too
+  if (ok) {
+    pServer = nullptr;
+    pService = nullptr;
+    pTxCharacteristic = nullptr;
+  }
+#ifdef OFFBAND_BLE_TRACE
+  traceDrain(24);   // nothing else prints these while Bluetooth is off
+#endif
+  mesh_log_line(MLOG_BOOT, "[ble] stack stop ok=%d controller=%d ms=%lu int free=%u->%u largest=%u->%u\n", (int)ok,
+                (int)esp_bt_controller_get_status(), (unsigned long)(millis() - began), (unsigned)free_before,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)largest_before,
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+
+// Refused before it is tried when memory is short (BleStartGuard.h).
+bool SerialBLEInterface::restartStack() {
+  const uint32_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  const uint32_t largest_before = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  if (!offband::bleStartHasMemory(free_before, largest_before)) {
+    _off_reason = offband::BleOffReason::NoMemory;
+    mesh_log_line(MLOG_BOOT, "[ble] stack start refused, not enough memory int free=%u largest=%u\n",
+                  (unsigned)free_before, (unsigned)largest_before);
+    return false;
+  }
+  offband::ResetTraceScope rt(offband::Activity::BleStack, 1);
+  const uint32_t began = millis();
+  // The lowest free RAM during this start alone, which is what its memory rule is about.
+  const bool metered = heap_caps_monitor_local_minimum_free_size_start() == ESP_OK;
+  const bool ok = startStack();
+  const uint32_t lowest = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  if (metered) heap_caps_monitor_local_minimum_free_size_stop();
+  if (!ok) {
+    // init() can give up with the controller half started, and a later try would then
+    // be refused by the controller itself.
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED) esp_bt_controller_disable();
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) esp_bt_controller_deinit();
+  }
+  _off_reason = ok ? offband::BleOffReason::None : offband::BleOffReason::StartFailed;
+  mesh_log_line(MLOG_BOOT,
+                "[ble] stack start ok=%d controller=%d ms=%lu int free=%u->%u lowest=%u metered=%d largest=%u->%u\n",
+                (int)ok, (int)esp_bt_controller_get_status(), (unsigned long)(millis() - began), (unsigned)free_before,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)lowest, (int)metered,
+                (unsigned)largest_before, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  return ok;
+}
+#endif
 
 // -------- NimBLEServerCallbacks: connection events
 //
@@ -477,6 +560,14 @@ void SerialBLEInterface::setPin(uint32_t pin) {
 void SerialBLEInterface::enable() {
   if (_isEnabled) return;
 
+  if (!pServer) {   // the stack is down: shut down by disable(), or it never started
+#ifdef OFFBAND_BLE_FULL_OFF
+    if (!restartStack()) return;
+#else
+    return;
+#endif
+  }
+
   _isEnabled = true;
   clearBuffers();
 
@@ -498,6 +589,11 @@ void SerialBLEInterface::disable() {
 
   BLE_DEBUG_PRINTLN("SerialBLEInterface::disable");
 
+#ifdef OFFBAND_BLE_FULL_OFF
+  _off_reason = offband::BleOffReason::None;   // off because it was asked for
+#endif
+  if (!pServer) return;   // the stack is already down
+
   NimBLEDevice::getAdvertising()->stop();
   mesh_log_line(MLOG_BOOT, "[ble] adv stop cause=disable\n");
   if (pServer->getConnectedCount() > 0) {
@@ -505,6 +601,14 @@ void SerialBLEInterface::disable() {
     mesh_log_line(MLOG_BOOT, "[ble] local-disconnect cause=disabled handle=%u\n",
                   (unsigned)last_conn_id);
   }
+#ifdef OFFBAND_BLE_FULL_OFF
+  // It disconnects the phone itself and waits for that to finish. A disconnect already
+  // under way is one it doesn't wait for, so none is started here first.
+  stopStack();
+  clearBuffers();   // after it: a frame can still arrive while the stack is stopping
+  _att_mtu = 23;
+  if (pServer)      // it wouldn't stop: at least drop the phone, as the other builds do
+#endif
   pServer->disconnect(last_conn_id);
   // pService->stop() removed: NimBLE-Arduino v2.x has no NimBLEService::stop().
   // Services live for the BLE stack's lifetime; stop-advertising +
@@ -547,6 +651,7 @@ bool SerialBLEInterface::isWriteBusy() const {
 }
 
 size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
+  if (!pServer) return 0;   // #2944: the stack is down
 #ifdef OFFBAND_BLE_TRACE
   traceAdvState();   // first: the returns below skip the rest while frames flow
 #endif

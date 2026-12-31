@@ -21,6 +21,7 @@ namespace {
 const char* const kActivityNames[] = {
     "UNMARKED",    "BOOT",     "LOOP_MESH", "LOOP_UI",  "LOOP_WIFI",  "LOOP_SENSORS", "LOOP_SERIAL",
     "FLASH_WRITE", "NVS_WRITE", "SD_MOUNT", "SD_WRITE", "LORA_TX",    "BLE_NOTIFY",   "FORCED_CRASH",
+    "BLE_STACK",
 };
 static_assert(sizeof(kActivityNames) / sizeof(kActivityNames[0]) == size_t(Activity::kCount),
               "every Activity needs a name, in order");

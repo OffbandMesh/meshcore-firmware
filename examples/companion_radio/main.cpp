@@ -116,6 +116,7 @@ MultiSerialInterface interface_manager;
   #endif
   #include <helpers/esp32/SerialWifiInterface.h>
   #include <helpers/esp32/WifiLink.h>
+  #include <helpers/esp32/RadioCycle.h>   // empty unless OFFBAND_RADIO_CYCLE
   SerialWifiInterface wifi_interface;
   offband::WifiLink wifi_link(wifi_interface, TCP_PORT);
 #endif
@@ -1007,6 +1008,9 @@ void loop() {
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
   #ifdef OFFBAND_WIFI_LINK_CYCLE
   offband::wifiLinkCycleTick(wifi_link, millis());   // #1942: bench images only
+  #endif
+  #ifdef OFFBAND_RADIO_CYCLE
+  offband::radioCycleTick(interface_manager, wifi_link, millis());   // #2944: bench images only
   #endif
   wifi_link.tick(millis());
 #endif
