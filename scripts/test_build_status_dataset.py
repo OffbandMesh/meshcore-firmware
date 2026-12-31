@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+"""Self-test for build_status_dataset.py (#2973, Epic A of #2737).
+
+Positive and negative, per the standing rule. The negative half is the point: this
+generator's whole value is that it REFUSES to emit rather than publishing a document
+that reads as a healthy empty fleet, and a refusal that cannot be observed is a
+refusal nobody should rely on.
+
+THE CASE THAT MATTERS MOST
+--------------------------
+`ingests a survey from a run whose conclusion is failure`. Every scheduled nightly
+since 2026-12-28 concludes `failure` while still producing a valid artifact, so a
+conclusion filter anywhere in the ingest path blanks the dashboard silently. That test
+is there to break if anyone adds one.
+
+A NOTE ON THE LEAK FIXTURES
+---------------------------
+The fake token and RFC1918 address below are ASSEMBLED FROM PIECES at runtime rather
+than written as literals. Two reasons, both practical: the repo's pre-push secret grep
+would flag a literal, and GitHub push protection rejects a push carrying a
+provider-pattern secret at the remote -- a test fixture included. Nothing is hidden by
+this; the values are synthetic and the assembly is right here in the open.
+
+Run: python scripts/test_build_status_dataset.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_status_dataset as gen  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+PASSES = 0
+FAILURES: list[str] = []
+
+
+def expect(name: str, condition: bool, detail: str = "") -> None:
+    global PASSES
+    if condition:
+        PASSES += 1
+    else:
+        FAILURES.append(f"{name}{(': ' + detail) if detail else ''}")
+
+
+# ─── Fixtures ─────────────────────────────────────────────────────────────────
+
+GENERATED = "2026-12-31T18:00:00+00:00"
+
+
+def survey(**over) -> dict:
+    doc = {
+        "schema": 1,
+        "run_id": "52990972427",
+        "commit": "a" * 40,
+        "timestamp": "2026-12-31T16:27:32+00:00",
+        "chunks": 12,
+        "only_chunk": None,
+        "summary": {
+            "total": 3, "pass": 1, "fail": 1, "skipped": 1,
+            "release_eligible_pass": 1,
+            "by_error_class": {"compile": 1},
+        },
+        "notes": [],
+        "results": [
+            {"env": "RAK_4631_repeater", "status": "pass", "release_eligible": True,
+             "duration_s": 42, "flash_bytes": 100, "ram_bytes": 10, "error_class": None},
+            {"env": "heltec_rcc6_repeater_display", "status": "fail", "release_eligible": True,
+             "duration_s": 9, "flash_bytes": None, "ram_bytes": None, "error_class": "compile"},
+            {"env": "Xiao_C6_repeater_", "status": "skipped", "release_eligible": True,
+             "duration_s": 0, "flash_bytes": None, "ram_bytes": None, "error_class": None},
+        ],
+    }
+    doc.update(over)
+    return doc
+
+
+def releases(extra: list | None = None) -> list:
+    base = [
+        {"tag_name": "offband-v1.7.1", "published_at": "2026-11-10T00:00:00Z",
+         "prerelease": False, "assets": [
+             {"name": "RAK_4631_repeater-v1.7.1-abc1234.zip", "download_count": 7},
+             {"name": "Heltec_v3_companion_radio_ble-v1.7.1-abc1234.bin", "download_count": 5},
+         ]},
+    ]
+    return base + (extra or [])
+
+
+def write(tmp: Path, name: str, payload) -> Path:
+    p = tmp / name
+    p.write_text(json.dumps(payload) if not isinstance(payload, str) else payload,
+                 encoding="utf-8")
+    return p
+
+
+def run(tmp: Path, *, surv=None, rels=None, previous: Path | None = None,
+        out_name: str = "out.json") -> tuple[int, Path]:
+    """Run main() end to end on fixtures. Returns `(exit code, output path)`."""
+    sp = surv if isinstance(surv, Path) else write(tmp, "survey.json", surv if surv is not None else survey())
+    rp = rels if isinstance(rels, Path) else write(tmp, "releases.json", rels if rels is not None else releases())
+    out = tmp / out_name
+    argv = ["--survey", str(sp), "--releases", str(rp), "--out", str(out),
+            "--generated", GENERATED]
+    if previous:
+        argv += ["--previous", str(previous)]
+    return gen.main(argv), out
+
+
+# ─── Tests ────────────────────────────────────────────────────────────────────
+
+
+def test_golden(tmp: Path) -> None:
+    code, out = run(tmp)
+    expect("well-formed input exits 0", code == 0, f"exit {code}")
+    if code != 0 or not out.is_file():
+        expect("well-formed input writes a document", False)
+        return
+    doc = json.loads(out.read_text(encoding="utf-8"))
+
+    expect("golden: schema", doc.get("schema") == gen.SCHEMA)
+    expect("golden: generated is stamped", doc.get("generated") == GENERATED)
+    expect("golden: nightly source traced to the run",
+           doc["sources"]["nightly"]["run_id"] == "52990972427"
+           and doc["sources"]["nightly"]["survey_schema"] == 1
+           and "52990972427" in doc["sources"]["nightly"]["run_url"])
+    expect("golden: releases source names the API",
+           doc["sources"]["releases"]["api"].endswith("/releases"))
+
+    h = doc["build_health"]
+    expect("golden: totals come from the survey summary",
+           (h["total"], h["pass"], h["fail"], h["skipped"], h["release_eligible_pass"])
+           == (3, 1, 1, 1, 1), str(h))
+    expect("golden: by_error_class carried through", h["by_error_class"] == {"compile": 1})
+    expect("golden: exactly the failing env is listed",
+           [r["env"] for r in h["failing"]] == ["heltec_rcc6_repeater_display"], str(h["failing"]))
+    expect("golden: the failing row carries board and role",
+           h["failing"][0]["board"] == "heltec_rcc6"
+           and h["failing"][0]["role"] == "repeater_display",
+           str(h["failing"][0]))
+
+    expect("golden: one release", [r["tag"] for r in doc["releases"]] == ["offband-v1.7.1"])
+    expect("golden: release downloads summed", doc["releases"][0]["downloads"] == 12)
+    expect("golden: asset parsed to board and role",
+           any(a["board"] == "RAK_4631" and a["role"] == "repeater"
+               for a in doc["releases"][0]["assets"]),
+           str(doc["releases"][0]["assets"]))
+    expect("golden: history has one row for today",
+           doc["history"] == [{"date": "2026-12-31", "total": 3, "pass": 1, "fail": 1}],
+           str(doc["history"]))
+
+
+def test_survey_absent(tmp: Path) -> None:
+    out = tmp / "absent.json"
+    code = gen.main(["--survey", str(tmp / "nope.json"),
+                     "--releases", str(write(tmp, "r1.json", releases())),
+                     "--out", str(out), "--generated", GENERATED])
+    expect("absent survey exits non-zero", code != 0, f"exit {code}")
+    expect("absent survey writes nothing", not out.exists())
+
+
+def test_survey_truncated(tmp: Path) -> None:
+    full = json.dumps(survey())
+    sp = write(tmp, "trunc.json", full[: len(full) // 2])
+    code, out = run(tmp, surv=sp, out_name="trunc-out.json")
+    expect("truncated survey exits non-zero", code != 0, f"exit {code}")
+    expect("truncated survey writes nothing", not out.exists())
+    # The message must distinguish "the file was cut short" from "the generator emits
+    # bad JSON" -- they send the reader to different places.
+    try:
+        gen.load_survey(sp)
+        expect("truncation is named as truncation", False, "load_survey did not raise")
+    except gen.BadInput as exc:
+        expect("truncation is named as truncation", "truncat" in str(exc).lower(), str(exc))
+
+
+def test_unknown_schema(tmp: Path) -> None:
+    sp = write(tmp, "schema2.json", survey(schema=2))
+    code, out = run(tmp, surv=sp, out_name="schema2-out.json")
+    expect("unknown survey schema exits non-zero", code != 0, f"exit {code}")
+    expect("unknown survey schema writes nothing", not out.exists())
+    try:
+        gen.load_survey(sp)
+        expect("unknown schema refuses rather than guessing", False, "did not raise")
+    except gen.BadInput as exc:
+        expect("unknown schema refuses rather than guessing", "schema" in str(exc).lower())
+
+
+def test_zero_total(tmp: Path) -> None:
+    s = survey()
+    s["summary"]["total"] = 0
+    sp = write(tmp, "zero.json", s)
+    code, out = run(tmp, surv=sp, out_name="zero-out.json")
+    expect("total=0 exits non-zero", code != 0, f"exit {code}")
+    expect("total=0 writes nothing -- never a zero-valued document", not out.exists())
+
+
+def test_failure_conclusion_still_ingests(tmp: Path) -> None:
+    """§1.1. Break this and the dashboard goes blank while looking healthy."""
+    runs = [
+        {"id": 4, "status": "completed", "conclusion": "failure", "has_survey": True},
+        {"id": 3, "status": "completed", "conclusion": "failure", "has_survey": True},
+        {"id": 2, "status": "completed", "conclusion": "failure", "has_survey": True},
+        {"id": 1, "status": "completed", "conclusion": "success", "has_survey": True},
+    ]
+    picked = gen.pick_survey_run(runs)
+    expect("a failure-conclusion run with an artifact is ingested",
+           picked is not None and picked["id"] == 4,
+           f"picked {picked}")
+
+    # Non-vacuous: conclusion must make NO difference to the choice. The same runs with
+    # every conclusion flipped must select the same run. A filter on conclusion -- in
+    # either direction -- breaks exactly this.
+    flipped = [dict(r, conclusion="success" if r["conclusion"] == "failure" else "failure")
+               for r in runs]
+    expect("conclusion changes nothing about which run is chosen",
+           gen.pick_survey_run(flipped)["id"] == picked["id"],
+           f"{gen.pick_survey_run(flipped)} vs {picked}")
+    expect("a conclusion of None is also ingested",
+           gen.pick_survey_run([{"id": 5, "status": "completed", "conclusion": None,
+                                 "has_survey": True}])["id"] == 5)
+
+    # And the document path itself does not care either: a survey produced by that run
+    # builds normally.
+    code, out = run(tmp, out_name="failrun-out.json")
+    expect("a survey from a failing run produces a document", code == 0 and out.is_file(),
+           f"exit {code}")
+
+
+def test_run_selection_skips_artifactless(tmp: Path) -> None:
+    runs = [
+        {"id": 9, "status": "completed", "conclusion": "success", "has_survey": False},
+        {"id": 8, "status": "in_progress", "conclusion": None, "has_survey": True},
+        {"id": 7, "status": "completed", "conclusion": "failure", "has_survey": True},
+    ]
+    picked = gen.pick_survey_run(runs)
+    expect("a run with no artifact is skipped even when it succeeded",
+           picked is not None and picked["id"] == 7, f"picked {picked}")
+    expect("no completed run with an artifact yields None",
+           gen.pick_survey_run([{"id": 1, "status": "completed", "conclusion": "success",
+                                 "has_survey": False}]) is None)
+
+
+def test_leak_scan(tmp: Path) -> None:
+    # Assembled, not written literally -- see the module docstring.
+    fake_token = "gh" + "p_" + "AbCdEfGhIjKlMnOpQrSt"
+    fake_lan = ".".join(("192", "168", "4", "17"))
+
+    for label, planted in (("token", fake_token), ("RFC1918 address", fake_lan)):
+        rels = releases([
+            {"tag_name": "offband-v1.7.0", "published_at": "2026-11-01T00:00:00Z",
+             "prerelease": False,
+             "assets": [{"name": f"notes-{planted}.bin", "download_count": 1}]},
+        ])
+        out = tmp / f"leak-{label[:5]}.json"
+        code = gen.main(["--survey", str(write(tmp, f"s-{label[:5]}.json", survey())),
+                         "--releases", str(write(tmp, f"r-{label[:5]}.json", rels)),
+                         "--out", str(out), "--generated", GENERATED])
+        expect(f"a planted {label} in the output exits non-zero", code != 0, f"exit {code}")
+        expect(f"a planted {label} writes nothing", not out.exists())
+
+    expect("the scanner is not simply matching everything",
+           gen.scan_output(json.dumps({"tag": "offband-v1.7.1", "downloads": 12})) == [])
+    # A board legitimately named with an unfortunate word must not trip the field-name
+    # rule, which is anchored to JSON keys.
+    expect("a value containing 'secret' is not a credential field",
+           gen.scan_output(json.dumps({"name": "secret_board-v1.0.0-abc1234.bin"})) == [])
+
+
+def test_releases_empty(tmp: Path) -> None:
+    code, out = run(tmp, rels=[], out_name="norel-out.json")
+    expect("an empty releases list exits non-zero", code != 0, f"exit {code}")
+    expect("an empty releases list writes nothing", not out.exists())
+
+
+def test_rolling_separated(tmp: Path) -> None:
+    rels = releases([
+        {"tag_name": "diag-builds", "published_at": "2026-12-20T00:00:00Z",
+         "prerelease": True,
+         "assets": [{"name": "RAK_4631_repeater-v1.7.1-abc1234.zip", "download_count": 22}]},
+    ])
+    code, out = run(tmp, rels=rels, out_name="rolling-out.json")
+    expect("rolling fixture exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    expect("diag-builds lands in rolling",
+           [r["tag"] for r in doc["rolling"]] == ["diag-builds"], str(doc["rolling"]))
+    expect("diag-builds is absent from releases",
+           "diag-builds" not in [r["tag"] for r in doc["releases"]])
+    expect("diag-builds contributes 0 to every release total",
+           sum(r["downloads"] for r in doc["releases"]) == 12,
+           str([(r["tag"], r["downloads"]) for r in doc["releases"]]))
+    expect("rolling carries the not-comparable note",
+           "not comparable" in doc["rolling"][0]["note"])
+
+
+def test_tagged_beta_counts(tmp: Path) -> None:
+    """A `prerelease` flag is NOT what separates a rolling tag from a real release."""
+    rels = releases([
+        {"tag_name": "offband-v1.6.0-beta1", "published_at": "2026-10-01T00:00:00Z",
+         "prerelease": True,
+         "assets": [{"name": "RAK_4631_repeater-v1.6.0-abc1234.zip", "download_count": 30}]},
+    ])
+    code, out = run(tmp, rels=rels, out_name="beta-out.json")
+    expect("tagged beta fixture exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    expect("a tagged beta lands in releases",
+           "offband-v1.6.0-beta1" in [r["tag"] for r in doc["releases"]],
+           str([r["tag"] for r in doc["releases"]]))
+    expect("a tagged beta is not treated as rolling", doc["rolling"] == [])
+    expect("a tagged beta DOES count toward release totals",
+           sum(r["downloads"] for r in doc["releases"]) == 42,
+           str([(r["tag"], r["downloads"]) for r in doc["releases"]]))
+    expect("the prerelease flag is still recorded",
+           next(r for r in doc["releases"]
+                if r["tag"] == "offband-v1.6.0-beta1")["prerelease"] is True)
+
+
+def test_drafts_excluded(tmp: Path) -> None:
+    """A draft is not published, and the API hands drafts to a caller with push access."""
+    rels = releases([
+        {"tag_name": "offband-v2.0.0-rc1", "published_at": None, "draft": True,
+         "prerelease": True,
+         "assets": [{"name": "RAK_4631_repeater-v2.0.0-abc1234.zip", "download_count": 3}]},
+    ])
+    code, out = run(tmp, rels=rels, out_name="draft-out.json")
+    expect("draft fixture exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    expect("a draft release is absent from the dataset",
+           "offband-v2.0.0-rc1" not in [r["tag"] for r in doc["releases"]],
+           str([r["tag"] for r in doc["releases"]]))
+    expect("a draft contributes nothing to release totals",
+           sum(r["downloads"] for r in doc["releases"]) == 12)
+
+    # ...and a payload of nothing BUT drafts must refuse, not emit an empty list.
+    only_drafts = [{"tag_name": "x", "draft": True, "prerelease": False, "assets": []}]
+    code2, out2 = run(tmp, rels=only_drafts, out_name="alldraft-out.json")
+    expect("a payload of nothing but drafts exits non-zero", code2 != 0, f"exit {code2}")
+    expect("a payload of nothing but drafts writes nothing", not out2.exists())
+
+
+def test_erase_assets_labeled(tmp: Path) -> None:
+    """The erase images are not built from an env; the flasher catalog calls them `erase`."""
+    catalog = gen._sibling("gen_flasher_catalog")
+    rels = releases([
+        {"tag_name": "offband-v1.7.0", "published_at": "2026-11-01T00:00:00Z",
+         "prerelease": False, "assets": [
+             {"name": f"{catalog.ERASE_ASSET_STEM}v7.zip", "download_count": 4},
+             {"name": catalog.ERASE_LICENSE_ASSET, "download_count": 1},
+             {"name": "rc32-tester-diag-kit.zip", "download_count": 2},
+         ]},
+    ])
+    code, out = run(tmp, rels=rels, out_name="erase-out.json")
+    expect("erase fixture exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    by_name = {a["name"]: a for r in doc["releases"] for a in r["assets"]}
+    expect("an erase image is labeled role=erase",
+           by_name[f"{catalog.ERASE_ASSET_STEM}v7.zip"]["role"] == "erase",
+           str(by_name.get(f"{catalog.ERASE_ASSET_STEM}v7.zip")))
+    expect("the erase license notice is labeled role=erase",
+           by_name[catalog.ERASE_LICENSE_ASSET]["role"] == "erase")
+    expect("an erase image has no board -- it is per-softdevice",
+           by_name[f"{catalog.ERASE_ASSET_STEM}v7.zip"]["board"] is None)
+    # A genuine one-off bundle stays unlabeled rather than being forced into a role.
+    expect("a one-off bundle is left unlabeled, not guessed at",
+           by_name["rc32-tester-diag-kit.zip"]["role"] is None)
+
+
+def test_summary_and_rows_must_agree(tmp: Path) -> None:
+    """A summary the rows do not support is the "plausible but wrong" failure class.
+
+    Every case here produced a publishable document before the adversarial review.
+    """
+    def refuses(label: str, mutate) -> None:
+        s = survey()
+        mutate(s)
+        sp = write(tmp, f"incons-{label[:12].replace(' ', '-')}.json", s)
+        code, out = run(tmp, surv=sp, out_name=f"incons-{label[:12].replace(' ', '-')}-out.json")
+        expect(f"refuses: {label}", code != 0 and not out.exists(), f"exit {code}")
+
+    def drop_failing_rows(s):
+        # Everything else stays self-consistent -- the counts still add to total and
+        # the row count still matches -- so ONLY the fail-count check can catch this.
+        # That is the half-written artifact: "84 failing" above an empty list.
+        for row in s["results"]:
+            if row["status"] == "fail":
+                row["status"] = "skipped"
+                row["error_class"] = None
+        s["summary"]["skipped"] = 2
+        s["summary"]["fail"] = 1   # summary still claims the failure
+        s["summary"]["pass"] = 0
+        s["summary"]["release_eligible_pass"] = 0
+    refuses("a failure count the rows do not support", drop_failing_rows)
+
+    refuses("pass+fail+skipped disagreeing with total",
+            lambda s: s["summary"].update({"pass": 99}))
+    refuses("a null count", lambda s: s["summary"].update({"fail": None}))
+    refuses("a negative count", lambda s: s["summary"].update({"fail": -1}))
+    refuses("more rows than total", lambda s: s["results"].append(dict(s["results"][0])))
+    refuses("release-eligible passes exceeding passes",
+            lambda s: s["summary"].update({"release_eligible_pass": 99}))
+
+    def duplicate_env(s):
+        s["results"][2] = dict(s["results"][0])   # same env twice, total unchanged
+    refuses("the same env reported twice", duplicate_env)
+
+    def non_object_row(s):
+        s["results"][2] = "RAK_4631_sensor"
+    refuses("a non-object result row", non_object_row)
+
+    # ...and the well-formed fixture still passes, so the checks are not simply
+    # refusing everything.
+    code, out = run(tmp, out_name="still-good.json")
+    expect("consistent survey still produces a document", code == 0 and out.is_file())
+
+
+def test_download_counts_validated(tmp: Path) -> None:
+    for label, value in (("a string count", "7"), ("a null count", None),
+                         ("a float count", 7.5), ("a negative count", -1),
+                         ("a boolean count", True)):
+        rels = [{"tag_name": "offband-v1.7.1", "published_at": "2026-11-10T00:00:00Z",
+                 "prerelease": False,
+                 "assets": [{"name": "RAK_4631_repeater-v1.7.1-abc1234.zip",
+                             "download_count": value}]}]
+        out = tmp / f"dl-{label[:8].replace(' ', '')}.json"
+        code = gen.main(["--survey", str(write(tmp, "s-dl.json", survey())),
+                         "--releases", str(write(tmp, f"r-dl-{label[:8].replace(' ', '')}.json", rels)),
+                         "--out", str(out), "--generated", GENERATED])
+        expect(f"refuses {label} on an asset", code != 0, f"exit {code}")
+        expect(f"writes nothing for {label}", not out.exists())
+
+
+def test_releases_args_paginate() -> None:
+    """Without --paginate the API caps at one page and old releases vanish silently."""
+    args = gen.releases_args("OffbandMesh/meshcore-firmware")
+    expect("the releases call paginates", "--paginate" in args, str(args))
+    expect("the releases call asks for whole pages", "per_page=100" in args, str(args))
+    # --paginate without per-element jq emits one array PER PAGE, which json.loads
+    # cannot read. The jq is what makes the paginated result parseable at all.
+    expect("the releases call emits per-element JSON for JSONL parsing",
+           ".[]" in args, str(args))
+
+
+def test_gh_layer_failures() -> None:
+    """The gh layer's failure paths, which a real `gh` could not cover."""
+    class Proc:
+        def __init__(self, rc=0, out="", err=""):
+            self.returncode, self.stdout, self.stderr = rc, out, err
+
+    expect("a non-zero gh exit raises BadInput",
+           _raises(lambda: gen._gh_json(["api", "x"], runner=lambda *a, **k: Proc(1, "", "boom"))))
+    expect("a zero exit with no output raises BadInput -- the cp1252 failure shape",
+           _raises(lambda: gen._gh_json(["api", "x"], runner=lambda *a, **k: Proc(0, None))))
+    expect("unparseable output raises BadInput",
+           _raises(lambda: gen._gh_json(["api", "x"], runner=lambda *a, **k: Proc(0, "{not json"))))
+
+    def timeout_runner(*a, **k):
+        raise __import__("subprocess").TimeoutExpired(cmd="gh", timeout=1)
+    expect("a hung gh raises BadInput rather than blocking forever",
+           _raises(lambda: gen._gh_json(["api", "x"], runner=timeout_runner), "timed out"))
+
+    def missing_runner(*a, **k):
+        raise FileNotFoundError("gh")
+    expect("a missing gh CLI is named plainly",
+           _raises(lambda: gen._gh_json(["api", "x"], runner=missing_runner), "PATH"))
+
+    # JSONL parsing, which is how the paginated releases payload arrives.
+    jsonl = '{"tag_name":"a"}\n\n{"tag_name":"b"}\n'
+    got = gen._gh_json_lines(["api", "x"], runner=lambda *a, **k: Proc(0, jsonl))
+    expect("JSONL output parses, blank lines ignored",
+           [r["tag_name"] for r in got] == ["a", "b"], str(got))
+    expect("a bad JSONL line raises with its line number",
+           _raises(lambda: gen._gh_json_lines(
+               ["api", "x"], runner=lambda *a, **k: Proc(0, '{"a":1}\n{oops\n')), "line 2"))
+
+    # Empty JSONL is a legitimate "no items", not a failed call. If this layer refused
+    # it, a repo with no releases would report "gh succeeded but returned no output"
+    # and hide the domain message that says what an empty release list means here.
+    expect("empty JSONL output is an empty list, not an error",
+           gen._gh_json_lines(["api", "x"], runner=lambda *a, **k: Proc(0, "")) == [])
+    expect("...and the domain layer is what reports it",
+           _raises(lambda: gen.releases_view([], None, None), "empty list"))
+
+    # The run-enumeration and download paths take the runner too, so their failures
+    # are reachable from a test rather than only from a real network.
+    expect("run enumeration surfaces a gh failure",
+           _raises(lambda: gen._candidate_runs("o/r", "firmware-base", 5,
+                                               runner=lambda *a, **k: Proc(1, "", "nope"))))
+    expect("the artifact download maps a missing gh to BadInput",
+           _raises(lambda: gen._download_survey("o/r", 1, Path("x"),
+                                                runner=missing_runner), "PATH"))
+    expect("the artifact download maps a timeout to BadInput",
+           _raises(lambda: gen._download_survey("o/r", 1, Path("x"),
+                                                runner=timeout_runner), "timed out"))
+
+
+def _raises(fn, contains: str = "") -> bool:
+    """True when `fn` raises BadInput whose message contains `contains`.
+
+    Anything other than BadInput PROPAGATES rather than being swallowed into a False.
+    A swallowed TypeError reads as "the behavior under test is missing" when it really
+    means the test itself is broken, and those need different fixes.
+    """
+    try:
+        fn()
+    except gen.BadInput as exc:
+        return contains.lower() in str(exc).lower()
+    return False
+
+
+def test_history_date_from_survey(tmp: Path) -> None:
+    """A run that crosses midnight must not stamp tomorrow's date on tonight's survey."""
+    s = survey(timestamp="2026-12-31T23:55:00+00:00")
+    # The run itself finishes after midnight.
+    date = gen.history_date(s, "2027-01-01T00:00:02+00:00")
+    expect("the history date comes from the survey, not the clock",
+           date == "2026-12-31", date)
+
+    sp = write(tmp, "midnight.json", s)
+    out = tmp / "midnight-out.json"
+    code = gen.main(["--survey", str(sp),
+                     "--releases", str(write(tmp, "r-mid.json", releases())),
+                     "--out", str(out), "--generated", "2027-01-01T00:00:02+00:00"])
+    expect("the midnight run exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    expect("the row is filed under the night that was measured",
+           doc["history"][-1]["date"] == "2026-12-31", str(doc["history"]))
+    expect("`generated` still records when the run happened",
+           doc["generated"] == "2027-01-01T00:00:02+00:00")
+
+    # A survey with no usable timestamp degrades to the run's own date rather than
+    # failing -- history is a convenience panel, not a reason to refuse the document.
+    expect("a survey with no timestamp falls back to the run date",
+           gen.history_date(survey(timestamp=None), GENERATED) == "2026-12-31")
+    expect("a survey with a junk timestamp falls back to the run date",
+           gen.history_date(survey(timestamp="yesterday"), GENERATED) == "2026-12-31")
+    # A hyphen-position check would accept this as a date and file a row under
+    # "abcd-ef-gh". The date is parsed, not pattern-matched.
+    expect("a hyphen-shaped non-date is rejected, not filed as a date",
+           gen.history_date(survey(timestamp="abcd-ef-ghi"), GENERATED) == "2026-12-31")
+    expect("an impossible date is rejected",
+           gen.history_date(survey(timestamp="2026-13-45T00:00:00Z"), GENERATED)
+           == "2026-12-31")
+
+
+def test_history_append_only(tmp: Path) -> None:
+    prior = {
+        "schema": 1,
+        "history": [
+            {"date": "2026-12-29", "total": 685, "pass": 600, "fail": 85},
+            {"date": "2026-12-30", "total": 687, "pass": 602, "fail": 85},
+        ],
+    }
+    pp = write(tmp, "previous.json", prior)
+    code, out = run(tmp, previous=pp, out_name="hist-out.json")
+    expect("history fixture exits 0", code == 0, f"exit {code}")
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    expect("history appends exactly one row", len(doc["history"]) == 3, str(doc["history"]))
+    expect("existing history rows are byte-identical",
+           doc["history"][:2] == prior["history"], str(doc["history"][:2]))
+    expect("the appended row is today's", doc["history"][-1]["date"] == "2026-12-31")
+
+    # Idempotent: a second run on the same day replaces today's row rather than
+    # adding a duplicate, and still leaves every earlier row alone.
+    again = gen.append_history(doc, "2026-12-31", {"total": 3, "pass": 1, "fail": 1})
+    expect("a same-day rerun does not duplicate today's row", len(again) == 3, str(again))
+    expect("a same-day rerun leaves earlier rows alone", again[:2] == prior["history"])
+
+    # An unreadable previous dataset must be loud, not silently a fresh history.
+    bad = write(tmp, "bad-previous.json", "{not json")
+    try:
+        gen._read_optional(str(bad))
+        expect("an unreadable previous dataset raises", False, "did not raise")
+    except gen.BadInput as exc:
+        expect("an unreadable previous dataset raises", "history" in str(exc).lower(), str(exc))
+    expect("an absent previous dataset is the first-run path",
+           gen._read_optional(str(tmp / "never-existed.json")) is None)
+
+    # Unsorted or oddly-shaped prior rows must come back ordered, with nothing lost.
+    messy = {"history": [
+        {"date": "2026-12-30", "total": 687, "pass": 602, "fail": 85},
+        {"date": "2026-12-28", "total": 680, "pass": 598, "fail": 82},
+        "not a row",
+        {"date": "2026-12-29", "total": 685, "pass": 600, "fail": 85},
+    ]}
+    rows = gen.append_history(messy, "2026-12-31", {"total": 3, "pass": 1, "fail": 1})
+    expect("prior rows are returned in date order",
+           [r["date"] for r in rows]
+           == ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"],
+           str([r.get("date") for r in rows]))
+    expect("a non-object prior row is dropped rather than published",
+           all(isinstance(r, dict) for r in rows))
+
+
+def test_env_parsing() -> None:
+    cases = {
+        "RAK_4631_repeater": ("RAK_4631", "repeater", []),
+        "heltec_rcc6_repeater_display": ("heltec_rcc6", "repeater_display", []),
+        "Heltec_v3_companion_radio_ble": ("Heltec_v3", "companion_radio_ble", []),
+        "Heltec_E290_companion_ble": ("Heltec_E290", "companion_ble", []),
+        "Xiao_C6_repeater_": ("Xiao_C6", "repeater", []),
+        "heltec_rcc6_companion_observer_wifi_diag":
+            ("heltec_rcc6", "companion_observer_wifi", ["diag"]),
+        "Heltec_v4_companion_radio_ble_gui_diag":
+            ("Heltec_v4", "companion_radio_ble", ["diag", "gui"]),
+        "RAK_4631_sensor": ("RAK_4631", "sensor", []),
+        # Retired, but the 1.5.0 betas still carry its assets. See ENV_MODIFIERS.
+        "heltec_rc32_companion_radio_ble_testdiag":
+            ("heltec_rc32", "companion_radio_ble", ["testdiag"]),
+        "heltec_rc32_repeater_testdiag": ("heltec_rc32", "repeater", ["testdiag"]),
+    }
+    for env, want in cases.items():
+        got = gen.split_env(env)
+        expect(f"split_env({env})", got == want, f"got {got}, want {want}")
+
+    # Longest match, tested BEHAVIORALLY. Asserting ROLE_SUFFIXES equals itself sorted
+    # is a tautology -- it is built with that sort -- and would pass however badly
+    # split_env matched. This instead asserts no shorter role shadows a longer one: for
+    # every role, a board plus that role resolves to exactly that role.
+    for role in gen.ROLE_SUFFIXES:
+        got_board, got_role, _ = gen.split_env(f"someboard_{role}")
+        expect(f"role {role} is not shadowed by a shorter one",
+               (got_board, got_role) == ("someboard", role),
+               f"got board={got_board!r} role={got_role!r}")
+
+    expect("an unrecognized env yields no role rather than a wrong one",
+           gen.split_env("some_future_board_teleporter") == (None, None, []))
+
+
+def test_every_release_env_resolves() -> None:
+    """A naming change must break a test, not silently mislabel a board on the page."""
+    path = REPO_ROOT / ".github" / "release-envs.txt"
+    if not path.is_file():
+        expect("release-envs.txt is present", False, str(path))
+        return
+    envs = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+    expect("release-envs.txt yielded envs", len(envs) > 100, f"{len(envs)} envs")
+    unresolved = [e for e in envs if gen.split_env(e)[1] is None]
+    expect("every release env resolves to a role",
+           not unresolved,
+           f"{len(unresolved)} unresolved, e.g. {unresolved[:5]}")
+    boardless = [e for e in envs if not gen.split_env(e)[0]]
+    expect("every release env resolves to a board",
+           not boardless, f"{len(boardless)} boardless, e.g. {boardless[:5]}")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        test_golden(tmp)
+        test_survey_absent(tmp)
+        test_survey_truncated(tmp)
+        test_unknown_schema(tmp)
+        test_zero_total(tmp)
+        test_failure_conclusion_still_ingests(tmp)
+        test_run_selection_skips_artifactless(tmp)
+        test_leak_scan(tmp)
+        test_releases_empty(tmp)
+        test_rolling_separated(tmp)
+        test_tagged_beta_counts(tmp)
+        test_drafts_excluded(tmp)
+        test_erase_assets_labeled(tmp)
+        test_summary_and_rows_must_agree(tmp)
+        test_download_counts_validated(tmp)
+        test_history_date_from_survey(tmp)
+        test_history_append_only(tmp)
+    test_releases_args_paginate()
+    test_gh_layer_failures()
+    test_env_parsing()
+    test_every_release_env_resolves()
+
+    print(f"{PASSES} passed, {len(FAILURES)} failed")
+    for f in FAILURES:
+        print(f"  FAIL {f}", file=sys.stderr)
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

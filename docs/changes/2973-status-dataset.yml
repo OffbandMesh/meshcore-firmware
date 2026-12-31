@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 2973
+impact: none
+reason: >-
+  Epic A of the public status dashboard (#2737) adds a repository tool and its
+  self-test, and changes nothing a radio does or a user sees. The new
+  scripts/build_status_dataset.py reads the nightly survey artifact and the
+  releases API and writes one versioned JSON document; no firmware source, env,
+  partition table or user-visible string is touched, and no page exists yet to
+  render it. The dashboard's own user-facing surface arrives with Epic C
+  (#2975), which lands in the offband-site repository rather than here, and the
+  publish path that carries the dataset across is Epic B (#2974). The firmware
+  manual therefore has nothing to say about this change: the audience for the
+  file it produces is a Hugo template and anyone reading the fleet's build
+  health from a command line.
