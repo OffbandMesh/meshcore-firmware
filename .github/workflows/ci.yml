@@ -1034,6 +1034,24 @@ jobs:
 
       - name: One version per GitHub Action, every remote reference pinned
         run: python scripts/check_action_versions.py
+
+      # #2973 (Epic A of #2737): the public status dashboard's dataset generator.
+      # Hermetic -- fixtures only, no network, no `gh` -- so it runs here rather
+      # than needing a token.
+      #
+      # The case that earns this step is `ingests a survey from a run whose
+      # conclusion is failure`. Every scheduled nightly since 2026-12-28 concludes
+      # `failure`, because a build chunk fails when an env in it fails to compile
+      # and 84 do, while still uploading a complete `nightly-results` artifact. A
+      # conclusion filter anywhere in the ingest path would therefore publish an
+      # empty dataset that renders as a healthy fleet with no failures. The test
+      # breaks if anyone adds one.
+      #
+      # It also asserts every env in .github/release-envs.txt resolves to a board
+      # and a role, so an env-naming change breaks a test here instead of silently
+      # mislabeling boards on a public page.
+      - name: Status dataset generator self-test
+        run: python scripts/test_build_status_dataset.py
   # #712: the googletest suites existed but NOTHING ran them in CI, so every invariant they
   # encode was unenforced on PRs. That is how #711 (a regression of #450) reached the field:
   # the frame-size ceiling had no mechanical guard, only a comment.

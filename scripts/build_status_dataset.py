@@ -1,0 +1,843 @@
+#!/usr/bin/env python3
+"""Offband #2973 (Epic A of #2737): one versioned status dataset for the public dashboard.
+
+Why this exists
+---------------
+Build health and release downloads live in two places nobody can see at once: the
+nightly survey, which is a 90-day CI artifact, and the releases API. This produces one
+document carrying both, so a page -- or a person at a command line -- can answer "what
+is the state of the fleet" from a single file. The JSON is useful on its own: it
+answers the #2524 board-shipping question with no page in existence.
+
+THE RULE THAT SHAPES THIS SCRIPT
+--------------------------------
+**Run conclusion is never consulted. Ingestion keys off artifact presence and schema
+validity.**
+
+Every scheduled nightly run since 2026-12-28 concludes `failure`, because individual
+`build` chunk jobs fail when envs in them fail to compile and 84 currently do -- and
+every one of those runs still produced a complete, valid `nightly-results` artifact. A
+consumer filtering on `conclusion == "success"` would therefore ingest nothing, ever,
+and render a blank page that reads as a healthy empty fleet.
+
+`pick_survey_run()` is where that rule is executable, and it is tested in both
+directions. The approach mirrors the "Fetch the previous run's survey" step already in
+`.github/workflows/nightly-build.yml` (#2736), which filters on `status=completed` and
+walks candidates until one has a readable artifact. That step is prior art that got
+this right; this is the same rule in Python so it can be tested.
+
+REFUSING TO EMIT IS A FEATURE
+-----------------------------
+A missing artifact, a truncated file, an unknown schema or a zero env total is a hard
+failure that writes nothing. There is no zero-valued fallback document, because the
+difference between a dashboard that is down and a dashboard that is lying is the whole
+point of the exercise.
+
+`nightly_diff.py` reads the same survey and does the OPPOSITE -- it degrades a bad
+document to None. That is correct there: its failure mode is "no predecessor", and a
+first run must not report every current failure as a regression. Its failure mode and
+this script's are genuinely opposed, which is why the lenient `_read` there is not
+reused here.
+
+What it produces
+----------------
+See `SCHEMA`/`build_document`. Every figure traces to an entry under `sources`, which
+is #2737's traceability criterion -- the page states where each panel's numbers came
+from rather than asking the reader to trust them.
+
+Run:
+  python scripts/build_status_dataset.py --survey nightly-results.json \\
+      --releases releases.json --out firmware_status.json
+  python scripts/build_status_dataset.py --from-github --out firmware_status.json
+
+Exit: 0 document written, 1 the generated output failed the leak scan (nothing
+written), 2 bad input (nothing written).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import io
+import json
+import re
+import subprocess
+import sys
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+# ─── The schema this script emits ─────────────────────────────────────────────
+
+SCHEMA = 1
+
+# Survey schemas this script knows how to read. An unknown version is refused rather
+# than guessed at: a survey that grew a field is harmless, but one that CHANGED the
+# meaning of `summary.total` would be read as a healthy fleet shrinking.
+SURVEY_SCHEMAS_SUPPORTED = frozenset({1})
+
+REPO = "OffbandMesh/meshcore-firmware"
+NIGHTLY_WORKFLOW = "nightly-build.yml"
+SURVEY_ARTIFACT = "nightly-results"
+SURVEY_FILENAME = "nightly-results.json"
+
+# Releases whose assets are REPLACED IN PLACE rather than published once. Their
+# download counts are not comparable with a real release's and must never be folded
+# into a per-board or per-role total (owner ruling, 2026-12-31: "List separately").
+#
+# Separated by TAG, not by the `prerelease` flag. A tagged beta such as
+# `offband-v1.6.0-beta1` sets `prerelease: true` and is nonetheless a real release with
+# stable assets that belong in the totals. Using the flag would silently drop it.
+ROLLING_TAGS = frozenset({"diag-builds"})
+
+# ─── Importing sibling scripts ────────────────────────────────────────────────
+# Same pattern as nightly_collect.py: these are scripts beside this one, not an
+# installed package, so there is nothing on sys.path to import them from.
+
+
+_SIBLINGS: dict[str, object] = {}
+
+
+def _sibling(name: str):
+    if name not in _SIBLINGS:
+        spec = importlib.util.spec_from_file_location(
+            name, Path(__file__).with_name(f"{name}.py"))
+        assert spec and spec.loader, f"cannot load sibling script {name}.py"
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _SIBLINGS[name] = mod
+    return _SIBLINGS[name]
+
+
+class BadInput(Exception):
+    """Input that must stop the run rather than produce a partial document."""
+
+
+# ─── Deriving board and role from an env name ─────────────────────────────────
+
+# Longest match wins, so `repeater_display` is never read as `repeater` and
+# `companion_radio_ble` is never read as `companion_ble`. Sorted by length at import
+# rather than trusted to the order written here, because a future editor adding a role
+# in the wrong place would otherwise mislabel silently.
+ROLE_SUFFIXES = tuple(sorted((
+    "companion_observer_wifi",
+    "companion_radio_ble",
+    "companion_radio_usb",
+    "companion_radio_wifi",
+    "companion_ble",
+    "companion_usb",
+    "repeater_display",
+    "repeater",
+    "room_server",
+    "sensor",
+    "kiss_modem",
+    "terminal_chat",
+), key=len, reverse=True))
+
+# Build-flavour suffixes that sit AFTER the role, in either order, and sometimes both.
+# `heltec_rcc6_companion_observer_wifi_diag` and `..._companion_radio_ble_gui_diag`
+# are both real env names.
+#
+# `testdiag` is retired but not gone: the 1.5.0-beta4/5/6 releases shipped 18
+# `heltec_rc32_*_testdiag-*` assets, and those releases are still in the dataset. Found
+# by running this against live sources, not by reading the env list -- the current
+# `.github/release-envs.txt` has no trace of it.
+ENV_MODIFIERS = ("testdiag", "diag", "gui")
+
+
+def split_env(env: str) -> tuple[str | None, str | None, list[str]]:
+    """`(board, role, modifiers)` for an env name, or `(None, None, mods)` if unknown.
+
+    Returning None rather than guessing is deliberate: a mislabeled role on a
+    dashboard is worse than an unlabeled one, and `unclassified` counts are visible.
+    `test_build_status_dataset.py` asserts every env in `.github/release-envs.txt`
+    resolves, so a naming change breaks a test instead of quietly mislabeling a board.
+    """
+    if not isinstance(env, str) or not env:
+        return None, None, []
+    # Some envs carry a trailing underscore (`Xiao_C6_repeater_`). It is not a role.
+    stem = env.rstrip("_")
+    mods: list[str] = []
+    stripping = True
+    while stripping:
+        stripping = False
+        for mod in ENV_MODIFIERS:
+            if stem.endswith("_" + mod):
+                mods.append(mod)
+                stem = stem[: -len(mod) - 1].rstrip("_")
+                stripping = True
+    for role in ROLE_SUFFIXES:
+        if stem == role:
+            return "", role, sorted(set(mods))
+        if stem.endswith("_" + role):
+            return stem[: -len(role) - 1].rstrip("_"), role, sorted(set(mods))
+    return None, None, sorted(set(mods))
+
+
+# ─── Reading the survey ───────────────────────────────────────────────────────
+
+
+def _describe_json_error(text: str, err: json.JSONDecodeError) -> str:
+    """Say whether the document ran out or is malformed. They have different causes.
+
+    A truncated artifact is an upload or download that was cut short and will usually
+    fix itself next run; malformed JSON at a position with bytes after it is a
+    generator bug. Reporting both as "invalid JSON" sends the reader looking in the
+    wrong place.
+    """
+    tail = text[err.pos:].strip()
+    # `Invalid \escape` is raised when a document is cut inside an escape sequence --
+    # a truncation whose message says nothing about termination. Position at the end
+    # of the content is the reliable signal; the message is a secondary one.
+    at_end = err.pos >= len(text.rstrip())
+    if not tail or at_end or "Unterminated" in err.msg:
+        return f"truncated: JSON ends unexpectedly at line {err.lineno} column {err.colno}"
+    return f"malformed JSON at line {err.lineno} column {err.colno}: {err.msg}"
+
+
+def load_survey(path: str | Path) -> dict:
+    """A validated schema-1 survey document, or raise BadInput.
+
+    Validation is strict on purpose -- see the module docstring.
+    """
+    p = Path(path)
+    if not p.is_file():
+        raise BadInput(f"survey artifact not found: {p}")
+    try:
+        raw = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise BadInput(f"survey artifact unreadable: {p}: {exc}") from exc
+    if not raw.strip():
+        raise BadInput(f"survey artifact is empty: {p}")
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise BadInput(f"survey artifact {p}: {_describe_json_error(raw, exc)}") from exc
+    if not isinstance(doc, dict):
+        raise BadInput(f"survey artifact {p}: top level is {type(doc).__name__}, not an object")
+
+    schema = doc.get("schema")
+    if schema not in SURVEY_SCHEMAS_SUPPORTED:
+        raise BadInput(
+            f"survey schema {schema!r} is not one this script can read "
+            f"({sorted(SURVEY_SCHEMAS_SUPPORTED)}). Refusing to guess at its meaning."
+        )
+
+    summary = doc.get("summary")
+    if not isinstance(summary, dict):
+        raise BadInput("survey has no `summary` object")
+    results = doc.get("results")
+    if not isinstance(results, list):
+        raise BadInput("survey has no `results` list")
+    total = summary.get("total")
+    if not isinstance(total, int) or total <= 0:
+        raise BadInput(
+            f"survey reports total={total!r}. A fleet of zero envs is a broken survey, "
+            "not a healthy one."
+        )
+    _check_survey_consistency(doc, summary, results, total)
+    return doc
+
+
+def _check_survey_consistency(doc: dict, summary: dict, results: list, total: int) -> None:
+    """The summary and the rows must agree, or the document is refused.
+
+    Without this, a survey whose `summary` says 84 failures while `results` carries
+    none -- a half-written or partially-downloaded artifact -- publishes a page reading
+    "84 failing" above an empty list. Every number is individually plausible and the
+    whole is a lie, which is the exact failure class this script exists to prevent.
+    `nightly_collect.py` reconciles and de-duplicates upstream; trusting that it always
+    did, with no check here, is how the lie would get through.
+    """
+    for key in ("pass", "fail", "skipped"):
+        value = summary.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise BadInput(f"survey summary `{key}` is {value!r}, not a count")
+    counted = summary["pass"] + summary["fail"] + summary["skipped"]
+    if counted != total:
+        raise BadInput(
+            f"survey summary does not add up: pass+fail+skipped = {counted}, "
+            f"total = {total}"
+        )
+    eligible = summary.get("release_eligible_pass")
+    if not isinstance(eligible, int) or isinstance(eligible, bool) or eligible < 0:
+        raise BadInput(f"survey `release_eligible_pass` is {eligible!r}, not a count")
+    if eligible > summary["pass"]:
+        raise BadInput(
+            f"survey reports {eligible} release-eligible passes out of "
+            f"{summary['pass']} passes"
+        )
+
+    envs = [r.get("env") for r in results if isinstance(r, dict)]
+    if len(envs) != len(results):
+        raise BadInput("survey `results` contains a non-object row")
+    if len(results) != total:
+        raise BadInput(
+            f"survey has {len(results)} result row(s) but reports total={total}. A "
+            "partially written artifact must not be published as a complete survey."
+        )
+    duplicates = sorted(e for e, n in Counter(envs).items() if n > 1)
+    if duplicates:
+        raise BadInput(
+            f"survey reports {len(duplicates)} env(s) more than once "
+            f"(e.g. {duplicates[:3]}); counts derived from it would double-count"
+        )
+    failing_rows = sum(1 for r in results if r.get("status") == "fail")
+    if failing_rows != summary["fail"]:
+        raise BadInput(
+            f"survey summary says {summary['fail']} failing env(s) but `results` "
+            f"carries {failing_rows}. Refusing to publish a failure count the rows "
+            "do not support."
+        )
+
+
+# ─── Panels ───────────────────────────────────────────────────────────────────
+
+
+def build_health(survey: dict) -> dict:
+    """The build-health panel, straight from the survey's own summary.
+
+    The totals are the survey's, not recomputed from `results`: `nightly_collect.py`
+    already reconciles reported rows against expected envs and turns every gap into an
+    explicit `skipped` row. Recounting here would be a second, divergent opinion on the
+    same question.
+    """
+    summary = survey["summary"]
+    failing = []
+    for row in survey["results"]:
+        if not isinstance(row, dict) or row.get("status") != "fail":
+            continue
+        env = row.get("env")
+        board, role, mods = split_env(env)
+        failing.append({
+            "env": env,
+            "error_class": row.get("error_class") or "unclassified",
+            "release_eligible": bool(row.get("release_eligible")),
+            "board": board,
+            "role": role,
+            "modifiers": mods,
+        })
+    failing.sort(key=lambda r: (r["error_class"], r["env"] or ""))
+    return {
+        "total": summary.get("total"),
+        "pass": summary.get("pass"),
+        "fail": summary.get("fail"),
+        "skipped": summary.get("skipped"),
+        "release_eligible_pass": summary.get("release_eligible_pass"),
+        "by_error_class": dict(summary.get("by_error_class") or {}),
+        "failing": failing,
+    }
+
+
+def _asset_view(asset: dict, asset_env, catalog) -> dict:
+    name = asset.get("name") or ""
+    env = asset_env(name)
+    board, role, mods = split_env(env) if env else (None, None, [])
+    # The nRF52 erase images and their license notice are not built from an env, so
+    # `asset_env` returns None for them by design. The flasher catalog already calls
+    # them role `erase`, matched by exact name; say the same thing here rather than
+    # leaving five assets a release genuinely ships looking unclassified. Board stays
+    # None: they are per-softdevice, not per-board.
+    if role is None and (name.startswith(catalog.ERASE_ASSET_STEM)
+                         or name == catalog.ERASE_LICENSE_ASSET):
+        role = "erase"
+    # A download count is the headline figure on the page. `int(x or 0)` would turn a
+    # string, a float or a null into a number and publish it, so the type is checked
+    # instead: a count that is not a non-negative integer means the payload is not
+    # what we think it is, and guessing produces a plausible wrong total.
+    count = asset.get("download_count")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        raise BadInput(
+            f"asset {name!r} has download_count={count!r}, which is not a count"
+        )
+    return {
+        "name": name,
+        "env": env,
+        "board": board,
+        "role": role,
+        "modifiers": mods,
+        "downloads": count,
+    }
+
+
+def releases_view(releases: list, asset_env, catalog) -> tuple[list[dict], list[dict]]:
+    """`(releases, rolling)`. Rolling pre-releases are split out, never summed in.
+
+    `asset_env` is `gen_flasher_catalog.asset_env` -- the parsing the flasher catalog
+    already does. Reusing it means the page sorts by board and role without knowing
+    anything about our naming, and there is one place where asset naming is understood.
+    """
+    if not isinstance(releases, list):
+        raise BadInput(f"releases payload is {type(releases).__name__}, not a list")
+    if not releases:
+        raise BadInput(
+            "releases API returned an empty list. This repo has published releases, so "
+            "zero means a broken or unauthenticated call, not a repo with no releases."
+        )
+    out: list[dict] = []
+    rolling: list[dict] = []
+    for rel in releases:
+        if not isinstance(rel, dict):
+            raise BadInput("releases payload contains a non-object entry")
+        tag = rel.get("tag_name")
+        if not isinstance(tag, str) or not tag:
+            raise BadInput("a release has no tag_name")
+        # A DRAFT release is not published. The API returns drafts to a caller with
+        # push access -- which Epic B's job has -- so without this the dashboard would
+        # announce an unreleased version during a release cut. There are no drafts
+        # today; that is not a reason to let one through later.
+        if rel.get("draft"):
+            continue
+        assets = [a for a in (rel.get("assets") or []) if isinstance(a, dict)]
+        views = [_asset_view(a, asset_env, catalog) for a in assets]
+        downloads = sum(a["downloads"] for a in views)
+        if tag in ROLLING_TAGS:
+            # No per-asset breakdown: the assets behind these counts are not the same
+            # files they were last week, so an asset-level figure would invite exactly
+            # the comparison the separation exists to prevent.
+            rolling.append({
+                "tag": tag,
+                "published": rel.get("published_at"),
+                "downloads": downloads,
+                "asset_count": len(views),
+                "note": "rolling pre-release; assets are replaced in place, so these "
+                        "counts are not comparable with a release's",
+            })
+            continue
+        out.append({
+            "tag": tag,
+            "published": rel.get("published_at"),
+            "prerelease": bool(rel.get("prerelease")),
+            "downloads": downloads,
+            "asset_count": len(views),
+            "assets": sorted(views, key=lambda a: a["name"]),
+        })
+    # The emptiness check above runs on the raw payload; this one runs on what
+    # survived filtering. A payload of nothing but drafts would otherwise slip through
+    # as a published dataset with no releases in it -- a zero-valued document by
+    # another route.
+    if not out and not rolling:
+        raise BadInput(
+            f"every one of the {len(releases)} release(s) in the payload was filtered "
+            "out (all drafts?). Refusing to emit a dataset with no releases."
+        )
+    return out, rolling
+
+
+# ─── History ──────────────────────────────────────────────────────────────────
+
+
+def history_date(survey: dict, generated: str) -> str:
+    """The date a history row belongs under: the SURVEY's date, not this run's.
+
+    Deriving it from the wall clock loses a day at a midnight boundary. A run that
+    starts at 23:59 UTC against a survey produced at 23:55 stamps tomorrow's date, so
+    tomorrow's real run then reads as a same-day rerun and replaces it, and the night
+    that was measured disappears into a day that had not happened yet.
+
+    The survey's own `timestamp` is when the fleet was actually measured, which is what
+    a history row means. `generated` is only the fallback for a survey that somehow has
+    no timestamp, and that path is the degraded one.
+    """
+    ts = survey.get("timestamp")
+    if isinstance(ts, str):
+        try:
+            # Parsed, not pattern-matched. A hyphen-position check accepts
+            # "abcd-ef-ghi" as a date and would file a history row under it.
+            return dt.date.fromisoformat(ts[:10]).isoformat()
+        except ValueError:
+            pass
+    return generated[:10]
+
+
+def append_history(previous: dict | None, date: str, health: dict) -> list[dict]:
+    """Yesterday's rows plus today's, with every earlier row left byte-identical.
+
+    History is append-only BY CONSTRUCTION rather than by policy: rows are copied
+    through untouched and only the current date's row is written. Nightly artifacts
+    expire at 90 days, so anything that recomputed history from artifacts would lose
+    it -- the published dataset carries its own history instead (owner, 2026-12-31:
+    "Okay on history").
+
+    A same-day rerun REPLACES today's row rather than adding a second one, so running
+    this twice in a day is idempotent. Rows for any other date are never rewritten,
+    which is what the test asserts.
+    """
+    rows: list[dict] = []
+    if isinstance(previous, dict) and isinstance(previous.get("history"), list):
+        rows = [r for r in previous["history"]
+                if isinstance(r, dict) and r.get("date") != date]
+    rows.append({
+        "date": date,
+        "total": health.get("total"),
+        "pass": health.get("pass"),
+        "fail": health.get("fail"),
+    })
+    rows.sort(key=lambda r: str(r.get("date")))
+    return rows
+
+
+# ─── The leak scan ────────────────────────────────────────────────────────────
+# Criterion 9 asks that nothing sensitive reaches the PUBLISHED OUTPUT, so this runs
+# over the generated document, not over this script's inputs or its own source.
+
+# `(label, pattern, flags)`. Case sensitivity is per pattern and is load-bearing:
+# `AKIA...` and `BEGIN ... PRIVATE KEY` are literally upper case and matching them
+# case-insensitively invites false positives, while a key NAME like `apiKey` has to
+# match in any case.
+LEAK_PATTERNS: tuple[tuple[str, str, int], ...] = (
+    # `gh[pousr]_` already covers the Actions/App installation token `ghs_`; the set is
+    # p/o/u/s/r by design, not an oversight.
+    ("GitHub personal access token", r"gh[pousr]_[A-Za-z0-9]{16,}", 0),
+    ("GitHub fine-grained token", r"github_pat_[A-Za-z0-9_]{20,}", 0),
+    ("GitLab personal access token", r"glpat-[A-Za-z0-9_\-]{16,}", 0),
+    ("bearer credential", r"Bearer\s+[A-Za-z0-9._\-]{20,}", 0),
+    ("AWS access key id", r"AKIA[0-9A-Z]{16}", 0),
+    ("private key block", r"BEGIN [A-Z ]*PRIVATE KEY", 0),
+    # Anchored to a JSON KEY (a quoted string followed by a colon). Asset names, tags
+    # and env names are values, so a board legitimately called something unfortunate
+    # cannot trip this.
+    #
+    # `token` is deliberately NOT in this list. A field merely NAMED token is not a
+    # credential -- an actual token VALUE is caught by the four patterns above -- while
+    # a false positive here fails the publish job every night until someone edits this
+    # file. The asymmetry is the whole argument: near-zero detection value against a
+    # permanently wedged pipeline.
+    ("credential-looking field name",
+     r"\"[^\"]*(?:api[_-]?key|secret|passw|psk)[^\"]*\"\s*:", re.IGNORECASE),
+    ("RFC1918 address", r"\b(?:192\.168\.\d{1,3}\.\d{1,3}"
+                        r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+                        r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b", 0),
+    ("MAC address", r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b", 0),
+)
+
+
+def scan_output(text: str) -> list[str]:
+    """Every leak-pattern hit in the rendered document. Empty means clean."""
+    hits: list[str] = []
+    for label, pattern, flags in LEAK_PATTERNS:
+        for m in re.finditer(pattern, text, flags):
+            hits.append(f"{label}: {m.group(0)[:48]!r}")
+    return hits
+
+
+# ─── Run selection: the rule from the module docstring, in code ───────────────
+
+
+def pick_survey_run(runs: list[dict]) -> dict | None:
+    """The newest completed run that has a survey artifact. Conclusion is ignored.
+
+    `runs` is newest-first, each `{"id", "status", "conclusion", "has_survey"}`.
+
+    This function is the whole of §1.1. If it ever grows a `conclusion` test, the
+    dashboard goes blank and reads as a healthy empty fleet, which is why there is a
+    test asserting a run of four consecutive `failure` conclusions is still ingested.
+    """
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        if run.get("status") != "completed":
+            continue
+        if not run.get("has_survey"):
+            continue
+        return run
+    return None
+
+
+# ─── Talking to GitHub (not exercised by the hermetic test suite) ─────────────
+
+
+# No `gh` call may block forever. Without a timeout a stalled download holds the
+# runner until the job's own ceiling, hours later, burning CI minutes and blocking the
+# publish behind a process that is never going to finish.
+GH_TIMEOUT_S = 180
+
+
+def _run_text(args: list[str], runner=subprocess.run, timeout: int = GH_TIMEOUT_S):
+    """`gh ...` capturing text output.
+
+    `encoding="utf-8"` is NOT decoration. With a bare `text=True`, Python decodes the
+    child's output using the locale codepage, which on a Windows host is cp1252.
+    Release notes carry characters cp1252 has no mapping for, so the decode raises
+    INSIDE subprocess and leaves `returncode == 0` with `stdout is None` -- a success
+    that produced nothing. The GitHub API is UTF-8; say so.
+
+    `runner` is injectable so the failure paths have tests. They are the paths that
+    matter here and shelling out to a real `gh` could not cover them.
+    """
+    try:
+        return runner(["gh", *args], capture_output=True,
+                      encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise BadInput(f"gh {' '.join(args)} timed out after {timeout}s") from exc
+    except FileNotFoundError as exc:
+        raise BadInput("the `gh` CLI is not on PATH") from exc
+
+
+def _gh_text(args: list[str], runner=subprocess.run, allow_empty: bool = False) -> str:
+    proc = _run_text(args, runner)
+    if proc.returncode != 0:
+        raise BadInput(f"gh {' '.join(args)} failed: {(proc.stderr or '').strip()[:400]}")
+    if not proc.stdout and not allow_empty:
+        raise BadInput(f"gh {' '.join(args)} succeeded but returned no output")
+    return proc.stdout or ""
+
+
+def _gh_json(args: list[str], runner=subprocess.run) -> object:
+    """`gh api ...` as one parsed JSON document."""
+    out = _gh_text(args, runner)
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError as exc:
+        raise BadInput(f"gh {' '.join(args)} returned unparseable JSON: {exc}") from exc
+
+
+def releases_args(repo: str) -> list[str]:
+    """The `gh` arguments that fetch EVERY release, not the first page of them.
+
+    `--paginate` is load-bearing: without it the API returns at most one page and the
+    oldest releases vanish silently once the repo passes 100, taking their download
+    totals with them and still exiting 0. There are 31 today.
+
+    `--jq '.[]'` makes the paginated result parseable. With `--paginate` and no jq,
+    `gh` emits one JSON array PER PAGE, concatenated -- which `json.loads` cannot read
+    at all. Per-element jq output is one compact object per line instead, so it is
+    parsed as JSONL. (`--slurp` would also work but is newer than some installed `gh`.)
+    """
+    return ["api", "--paginate", "-X", "GET", f"repos/{repo}/releases",
+            "-F", "per_page=100", "--jq", ".[]"]
+
+
+def _gh_json_lines(args: list[str], runner=subprocess.run) -> list:
+    """Newline-delimited JSON from `gh --jq`, as a list.
+
+    Empty output is ALLOWED here and returns `[]`. `--jq '.[]'` over an empty array
+    prints nothing, which is a legitimate "no items", not a failed call. Refusing it at
+    this layer would report "gh succeeded but returned no output" for a repo with no
+    releases and hide the real, domain-level message `releases_view` gives -- the one
+    that says what an empty release list actually means here.
+    """
+    out = _gh_text(args, runner, allow_empty=True)
+    items = []
+    for n, line in enumerate(out.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            items.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise BadInput(
+                f"gh {' '.join(args)} line {n} is not parseable JSON: {exc}"
+            ) from exc
+    return items
+
+
+def _candidate_runs(repo: str, branch: str, limit: int, runner=subprocess.run) -> list[dict]:
+    """Completed nightly runs, newest first, each tagged with whether it has a survey.
+
+    Bounded by `limit`: an expired or artifact-less run is skipped, but we do not walk
+    the whole 90-day history looking for one. Same bound, and the same reason, as the
+    predecessor-fetch step in nightly-build.yml.
+    """
+    doc = _gh_json(runner=runner, args=[
+        "api", "-X", "GET", f"repos/{repo}/actions/workflows/{NIGHTLY_WORKFLOW}/runs",
+        "-f", f"branch={branch}", "-f", "status=completed", "-F", f"per_page={limit}",
+    ])
+    runs = (doc or {}).get("workflow_runs") if isinstance(doc, dict) else None
+    out: list[dict] = []
+    for run in runs or []:
+        if run.get("event") not in ("schedule", "workflow_dispatch"):
+            continue
+        arts = _gh_json(["api", f"repos/{repo}/actions/runs/{run['id']}/artifacts"],
+                        runner=runner)
+        names = {a.get("name"): a for a in (arts or {}).get("artifacts", [])
+                 if isinstance(a, dict) and not a.get("expired")}
+        out.append({
+            "id": run["id"],
+            "status": run.get("status"),
+            "conclusion": run.get("conclusion"),   # recorded, never filtered on
+            "head_sha": run.get("head_sha"),
+            "html_url": run.get("html_url"),
+            "has_survey": SURVEY_ARTIFACT in names,
+            "artifact_id": (names.get(SURVEY_ARTIFACT) or {}).get("id"),
+        })
+        if out[-1]["has_survey"]:
+            break
+    return out
+
+
+def _download_survey(repo: str, artifact_id: int, dest: Path, runner=subprocess.run) -> Path:
+    """The artifact zip, extracted to `dest`.
+
+    This one cannot go through `_run_text`: the body is a zip, so it must stay bytes.
+    The error mapping is therefore repeated here rather than shared -- including
+    `FileNotFoundError`, so a missing `gh` says so instead of raising a bare OS error
+    halfway through a publish.
+    """
+    try:
+        proc = runner(
+            ["gh", "api", f"repos/{repo}/actions/artifacts/{artifact_id}/zip"],
+            capture_output=True, timeout=GH_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise BadInput(
+            f"downloading artifact {artifact_id} timed out after {GH_TIMEOUT_S}s"
+        ) from exc
+    except FileNotFoundError as exc:
+        raise BadInput("the `gh` CLI is not on PATH") from exc
+    if proc.returncode != 0:
+        raise BadInput(f"downloading artifact {artifact_id} failed: "
+                       f"{proc.stderr.decode('utf-8', 'replace').strip()[:400]}")
+    try:
+        with zipfile.ZipFile(io.BytesIO(proc.stdout)) as zf:
+            data = zf.read(SURVEY_FILENAME)
+    except (zipfile.BadZipFile, KeyError) as exc:
+        raise BadInput(f"artifact {artifact_id} does not contain a readable "
+                       f"{SURVEY_FILENAME}: {exc}") from exc
+    dest.write_bytes(data)
+    return dest
+
+
+def fetch_from_github(repo: str, branch: str, workdir: Path, limit: int = 10,
+                      runner=subprocess.run) -> tuple[Path, list, dict]:
+    """`(survey path, releases payload, source run)` pulled with `gh`."""
+    runs = _candidate_runs(repo, branch, limit, runner=runner)
+    run = pick_survey_run(runs)
+    if run is None:
+        raise BadInput(
+            f"no completed nightly run in the last {limit} carries an unexpired "
+            f"`{SURVEY_ARTIFACT}` artifact. Refusing to emit a document with no "
+            "build health in it."
+        )
+    survey_path = _download_survey(repo, run["artifact_id"],
+                                   workdir / SURVEY_FILENAME, runner=runner)
+    releases = _gh_json_lines(releases_args(repo), runner=runner)
+    return survey_path, releases, run
+
+
+# ─── The document ─────────────────────────────────────────────────────────────
+
+
+def build_document(survey: dict, releases: list, previous: dict | None,
+                   generated: str, run_url: str | None = None,
+                   releases_api: str | None = None) -> dict:
+    catalog = _sibling("gen_flasher_catalog")
+    rels, rolling = releases_view(releases, catalog.asset_env, catalog)
+    health = build_health(survey)
+    return {
+        "schema": SCHEMA,
+        "generated": generated,
+        "sources": {
+            "nightly": {
+                "run_id": str(survey.get("run_id")),
+                "run_url": run_url or f"https://github.com/{REPO}/actions/runs/{survey.get('run_id')}",
+                "commit": survey.get("commit"),
+                "timestamp": survey.get("timestamp"),
+                "survey_schema": survey.get("schema"),
+            },
+            "releases": {
+                "fetched": generated,
+                "api": releases_api or f"repos/{REPO}/releases",
+            },
+        },
+        "build_health": health,
+        "releases": rels,
+        "rolling": rolling,
+        "history": append_history(previous, history_date(survey, generated), health),
+    }
+
+
+def render(doc: dict) -> str:
+    """The document as it will be written. Stable key order so a diff is readable."""
+    return json.dumps(doc, indent=2, sort_keys=False, ensure_ascii=False) + "\n"
+
+
+def _read_optional(path: str | None) -> dict | None:
+    """The previously published dataset, if one was given and is readable.
+
+    Absent is the documented first-run path. Unreadable is NOT: losing the history of
+    a dataset that exists must be loud, so it raises.
+    """
+    if not path:
+        return None
+    p = Path(path)
+    if not p.is_file():
+        return None
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        raise BadInput(
+            f"previous dataset {p} exists but cannot be read ({exc}). Refusing to "
+            "continue: emitting now would silently drop its history."
+        ) from exc
+    if not isinstance(doc, dict):
+        raise BadInput(f"previous dataset {p} is not an object")
+    return doc
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--survey", help=f"a {SURVEY_FILENAME} from the nightly artifact")
+    ap.add_argument("--releases", help="a saved `gh api repos/OWNER/REPO/releases` payload")
+    ap.add_argument("--from-github", action="store_true",
+                    help="resolve and download both with `gh` instead")
+    ap.add_argument("--branch", default="firmware-base",
+                    help="branch whose nightly runs to read (--from-github)")
+    ap.add_argument("--previous", help="the dataset already published, for history")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--generated", help="ISO timestamp to stamp (defaults to now, UTC)")
+    args = ap.parse_args(argv)
+
+    generated = args.generated or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+    try:
+        if args.from_github:
+            if args.survey or args.releases:
+                raise BadInput("--from-github takes neither --survey nor --releases")
+            out_parent = Path(args.out).resolve().parent
+            out_parent.mkdir(parents=True, exist_ok=True)
+            survey_path, releases, run = fetch_from_github(REPO, args.branch, out_parent)
+            run_url = run.get("html_url")
+        else:
+            if not args.survey or not args.releases:
+                raise BadInput("--survey and --releases are both required without --from-github")
+            survey_path, run_url = Path(args.survey), None
+            rp = Path(args.releases)
+            if not rp.is_file():
+                raise BadInput(f"releases payload not found: {rp}")
+            try:
+                releases = json.loads(rp.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise BadInput(f"releases payload {rp}: {exc}") from exc
+
+        survey = load_survey(survey_path)
+        previous = _read_optional(args.previous)
+        doc = build_document(survey, releases, previous, generated, run_url=run_url)
+        text = render(doc)
+    except BadInput as exc:
+        print(f"REFUSING TO EMIT: {exc}", file=sys.stderr)
+        return 2
+
+    hits = scan_output(text)
+    if hits:
+        # Deliberately does NOT print the document: it is the thing that failed the
+        # scan, and this runs in CI logs that are public.
+        print(f"REFUSING TO EMIT: generated output matched {len(hits)} leak pattern(s):",
+              file=sys.stderr)
+        for h in hits[:20]:
+            print(f"  {h}", file=sys.stderr)
+        return 1
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    h = doc["build_health"]
+    print(f"{out}: {h['total']} envs, {h['pass']} pass, {h['fail']} fail, "
+          f"{len(doc['releases'])} release(s), {len(doc['rolling'])} rolling, "
+          f"{len(doc['history'])} history row(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
