@@ -199,6 +199,75 @@ public:
     out->ble_on = true;
     out->pin_stored = pin_stored;
     out->pin_active = pin_active;
+    out->wifi_built = wifi_built;
+    out->wifi_on = wifi_on;
+    out->wifi_state = wifi_up ? offband::WifiState::Up : offband::WifiState::Off;
+    snprintf(out->wifi_ssid, sizeof out->wifi_ssid, "%s", wifi_ssid.c_str());
+    if (wifi_up) snprintf(out->wifi_addr, sizeof out->wifi_addr, "10.0.0.42:5000");
+  }
+  // Wi-Fi (#2117): what's stored and up, what the list holds, and each call to it. As
+  // WifiLink does, a pick stays Joining until joined() or failed().
+  bool wifi_built = false, wifi_on = false, wifi_up = false;
+  std::string wifi_ssid;
+  offband::WifiLook look = offband::WifiLook::Closed;
+  offband::WifiNetworkList nets{};
+  offband::WifiPick picked = offband::WifiPick::None;
+  offband::WifiJoinFail pick_fail = offband::WifiJoinFail::None;
+  bool pick_saved = false, save_ok = true, forget_ok = true;
+  int opens = 0, closes = 0, looks = 0, cancels = 0, forgets = 0;
+  std::vector<std::pair<std::string, std::string>> picks, saves;
+  void wifiListOpen() override {
+    opens++;
+    look = offband::WifiLook::Looking;
+  }
+  void wifiListClose() override {
+    closes++;
+    look = offband::WifiLook::Closed;
+    picked = offband::WifiPick::None;
+  }
+  void wifiLookAgain() override {
+    looks++;
+    look = offband::WifiLook::Looking;
+  }
+  offband::WifiLook wifiLook() override { return look; }
+  const offband::WifiNetworkList* wifiNetworks() override {
+    return look == offband::WifiLook::Closed || look == offband::WifiLook::NoMemory ? nullptr : &nets;
+  }
+  void wifiPick(const char* ssid, const char* password) override {
+    picks.emplace_back(ssid, password);
+    picked = offband::WifiPick::Joining;
+    pick_fail = offband::WifiJoinFail::None;
+    pick_saved = false;
+  }
+  void wifiPickCancel() override {
+    cancels++;
+    if (picked == offband::WifiPick::Joining) picked = offband::WifiPick::None;
+  }
+  offband::WifiPick wifiPicked() override { return picked; }
+  offband::WifiJoinFail wifiPickFail() override { return pick_fail; }
+  bool wifiPickSaved() override { return pick_saved; }
+  bool wifiSave(const char* ssid, const char* password) override {
+    if (!save_ok) return false;
+    saves.emplace_back(ssid, password);
+    wifi_ssid = ssid;
+    return true;
+  }
+  bool wifiForget() override {
+    forgets++;
+    if (!forget_ok) return false;
+    wifi_ssid.clear();
+    wifi_on = wifi_up = false;
+    return true;
+  }
+  void joined(bool saved) {
+    picked = offband::WifiPick::Joined;
+    pick_saved = saved;
+    wifi_on = wifi_up = true;
+    wifi_ssid = picks.back().first;
+  }
+  void failed(offband::WifiJoinFail f) {
+    picked = offband::WifiPick::Failed;
+    pick_fail = f;
   }
   void setBleOn(bool) override {}
   bool setBlePin(uint32_t pin) override {
@@ -2787,6 +2856,615 @@ void Widgets::everyScreen(const std::function<void(const std::string&)>& visit) 
       for (const auto& s : sets) {
         ASSERT_NO_FATAL_FAILURE(openSet(s.page, s.kind, s.row));
         shot(s.name);
+      }
+    }
+  }
+}
+
+// ------------------------------------------- Epic W (#2117): choosing a Wi-Fi network
+//
+// Design of record: epic-w-network-entry-mockups.html, owner-approved 2026-12-31. The
+// numbers below are its cards.
+
+class Network : public Widgets {
+protected:
+  using Lock = offband::WifiLock;
+  using Look = offband::WifiLook;
+  using Fail = offband::WifiJoinFail;
+  static constexpr const char* kGood = "maple-river-42";
+
+  void SetUp() override {
+    Widgets::SetUp();
+    model->wifi_built = true;
+  }
+  void found() {
+    model->nets.clear();
+    model->nets.add("HomeNet", -48, Lock::Password);
+    model->nets.add("Workshop", -63, Lock::Password);
+    model->nets.add("Library Guest", -71, Lock::Open);
+    model->nets.add("CampusSecure", -80, Lock::Username);
+    model->look = Look::Done;
+  }
+  void savedAs(const char* ssid, bool up) {
+    model->wifi_ssid = ssid;
+    model->wifi_on = model->wifi_up = up;
+  }
+  // A loop pass, far enough on for the page to look at the model again.
+  void later() {
+    lv_tick_inc(600);
+    shell->updateSetup(lv_tick_get());
+    pump();
+  }
+  void openConn() {
+    shell->showTab(Tab::Setup);
+    shell->setOpen(SetPage::Conn);
+    pump();
+  }
+  // The list, its search finished.
+  void openList() {
+    openConn();
+    ASSERT_TRUE(tap("Network")) << "Connectivity's Network row takes no tap";
+    ASSERT_EQ(shell->_set_page, SetPage::Network);
+    found();
+    later();
+  }
+  void type(const char* s) {
+    for (const char* p = s; *p; p++) shell->typeKey(KeyKind::Char, *p);
+    pump();
+  }
+  void enter() {
+    shell->typeKey(KeyKind::Enter, 0);
+    pump();
+  }
+  void openPassword(const char* ssid) {
+    ASSERT_NO_FATAL_FAILURE(openList());
+    ASSERT_TRUE(tap(ssid));
+    ASSERT_TRUE(shell->_wifi_pw) << ssid << " opened no password sheet";
+  }
+  std::string focused() {
+    lv_obj_t* f = lv_group_get_focused(shell->_group);
+    if (!f) return "";
+    std::vector<lv_obj_t*> in;
+    collectLabels(f, &in);
+    return in.empty() ? "" : lv_label_get_text(in[0]);
+  }
+  lv_obj_t* key(const char* label) {
+    for (size_t i = 0; i < shell->_nkeys; i++)
+      if (strcmp(shell->_keys[i].label, label) == 0) return shell->_key_obj[i];
+    return nullptr;
+  }
+};
+
+TEST_F(Network, TheConnectivityRowOpensTheListWithWifiOff) {   // 1
+  openConn();
+  EXPECT_TRUE(shows("None set"));
+  ASSERT_TRUE(tap("Network"));
+  EXPECT_EQ(shell->_set_page, SetPage::Network);
+  EXPECT_EQ(model->opens, 1);
+  EXPECT_TRUE(shows("Looking for networks"));
+  EXPECT_FALSE(labelOf("Look again")) << "it's still looking";
+  EXPECT_FALSE(shows("No networks found"));
+}
+
+TEST_F(Network, NegativeWithoutWifiInTheBuildThereIsNoRow) {
+  model->wifi_built = false;
+  openConn();
+  EXPECT_EQ(labelOf("Network"), nullptr);
+}
+
+TEST_F(Network, TheListIsStrongestFirstAndStartsOnTheFirst) {   // 2
+  ASSERT_NO_FATAL_FAILURE(openList());
+  lv_obj_update_layout(lv_scr_act());
+  const char* const order[] = {"HomeNet", "Workshop", "Library Guest", "CampusSecure", "Look again"};
+  lv_coord_t last = -1000;
+  for (const char* n : order) {
+    lv_obj_t* l = labelOf(n);
+    ASSERT_NE(l, nullptr) << n;
+    EXPECT_GT(l->coords.y1, last) << n;
+    last = l->coords.y1;
+  }
+  EXPECT_TRUE(shows("Other network"));
+  EXPECT_TRUE(shows("NEARBY"));   // section headings are capitals
+  EXPECT_FALSE(labelOf("SAVED"));
+  EXPECT_EQ(focused(), "HomeNet");
+}
+
+TEST_F(Network, NegativeAUsernameNetworkCannotBePicked) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  EXPECT_TRUE(shows("Needs a username, not supported"));
+  tap("CampusSecure");
+  shell->netRowPressed(3);
+  pump();
+  EXPECT_FALSE(shell->_login);
+  EXPECT_TRUE(model->picks.empty());
+}
+
+TEST_F(Network, AnOpenNetworkJoinsAtOnce) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  ASSERT_TRUE(tap("Library Guest"));
+  EXPECT_FALSE(shell->_login);
+  ASSERT_EQ(model->picks.size(), 1u);
+  EXPECT_EQ(model->picks[0].first, "Library Guest");
+  EXPECT_EQ(model->picks[0].second, "");
+  EXPECT_TRUE(shows("Joining"));
+  model->failed(Fail::NotFound);
+  later();
+  EXPECT_TRUE(shows("Network not found"));
+}
+
+// #2430: a touch replayed after an e-paper refresh was aimed at another screen.
+TEST_F(Network, NegativeATouchCaughtInARefreshJoinsNothing) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  model->caught = true;
+  tap("Library Guest");
+  EXPECT_TRUE(model->picks.empty());
+  tap("HomeNet");
+  EXPECT_FALSE(shell->_login);
+}
+
+TEST_F(Network, JoinWaitsForEightCharacters) {   // 3
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  EXPECT_TRUE(labelOf("Join HomeNet"));
+  EXPECT_TRUE(labelOf("At least 8 characters"));
+  lv_obj_t* join = key("Send");
+  ASSERT_NE(join, nullptr);
+  EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(join, 0)), "Join");
+  const auto dim = lv_obj_get_style_bg_color(join, LV_PART_MAIN).full;
+  type("1234567");
+  enter();
+  EXPECT_TRUE(model->picks.empty()) << "seven characters were tried";
+  EXPECT_EQ(lv_obj_get_style_bg_color(key("Send"), LV_PART_MAIN).full, dim);
+  type("8");
+  EXPECT_FALSE(labelOf("At least 8 characters"));
+  EXPECT_EQ(lv_obj_get_style_bg_color(key("Send"), LV_PART_MAIN).full, shell::c(shell->_t.sig).full);
+  enter();
+  ASSERT_EQ(model->picks.size(), 1u);
+  EXPECT_EQ(model->picks[0].second, "12345678");
+  EXPECT_TRUE(shows("Joining"));
+  enter();
+  EXPECT_EQ(model->picks.size(), 1u) << "a second Join while joining started another";
+}
+
+TEST_F(Network, ThePasswordIsDotsUntilShow) {
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  EXPECT_FALSE(shows(kGood));
+  ASSERT_TRUE(tap("Show"));
+  EXPECT_TRUE(shows(kGood));
+  ASSERT_TRUE(tap("Hide"));
+  EXPECT_FALSE(shows(kGood));
+}
+
+TEST_F(Network, NegativeAReopenedSheetHoldsNoPassword) {
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  tap("Show");
+  shell->action(Action::Back);
+  pump();
+  ASSERT_FALSE(shell->_login);
+  EXPECT_EQ(shell->_set_page, SetPage::Network);
+  ASSERT_TRUE(tap("HomeNet"));
+  EXPECT_EQ(shell->_login_pw.length(), 0u);
+  EXPECT_TRUE(labelOf("Show")) << "it opened with the text showing";
+}
+
+TEST_F(Network, AFailureKeepsWhatWasTypedAndSaysWhy) {   // 4
+  const struct {
+    Fail why;
+    const char* says;
+  } fails[] = {{Fail::Password, "Couldn't join. Check the password."},
+               {Fail::NotFound, "Network not found"},
+               {Fail::NoMemory, "Not enough memory"},
+               {Fail::StartFailed, "Couldn't start Wi-Fi"},
+               {Fail::Other, "Couldn't join"}};
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  for (const auto& f : fails) {
+    enter();
+    model->failed(f.why);
+    later();
+    lv_obj_t* l = labelOf(f.says);
+    ASSERT_NE(l, nullptr) << f.says;
+    EXPECT_EQ(lv_obj_get_style_text_color(l, LV_PART_MAIN).full, shell::c(shell->_t.bad).full);
+    EXPECT_STREQ(shell->_login_pw.text(), kGood);
+    EXPECT_TRUE(shell->_wifi_pw);
+  }
+  type("x");
+  EXPECT_FALSE(labelOf("Couldn't join")) << "the last try's result stayed after an edit";
+}
+
+TEST_F(Network, JoinedGoesBackToConnectivityOnItsRow) {   // 5
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  enter();
+  model->joined(true);
+  later();
+  EXPECT_FALSE(shell->_login);
+  EXPECT_EQ(shell->_login_pw.length(), 0u);
+  EXPECT_EQ(shell->_set_page, SetPage::Conn);
+  EXPECT_TRUE(labelOf("HomeNet"));
+  EXPECT_EQ(focused(), "Network");
+  EXPECT_GE(model->closes, 1);
+}
+
+TEST_F(Network, NegativeJoinedButNotStoredSaysSo) {
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  enter();
+  model->joined(false);
+  later();
+  EXPECT_TRUE(shell->_wifi_pw) << "it closed as if the network had been kept";
+  EXPECT_TRUE(labelOf("Connected, not saved"));
+}
+
+TEST_F(Network, TheSavedNetworkLeadsAndIsListedOnce) {   // 6
+  savedAs("Workshop", true);
+  ASSERT_NO_FATAL_FAILURE(openList());
+  EXPECT_TRUE(labelOf("SAVED"));
+  EXPECT_TRUE(labelOf("Connected"));
+  int times = 0;
+  for (lv_obj_t* l : labels()) times += strcmp(lv_label_get_text(l), "Workshop") == 0;
+  EXPECT_EQ(times, 1);
+  EXPECT_EQ(focused(), "Workshop");
+  ASSERT_TRUE(tap("Workshop"));
+  ASSERT_EQ(shell->_ss, SetSheet::Confirm);
+  EXPECT_EQ(shell->_ss_cur, 0);
+  ASSERT_TRUE(tap("Change password"));
+  EXPECT_TRUE(labelOf("Join Workshop"));
+  EXPECT_EQ(shell->_login_pw.length(), 0u);
+}
+
+TEST_F(Network, ASavedNetworkOutOfRangeSaysSo) {
+  savedAs("Cabin", false);
+  ASSERT_NO_FATAL_FAILURE(openList());
+  EXPECT_TRUE(labelOf("Not in range"));
+}
+
+TEST_F(Network, ForgetAsksFirstWithCancelTheDefault) {   // 7
+  savedAs("HomeNet", true);
+  ASSERT_NO_FATAL_FAILURE(openList());
+  ASSERT_TRUE(tap("HomeNet"));
+  ASSERT_TRUE(tap("Forget"));
+  EXPECT_EQ(model->forgets, 0) << "it forgot without asking";
+  EXPECT_TRUE(labelOf("Forget HomeNet?"));
+  EXPECT_TRUE(shows("turns Wi-Fi off"));
+  EXPECT_EQ(shell->_ss_cur, 0);
+  shell->action(Action::Open);   // the default
+  pump();
+  EXPECT_EQ(model->forgets, 0);
+  EXPECT_EQ(shell->_ss, SetSheet::None);
+
+  ASSERT_TRUE(tap("HomeNet"));
+  ASSERT_TRUE(tap("Forget"));
+  ASSERT_TRUE(tap("Forget"));
+  EXPECT_EQ(model->forgets, 1);
+  EXPECT_EQ(shell->_ss, SetSheet::None);
+  EXPECT_FALSE(labelOf("SAVED"));
+}
+
+TEST_F(Network, NegativeAFailedForgetKeepsTheSheetAndSaysSo) {
+  savedAs("HomeNet", true);
+  model->forget_ok = false;
+  ASSERT_NO_FATAL_FAILURE(openList());
+  tap("HomeNet");
+  tap("Forget");
+  tap("Forget");
+  EXPECT_EQ(model->forgets, 1);
+  EXPECT_EQ(shell->_ss, SetSheet::Confirm);
+  EXPECT_TRUE(shows("Couldn't erase it"));
+}
+
+TEST_F(Network, ATypedNameCanBeSavedWhenItIsNotHere) {   // 8
+  ASSERT_NO_FATAL_FAILURE(openList());
+  shell->netRowPressed(GuiShell::kNetOther);
+  pump();
+  EXPECT_TRUE(labelOf("Network name"));
+  EXPECT_TRUE(labelOf("Capitals matter"));
+  EXPECT_STREQ(lv_label_get_text(lv_obj_get_child(key("Send"), 0)), "Next");
+  enter();
+  pump();
+  EXPECT_TRUE(shell->_set_text) << "an empty name was taken";
+  type("Cabin");
+  enter();
+  pump();
+  ASSERT_TRUE(shell->_wifi_pw);
+  EXPECT_TRUE(labelOf("Join Cabin"));
+  EXPECT_TRUE(labelOf("Leave empty if it has no password"));
+  EXPECT_FALSE(labelOf("Save anyway"));
+  type(kGood);
+  enter();
+  model->failed(Fail::NotFound);
+  later();
+  EXPECT_TRUE(labelOf("Network not found"));
+  ASSERT_TRUE(tap("Save anyway"));
+  ASSERT_EQ(model->saves.size(), 1u);
+  EXPECT_EQ(model->saves[0].first, "Cabin");
+  EXPECT_EQ(model->saves[0].second, kGood);
+  EXPECT_EQ(shell->_set_page, SetPage::Conn);
+  EXPECT_TRUE(model->node_set.empty()) << "the network's name was given to this node";
+}
+
+TEST_F(Network, NegativeSaveAnywayIsNotOfferedForAWrongPassword) {
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  enter();
+  model->failed(Fail::Password);
+  later();
+  EXPECT_FALSE(labelOf("Save anyway"));
+  shell->netSaveAnyway();
+  EXPECT_TRUE(model->saves.empty());
+}
+
+TEST_F(Network, NegativeAFailedSaveStaysAndSaysSo) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  shell->netRowPressed(GuiShell::kNetOther);
+  type("Cabin");
+  enter();
+  pump();
+  enter();   // empty: a network without a password
+  ASSERT_EQ(model->picks.size(), 1u);
+  model->failed(Fail::NotFound);
+  later();
+  model->save_ok = false;
+  ASSERT_TRUE(tap("Save anyway"));
+  EXPECT_TRUE(shell->_wifi_pw);
+  EXPECT_TRUE(labelOf("Couldn't save it"));
+}
+
+TEST_F(Network, BackFromATypedNamesPasswordReturnsToTheName) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  shell->netRowPressed(GuiShell::kNetOther);
+  type("Cabni");
+  enter();
+  pump();
+  ASSERT_TRUE(shell->_wifi_pw);
+  shell->action(Action::Back);
+  pump();
+  EXPECT_TRUE(shell->_net_name);
+  EXPECT_STREQ(shell->_set_buf.text(), "Cabni");
+  shell->action(Action::Back);
+  pump();
+  EXPECT_FALSE(shell->_set_text);
+  EXPECT_EQ(shell->_set_page, SetPage::Network);
+}
+
+TEST_F(Network, NothingFoundLeadsWithLookAgain) {   // 9
+  ASSERT_NO_FATAL_FAILURE(openConn());
+  tap("Network");
+  model->nets.clear();
+  model->look = Look::Done;
+  later();
+  EXPECT_TRUE(labelOf("No networks found"));
+  EXPECT_TRUE(labelOf("This radio sees 2.4 GHz networks only."));
+  EXPECT_EQ(focused(), "Look again");
+  shell->action(Action::Open);
+  pump();
+  EXPECT_EQ(model->looks, 1);
+  EXPECT_TRUE(shows("Looking for networks"));
+}
+
+TEST_F(Network, ASearchThatDidNotWorkIsNotNothingFound) {
+  const struct {
+    Look look;
+    const char* says;
+  } looks[] = {{Look::NoMemory, "Not enough memory to look"},
+               {Look::StartFailed, "Couldn't start Wi-Fi"},
+               {Look::Failed, "Couldn't look for networks"}};
+  openConn();
+  tap("Network");
+  model->nets.clear();
+  for (const auto& l : looks) {
+    model->look = l.look;
+    later();
+    EXPECT_TRUE(labelOf(l.says)) << l.says;
+    EXPECT_FALSE(labelOf("No networks found"));
+    EXPECT_TRUE(labelOf("Look again"));
+  }
+}
+
+// Every way off the page puts the radio back as it was and drops what was typed.
+TEST_F(Network, LeavingClosesTheListAndDropsThePassword) {
+  for (int way = 0; way < 3; way++) {
+    SCOPED_TRACE(way);
+    ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+    type(kGood);
+    const int before = model->closes;
+    if (way == 0) shell->showTab(Tab::Chat);
+    if (way == 1) shell->showLock();
+    if (way == 2) {
+      shell->action(Action::Back);
+      pump();
+      shell->action(Action::Back);
+    }
+    pump();
+    EXPECT_EQ(model->closes, before + 1);
+    EXPECT_EQ(model->look, Look::Closed);
+    EXPECT_FALSE(shell->_login);
+    EXPECT_EQ(shell->_login_pw.length(), 0u);
+    shell->showTab(Tab::Home);
+    pump();
+  }
+}
+
+// With buttons only, Show is the next stop after Join, then the keys again.
+TEST_F(Network, ButtonsReachShowAfterJoin) {
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  type(kGood);
+  for (size_t i = 0; i < shell->_nkeys; i++) shell->action(Action::Next);
+  EXPECT_EQ(shell->_hot, int(shell->_nkeys) - 1);
+  shell->action(Action::Next);
+  EXPECT_EQ(shell->_net_item, 0);
+  EXPECT_EQ(shell->_hot, -1);
+  shell->action(Action::Open);
+  pump();
+  EXPECT_TRUE(shows(kGood));
+  shell->action(Action::Next);
+  EXPECT_EQ(shell->_net_item, -1);
+  EXPECT_EQ(shell->_hot, 0);
+}
+
+// 11: the T-Deck's keys type; its trackball reaches Show, and Save anyway when offered.
+TEST_F(Network, WithRealKeysThereAreNoneOnScreen) {
+  shell->setHardwareKeyboard(true);
+  ASSERT_NO_FATAL_FAILURE(openPassword("HomeNet"));
+  EXPECT_EQ(shell->_nkeys, 0u);
+  EXPECT_TRUE(labelOf("Enter"));
+  EXPECT_TRUE(labelOf("join"));
+  type(kGood);
+  shell->action(Action::Open);
+  pump();
+  EXPECT_TRUE(shows(kGood)) << "a trackball press didn't show it";
+  shell->action(Action::Next);   // Show is the only stop: no divide by zero (#1730)
+  EXPECT_EQ(shell->_net_item, 0);
+  enter();
+  EXPECT_EQ(model->picks.size(), 1u);
+}
+
+// The name page keeps Node › Name's look there: no key hint, and Enter still goes on.
+TEST_F(Network, NegativeWithRealKeysTheNamePageHasNoHint) {
+  shell->setHardwareKeyboard(true);
+  ASSERT_NO_FATAL_FAILURE(openList());
+  shell->netRowPressed(GuiShell::kNetOther);
+  pump();
+  EXPECT_FALSE(labelOf("Enter"));
+  type("Cabin");
+  enter();
+  pump();
+  EXPECT_TRUE(labelOf("Join Cabin"));
+}
+
+// E-paper redraws whatever a pass touches, so a pass with nothing new touches nothing.
+TEST_F(Network, NegativeAQuietPassRedrawsNothing) {
+  ASSERT_NO_FATAL_FAILURE(openList());
+  lv_obj_t* row = pressable("HomeNet");
+  later();
+  later();
+  EXPECT_EQ(pressable("HomeNet"), row) << "the list was rebuilt with nothing changed";
+  ASSERT_TRUE(tap("HomeNet"));
+  type(kGood);
+  enter();
+  lv_refr_now(nullptr);
+  const uint16_t dirty = lv_disp_get_default()->inv_p;
+  shell->updateNet(lv_tick_get());
+  shell->updateNet(lv_tick_get());
+  if (shell::kEinkPanel) EXPECT_EQ(lv_disp_get_default()->inv_p, dirty) << "Joining redraws on every pass";
+}
+
+// A 32-character name and a 64-character key: nothing past its box, in either shape.
+TEST_F(Network, TheLongestNameAndKeyStayInside) {
+  const std::string name(32, 'W'), hex(64, 'a');
+  for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+    SCOPED_TRACE(rot);
+    shell->setLayout(layoutFor(rot));
+    lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+    openConn();
+    tap("Network");
+    model->nets.clear();
+    model->nets.add(name.c_str(), -40, Lock::Password);
+    model->look = Look::Done;
+    later();
+    shell->netRowPressed(0);
+    pump();
+    ASSERT_TRUE(shell->_wifi_pw);
+    type(hex.c_str());
+    EXPECT_EQ(shell->_login_pw.length(), 64u);
+    type("a");
+    EXPECT_EQ(shell->_login_pw.length(), 64u);
+    for (int shown = 0; shown < 2; shown++) {
+      lv_obj_update_layout(lv_scr_act());
+      lv_area_t in;
+      lv_obj_get_content_coords(shell->_login_field, &in);
+      lv_obj_t* caret = lv_obj_get_child(shell->_login_field, -1);
+      EXPECT_LE(caret->coords.x2, in.x2) << (shown ? "shown" : "dots") << ": the caret ran under Show";
+      EXPECT_GE(caret->coords.x1, in.x1);
+      shell->netItemPress(0);
+    }
+    shell->showTab(Tab::Home);
+    pump();
+  }
+}
+
+// Not a check, like Widgets.Screenshots: every card, in both shapes and three themes. The
+// glyphs are checked on the way.
+TEST_F(Network, EveryCardHasItsGlyphs) {
+  const char* dir = getenv("OFFBAND_GUI_SHOTS");
+  const struct {
+    const char* name;
+    ThemeId theme;
+  } themes[] = {{"offband", ThemeId::Offband}, {"tinted", ThemeId::Tinted}, {"monohc", ThemeId::MonoHC}};
+  for (bool keys : {false, true}) {
+    shell->setHardwareKeyboard(keys);
+    for (uint16_t rot : {uint16_t(0), uint16_t(90)}) {
+      shell->setLayout(layoutFor(rot));
+      lv_disp_set_rotation(nullptr, rot ? LV_DISP_ROT_90 : LV_DISP_ROT_NONE);
+      for (const auto& t : themes) {
+        shell->setTheme(themeTokens(t.theme, kDefaultAccentRgb), offband::gui::Look::Modern);
+        const std::string tail = std::string("-") + t.name + (rot ? "-land" : "-port") + (keys ? "-keys" : "");
+        auto shot = [&](const char* what) {
+          pump();
+          for (lv_obj_t* l : labels()) {
+            const char* text = lv_label_get_text(l);
+            const lv_font_t* f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+            for (uint32_t i = 0; text[i];) {
+              const uint32_t cp = _lv_txt_encoded_next(text, &i);
+              lv_font_glyph_dsc_t g;
+              if (cp >= 0x20 && (!lv_font_get_glyph_dsc(f, &g, cp, 0) || g.is_placeholder)) {
+                ADD_FAILURE() << what << tail << ": U+" << std::hex << cp << " in \"" << text << "\"";
+              }
+            }
+          }
+          if (dir && *dir) EXPECT_TRUE(writeShot(dir, std::string("net-") + what + tail));
+        };
+        savedAs("", false);
+        openConn();
+        shot("01-conn");
+        tap("Network");
+        shot("02-looking");
+        found();
+        later();
+        shot("02-list");
+        tap("HomeNet");
+        shot("03-password");
+        type(kGood);
+        shot("03-typed");
+        enter();
+        shot("04-joining");
+        model->failed(Fail::Password);
+        shell->netItemPress(0);
+        later();
+        shot("04-failed");
+        enter();
+        model->joined(true);
+        later();
+        shot("05-joined");
+        tap("Network");
+        found();
+        later();
+        shot("06-saved");
+        tap("HomeNet");
+        shot("06-sheet");
+        shell->setSheetPress(1);
+        shot("07-forget");
+        shell->setSheetPress(0);
+        shell->netRowPressed(GuiShell::kNetOther);
+        type("Cabin");
+        shot("08-name");
+        enter();
+        shot("08-password");
+        type(kGood);
+        enter();
+        model->failed(Fail::NotFound);
+        later();
+        shot("08-save");
+        shell->action(Action::Back);
+        shell->action(Action::Back);
+        savedAs("", false);
+        model->nets.clear();
+        model->look = Look::Done;
+        later();
+        shot("09-nothing");
+        shell->showTab(Tab::Home);
+        pump();
       }
     }
   }

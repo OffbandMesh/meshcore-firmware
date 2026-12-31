@@ -11,6 +11,7 @@
 #include <lvgl.h>
 #include <stdint.h>
 
+#include <helpers/WifiNetworks.h>
 #include <helpers/gui/ChannelAdd.h>
 #include <helpers/gui/GuiLayout.h>
 #include <helpers/gui/GuiPrefs.h>
@@ -95,6 +96,7 @@ enum class SetPage : uint8_t {
   About, Count,
   Theme = 0x40,   // Display › Theme (not in the list)
   Sounds = 0x41,  // Messages › Sounds (#2616, not in the list)
+  Network = 0x42, // Connectivity › Network (#2117, not in the list)
   List = 0xFF
 };
 
@@ -234,7 +236,23 @@ public:
   virtual void deviceInfo(DeviceInfo* out) = 0;
   virtual void setBleOn(bool on) = 0;            // until the next boot
   virtual bool setBlePin(uint32_t pin) = 0;      // 0: a new one each boot; used from the next pairing
-  virtual void setWifiOn(bool on) = 0;           // live, and stored (#2117)
+  virtual void setWifiOn(bool on) { (void)on; }   // live, and stored (#2117)
+  // Choosing a Wi-Fi network (#2117). The defaults are a build with no Wi-Fi. While the
+  // list is open the radio is on; closing it gives up a network still being tried. A
+  // network that joins becomes the saved one and turns Wi-Fi on; one that doesn't leaves
+  // the saved one alone.
+  virtual void wifiListOpen() {}
+  virtual void wifiListClose() {}
+  virtual void wifiLookAgain() {}
+  virtual offband::WifiLook wifiLook() { return offband::WifiLook::Closed; }
+  virtual const offband::WifiNetworkList* wifiNetworks() { return nullptr; }   // null while closed
+  virtual void wifiPick(const char* ssid, const char* password) { (void)ssid; (void)password; }
+  virtual void wifiPickCancel() {}
+  virtual offband::WifiPick wifiPicked() { return offband::WifiPick::None; }
+  virtual offband::WifiJoinFail wifiPickFail() { return offband::WifiJoinFail::None; }
+  virtual bool wifiPickSaved() { return false; }   // Joined, and stored for the next boot
+  virtual bool wifiSave(const char* ssid, const char* password) { (void)ssid; (void)password; return false; }
+  virtual bool wifiForget() { return false; }      // false: it's still stored, and nothing changed
   virtual bool setFullMv(uint16_t mv) = 0;       // pins it; false outside the learner's band
   virtual void learnFullAgain() = 0;             // drops it; the next full charge teaches it
   // #2312: the fitted cell's capacity, mAh, saved and given to the gauge now; 0 goes
@@ -468,6 +486,9 @@ private:
   void closeDetail();
   void buildDetail(lv_obj_t* content);
   void buildLogin(lv_obj_t* scr);
+  // The sheet a password is typed on, over a page the caller has drawn: `title`, the
+  // field, a status line and the keyboard. A node's login and a Wi-Fi network's (#2117).
+  lv_obj_t* passwordSheet(lv_obj_t* scr, const char* title, void (*close)(GuiShell*));
   void openLogin();
   void closeLogin();
   void actPressed(NodeAct a);
@@ -528,6 +549,58 @@ private:
   void buildExperimentalPage(lv_obj_t* content);   // Epic Y (#2632)
   void buildAboutPage(lv_obj_t* content);
   void actionDone(uint8_t row, const char* note);   // an action's one-line result
+
+  // Connectivity › Network (#2117, WifiScreens.cpp; epic-w-network-entry-mockups.html).
+  // Row ids: 0 up are the nearby networks, in the list's order.
+  static constexpr uint8_t kNetSaved = 0x20;
+  static constexpr uint8_t kNetOther = 0x21;
+  static constexpr uint8_t kNetAgain = 0x22;
+  static constexpr uint8_t kNetForget = 0x23;   // not a row: the sheet that asks first
+  static constexpr uint8_t kNetFirst = 0xFE;    // focus: whatever a fresh list leads with
+  void buildNetPage(lv_obj_t* content);
+  lv_obj_t* netRow(lv_obj_t* body, uint8_t id, const char* ssid, const offband::WifiNetwork* n, const char* hint,
+                   const char* short_hint, uint32_t hint_ink);
+  void netActionRows(lv_obj_t* body, bool again_first, bool again);
+  void netRowPressed(uint8_t id);
+  void netSheetText(bool forget, char* title, size_t tn, char* sub, size_t sn);
+  void netSheetPress(int i);
+  void netPick(const char* ssid, offband::WifiLock lock);   // a listed network
+  void netTry(const char* password);                        // _net_ssid
+  bool netConnected(char* ssid, size_t n);                  // on the saved network; `ssid` is its name or ""
+  uint32_t netSignature();   // what the list shows; it redraws when this moves
+  void updateNet(uint32_t now_ms);
+  void openNetName(bool keep);
+  void closeNetName(bool next);
+  void openNetPassword(bool may_be_open);
+  void closeNetPassword();
+  void buildNetPassword(lv_obj_t* scr);
+  void refreshNetStatus();
+  void refreshSendKey();     // Join and Next are dim until what's typed can be used
+  bool netReady() const;
+  void netEdited();          // a key changed the password: the last try's result goes
+  void netSaveAnyway();
+  bool netItemOffered(int i) const;
+  void netItemHot(int i);    // the button cursor on Show (0) or Save anyway (1); -1: on neither
+  void netItemPress(int i);
+  void netStep(int dir);     // over the keys, then Show, then Save anyway
+  void closeNet();           // the list, and anything typed over it
+  void backToConn();         // Connectivity, on its Network row
+  void leaveNet();           // locking or another tab: closeNet(), and Connectivity is what shows next
+  void leaveSetup();         // another tab opens: keep the changes, close the network list
+  char _net_ssid[offband::kWifiSsidMax + 1] = {};   // the network being joined
+  bool _net_typed = false;       // its name was typed, so Back returns to that
+  bool _net_may_be_open = false;
+  bool _net_name = false;        // _set_text is a network's name, not this node's
+  bool _wifi_pw = false;         // _login is a network's password, not a node's
+  bool _net_show = false;        // the password is shown as typed
+  bool _net_tried = false;       // the model's pick is _net_ssid's
+  bool _net_save_failed = false;
+  int _net_item = -1;
+  lv_obj_t* _net_item_obj[2] = {};
+  uint32_t _net_edits = 0;       // _login_pw's edits, as of the last look
+  uint8_t _net_landed = kNetFirst;   // the row the page put the focus on itself
+  uint32_t _net_sig = 0;
+  uint32_t _net_at = 0;          // next check of what the list shows
   // The open picker or stepper, for whichever page and row opened it.
   int pickCount();
   int pickCurrent();
@@ -539,6 +612,8 @@ private:
   void stepText(int v, char* out, size_t n);
   lv_obj_t* setHeader(lv_obj_t* content, const char* title);
   lv_obj_t* setSection(lv_obj_t* parent, const char* h);
+  // kInfo reads as kRo but takes focus, so buttons can scroll a long page.
+  enum RowKind : uint8_t { kVal, kSel, kNav, kTog, kRo, kInfo };
   lv_obj_t* setRow(lv_obj_t* parent, uint8_t id, const char* k, const char* hint, const char* v, uint8_t kind,
                    bool on, bool changed, bool off);
   void setOpen(SetPage p);

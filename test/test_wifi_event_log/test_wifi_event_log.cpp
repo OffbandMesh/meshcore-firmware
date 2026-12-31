@@ -184,6 +184,24 @@ TEST(WifiEventQueue, HoldsThreeSessionsAndCountsTheOverflow) {
   EXPECT_EQ(WifiEv::StaStart, r.ev);
 }
 
+TEST(WifiEventLog, ARefusalIsTheNetworksReasonForThisJoin) {
+  // #2117: what a GUI board tells the person at the screen comes from this.
+  WifiEventTrack t;
+  EXPECT_EQ(15, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 1500, 15, 0), 1000));
+  EXPECT_EQ(201, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 1000, 201, 0), 1000));
+  EXPECT_EQ(1, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 1500, 0, 0), 1000));   // no reason given
+}
+
+TEST(WifiEventLog, WhatIsNotARefusal) {
+  WifiEventTrack t;
+  // Our own leave, an event from the join before this one, and any other event.
+  EXPECT_EQ(0, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 1500, 8, 0), 1000));
+  EXPECT_EQ(0, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 999, 15, 0), 1000));
+  EXPECT_EQ(0, wifiRefusalOf(wifiEventCapture(t, WifiEv::StaConnected, 1500, 0, -60), 1000));
+  // Across the clock's wrap, an event just after the join still counts.
+  EXPECT_EQ(15, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 5, 15, 0), 0xFFFFFFF0u));
+}
+
 TEST(FixedEventQueue, SharedByTheBrokerLog) {
   // #2377: one queue implementation. The broker log's queue is this template.
   static_assert(std::is_same<BrokerEventQueue<4>, FixedEventQueue<BrokerEvent, 4>>::value,

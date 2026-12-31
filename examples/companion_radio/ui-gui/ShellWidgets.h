@@ -182,6 +182,19 @@ inline lv_obj_t* line(lv_obj_t* parent, const lv_point_t* pts, uint16_t n, uint3
   return l;
 }
 
+// A row's four signal bars (ObScreen: 11x9, heights 3/6/9/12 of 12). The caller colors them.
+inline void rowBars(lv_obj_t* parent, lv_obj_t** out) {
+  lv_obj_t* bars = box(parent, 11, 9);
+  lv_obj_set_flex_flow(bars, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(bars, 1, 0);
+  static const int16_t kH[4] = {2, 4, 7, 9};
+  for (int i = 0; i < 4; i++) {
+    out[i] = box(bars, 2, kH[i]);
+    lv_obj_set_style_bg_opa(out[i], LV_OPA_COVER, 0);
+  }
+}
+
 // The "‹" back mark, 10 x 20.
 inline const lv_point_t* chevronPoints() {
   static const lv_point_t k[] = {{7, 4}, {2, 10}, {7, 16}};

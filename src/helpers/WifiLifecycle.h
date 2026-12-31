@@ -12,6 +12,11 @@
 //   The pause is a state, so the main loop keeps running through it.
 // - A drop is a full teardown and a fresh start, which is what lets Wi-Fi associate
 //   again with BLE up.
+//
+// Choosing a network on the radio (#2117) adds two things. The network list can have the
+// radio on without joining (Ready), so it can look around with no network set. And a
+// network picked there is tried before it replaces the saved one, so a mistyped password
+// can't lose the one that works.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -31,6 +36,7 @@ enum class WifiState : uint8_t {
   Associating,   // started, waiting for the access point
   Up,            // associated, TCP server listening
   Draining,      // server and client closed, pausing before the shutdown
+  Ready,         // radio on, on no network: the network list is open
 };
 
 // Why Wi-Fi is off. Kept until Wi-Fi is no longer wanted, so the GUI can say why.
@@ -45,7 +51,10 @@ enum class WifiOffReason : uint8_t {
 
 enum class WifiAction : uint8_t {
   None,
-  Start,        // WiFi.mode(WIFI_STA), then WiFi.begin()
+  Start,        // WiFi.mode(WIFI_STA), then WiFi.begin() if the next state is Associating
+  Join,         // WiFi.begin(), with the radio already on
+  Leave,        // off this network, the radio staying on
+  GiveUp,       // Leave, and the network being tried didn't work
   Listen,       // start the TCP server
   BeginDrain,   // close the server and the client, disconnect
   Shutdown,     // WiFi.mode(WIFI_OFF)
@@ -57,6 +66,11 @@ constexpr uint32_t kWifiShutdownPauseMs = 1000;
 // Before trying again after a refusal, a timeout or a drop. A start that failed is not
 // tried again until Wi-Fi is turned off and on, so a broken driver can't loop.
 constexpr uint32_t kWifiRetryMs = 30000;
+// Between leaving one network and joining another.
+constexpr uint32_t kWifiLeavePauseMs = 250;
+// A network being tried gets this many goes before the person waiting is told it failed.
+// One refusal can be a passing one; a wrong password is refused every time.
+constexpr uint8_t kWifiTryJoins = 3;
 
 // Constructors rather than default member initializers: the ESP32 toolchain is C++11,
 // where those stop a struct being brace-initialized.
@@ -76,6 +90,12 @@ struct WifiInputs {
   bool associated = false;
   uint32_t phase_elapsed_ms = 0;    // since the last tick that set phase_changed
   bool started_before = false;      // a start has worked since boot, so its one-time memory is already taken
+  bool looking = false;             // the network list is open
+  bool scan_busy = false;           // a scan is asked for or running
+  bool trying = false;              // a network was picked and hasn't worked or failed yet
+  bool on_other = false;            // Associating or Up: with a network that isn't the saved one
+  bool join_refused = false;        // Associating: the network turned this join away
+  uint8_t joins = 0;                // Associating: joins so far with that network
 };
 
 struct WifiStep {
@@ -88,22 +108,42 @@ constexpr bool wifiWanted(WifiMode mode, uint8_t demand_holds) {
   return mode == WifiMode::AlwaysOn || (mode == WifiMode::OnDemand && demand_holds > 0);
 }
 
-// Off, and wanted: whether this tick may decide to start or refuse.
+// Anything that needs the radio on.
+inline bool wifiUsed(const WifiInputs& in) { return in.wanted || in.looking || in.trying; }
+
+// Someone is at the network list waiting for an answer, so no retry pause applies. The
+// caller drops the request when it is refused, so this can't refuse over and over.
+inline bool wifiAsked(const WifiInputs& in) { return in.trying || (in.looking && in.scan_busy); }
+
+inline bool wifiRetryWaiting(WifiOffReason reason, const WifiInputs& in) {
+  const bool waits = reason == WifiOffReason::NoMemory || reason == WifiOffReason::AssociateTimeout ||
+                     reason == WifiOffReason::Dropped;
+  return waits && in.phase_elapsed_ms < kWifiRetryMs;
+}
+
+// Off, and wanted or asked for: whether this tick may decide to start or refuse.
 inline bool wifiOffMayDecide(const WifiLife& cur, const WifiInputs& in) {
   // A failed start waits for Wi-Fi to be turned off and on.
   if (cur.reason == WifiOffReason::StartFailed) return false;
+  if (wifiAsked(in)) return true;
+  if (!in.wanted) return false;   // the list is open with nothing asked for
   // Already refused for it: go as soon as credentials arrive, and stay quiet until then.
   if (cur.reason == WifiOffReason::NoCredentials && !in.has_credentials) return false;
-  const bool waiting = cur.reason == WifiOffReason::NoMemory ||
-                       cur.reason == WifiOffReason::AssociateTimeout ||
-                       cur.reason == WifiOffReason::Dropped;
-  return !(waiting && in.phase_elapsed_ms < kWifiRetryMs);
+  return !wifiRetryWaiting(cur.reason, in);
+}
+
+// The radio is on and on no network: whether to join one now. A scan the list asked for
+// goes first, because the driver can't scan while it is joining.
+inline bool wifiJoinDue(WifiOffReason reason, const WifiInputs& in) {
+  if (wifiAsked(in) && in.scan_busy) return false;
+  if (in.trying) return true;
+  return in.wanted && in.has_credentials && !wifiRetryWaiting(reason, in);
 }
 
 // True when this tick will use the heap readings, so the caller walks the heap only then
-// and not on every pass of the loop. Needs wanted, has_credentials and phase_elapsed_ms.
+// and not on every pass of the loop. Needs every input but the readings themselves.
 inline bool wifiNeedsMemoryReading(const WifiLife& cur, const WifiInputs& in) {
-  return cur.state == WifiState::Off && in.wanted && in.has_credentials && wifiOffMayDecide(cur, in);
+  return cur.state == WifiState::Off && (in.has_credentials || wifiAsked(in)) && wifiOffMayDecide(cur, in);
 }
 
 inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
@@ -116,49 +156,93 @@ inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
     out.phase_changed = true;
   };
 
+  auto leave = [&](WifiAction how, WifiOffReason why) {
+    out.next = {WifiState::Ready, why};
+    out.action = how;
+    out.phase_changed = true;
+  };
+  // Shut down anyway: the driver may be half initialized.
+  auto startFailed = [&]() {
+    out.next = {WifiState::Off, WifiOffReason::StartFailed};
+    out.action = WifiAction::Shutdown;
+    out.phase_changed = true;
+  };
+
   switch (cur.state) {
     case WifiState::Off: {
-      if (!in.wanted) {
+      if (!wifiUsed(in)) {
         out.next.reason = WifiOffReason::None;
         return out;
       }
-      if (!wifiOffMayDecide(cur, in)) return out;
+      if (!wifiOffMayDecide(cur, in)) {
+        // It won't be tried, so whoever is waiting is told now.
+        if (wifiAsked(in)) out.action = WifiAction::Refuse;
+        return out;
+      }
       out.phase_changed = true;
-      if (!in.has_credentials) {
+      if (!in.has_credentials && !wifiAsked(in)) {
         out.next.reason = WifiOffReason::NoCredentials;
         out.action = WifiAction::Refuse;
       } else if (!wifiStartHasMemory(in.internal_free, in.internal_largest, in.started_before)) {
         out.next.reason = WifiOffReason::NoMemory;
         out.action = WifiAction::Refuse;
       } else {
-        out.next = {WifiState::Associating, WifiOffReason::None};
+        const bool join = wifiJoinDue(WifiOffReason::None, in);
+        out.next = {join ? WifiState::Associating : WifiState::Ready, WifiOffReason::None};
         out.action = WifiAction::Start;
       }
       return out;
     }
 
-    case WifiState::Associating:
+    case WifiState::Ready:
       if (in.start_failed) {
-        // Shut down anyway: the driver may be half initialized.
-        out.next = {WifiState::Off, WifiOffReason::StartFailed};
-        out.action = WifiAction::Shutdown;
-        out.phase_changed = true;
-      } else if (!in.wanted) {
+        startFailed();
+      } else if (!wifiUsed(in)) {
         drain(WifiOffReason::None);
+      } else if (!in.looking && !in.trying && !wifiJoinDue(cur.reason, in)) {
+        // The list closed with nothing to join yet: don't leave the radio idling.
+        drain(in.has_credentials ? cur.reason : WifiOffReason::NoCredentials);
+      } else if (!in.associated && in.phase_elapsed_ms >= kWifiLeavePauseMs && wifiJoinDue(cur.reason, in)) {
+        out.next = {WifiState::Associating, WifiOffReason::None};
+        out.action = WifiAction::Join;
+        out.phase_changed = true;
+      }
+      return out;
+
+    case WifiState::Associating: {
+      // Whether this join is still the one asked for.
+      const bool current = in.on_other ? in.trying : in.wanted && !in.trying;
+      if (in.start_failed) {
+        startFailed();
+      } else if (!wifiUsed(in)) {
+        drain(WifiOffReason::None);
+      } else if (!current) {
+        leave(WifiAction::Leave, WifiOffReason::None);
       } else if (in.associated) {
         out.next.state = WifiState::Up;
         out.action = WifiAction::Listen;
         out.phase_changed = true;
+      } else if (in.on_other && in.join_refused) {
+        if (in.joins < kWifiTryJoins) out.action = WifiAction::Join;   // on the same clock
+        else leave(WifiAction::GiveUp, WifiOffReason::None);
       } else if (in.phase_elapsed_ms >= kWifiAssociateTimeoutMs) {
-        drain(WifiOffReason::AssociateTimeout);
+        if (in.on_other) leave(WifiAction::GiveUp, WifiOffReason::None);
+        else if (in.looking) leave(WifiAction::Leave, WifiOffReason::AssociateTimeout);
+        else drain(WifiOffReason::AssociateTimeout);
+      } else if (!in.on_other && in.looking && in.scan_busy) {
+        leave(WifiAction::Leave, WifiOffReason::None);   // look first, then join
       }
       return out;
+    }
 
     case WifiState::Up:
-      if (!in.wanted) {
+      if (!wifiUsed(in)) {
         drain(WifiOffReason::None);
+      } else if (in.trying ? !in.scan_busy : !in.wanted || in.on_other) {
+        leave(WifiAction::Leave, WifiOffReason::None);
       } else if (!in.associated) {
-        drain(WifiOffReason::Dropped);
+        if (in.looking || in.trying) leave(WifiAction::Leave, WifiOffReason::Dropped);
+        else drain(WifiOffReason::Dropped);
       }
       return out;
 
@@ -178,7 +262,8 @@ constexpr const char* wifiStateName(WifiState s) {
   return s == WifiState::Off           ? "off"
          : s == WifiState::Associating ? "associating"
          : s == WifiState::Up          ? "up"
-                                       : "draining";
+         : s == WifiState::Draining    ? "draining"
+                                       : "ready";
 }
 
 constexpr const char* wifiOffReasonName(WifiOffReason r) {

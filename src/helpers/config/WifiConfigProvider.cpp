@@ -10,6 +10,7 @@
 
 #include "WifiConfigProvider.h"
 #include "ConfigDispatch.h"
+#include "WifiStore.h"   // #2117: the one reader and writer of the "wifi" namespace's network
 #include <cstdio>
 #include <cstring>
 
@@ -57,8 +58,8 @@ bool handleSetWifiField(char* reply, size_t reply_size,
         return true;
     }
 #ifdef ARDUINO
-    Preferences p;
-    if (!p.begin("wifi", /*readOnly=*/false)) {
+    const WifiStoreResult stored = WifiStore::putField(field, value);
+    if (stored == WifiStoreResult::NoStore) {
         snprintf(reply, reply_size,
                  "ERROR: cannot open NVS namespace 'wifi'\n");
         return true;
@@ -71,10 +72,8 @@ bool handleSetWifiField(char* reply, size_t reply_size,
     // Unlike remove() in handleClearWifi (#696), there is no absent-key
     // ambiguity to work around: putString returns strlen(value) on success and
     // 0 only on failure, and an empty value is rejected above -- so a zero
-    // return here is unambiguously a failed write.
-    const size_t written = p.putString(field, value);
-    p.end();
-    if (written == 0) {
+    // return there is unambiguously a failed write.
+    if (stored != WifiStoreResult::Ok) {
         // Never name the value: on the pwd path that would echo the PSK.
         snprintf(reply, reply_size,
                  "ERROR: could not save wifi.%s (NVS write failed)\n", field);
@@ -116,13 +115,13 @@ bool handleClearWifi(char* reply, size_t reply_size, const char* what) {
         return true;
     }
 #ifdef ARDUINO
-    Preferences p;
-    if (!p.begin("wifi", /*readOnly=*/false)) {
+    const WifiEraseResult erased = WifiStore::erase(clear_ssid);
+    if (!erased.opened) {
         snprintf(reply, reply_size,
                  "ERROR: cannot open NVS namespace 'wifi'\n");
         return true;
     }
-    // remove(), NOT putString("") -- per #98, writing an empty string does
+    // WifiStore::erase() uses remove(), NOT putString("") -- per #98, writing an empty string does
     // not reliably clear an ESP32 NVS key, which would leave the very
     // stale-PSK state this command exists to escape.
     //
@@ -137,9 +136,8 @@ bool handleClearWifi(char* reply, size_t reply_size, const char* what) {
     // that as failure would report a scary NVS error for a no-op. isKey()
     // separates the two: only a key that exists and refuses to erase is
     // a real failure.
-    const bool pwd_erase_failed  = p.isKey("pwd")  && !p.remove("pwd");
-    const bool ssid_erase_failed = clear_ssid && p.isKey("ssid") && !p.remove("ssid");
-    p.end();
+    const bool pwd_erase_failed  = erased.pwd_kept;
+    const bool ssid_erase_failed = erased.ssid_kept;
     // Report BOTH keys when both fail. The original ternary named only "pwd"
     // in the dual-failure case, so an operator running `wifi clear all` on a
     // failing NVS could reasonably conclude the SSID had been cleared and be
@@ -287,8 +285,8 @@ bool handleGetWifi(char* reply, size_t reply_size, const char* field) {
 
 bool handleSetWifiEnabled(char* reply, size_t reply_size, bool enabled) {
 #ifdef ARDUINO
-    Preferences p;
-    if (!p.begin("wifi", /*readOnly=*/false)) {
+    const WifiStoreResult stored = WifiStore::putEnabled(enabled);
+    if (stored == WifiStoreResult::NoStore) {
         snprintf(reply, reply_size, "ERROR: cannot open NVS namespace 'wifi'\n");
         return true;
     }
@@ -297,9 +295,7 @@ bool handleSetWifiEnabled(char* reply, size_t reply_size, bool enabled) {
     // A silently-dropped write here is worse than it looks: the operator is
     // told WiFi is disabled, the node re-enables STA on the next boot, and the
     // reason is invisible.
-    const size_t written = p.putBool("enabled", enabled);
-    p.end();
-    if (written == 0) {
+    if (stored != WifiStoreResult::Ok) {
         snprintf(reply, reply_size,
                  "ERROR: could not save wifi.enabled (NVS write failed)\n");
         return true;
@@ -343,9 +339,7 @@ bool wifiConfigGet(const char* key, char* reply, size_t reply_size) {
 
     if (config::strEq(key, "wifi.enabled")) {
 #ifdef ARDUINO
-        Preferences p; bool en = true;
-        if (p.begin("wifi", /*readOnly=*/true)) { en = p.getBool("enabled", true); p.end(); }
-        snprintf(reply, reply_size, "wifi.enabled = %d\n", en ? 1 : 0);
+        snprintf(reply, reply_size, "wifi.enabled = %d\n", WifiStore::enabled(true) ? 1 : 0);
 #else
         snprintf(reply, reply_size, "wifi.enabled = (host build)\n");
 #endif

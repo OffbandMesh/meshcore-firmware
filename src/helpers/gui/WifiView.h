@@ -49,7 +49,7 @@ inline const char* wifiHint(bool on, WifiState state, WifiOffReason reason, bool
   } else if (state == WifiState::Associating) {
     s = "Connecting…";
   } else {
-    // Off or Draining while wanted on: the reason it is down, if one is kept.
+    // Off, Draining or Ready while wanted on: the reason it is down, if one is kept.
     w = true;
     switch (reason) {
       case WifiOffReason::NoCredentials: s = "No network set"; break;
@@ -59,7 +59,7 @@ inline const char* wifiHint(bool on, WifiState state, WifiOffReason reason, bool
       case WifiOffReason::Dropped: s = "Network dropped"; break;
       case WifiOffReason::None:
       default:
-        // Just switched on, before the first start: not a fault.
+        // About to join, before the first start or between networks: not a fault.
         w = false;
         s = "Connecting…";
         break;

@@ -5,7 +5,6 @@
 #include <gtest/gtest.h>
 #include <string.h>
 
-#include "helpers/gui/GuiPrefs.h"
 #include "helpers/gui/WifiView.h"
 
 using namespace offband;
@@ -102,6 +101,18 @@ TEST(WifiHint, EveryReasonIsAmberAndNamed) {
   }
 }
 
+// The radio is on and between networks: the list is open, or just closed.
+TEST(WifiHint, BetweenNetworksSaysWhyOnlyIfThereIsAReason) {
+  bool warn = true;
+  EXPECT_STREQ(hint(true, WifiState::Ready, WifiOffReason::None, false, &warn), "Connecting…");
+  EXPECT_FALSE(warn);
+  EXPECT_STREQ(hint(true, WifiState::Ready, WifiOffReason::Dropped, false, &warn), "Network dropped");
+  EXPECT_TRUE(warn);
+  // Negative: the list has the radio on with the switch off, and the switch still reads off.
+  EXPECT_STREQ(hint(false, WifiState::Ready, WifiOffReason::None, false, &warn), "Off");
+  EXPECT_FALSE(warn);
+}
+
 TEST(WifiHint, OnClearsOffAfterRestart) {
   // Negative: once it's on again, the restart note must not linger.
   bool warn = true;
@@ -132,21 +143,9 @@ TEST(WifiIcon, OnButDownShowsNothing) {
   EXPECT_EQ(wifiIcon(true, WifiState::Draining), WifiIcon::Hidden);
 }
 
-// ---------------------------------------------------------------- stored switch
-
-TEST(WifiPref, DefaultsOff) {
-  GuiPrefs p;
-  EXPECT_EQ(p.wifi_on, 0);
-}
-
-TEST(WifiPref, SanitizeClampsToZeroOrOne) {
-  GuiPrefs p;
-  p.wifi_on = 7;
-  p.sanitize();
-  EXPECT_EQ(p.wifi_on, 1);
-  p.wifi_on = 0;
-  p.sanitize();
-  EXPECT_EQ(p.wifi_on, 0);
+TEST(WifiIcon, LookingForNetworksIsNotAConnection) {
+  EXPECT_EQ(wifiIcon(true, WifiState::Ready), WifiIcon::Hidden);
+  EXPECT_EQ(wifiIcon(false, WifiState::Ready), WifiIcon::Hidden);
 }
 
 int main(int argc, char** argv) {

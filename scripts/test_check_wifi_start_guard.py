@@ -28,10 +28,17 @@ def expect(condition, label):
 
 LIFECYCLE = """\
 inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
-  if (!wifiStartHasMemory(in.internal_free, in.internal_largest)) {
-    out.action = WifiAction::Refuse;
-  } else {
-    out.action = WifiAction::Start;
+  switch (cur.state) {
+    case WifiState::Off:
+      if (!wifiStartHasMemory(in.internal_free, in.internal_largest)) {
+        out.action = WifiAction::Refuse;
+      } else {
+        out.action = WifiAction::Start;
+      }
+      return out;
+    case WifiState::Ready:
+      out.action = WifiAction::Join;
+      return out;
   }
 }
 """
@@ -42,6 +49,12 @@ void WifiLink::tick(uint32_t now_ms) {
   perform(step.action);
 }
 
+void WifiLink::beginJoin() {
+  if (_life.state != WifiState::Associating) return;
+  wifiStationLogJoining();
+  WiFi.begin(_ssid, _password);
+}
+
 void WifiLink::perform(WifiAction action) {
   switch (action) {
     case WifiAction::Start:
@@ -49,7 +62,10 @@ void WifiLink::perform(WifiAction action) {
       wifiStationLogJoining();
       if (esp_coex_preference_set(ESP_COEX_PREFER_BALANCE) != ESP_OK) log("coex-balance-failed", -1);
       WiFi.mode(WIFI_STA);
-      WiFi.begin(_ssid, _password);
+      beginJoin();
+      return;
+    case WifiAction::Join:
+      beginJoin();
       return;
     case WifiAction::Shutdown:
       WiFi.mode(WIFI_OFF);
@@ -58,8 +74,8 @@ void WifiLink::perform(WifiAction action) {
   }
 }
 
-void WifiLink::scanTick() {
-  if (_life.state != WifiState::Up) return;
+void WifiLink::scanTick(uint32_t now_ms) {
+  if (_life.state != WifiState::Up && _life.state != WifiState::Ready) return;
   WiFi.scanNetworks(true, true);
 }
 """
@@ -167,9 +183,35 @@ def main():
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "outside `case WifiAction::Start:`"), "a start in another case of WifiLink fails")
 
-    link = LINK.replace("  if (_life.state != WifiState::Up) return;\n", "")
+    scan_guard = "  if (_life.state != WifiState::Up && _life.state != WifiState::Ready) return;\n"
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace(scan_guard, "")})
+    expect(has(p, "only when up or ready"), "a scan without the \"only when up or ready\" return fails")
+
+    link = LINK.replace(scan_guard, "  if (_life.state == WifiState::Draining) return;\n")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
-    expect(has(p, "only when up"), "a scan without the \"only when up\" return fails")
+    expect(has(p, "only when up or ready"), "a scan let through with Wi-Fi off fails")
+
+    link = LINK.replace("  if (_life.state != WifiState::Associating) return;\n", "")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "beginJoin() doesn't return first"), "a join the machine didn't choose fails")
+
+    link = LINK.replace("return;\n  wifiStationLogJoining();\n  WiFi.begin(_ssid, _password);\n",
+                        "return;\n  WiFi.begin(_ssid, _password);\n  wifiStationLogJoining();\n")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "beginJoin() joins before"), "a join logged after it began fails")
+
+    link = LINK.replace("  perform(step.action);\n", "  perform(step.action);\n  beginJoin();\n")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "beginJoin() called outside"), "a join from outside the machine's two cases fails")
+
+    link = LINK.replace("  WiFi.scanNetworks(true, true);", "  WiFi.begin(_ssid, _password);\n  WiFi.scanNetworks(true, true);")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "outside `case WifiAction::Start:`"), "WiFi.begin() outside beginJoin() fails")
+
+    link = LINK.replace("      heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);\n",
+                        "      beginJoin();\n      heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB);\n")
+    p = run({"src/helpers/esp32/WifiLink.cpp": link})
+    expect(has(p, "before the malloc limit is lowered"), "a start that joins before it is set up fails")
 
     link = LINK.replace("    case WifiAction::Start:\n", "    case WifiAction::Listen:\n")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
@@ -222,6 +264,13 @@ def main():
     life = LIFECYCLE.replace("out.action = WifiAction::Refuse;", "out.action = WifiAction::Start;")
     p = run({"src/helpers/WifiLifecycle.h": life})
     expect(has(p, "chosen in 2 places"), "a second place that chooses Start fails")
+
+    life = LIFECYCLE.replace("out.action = WifiAction::Refuse;", "out.action = WifiAction::Join;")
+    p = run({"src/helpers/WifiLifecycle.h": life})
+    expect(has(p, "chosen with the radio off"), "choosing Join with the radio off fails")
+
+    p = run({"src/helpers/WifiLifecycle.h": LIFECYCLE.replace("case WifiState::Off:", "default:")})
+    expect(has(p, "no `case WifiState::Off:`"), "a lifecycle with no Off case is a broken check, not a clean one")
 
     ini = INI + "\n[env:d_gui]\nextends = env:a_gui\nbuild_flags = ${gui.build_flags} -D WIFI_SSID='\"x\"'\n"
     p = run(ini=ini)

@@ -32,8 +32,12 @@ The rules
      unref The file is compiled into GUI builds but nothing calls it. No source outside
            the file itself and the variants that use it may name the class.
    An exemption whose file no longer starts Wi-Fi fails as stale.
-2. In WifiLink.cpp, every start is inside `case WifiAction::Start:`, except the scan,
-   which must be inside WifiLink::scanTick() behind its "only when up" return.
+2. In WifiLink.cpp, every start is inside `case WifiAction::Start:`, with two exceptions
+   that need the radio on already (#2117). The scan must be inside WifiLink::scanTick(),
+   behind its "only when up or ready" return. WiFi.begin() may be inside
+   WifiLink::beginJoin(), which returns unless the machine chose to join, calls
+   wifiStationLogJoining() first, and is called only from `case WifiAction::Start:`, after
+   everything a start needs, and `case WifiAction::Join:`.
    `case WifiAction::Start:` lowers the malloc limit before its first start call, and
    `case WifiAction::Shutdown:` puts it back. The start limits were measured with it
    lowered, and a session takes about 25 KB more internal RAM without it (#2925).
@@ -41,7 +45,8 @@ The rules
    wifiStationLogDrain(), so a join that fails logs the driver's reason (#1981).
    Every start sets balanced radio sharing with Bluetooth first, as the observer does.
 3. In WifiLifecycle.h, `WifiAction::Start` is chosen in exactly one place, and after the
-   call to wifiStartHasMemory().
+   call to wifiStartHasMemory(). `WifiAction::Join`, which skips that rule because the
+   radio is on, is never chosen in `case WifiState::Off:`.
 4. At least three GUI envs must resolve, or the ini reading is broken and the check is
    checking nothing.
 
@@ -200,7 +205,9 @@ def check_link(code, problems):
     later = [c for c in cases if c > start_case.start()]
     span = (start_case.start(), later[0] if later else len(code))
     lowered = code.find("heap_caps_malloc_extmem_enable(kWifiMallocInternalMaxB)", span[0], span[1])
-    in_case = [off for _, off, _ in find_starts(code) if span[0] <= off < span[1]]
+    join_calls = [m.start() for m in re.finditer(r"(?<!::)\bbeginJoin\s*\(", code)]
+    in_case = sorted([off for _, off, _ in find_starts(code) if span[0] <= off < span[1]] +
+                     [off for off in join_calls if span[0] <= off < span[1]])
     if lowered < 0 or (in_case and in_case[0] < lowered):
         problems.append("%s: Wi-Fi starts before the malloc limit is lowered to kWifiMallocInternalMaxB" % LINK_FILE)
     joining = code.find("wifiStationLogJoining()", span[0], span[1])
@@ -218,17 +225,41 @@ def check_link(code, problems):
     if not off_case or code.find("heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL)",
                                  off_case.start(), off_end) < 0:
         problems.append("%s: `case WifiAction::Shutdown:` doesn't put the malloc limit back" % LINK_FILE)
-    scan_fn = re.search(r"\bWifiLink::scanTick\s*\(\s*\)", code)
+    scan_fn = re.search(r"\bWifiLink::scanTick\s*\(", code)
     scan_body = block_after(code, scan_fn.end()) if scan_fn else None
     scan_guarded = bool(scan_body) and re.match(
-        r"\{\s*if\s*\(\s*_life\.state\s*!=\s*WifiState::Up\s*\)\s*return\s*;",
+        r"\{\s*if\s*\(\s*_life\.state\s*!=\s*WifiState::Up\s*&&\s*_life\.state\s*!=\s*WifiState::Ready\s*\)\s*return\s*;",
         code[scan_body[0]:scan_body[1]]) is not None
+
+    join_fn = re.search(r"\bWifiLink::beginJoin\s*\(", code)
+    join_body = block_after(code, join_fn.end()) if join_fn else None
+    if join_body:
+        text = code[join_body[0]:join_body[1]]
+        if not re.match(r"\{\s*if\s*\(\s*_life\.state\s*!=\s*WifiState::Associating\s*\)\s*return\s*;", text):
+            problems.append("%s: beginJoin() doesn't return first when the machine hasn't chosen to join" % LINK_FILE)
+        joins = [off for _, off, _ in find_starts(text)]
+        logged = text.find("wifiStationLogJoining()")
+        if joins and (logged < 0 or joins[0] < logged):
+            problems.append("%s: beginJoin() joins before wifiStationLogJoining(), so a refusal could be an earlier "
+                            "join's" % LINK_FILE)
+    allowed = [span]
+    join_case = re.search(r"\bcase\s+WifiAction::Join\s*:", code)
+    if join_case:
+        allowed.append((join_case.start(), min([c for c in cases if c > join_case.start()] or [len(code)])))
+    for off in join_calls:
+        if not any(a <= off < b for a, b in allowed):
+            problems.append("%s:%d: beginJoin() called outside `case WifiAction::Start:` and `case WifiAction::Join:`"
+                            % (LINK_FILE, code.count("\n", 0, off) + 1))
+
     for line, off, call in find_starts(code):
         if span[0] <= off < span[1]:
             continue
         if "scanNetworks" in call and scan_body and scan_body[0] < off < scan_body[1]:
             if not scan_guarded:
-                problems.append("%s:%d: the scan is not behind scanTick()'s \"only when up\" return" % (LINK_FILE, line))
+                problems.append("%s:%d: the scan is not behind scanTick()'s \"only when up or ready\" return"
+                                % (LINK_FILE, line))
+            continue
+        if re.search(r"\bbegin\s*\(", call) and join_body and join_body[0] < off < join_body[1]:
             continue
         problems.append("%s:%d: `%s` outside `case WifiAction::Start:`" % (LINK_FILE, line, call))
 
@@ -248,6 +279,14 @@ def check_lifecycle(code, problems):
         problems.append("%s: wifiLifecycleTick() never calls wifiStartHasMemory()" % LIFECYCLE_FILE)
     elif starts and starts[0] < guard:
         problems.append("%s: WifiAction::Start is chosen before wifiStartHasMemory() is asked" % LIFECYCLE_FILE)
+    off_case = re.search(r"\bcase\s+WifiState::Off\s*:", text)
+    if not off_case:
+        problems.append("%s: no `case WifiState::Off:`, so what runs with the radio off can't be checked" % LIFECYCLE_FILE)
+        return
+    off_end = re.search(r"\bcase\s+WifiState::", text[off_case.end():])
+    off_text = text[off_case.end():off_case.end() + off_end.start() if off_end else len(text)]
+    if re.search(r"WifiAction::Join\b", off_text):
+        problems.append("%s: WifiAction::Join is chosen with the radio off, which skips the memory rule" % LIFECYCLE_FILE)
 
 
 def check_tree(root, exempt=None, ini_paths=None, verbose=False):
