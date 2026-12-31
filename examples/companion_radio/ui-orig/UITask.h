@@ -60,7 +60,7 @@ class UITask : public AbstractUITask {
   // it. Every alert reaches the motor through vibrateFor(), never from newMsg(): the scope
   // decides whether notify() is called at all, so vibration follows it.
   offband::AlertDelivery alertFor(UIEventType t) const;
-  void vibrateFor(UIEventType t, const offband::AlertDelivery& d);
+  void vibrateFor(UIEventType t, const offband::AlertDelivery& d, const char* tone);
   // #2855 (plan R1): button confirmations, which are not alerts.
   bool confirmByPulse(uint8_t pulses);
   void confirmAck();
