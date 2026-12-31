@@ -195,6 +195,24 @@ bool GuiShell::sdPageCurrent() {
   return sameSdPage(now, _sd_shown);
 }
 
+// Whether the Connectivity page would draw the same for both.
+static bool sameConnPage(const DeviceInfo& a, const DeviceInfo& b) {
+  bool warn_a = false, warn_b = false;
+  const char* hint_a = wifiHint(a.wifi_on, a.wifi_job, a.wifi_state, a.wifi_reason, a.wifi_off_after_restart, &warn_a);
+  const char* hint_b = wifiHint(b.wifi_on, b.wifi_job, b.wifi_state, b.wifi_reason, b.wifi_off_after_restart, &warn_b);
+  return a.ble_on == b.ble_on && a.ble_reason == b.ble_reason && a.phone == b.phone &&
+         a.pin_stored == b.pin_stored && a.pin_active == b.pin_active && a.wifi_on == b.wifi_on &&
+         strcmp(hint_a, hint_b) == 0 && warn_a == warn_b && strcmp(a.wifi_ssid, b.wifi_ssid) == 0 &&
+         strcmp(a.wifi_addr, b.wifi_addr) == 0;
+}
+
+// Connectivity: looked at every 2 s and redrawn only on a change, as the SD card page is.
+bool GuiShell::connPageCurrent() {
+  DeviceInfo now{};
+  _model->deviceInfo(&now);
+  return sameConnPage(now, _conn_shown);
+}
+
 void GuiShell::updateSetup(uint32_t now_ms) {
   updateNet(now_ms);   // the network list redraws when it changes, not on a clock
   // Radio stats: live, once a second while open (no sheet on it). Sensors
@@ -210,7 +228,7 @@ void GuiShell::updateSetup(uint32_t now_ms) {
                           : _set_page == SetPage::Sd || _set_page == SetPage::Conn ? 2000
                                                                                      : 1000);
   }
-  if (due && !(_set_page == SetPage::Sd && sdPageCurrent())) {
+  if (due && !(_set_page == SetPage::Sd && sdPageCurrent()) && !(_set_page == SetPage::Conn && connPageCurrent())) {
     _stats_scroll = _set_body ? lv_obj_get_scroll_y(_set_body) : 0;
     // Keep the row the buttons are on: only a tap records it otherwise, so a
     // refresh would drop focus back to the top (SD card's Format card is the
@@ -1017,8 +1035,9 @@ void GuiShell::buildConnPage(lv_obj_t* content) {
   setHeader(content, "Connectivity");
   lv_obj_t* body = pageBody(content);
   _set_body = body;
-  DeviceInfo d{};
-  _model->deviceInfo(&d);
+  _conn_shown = DeviceInfo{};
+  _model->deviceInfo(&_conn_shown);
+  const DeviceInfo& d = _conn_shown;
   char v[24];
   // A switch that is on but down, or wouldn't come on, says why in amber. The hint is
   // the key column's second label, when hints show.
