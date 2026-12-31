@@ -9,7 +9,7 @@ The Seeed SenseCAP MeshTracker X1 is a handheld MeshCore radio with GPS, a buzze
 vibration motor, one button, a three-color status LED and no screen. Its radio is a
 Semtech LR2021. You use it through the Offband client or the MeshCore app on a phone or
 computer. This page covers what the radio does on its own: what its LED means, what its
-button does, how its GPS saves power, and what it does on a low battery.
+button does, how its GPS saves power, how it alerts you, and what it does on a low battery.
 
 ## Applies to
 
@@ -40,6 +40,7 @@ What has been checked, and how. "One unit" is a single X1 on a test bench.
 | Dark after turning off | On one unit, with the app connected: after a hold, the radio's log showed all three LED pins off before the radio turned off, and the LED was dark. |
 | Low-battery sleep and wake | Not tested on a radio. The rules are tested on a computer. |
 | GPS power save | Not on an X1. The same rules run on the T1000-E and the QCC badge. |
+| Alerts: vibration following the notification setting, the alert setting, chosen tunes | Not yet on a radio. The rules are tested on a computer. |
 
 ## Before you start
 
@@ -74,8 +75,9 @@ On a companion:
 | Hold | Turns the radio off. It plays its shutdown chime, then goes dark. If you are still holding when the chime ends, the green LED stays lit until you let go. Press the button to turn it back on. |
 
 These are the defaults. The client can assign other actions to the double, triple and
-four-press sequences. Holding the button in the first eight seconds after it starts opens
-the rescue console over USB instead of turning it off.
+four-press sequences, among them stepping the alert setting (step 6). Holding the button
+in the first eight seconds after it starts opens the rescue console over USB instead of
+turning it off.
 
 ### 4. Read the LED
 
@@ -126,6 +128,43 @@ then off again, and waits before the next try, an hour by default. If it can't g
 position, for example indoors, it waits longer between tries rather than searching
 continuously.
 
+### 6. Choose how alerts reach you
+
+Two settings decide what happens when a message arrives:
+
+- **Whether** it alerts you: the notification setting (All, Self or None) and each
+  channel's own setting, as on any Offband radio.
+- **How** it alerts you: the radio's alert setting, one for the whole radio.
+
+| Alert setting | What an alert does |
+|---|---|
+| **Tune and vibration** (the default) | Plays the tune and vibrates. |
+| **Tune only** | Plays the tune. |
+| **Vibration only** | Vibrates. |
+| **Off** | Nothing. |
+
+The alert setting never makes a message alert you that the notification setting excludes.
+Only an arriving message vibrates: a direct message, a channel message or a room post.
+Other alerts, such as a new contact, never vibrate. The motor runs at most once every five
+seconds, so a burst of messages gives one buzz.
+
+The client can choose the tune for each kind of alert and for each channel, as on the
+T1000-E. Under the two settings that play tunes, a message you send from the client plays
+a short tick.
+
+Some sounds are not alerts, and the alert setting changes them differently:
+
+- **Button confirmations**, such as the notification-setting cue after a triple press,
+  still sound under **Off**. Under **Vibration only** they become short clicks instead.
+- **The start-up tune** doesn't play under **Vibration only** or **Off**.
+- **The shutdown chime** always plays.
+
+**Change the alert setting.** The Offband client doesn't offer it yet
+([meshcore-client#1479](https://github.com/OffbandMesh/meshcore-client/issues/1479)).
+A button sequence assigned to step it moves Tune and vibration → Tune only → Vibration
+only → Off → Tune and vibration, and confirms where it landed with one to four short
+notes, in that order. Under Vibration only it confirms with three clicks.
+
 ## Check it worked
 
 - The client connects and shows the radio's battery.
@@ -135,6 +174,8 @@ continuously.
 - Have someone send you a message while the radio is on battery: you see a color sweep,
   then the amber flash every 4 seconds until the client collects the message.
 - Changing the radio's frequency from the client takes effect without a restart.
+- With the notification setting at Self, a channel message arrives without a tune or a
+  vibration.
 
 ## Troubleshooting
 
@@ -145,6 +186,7 @@ continuously.
 | It shows the 4-second flash on USB instead of the charging colors | A message is waiting. The charging colors come back once the client collects it. |
 | It won't start, or stops, on a low battery | That is the low-battery protection below. Charge it over USB, then press the button. |
 | It won't pair | The PIN is 123456. Remove any old pairing for the radio from the phone and try again. If the radio ran MeshCore before and someone set a PIN, it keeps that PIN through an install: use that PIN, or erase the radio and install again. |
+| It vibrates for messages the notification setting excludes | Fixed in this image: an earlier build vibrated for every message. If it happens, a `_diag` build logs each alert's decision: `[alert] ev=... vibe=...`. |
 | A frequency change from the client did nothing | Fixed in this image (an earlier build ignored it until a restart). If it happens, a `_diag` build logs why: `[radio] LR2021 ... refused`. |
 
 ## Limits and recovery
