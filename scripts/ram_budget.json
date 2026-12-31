@@ -27,8 +27,8 @@
       "evidence": "MEASURED. A T-Deck Plus booted with 111,896 B internal free (setup:DONE, 2026-12-30, #2864) on a bench image of 216,480 B fixed: #2861, #2862 and #2864 on b154351, caplog forced on. 216,480 + (111,896 - 65,536) = 262,840."
     },
     "LilyGo_TDeck_Pro_companion_radio_ble_gui_diag": {
-      "max_bytes": 223696,
-      "evidence": "RATCHET. Fixed 221,648 B at 91a556e + 2,048. T-Deck Pro (quad PSRAM) not yet measured with its tables in PSRAM (#2747)."
+      "max_bytes": 295872,
+      "evidence": "MEASURED. A T-Deck Pro booted with 138,880 B internal free (setup:DONE, 2026-12-30) on 18f2424, 222,528 B fixed: 222,528 + (138,880 - 65,536) = 295,872."
     },
     "wr8_wifi_link_cycle": {
       "max_bytes": 265268,
