@@ -493,6 +493,7 @@ private:
   void buildStatsPage(lv_obj_t* content);
   void buildSensorsPage(lv_obj_t* content);
   void buildSdPage(lv_obj_t* content);
+  bool sdPageCurrent();
   void buildPrivacyPage(lv_obj_t* content);
   void buildContactsPage(lv_obj_t* content);
   // Node › Name: the keyboard under a one-line field (as Admin login).
@@ -585,6 +586,7 @@ private:
   lv_obj_t* _set_text_label = nullptr;
   uint8_t _pad_stage = 0;                   // Position: 0 latitude, 1 longitude
   int32_t _pad_lat = 0;
+  SdView _sd_shown{};                       // SD card: what the page was drawn from
   uint32_t _stats_at = 0;                   // Radio stats: next refresh
   lv_coord_t _stats_scroll = 0;             // Radio stats, Sensors: where the reader is, across refreshes
   lv_obj_t* _set_body = nullptr;            // the page's scrolling body (Radio stats)

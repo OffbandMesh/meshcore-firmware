@@ -49,7 +49,6 @@ bool GuiSd::openArchive(MsgStore& live) {
       const size_t n = _arch.pending(live);
       _copy_total = n > 0xFFFF ? 0xFFFF : uint16_t(n);
       _copy_done = 0;
-      _rev++;
       return true;
     }
     _rec.close();
@@ -70,7 +69,6 @@ void GuiSd::closeArchive() {
   _arch.close();
   _rec.close();
   _thr.close();
-  if (_copy_total) _rev++;
   _copy_total = 0;
   _copy_done = 0;
 }
@@ -152,18 +150,13 @@ void GuiSd::loop(uint32_t now_ms, MsgStore& live) {
     return;
   }
   if (_copy_total) {
-    const uint16_t done = left >= _copy_total ? 0 : uint16_t(_copy_total - left);
-    if (done != _copy_done) {
-      _copy_done = done;
-      _rev++;
-    }
+    _copy_done = left >= _copy_total ? 0 : uint16_t(_copy_total - left);
     if (left == 0) {
       mesh_log_line(MLOG_BOOT, "[sd] caught up: %u in %u ms, slowest slice %u ms\n", unsigned(_copy_total),
                     unsigned(now_ms - _copy_started), unsigned(_slice_max));
       _slice_max = 0;
       _copy_total = 0;
       _copy_done = 0;
-      _rev++;
     }
     return;   // finish the catch-up before rewriting changes
   }
@@ -190,7 +183,6 @@ bool GuiSd::format(uint32_t now_ms, MsgStore& live) {
     _mon.mountResult(openArchive(live) ? MountOutcome::Ok : MountOutcome::Unreadable, now_ms);
     _copy_started = now_ms;
   }
-  _rev++;
   return ok;
 }
 

@@ -10,14 +10,8 @@ namespace {
 bool reached(uint32_t now, uint32_t due) { return int32_t(now - due) >= 0; }
 }  // namespace
 
-void SdMonitor::set(SdState s) {
-  if (s == _state) return;
-  _state = s;
-  _revision++;
-}
-
 void SdMonitor::remember(bool card_used) {
-  if (card_used && _state == SdState::NeverSeen) set(SdState::Removed);
+  if (card_used && _state == SdState::NeverSeen) _state = SdState::Removed;
 }
 
 SdAction SdMonitor::poll(uint32_t now_ms) {
@@ -32,7 +26,7 @@ void SdMonitor::mountResult(MountOutcome r, uint32_t now_ms, uint32_t took_ms) {
   switch (r) {
     case MountOutcome::Ok:
       _delay = kRetryMs;
-      set(SdState::Working);
+      _state = SdState::Working;
       _next = now_ms + kProbeMs;
       return;
     case MountOutcome::NoCard:
@@ -44,7 +38,7 @@ void SdMonitor::mountResult(MountOutcome r, uint32_t now_ms, uint32_t took_ms) {
       if (took_ms > kRetryMs / 100) {
         _delay = took_ms >= kBackoffMaxMs / 100 ? kBackoffMaxMs : took_ms * 100;
       }
-      if (_state == SdState::Failed) set(SdState::Removed);
+      if (_state == SdState::Failed) _state = SdState::Removed;
       _next = now_ms + _delay;
       return;
     case MountOutcome::Unreadable:
@@ -54,7 +48,7 @@ void SdMonitor::mountResult(MountOutcome r, uint32_t now_ms, uint32_t took_ms) {
       } else {
         _delay = kRetryMs;
       }
-      set(SdState::Failed);
+      _state = SdState::Failed;
       _next = now_ms + _delay;
       return;
   }
@@ -73,7 +67,7 @@ void SdMonitor::unmounted(uint32_t now_ms) {
   if (!_unmount_due && _state != SdState::Working) return;   // already handled
   _unmount_due = false;
   _delay = kRetryMs;
-  set(SdState::Removed);
+  _state = SdState::Removed;
   _next = now_ms + kRetryMs;
 }
 

@@ -139,14 +139,40 @@ void GuiShell::setNote(const char* text) {
   if (_set_save) lv_label_set_text(lv_obj_get_child(lv_obj_get_child(_set_save, 0), 0), _set_note);
 }
 
+static uint64_t sdUsed(const SdView& sd) { return sd.total > sd.free_bytes ? sd.total - sd.free_bytes : 0; }
+static int16_t sdUsedPercent(const SdView& sd) { return sd.total ? int16_t(sdUsed(sd) * 100 / sd.total) : 0; }
+
+// Whether two sizes read the same on the page.
+static bool sameSize(uint64_t a, uint64_t b) {
+  char ta[16], tb[16];
+  sdSizeText(a, ta, sizeof ta);
+  sdSizeText(b, tb, sizeof tb);
+  return strcmp(ta, tb) == 0;
+}
+
+// Whether the SD card page would draw the same for both.
+static bool sameSdPage(const SdView& a, const SdView& b) {
+  return a.state == b.state && a.usage_ok == b.usage_ok && a.on_card == b.on_card && a.waiting == b.waiting &&
+         strcmp(a.card, b.card) == 0 && sameSize(a.total, b.total) && sameSize(a.free_bytes, b.free_bytes) &&
+         sameSize(sdUsed(a), sdUsed(b)) && sdUsedPercent(a) == sdUsedPercent(b);
+}
+
+// SD card: looked at every 2 s, so a pulled or returned card shows without
+// leaving, and redrawn only when something on the page has changed (#2929).
+bool GuiShell::sdPageCurrent() {
+  SdView now;
+  _model->sdView(&now);
+  return sameSdPage(now, _sd_shown);
+}
+
 void GuiShell::updateSetup(uint32_t now_ms) {
   // Radio stats: live, once a second while open (no sheet on it). Sensors
   // (Epic M): every 5 s, the rate the readings are taken at.
-  // SD card refreshes too, so a pulled or returned card shows without leaving.
   const bool live = _set_page == SetPage::Stats || _set_page == SetPage::Sensors || _set_page == SetPage::Sd;
-  if (_tab == Tab::Setup && !_locked && live && _ss == SetSheet::None && _sheet == Sheet::None &&
-      int32_t(now_ms - _stats_at) >= 0) {
-    _stats_at = now_ms + (_set_page == SetPage::Sensors ? 5000 : _set_page == SetPage::Sd ? 2000 : 1000);
+  const bool due = _tab == Tab::Setup && !_locked && live && _ss == SetSheet::None && _sheet == Sheet::None &&
+                   int32_t(now_ms - _stats_at) >= 0;
+  if (due) _stats_at = now_ms + (_set_page == SetPage::Sensors ? 5000 : _set_page == SetPage::Sd ? 2000 : 1000);
+  if (due && !(_set_page == SetPage::Sd && sdPageCurrent())) {
     _stats_scroll = _set_body ? lv_obj_get_scroll_y(_set_body) : 0;
     // Keep the row the buttons are on: only a tap records it otherwise, so a
     // refresh would drop focus back to the top (SD card's Format card is the
@@ -760,14 +786,14 @@ void GuiShell::buildSensorsPage(lv_obj_t* content) {
 }
 
 // SD card (Epic I #1705; owner-approved mockups 3, 4 and 7, 2026-10-21):
-// what the card is doing, how full it is, and Format card. Refreshed every
-// 2 s, so a card pulled or put back shows without leaving the page.
+// what the card is doing, how full it is, and Format card. updateSetup()
+// keeps it current.
 void GuiShell::buildSdPage(lv_obj_t* content) {
   setHeader(content, "SD card");
   lv_obj_t* body = pageBody(content);
   _set_body = body;
-  SdView sd;
-  _model->sdView(&sd);
+  _model->sdView(&_sd_shown);
+  const SdView& sd = _sd_shown;
   const bool working = sd.state == SdState::Working;
   char v[24];
   uint8_t id = 1;   // 0 is Format card
@@ -801,11 +827,10 @@ void GuiShell::buildSdPage(lv_obj_t* content) {
       lv_obj_set_style_border_width(bar, 1, 0);
       lv_obj_set_style_border_color(bar, c(_t.line), 0);
       lv_obj_set_style_radius(bar, 3, 0);
-      const uint64_t used = sd.total > sd.free_bytes ? sd.total - sd.free_bytes : 0;
-      lv_obj_t* fill = box(bar, LV_PCT(int16_t(used * 100 / sd.total)), LV_PCT(100));
+      lv_obj_t* fill = box(bar, LV_PCT(sdUsedPercent(sd)), LV_PCT(100));
       lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
       lv_obj_set_style_bg_color(fill, c(_t.sig), 0);
-      sdSizeText(used, v, sizeof v);
+      sdSizeText(sdUsed(sd), v, sizeof v);
       setRow(right, id++, "Used", nullptr, v, kInfo, false, false, false);
       sdSizeText(sd.free_bytes, v, sizeof v);
       setRow(right, id++, "Free", nullptr, v, kInfo, false, false, false);

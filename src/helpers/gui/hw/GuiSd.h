@@ -41,8 +41,6 @@ public:
 
   offband::gui::SdState state() const { return _mon.state(); }
   offband::gui::SdIcon icon() const { return _mon.icon(); }
-  // Bumped whenever anything a screen shows changes.
-  uint32_t revision() const { return _mon.revision() + _rev; }
 
   // The first copy, or a catch-up after the card was out.
   bool copying() const { return _copy_total > 0; }
@@ -73,7 +71,6 @@ private:
   SdDiagLog _diag;   // diag builds only (OFFBAND_SD_DIAG_LOG)
   uint32_t _owner = 0;
   bool _begun = false;
-  uint32_t _rev = 0;
   uint32_t _last_through = 0;   // the card's cursor when it was last open
   bool _had_card = false;
   uint16_t _copy_total = 0;

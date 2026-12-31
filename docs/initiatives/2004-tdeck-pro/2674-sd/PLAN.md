@@ -224,3 +224,11 @@ With Epics B, C and D built and on the bench, the owner asked for an audit of th
 | S4 | The rule that only the GUI env sets `PIN_SD_CS` was in two guard scripts | `check_tdeck_pro_shared_bus.py` alone, now over every section |
 | S5 | Each refresh's total time was logged twice | The `[gui]` line has the total; the `[bus]` line has how it splits |
 | S6 | `TouchQueue::take()` repeated `peek()`; the GUI bench test had its own copy of the pixel writer | `take()` calls `peek()`; the test calls `ucSetPixel()` |
+
+**The shared card code ([#2929](https://github.com/OffbandMesh/meshcore-firmware/issues/2929)).** §3's Epic C reused it unchanged. The owner approved changing it on 2026-12-30, so the color T-Deck and the V4-R8 change too.
+
+| # | Found | Fix |
+|---|---|---|
+| C1 | `SdArchive::catchUp()` walked the whole message store twice on every loop pass, with nothing to copy | It returns at once when the newest message is already on the card |
+| C2 | The SD card page redrew every 2 seconds, a visible flicker on e-paper | It redraws only when a value it shows differs |
+| C3 | `GuiSd::revision()` and `SdMonitor::revision()` had no caller and missed two of the shown values | Both are gone |

@@ -12,7 +12,9 @@
 #include <string>
 #include <vector>
 
+#define private public   // plants a record only a search of the store could find (#2929)
 #include "helpers/gui/MsgStore.h"
+#undef private
 #include "helpers/gui/SdArchive.h"
 
 using namespace offband::gui;
@@ -237,6 +239,46 @@ TEST(SdArchive, ACaughtUpArchiveWritesNothing) {
   const int before = f.rec.writes + f.thr.writes;
   EXPECT_EQ(0u, a.catchUp(f.live, 100));
   EXPECT_EQ(before, f.rec.writes + f.thr.writes) << "a resync with nothing new wrote anyway";
+}
+
+// #2929: the caller asks on every loop pass, so an idle card must not cost a
+// search of the store. A record numbered past the store's own count can only be
+// found by searching.
+TEST(SdArchive, NegativeACaughtUpArchiveDoesntSearchTheStore) {
+  Fixture f;
+  for (int i = 1; i <= 5; i++) add(f.live, f.chan_a, "m");
+  SdArchive a;
+  ASSERT_EQ(ArchiveOpen::Fresh, a.open(f.rec, f.thr, kOwner, 50, 8));
+  a.catchUp(f.live, 100);
+  ASSERT_EQ(5u, a.archivedThrough());
+  f.live._msgs[0].seq = 40;
+  ASSERT_EQ(40u, f.live.nextSeqAfter(5)) << "the planted record isn't one a search finds";
+  bool ok = false;
+  EXPECT_EQ(0u, a.catchUp(f.live, 100, &ok));
+  EXPECT_TRUE(ok);
+  EXPECT_EQ(5u, a.archivedThrough()) << "catchUp() searched the store with nothing new in it";
+}
+
+// The store's count can be ahead of every message it holds: its header was
+// saved and the newest records weren't. The card's cursor goes to the count,
+// once, so that store is idle too.
+TEST(SdArchive, ACountPastTheNewestMessageIsSettledOnce) {
+  Fixture f;
+  for (int i = 1; i <= 3; i++) add(f.live, f.chan_a, "m" + std::to_string(i));
+  f.live.raiseSeqFloor(9);
+  SdArchive a;
+  ASSERT_EQ(ArchiveOpen::Fresh, a.open(f.rec, f.thr, kOwner, 50, 8));
+  EXPECT_EQ(0u, a.catchUp(f.live, 100));
+  EXPECT_EQ(9u, a.archivedThrough());
+  EXPECT_EQ(3u, a.stored());
+  const int before = f.rec.writes + f.thr.writes;
+  EXPECT_EQ(0u, a.catchUp(f.live, 100));
+  EXPECT_EQ(before, f.rec.writes + f.thr.writes);
+  const uint32_t seq = add(f.live, f.chan_a, "next");
+  EXPECT_EQ(0u, a.catchUp(f.live, 100));
+  MsgRecord m;
+  ASSERT_TRUE(a.read(seq, &m)) << "a message after the gap never reached the card";
+  EXPECT_EQ("next", textOf(m));
 }
 
 TEST(SdArchive, ACardFailingAgainMidResyncLosesNothingWhenItReturns) {
