@@ -16,6 +16,7 @@ can't miss it:
     a diag env with a card sets OFFBAND_SD_DIAG_LOG, or a tester with no computer
     hands over a card with no log on it
     no other env with a card sets it
+    an empty slot doesn't fill the saved crash log with ESP-IDF's mount errors (#3012)
 
 Source assertions, not behavior: the bench (#1679) is what shows a card catching up.
 
@@ -32,7 +33,8 @@ from test_r8_tft_gui_env import flag, undefines  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 MYMESH = ROOT / "examples" / "companion_radio" / "MyMesh.cpp"
 UITASK = ROOT / "examples" / "companion_radio" / "ui-gui" / "UITask.cpp"
-WINDOW = 4   # lines after a change in which the hook must appear
+SDCARD = ROOT / "src" / "helpers" / "gui" / "hw" / "SdCard.cpp"
+WINDOW = 4  # lines after a change in which the hook must appear
 
 CHANGE = re.compile(r"\b(?:_gui_store|store)\.(?:setDelivery|addEcho)\s*\(")
 
@@ -177,6 +179,56 @@ def test_negative_never_setting_the_flag_is_caught():
 
 def test_negative_a_hook_named_in_a_comment_does_not_count():
     assert unhooked("store.setDelivery(1, x);\n// then guiStoreChanged(1)\n") == [1]
+
+
+def driver_error_failures(sdcard):
+    """ESP-IDF's mount errors: off while the slot is empty, on for anything else."""
+    code = "\n".join(code_lines(sdcard))
+    out = []
+    if not re.search(r'esp_log_level_set\("vfs_fat_sdmmc",\s*on\s*\?\s*ESP_LOG_INFO\s*:\s*ESP_LOG_NONE\)', code):
+        out.append("driverErrors() must switch ESP-IDF's vfs_fat_sdmmc messages")
+    start = code.find("MountOutcome SdCard::mount()")
+    end = code.find("bool SdCard::probe()")
+    if start < 0 or end < start:
+        return out + ["SdCard::mount() not found: this check can't see what it protects"]
+    mount = code[start:end]
+    if not re.search(r"driverErrors\(false\);\s*return MountOutcome::NoCard;", mount):
+        out.append("an empty slot must turn ESP-IDF's mount errors off: one every 3 s pushes "
+                   "everything else out of the saved crash log")
+    if not re.search(r"driverErrors\(true\);\s*return MountOutcome::Unreadable;", mount):
+        out.append("a card that won't mount must turn ESP-IDF's errors back on: they say why")
+    if not re.search(r"if \(e == ESP_OK\) \{\s*driverErrors\(true\);", mount):
+        out.append("a mounted card must turn ESP-IDF's errors back on")
+    return out
+
+
+def _driver_fails_with(fragment, old, new):
+    text = SDCARD.read_text(encoding="utf-8")
+    assert old in text, "sanity: %r must be in SdCard.cpp" % old
+    got = driver_error_failures(text.replace(old, new))
+    assert any(fragment in f for f in got), "expected %r, got %s" % (fragment, got)
+
+
+def test_the_real_card_driver_keeps_an_empty_slot_quiet():
+    got = driver_error_failures(SDCARD.read_text(encoding="utf-8"))
+    assert not got, "\n".join(got)
+
+
+def test_negative_an_empty_slot_left_noisy_is_caught():
+    _driver_fails_with("an empty slot must", "driverErrors(false);", "")
+
+
+def test_negative_the_errors_staying_off_is_caught():
+    _driver_fails_with("a card that won't mount", "driverErrors(true);", "")
+    _driver_fails_with("a mounted card", "driverErrors(true);", "")
+
+
+def test_negative_the_silencing_only_in_a_comment_is_caught():
+    _driver_fails_with("an empty slot must", "driverErrors(false);", "// driverErrors(false);")
+
+
+def test_negative_another_log_tag_is_caught():
+    _driver_fails_with("vfs_fat_sdmmc messages", '"vfs_fat_sdmmc"', '"sdmmc_cmd"')
 
 
 T_DECK = "env:LilyGo_TDeck_companion_radio_ble_gui_diag"

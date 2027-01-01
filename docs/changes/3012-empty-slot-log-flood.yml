@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 3012
+impact: none
+reason: >-
+  A touchscreen radio with a card slot looks for a card every 3 seconds. With
+  the slot empty, ESP-IDF logged an error each time, and in about 3.5 minutes
+  those filled the crash log the radio saves for the next boot. Now it logs
+  that error once and stays quiet until something other than an empty slot is
+  found. Nothing changes on the screen, on the wire or in how cards are found.
