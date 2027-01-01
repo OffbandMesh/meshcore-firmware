@@ -131,6 +131,37 @@ answered, for example `i2cscan: 1 found: 0x36`, or
 `i2cscan: no device responded (0x08-0x77)`. It works only at the USB serial
 console, not remotely; nRF52 boards reply that it is not available.
 
+#### After an unexpected restart (nRF52 boards)
+
+An nRF52 board keeps the end of its log in memory that survives a restart. This
+covers a watchdog reset, a crash, the reset button and a restart command. After
+such a restart, the new boot prints the previous boot's record on the USB console,
+between these two lines:
+
+```text
+=== CRASH LOG FROM PREVIOUS BOOT (retained RAM survived) ===
+=== END CRASH LOG ======================================
+```
+
+It also prints it once more, marked `deferred re-dump for late serial connect`,
+when a capture is connected at least 5 seconds into the boot. So you can plug in
+and start a capture after finding a board that restarted, and still get the
+record. Include the whole block in your report. The last lines before the
+restart are usually the most useful part.
+
+The record does not survive a power loss. After the battery runs flat, the board
+is switched off, or the supply is unplugged with no battery, the boot prints
+`[CrashLog] fresh boot; no previous-boot log to recover.` instead.
+
+On some boards the `[reset]` line still reads `reason=Not available`. The
+`[SafeBoot] RESETREAS=` line printed on the same boot shows the chip's own record
+of the cause: `0x00000002` is the watchdog and `0x00000001` is the reset pin.
+
+This needs an image that includes the fix from #378. Earlier nRF52 images
+printed the "fresh boot" line after every restart. It was checked with forced
+watchdog resets on a Seeed MeshTracker X1. On other nRF52 boards it is
+source-checked only.
+
 ### 3. Review and share the smallest useful report
 
 Open the saved file before sending it. Remove any remaining credentials, network

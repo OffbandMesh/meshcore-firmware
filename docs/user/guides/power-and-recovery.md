@@ -53,6 +53,10 @@ sleep interval. See [support logs](support-logs.md). This early output may not
 reach USB on a native-USB board; absence of a visible line does not prove SafeBoot
 was disabled or that the board is dead.
 
+If an nRF52 board restarted without losing power, its next boot reprints the
+previous boot's log. See [after an unexpected restart](support-logs.md#after-an-unexpected-restart-nrf52-boards).
+Capture that before you reset it again.
+
 A zero/unavailable battery reading can cause the implementation to continue
 boot rather than sleep. In builds after `offband-v1.6.0-beta1` this covers any
 reading below 1000 mV, on every board: no cell that low can be running the radio,

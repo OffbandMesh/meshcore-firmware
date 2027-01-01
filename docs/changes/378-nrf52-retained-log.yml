@@ -1,0 +1,15 @@
+schema_version: 1
+issue: 378
+impact: updated
+guides:
+  - docs/user/guides/support-logs.md
+  - docs/user/guides/power-and-recovery.md
+reason: >-
+  On nRF52 boards the previous boot's log now survives a restart that doesn't
+  cut power (watchdog, crash, reset pin, restart command). The next boot prints
+  it on the USB console, and again once a late-connecting capture attaches.
+  Before this fix every nRF52 restart printed "fresh boot". support-logs.md
+  gains a section on finding and reporting that block, what a power loss does
+  instead, and how to read the raw reset cause while the [reset] line still
+  reads "Not available" on some boards (#2794). power-and-recovery.md points to
+  it from its evidence step.
