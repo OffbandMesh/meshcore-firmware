@@ -94,6 +94,7 @@ TEST(WifiHint, EveryReasonIsAmberAndNamed) {
       {WifiOffReason::NoMemory, "Not enough memory"},
       {WifiOffReason::StartFailed, "Couldn't start, turn off and on"},
       {WifiOffReason::AssociateTimeout, "Network not found"},
+      {WifiOffReason::BadPassword, "Couldn't join. Check the password."},
       {WifiOffReason::Dropped, "Network dropped"},
   };
   for (const Case& c : cases) {

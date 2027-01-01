@@ -56,8 +56,9 @@ public:
   void begin(int port);
 
   // #1942: for a board that turns Wi-Fi on and off while running. start() needs the
-  // network up; stop() closes the client and the server before Wi-Fi goes down.
-  void start(int port);
+  // network up, and is false if the server couldn't open; stop() closes the client and
+  // the server before Wi-Fi goes down.
+  bool start(int port);
   void stop();
 
   // BaseSerialInterface methods

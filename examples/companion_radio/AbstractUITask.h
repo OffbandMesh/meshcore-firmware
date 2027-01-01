@@ -44,6 +44,7 @@ public:
   bool hasConnection() const { return _connected; }
   uint16_t getBattMilliVolts() const { return _board->getBattMilliVolts(); }
   bool isBluetoothEnabled() const { return _interfaceManager->isBluetoothEnabled(); }
+  bool isBluetoothConnected() const { return _interfaceManager->isBluetoothConnected(); }   // #1891
   void enableBluetooth() { _interfaceManager->enableBluetooth(); }
   void disableBluetooth() { _interfaceManager->disableBluetooth(); }
   offband::BleOffReason bleOffReason() const { return _interfaceManager->bleOffReason(); }   // #2944

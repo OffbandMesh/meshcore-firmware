@@ -202,6 +202,27 @@ TEST(WifiEventLog, WhatIsNotARefusal) {
   EXPECT_EQ(15, wifiRefusalOf(wifiEventCapture(t, WifiEv::Disconnected, 5, 15, 0), 0xFFFFFFF0u));
 }
 
+TEST(WifiEventLog, ADropTakesTheStationDownUntilItIsBack) {
+  // #1891: reason 2 is the one WiFi.status() goes on calling connected.
+  WifiEventTrack t;
+  bool down = wifiStationDownAfter(false, wifiEventCapture(t, WifiEv::Disconnected, 1500, 2, 0), 1000);
+  EXPECT_TRUE(down);
+  down = wifiStationDownAfter(down, wifiEventCapture(t, WifiEv::GotIp, 1510, 0, 0), 1000);
+  EXPECT_TRUE(down) << "only joining again ends it";
+  down = wifiStationDownAfter(down, wifiEventCapture(t, WifiEv::StaConnected, 1600, 0, -60), 1000);
+  EXPECT_FALSE(down);
+}
+
+TEST(WifiEventLog, WhatDoesntTakeTheStationDown) {
+  WifiEventTrack t;
+  // Our own leave, a drop from before this join, and an address lost.
+  EXPECT_FALSE(wifiStationDownAfter(false, wifiEventCapture(t, WifiEv::Disconnected, 1500, 8, 0), 1000));
+  EXPECT_FALSE(wifiStationDownAfter(false, wifiEventCapture(t, WifiEv::Disconnected, 999, 2, 0), 1000));
+  EXPECT_FALSE(wifiStationDownAfter(false, wifiEventCapture(t, WifiEv::LostIp, 1500, 0, 0), 1000));
+  // Nor does a connection from before this join bring it back.
+  EXPECT_TRUE(wifiStationDownAfter(true, wifiEventCapture(t, WifiEv::StaConnected, 999, 0, -60), 1000));
+}
+
 TEST(FixedEventQueue, SharedByTheBrokerLog) {
   // #2377: one queue implementation. The broker log's queue is this template.
   static_assert(std::is_same<BrokerEventQueue<4>, FixedEventQueue<BrokerEvent, 4>>::value,

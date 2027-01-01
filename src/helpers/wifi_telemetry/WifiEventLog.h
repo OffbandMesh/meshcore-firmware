@@ -155,6 +155,15 @@ inline uint8_t wifiRefusalOf(const WifiEventRecord& r, uint32_t begin_ms) {
     return r.reason != 0 ? r.reason : 1;   // 1: unspecified, as the framework maps it
 }
 
+// Whether the access point has let go of the station, after this record (#1891). WiFi.status()
+// alone isn't enough: for reason 2 (AUTH_EXPIRE) the framework leaves it at connected until
+// the address expires, two minutes later. An event from before this join changes nothing.
+inline bool wifiStationDownAfter(bool down, const WifiEventRecord& r, uint32_t begin_ms) {
+    if (wifiRefusalOf(r, begin_ms) != 0) return true;
+    if (r.ev == WifiEv::StaConnected && static_cast<int32_t>(r.at_ms - begin_ms) >= 0) return false;
+    return down;
+}
+
 // A join, an address, a leave and a stop per burst, plus the start: five a
 // session. 16 holds three back-to-back sessions between two loop passes.
 constexpr size_t kWifiEventQueueDepth = 16;

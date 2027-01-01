@@ -146,7 +146,8 @@ A companion can have clients on several transports at once, for example a phone 
 - **Pushes** (codes `0x80`–`0xBF`) go to every connected client.
 - **Message-request notices** (`0xC5` `0x20`, `0x21` and `0x23`) are the exception to the reply rule. The radio sends them on its own, to each client that opted in with `0xC5` `0x1F` and to no other. Each client's opt-in is its own: another client connecting or leaving doesn't change it.
 - **`CMD_APP_START`** ends only that client's own streams in progress. One client connecting no longer cuts off another client's contact sync.
-- **Signing** (`CMD_SIGN_START` / `DATA` / `FINISH`) belongs to the client that started it. Another client gets `ERR_CODE_BAD_STATE` until that session finishes, or its client disconnects.
+- **A client that disconnects** ends its own streams at once, so another client can start its own. If it sends `CMD_APP_START` again on the same transport within 15 seconds, it first gets the end frame of the stream it was reading.
+- **Signing** (`CMD_SIGN_START` / `DATA` / `FINISH`) belongs to the client that started it. Another client gets `ERR_CODE_BAD_STATE` until that session finishes, its client disconnects or sends `CMD_APP_START`, or 30 seconds pass without signing data.
 - **Messages** are not copied between clients. `CMD_SYNC_NEXT_MESSAGE` hands each queued message to whichever client asks first, and the other clients never receive it.
 
 ---

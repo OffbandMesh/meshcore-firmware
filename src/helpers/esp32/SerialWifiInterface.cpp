@@ -8,10 +8,13 @@ void SerialWifiInterface::begin(int port) {
   server.begin(port);
 }
 
-void SerialWifiInterface::start(int port) {
+bool SerialWifiInterface::start(int port) {
   clearBuffers();
   resetReceivedFrameHeader();
   server.begin(port);
+  if (server) return true;
+  server.end();   // begin() keeps the socket when the bind or listen fails
+  return false;
 }
 
 void SerialWifiInterface::stop() {
@@ -24,7 +27,7 @@ void SerialWifiInterface::dropClient() {
   client.stop();
   deviceConnected = false;
   resetReceivedFrameHeader();
-  _tx = {};   // a part-sent frame means nothing to the next client
+  clearBuffers();   // what was queued for this client isn't the next one's
 }
 
 // #1942: never WiFiClient::write, which waits on a full socket for a slow client.
@@ -87,8 +90,9 @@ size_t SerialWifiInterface::writeFrame(const uint8_t src[], size_t len) {
   return 0;
 }
 
+// The next writeFrame() would be refused.
 bool SerialWifiInterface::isWriteBusy() const {
-  return false;
+  return deviceConnected && send_queue_len >= FRAME_QUEUE_SIZE;
 }
 
 bool SerialWifiInterface::hasReceivedFrameHeader() {
@@ -106,14 +110,15 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
   if (newClient) {
 
     // disconnect existing client
+    const bool replaced = deviceConnected;
     dropClient();
 
     // switch active connection to new client
     client = newClient;
 
-    // forget received frame header
-    resetReceivedFrameHeader();
-    
+    // One pass with nobody connected, so the app ends what the old client had going
+    // and the new one doesn't inherit it.
+    if (replaced) return 0;
   }
 
   if (client.connected()) {
@@ -123,8 +128,7 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
     }
   } else {
     if (deviceConnected) {
-      deviceConnected = false;
-      _tx = {};
+      dropClient();
       WIFI_DEBUG_PRINTLN("Disconnected");
     }
   }

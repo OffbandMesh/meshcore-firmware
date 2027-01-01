@@ -11,7 +11,9 @@ target right, which a later edit could quietly undo:
 - a signing session belongs to the client that started it;
 - the message-request notices, which carry a reply code, go through
   writeIntroNotice to the clients that opted in, and a connecting client ends
-  only its own opt-in (#2924).
+  only its own opt-in (#2924);
+- what a client had going ends when it leaves, and a Wi-Fi client that replaces
+  another inherits nothing from it (#1891).
 
 Run: python scripts/test_multiclient_routing_wiring.py
 """
@@ -21,6 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MESH = "examples/companion_radio/MyMesh.cpp"
+WIFI = "src/helpers/esp32/SerialWifiInterface.cpp"
+LINK = "src/helpers/esp32/WifiLink.cpp"
 
 # Functions that run only inside a command's handling or a stream's drain, so
 # their replies already go to the right client.
@@ -53,10 +57,10 @@ def strip_comments(text):
     return re.sub(r"//[^\n]*", "", text)
 
 
-def functions(code):
-    """{name: body} for each top-level MyMesh:: function definition."""
+def functions(code, cls="MyMesh"):
+    """{name: body} for each top-level function definition of the class."""
     out = {}
-    heads = list(re.finditer(r"^[\w:<>\*&\s]*?\bMyMesh::(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", code, re.M))
+    heads = list(re.finditer(r"^[\w:<>\*&\s]*?\b%s::(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{" % cls, code, re.M))
     for i, m in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(code)
         out.setdefault(m.group(1), "")
@@ -159,10 +163,13 @@ def app_start_failures(fns):
     block = m.group(0) if m else ""
     if not block:
         return ["handleCmdFrame: CMD_APP_START block not found"]
-    for flag, owner in (("_iter_started", "_iter_owner"), ("_blk_listing", "_blk_owner"),
-                        ("_caplog_streaming", "_caplog_owner")):
-        if not re.search(r"if\s*\(\s*%s\s*&&\s*ownedByCaller\(%s\)\s*\)" % (flag, owner), block):
+    for flag, owner, cut in (("_iter_started", "_iter_owner", "_iter_cut"),
+                             ("_blk_listing", "_blk_owner", "_blk_cut"),
+                             ("_caplog_streaming", "_caplog_owner", "_caplog_cut")):
+        if not re.search(r"if\s*\(\s*ownedByCaller\(%s\)\s*&&\s*\(\s*%s\s*\|\|" % (owner, flag), block):
             out.append("CMD_APP_START ends %s without checking ownedByCaller(%s)" % (flag, owner))
+        if "%s.take(" % cut not in block:
+            out.append("CMD_APP_START forgets the end owed to a client that left mid-stream (%s)" % cut)
     if "_ob_stream" in block and not re.search(r"if\s*\(\s*ownedByCaller\(_ob_owner\)\s*\)", block):
         out.append("CMD_APP_START ends the observer stream without checking ownedByCaller(_ob_owner)")
     if re.search(r"\}\s*_iter_started\s*=\s*false;", block):
@@ -178,7 +185,59 @@ def sign_failures(fns):
     if not re.search(r"\(cmd_frame\[0\]\s*==\s*CMD_SIGN_DATA\s*\|\|\s*cmd_frame\[0\]\s*==\s*CMD_SIGN_FINISH\)\s*&&\s*sign_data\s*&&\s*!ownedByCaller\(_sign_owner\)",
                      body):
         out.append("CMD_SIGN_DATA / CMD_SIGN_FINISH are not refused for a client that doesn't own the session")
+    # #1891: USB always says it is connected, so a session has to end another way too.
+    if not re.search(r"CMD_SIGN_START\s*&&\s*sign_data\s*&&\s*!ownedByCaller\(_sign_owner\)[^{]*_sign_last_ms\)\s*<\s*SIGN_IDLE_MS",
+                     body):
+        out.append("an unfinished signing session keeps the other clients out for good")
+    if not re.search(r"CMD_SIGN_DATA\s*&&\s*len\s*>\s*1\)\s*\{\s*_sign_last_ms\s*=\s*millis\(\)", body):
+        out.append("CMD_SIGN_DATA does not restart the signing session's idle time")
+    if not re.search(r"if\s*\(sign_data\s*&&\s*ownedByCaller\(_sign_owner\)\)\s*\{\s*free\(sign_data\);\s*sign_data\s*=\s*NULL;",
+                     body):
+        out.append("CMD_APP_START does not end the connecting client's own signing session")
     return out
+
+
+def left_failures(fns):
+    """A stream ends when its client leaves, so it can't refuse another client's request (#1891)."""
+    out = []
+    body = fns.get("endStreamsOfClientsThatLeft", "")
+    for flag, owner, cut in (("_iter_started", "_iter_owner", "_iter_cut"),
+                             ("_blk_listing", "_blk_owner", "_blk_cut"),
+                             ("_caplog_streaming", "_caplog_owner", "_caplog_cut"),
+                             ("_ob_stream != OB_STREAM_NONE", "_ob_owner", "_ob_cut")):
+        m = re.search(r"if\s*\(%s\s*&&\s*!_serial->isSourceConnected\(%s\)\)\s*\{([^}]*)\}" % (flag, owner), body)
+        if not m:
+            out.append("a stream goes on after its client left (%s)" % owner)
+        elif "%s.mark(" % cut not in m.group(1):
+            out.append("a client that left mid-stream is owed no end (%s)" % cut)
+    if not re.search(r"endStreamsOfClientsThatLeft\(\)", fns.get("loop", "")):
+        out.append("loop does not end the streams of a client that left")
+    return out
+
+
+def wifi_client_failures(text):
+    """What was meant for one Wi-Fi client never reaches the next (#1891)."""
+    out = []
+    fns = functions(strip_comments(text), "SerialWifiInterface")
+    if "clearBuffers();" not in fns.get("dropClient", ""):
+        out.append("dropClient leaves the old client's frames queued for the next one")
+    recv = fns.get("checkRecvFrame", "")
+    if not re.search(r"replaced\s*=\s*deviceConnected;\s*dropClient\(\);\s*client\s*=\s*newClient;\s*if\s*\(replaced\)\s*return 0;",
+                     recv):
+        out.append("a client that replaces another is never seen as a disconnect")
+    if re.search(r"deviceConnected\s*=\s*false", recv):
+        out.append("checkRecvFrame ends a client without dropClient, so its frames stay queued")
+    if not re.search(r"return\s+deviceConnected\s*&&\s*send_queue_len\s*>=\s*FRAME_QUEUE_SIZE;", fns.get("isWriteBusy", "")):
+        out.append("isWriteBusy does not say when the send queue is full")
+    return out
+
+
+def serve_failures(text):
+    """An address is shown only while the server behind it is open (#1891)."""
+    body = functions(strip_comments(text), "WifiLink").get("serveApps", "")
+    if not re.search(r"_serving\s*=\s*_iface\.start\(", body) or re.search(r"_serving\s*=\s*(on|true)\s*;", body):
+        return ["serveApps says it is listening without asking whether the server opened"]
+    return []
 
 
 def failures(mesh):
@@ -186,11 +245,11 @@ def failures(mesh):
     fns = functions(code)
     return (callback_failures(fns) + stream_failures(code) + dispatch_failures(fns) +
             app_start_failures(fns) + sign_failures(fns) + alias_failures(code) +
-            notice_failures(fns) + add_reply_failures(fns))
+            notice_failures(fns) + add_reply_failures(fns) + left_failures(fns))
 
 
-def _real():
-    return (ROOT / MESH).read_text(encoding="utf-8")
+def _real(path=MESH):
+    return (ROOT / path).read_text(encoding="utf-8")
 
 
 def test_the_real_tree_passes():
@@ -254,7 +313,8 @@ def test_negative_a_write_through_an_alias_is_caught():
 
 
 def test_negative_app_start_ending_any_stream_is_caught():
-    bad = _real().replace("if (_iter_started && ownedByCaller(_iter_owner))", "if (_iter_started)")
+    bad = _real().replace("if (ownedByCaller(_iter_owner) && (_iter_started ||", "if ((_iter_started ||")
+    assert bad != _real()
     assert any("ends _iter_started" in f for f in failures(bad))
 
 
@@ -274,10 +334,57 @@ def test_negative_sign_data_from_anyone_is_caught():
     assert any("SIGN_DATA" in f for f in failures(bad))
 
 
-def _broken(old, new):
-    bad = _real().replace(old, new, 1)
-    assert bad != _real(), "the line this test breaks is gone: %s" % old
-    return failures(bad)
+def _broken(old, new, path=MESH, check=failures):
+    bad = _real(path).replace(old, new, 1)
+    assert bad != _real(path), "the line this test breaks is gone: %s" % old
+    return check(bad)
+
+
+def test_the_wifi_client_and_its_server_pass():
+    assert wifi_client_failures(_real(WIFI)) == []
+    assert serve_failures(_real(LINK)) == []
+
+
+def test_negative_a_stream_outliving_its_client_is_caught():
+    got = _broken("if (_iter_started && !_serial->isSourceConnected(_iter_owner))", "if (false)")
+    assert any("goes on after its client left (_iter_owner)" in f for f in got), got
+    got = _broken("  if (_serial != nullptr) endStreamsOfClientsThatLeft();\n", "")
+    assert any("loop does not end the streams" in f for f in got), got
+
+
+def test_negative_a_returning_client_left_waiting_is_caught():
+    got = _broken("_blk_cut.mark(now);", "")
+    assert any("owed no end (_blk_cut)" in f for f in got), got
+    got = _broken("_iter_cut.take(millis(), STREAM_STALL_ABORT_MS)", "false")
+    assert any("forgets the end owed" in f for f in got), got
+
+
+def test_negative_a_signing_session_with_no_end_is_caught():
+    got = _broken("&& (uint32_t)(millis() - _sign_last_ms) < SIGN_IDLE_MS", "")
+    assert any("keeps the other clients out" in f for f in got), got
+    got = _broken("if (sign_data && ownedByCaller(_sign_owner)) {", "if (false) {")
+    assert any("own signing session" in f for f in got), got
+
+
+def test_negative_frames_left_for_the_next_wifi_client_are_caught():
+    got = _broken("  clearBuffers();   // what was queued", "  // what was queued", WIFI, wifi_client_failures)
+    assert any("queued for the next one" in f for f in got), got
+
+
+def test_negative_a_wifi_client_replaced_unseen_is_caught():
+    got = _broken("    if (replaced) return 0;\n", "", WIFI, wifi_client_failures)
+    assert any("never seen as a disconnect" in f for f in got), got
+
+
+def test_negative_a_wifi_client_that_is_never_busy_is_caught():
+    got = _broken("return deviceConnected && send_queue_len >= FRAME_QUEUE_SIZE;", "return false;", WIFI,
+                  wifi_client_failures)
+    assert any("send queue is full" in f for f in got), got
+
+
+def test_negative_an_address_with_no_server_is_caught():
+    got = _broken("_serving = _iface.start(_port);", "_iface.start(_port);\n  _serving = true;", LINK, serve_failures)
+    assert got
 
 
 def test_negative_a_held_notice_sent_as_a_reply_is_caught():

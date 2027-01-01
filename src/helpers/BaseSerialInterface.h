@@ -54,6 +54,14 @@ public:
     return m > header_bytes ? m - header_bytes : 0;
   }
 
+  // #1891: the same two for a push, which goes to every client and not only to the
+  // reply target. A single transport has one client, so they don't differ.
+  virtual size_t maxPushFrameSize() const { return maxFrameSize(); }
+  size_t maxPushFramePayload(size_t header_bytes) const {
+    const size_t m = maxPushFrameSize();
+    return m > header_bytes ? m - header_bytes : 0;
+  }
+
   // #1917: which transport delivered the frame checkRecvFrame() last returned,
   // and where replies go. Only a wrapper over several transports has a choice to
   // make (MultiSerialInterface); a single transport answers kAllSources and

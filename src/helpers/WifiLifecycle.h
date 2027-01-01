@@ -47,6 +47,7 @@ enum class WifiOffReason : uint8_t {
   StartFailed,        // WiFi.mode(WIFI_STA) returned false
   AssociateTimeout,
   Dropped,            // the access point went away
+  BadPassword,        // as AssociateTimeout, and the network had refused the password
 };
 
 enum class WifiAction : uint8_t {
@@ -95,6 +96,7 @@ struct WifiInputs {
   bool trying = false;              // a network was picked and hasn't worked or failed yet
   bool on_other = false;            // Associating or Up: with a network that isn't the saved one
   bool join_refused = false;        // Associating: the network turned this join away
+  bool password_refused = false;    // Associating, with the saved network: that refusal was of the password
   uint8_t joins = 0;                // Associating: joins so far with that network
   bool job_asking = false;          // a job is waiting for its first connection (WifiJob.h)
 };
@@ -119,7 +121,7 @@ inline bool wifiAsked(const WifiInputs& in) { return in.trying || (in.looking &&
 inline bool wifiRetryWaiting(WifiOffReason reason, const WifiInputs& in) {
   if (in.job_asking) return false;
   const bool waits = reason == WifiOffReason::NoMemory || reason == WifiOffReason::AssociateTimeout ||
-                     reason == WifiOffReason::Dropped;
+                     reason == WifiOffReason::BadPassword || reason == WifiOffReason::Dropped;
   return waits && in.phase_elapsed_ms < kWifiRetryMs;
 }
 
@@ -229,9 +231,10 @@ inline WifiStep wifiLifecycleTick(const WifiLife& cur, const WifiInputs& in) {
         if (in.joins < kWifiTryJoins) out.action = WifiAction::Join;   // on the same clock
         else leave(WifiAction::GiveUp, WifiOffReason::None);
       } else if (in.phase_elapsed_ms >= kWifiAssociateTimeoutMs) {
+        const WifiOffReason why = in.password_refused ? WifiOffReason::BadPassword : WifiOffReason::AssociateTimeout;
         if (in.on_other) leave(WifiAction::GiveUp, WifiOffReason::None);
-        else if (in.looking) leave(WifiAction::Leave, WifiOffReason::AssociateTimeout);
-        else drain(WifiOffReason::AssociateTimeout);
+        else if (in.looking) leave(WifiAction::Leave, why);
+        else drain(why);
       } else if (!in.on_other && in.looking && in.scan_busy) {
         leave(WifiAction::Leave, WifiOffReason::None);   // look first, then join
       }
@@ -275,6 +278,7 @@ constexpr const char* wifiOffReasonName(WifiOffReason r) {
          : r == WifiOffReason::NoMemory         ? "no-memory"
          : r == WifiOffReason::StartFailed      ? "start-failed"
          : r == WifiOffReason::AssociateTimeout ? "associate-timeout"
+         : r == WifiOffReason::BadPassword      ? "bad-password"
                                                 : "dropped";
 }
 

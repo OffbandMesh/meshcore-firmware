@@ -71,19 +71,27 @@ struct WifiStoreT {
     Prefs p;
     if (!p.begin("wifi", false)) return r;
     r.opened = true;
-    r.pwd_kept = p.isKey("pwd") && !p.remove("pwd");
+    // The name first, and the password only once it's gone: a network that is still saved
+    // must still have the password it needs. A password with no name is no network.
     r.ssid_kept = ssid_too && p.isKey("ssid") && !p.remove("ssid");
+    r.pwd_kept = p.isKey("pwd") && (r.ssid_kept || !p.remove("pwd"));
     p.end();
     return r;
   }
 
   // A whole network. An open one (no password) erases any password kept from before, which
-  // would otherwise stop the radio joining it (#692).
+  // would otherwise stop the radio joining it (#692). One that isn't stored leaves the old
+  // network as it was. If even its password can't be put back, its name goes too: no network
+  // is better than one with another network's password.
   static WifiStoreResult putNetwork(const char* ssid, const char* pwd) {
     Prefs p;
     if (!p.begin("wifi", false)) return WifiStoreResult::NoStore;
-    const bool pwd_ok = pwd && pwd[0] ? p.putString("pwd", pwd) != 0 : !p.isKey("pwd") || p.remove("pwd");
-    const bool ok = pwd_ok && p.putString("ssid", ssid) != 0;
+    const auto old = prefStr(p, "pwd");
+    bool ok = putPassword(p, pwd);
+    if (ok && p.putString("ssid", ssid) == 0) {
+      ok = false;
+      if (!putPassword(p, old.c_str()) && p.isKey("ssid")) p.remove("ssid");
+    }
     p.end();
     return ok ? WifiStoreResult::Ok : WifiStoreResult::Failed;
   }
@@ -100,6 +108,12 @@ struct WifiStoreT {
   }
 
 private:
+  // An empty one is stored as no key at all.
+  static bool putPassword(Prefs& p, const char* pwd) {
+    if (pwd && pwd[0]) return p.putString("pwd", pwd) != 0;
+    return !p.isKey("pwd") || p.remove("pwd");
+  }
+
   // All of it or nothing: a name cut short is another network's.
   static void copyWhole(const char* from, char* out, size_t n) {
     const size_t len = strlen(from);

@@ -126,6 +126,17 @@ public:
     return false;
   }
 
+  // #1891: a phone is connected, as opposed to isConnected(), which is any client.
+  bool isBluetoothConnected() const {
+    if (!_enabled) return false;
+    for (const auto& iface : _interfaces) {
+      if (iface.instance && iface.type == InterfaceType::Bluetooth) {
+        return iface.instance->isEnabled() && iface.instance->isConnected();
+      }
+    }
+    return false;
+  }
+
   // #2944: why Bluetooth didn't come on when it was last turned on.
   offband::BleOffReason bleOffReason() const override {
     for (const auto& iface : _interfaces) {
@@ -209,19 +220,31 @@ public:
   // `_serial`, so that made #453/#454 and both #711 attempts dead code on the
   // companion path. Introduced by the 1.17.0 port (#668).
   //
-  // writeFrame() below fans a frame out to EVERY enabled interface, so the frame
-  // must fit the most constrained one: the minimum is the only safe answer, and
-  // the predicate here must stay identical to writeFrame()'s or the two disagree.
+  // #1891: a reply goes to one client, so only that client's transport limits it.
+  // With no target a frame goes to everyone, and the push size applies.
+  size_t maxFrameSize() const override {
+    if (_reply_to == kAllSources) return maxPushFrameSize();
+    const size_t m = _interfaces[_reply_to].instance->maxFrameSize();
+    return m < MAX_FRAME_SIZE ? m : MAX_FRAME_SIZE;
+  }
+
+  // writeFrame() fans a push out to every client, so the frame must fit the most
+  // constrained one: the minimum is the only safe answer.
+  //
+  // #1891: a transport with nobody on it doesn't count. Bluetooth with no phone
+  // reports its 20-byte floor, which would cut what a PC on Wi-Fi is sent. With
+  // nobody anywhere, every enabled transport counts, as it did before.
   //
   // Nothing enabled -> writeFrame sends nothing, so the buffer bound is the honest
   // answer; returning 0 would surprise callers for no gain.
-  size_t maxFrameSize() const override {
+  size_t maxPushFrameSize() const override {
+    const bool anyone = isConnected();
     size_t smallest = MAX_FRAME_SIZE;
     for (const auto& iface : _interfaces) {
-      if (iface.instance && iface.instance->isEnabled()) {
-        const size_t m = iface.instance->maxFrameSize();
-        if (m < smallest) smallest = m;
-      }
+      if (!iface.instance || !iface.instance->isEnabled()) continue;
+      if (anyone && !iface.instance->isConnected()) continue;
+      const size_t m = iface.instance->maxFrameSize();
+      if (m < smallest) smallest = m;
     }
     return smallest;
   }
@@ -255,18 +278,23 @@ public:
       return writeFrameTo(_reply_to, src, len);
     }
 
-    // write frame to all enabled interfaces
-    bool allSuccessful = true;
+    // write frame to all enabled interfaces. #1891: one with nobody on it refuses every
+    // frame, and that isn't a failure while another client took it: callers retry a
+    // failed frame, so the client that had it would be sent it again and again.
+    bool taken = false;
+    bool refused = false;
     for(auto iface : _interfaces){
       if(iface.instance && iface.instance->isEnabled()){
-        if(iface.instance->writeFrame(src, len) != len){
-          allSuccessful = false;
+        if(iface.instance->writeFrame(src, len) == len){
+          taken = true;
+        } else if(iface.instance->isConnected()){
+          refused = true;
         }
       }
     }
 
-    // report success if all writes completed successfully
-    return allSuccessful ? len : 0; 
+    // report success if it was sent, and no client refused it
+    return taken && !refused ? len : 0;
   }
 
   size_t checkRecvFrame(uint8_t dest[]) override {

@@ -947,7 +947,7 @@ StatusReadings UITask::statusReadings(uint32_t now) {
   r.lora_heard = !snr.empty();
   r.bars = r.lora_heard ? signalBars(snr.median(), _prefs ? _prefs->sf : 12) : 0;
 
-  r.ble = bleIcon(isBluetoothEnabled(), hasConnection());
+  r.ble = bleIcon(isBluetoothEnabled(), isBluetoothConnected());
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
   r.wifi = wifiIcon(wifi_link.wanted(), wifi_link.state());
 #else
@@ -1641,7 +1641,7 @@ BootFacts UITask::bootFacts() {
 #ifdef BLE_PIN_CODE
   f.ble_built = true;
   f.ble_on = isBluetoothEnabled();
-  f.phone = hasConnection();
+  f.phone = isBluetoothConnected();
 #endif
   return f;
 }
@@ -1731,7 +1731,7 @@ void UITask::deviceInfo(DeviceInfo* d) {
   *d = DeviceInfo{};
   d->ble_on = isBluetoothEnabled();
   d->ble_reason = bleOffReason();
-  d->phone = hasConnection();
+  d->phone = isBluetoothConnected();
 #if defined(OFFBAND_WIFI_LINK) && defined(ESP32)
   d->wifi_built = true;
   d->wifi_on = wifi_link.mode() != offband::WifiMode::Off;

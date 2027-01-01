@@ -186,6 +186,49 @@ TEST(WifiLifecycle, AssociateTimeoutTearsDownThenRetries) {
   EXPECT_EQ(s.starts, 2);
 }
 
+// #1891: the saved network refused the password. It ends like a timeout, and says so.
+TEST(WifiLifecycle, ARefusedPasswordIsItsOwnReasonAndRetriesLikeATimeout) {
+  Sim s;
+  s.in.wanted = true;
+  s.tick();
+  s.in.join_refused = true;
+  s.in.password_refused = true;
+  s.advance(kWifiAssociateTimeoutMs - 20);
+  EXPECT_EQ(s.life.state, WifiState::Associating) << "one refusal can be a passing one";
+  s.advance(30);
+  EXPECT_EQ(s.life.state, WifiState::Draining);
+  EXPECT_EQ(s.life.reason, WifiOffReason::BadPassword);
+  EXPECT_STREQ(wifiOffReasonName(s.life.reason), "bad-password");
+  s.in.join_refused = s.in.password_refused = false;
+  s.advance(kWifiShutdownPauseMs + 10);
+  EXPECT_EQ(s.life.state, WifiState::Off);
+  EXPECT_EQ(s.starts, 1) << "it didn't wait before trying again";
+  s.advance(kWifiRetryMs + 10);
+  EXPECT_EQ(s.starts, 2);
+}
+
+// Negative: any other refusal isn't the password's.
+TEST(WifiLifecycle, NegativeAnotherRefusalIsStillATimeout) {
+  Sim s;
+  s.in.wanted = true;
+  s.tick();
+  s.in.join_refused = true;
+  s.advance(kWifiAssociateTimeoutMs + 10);
+  EXPECT_EQ(s.life.reason, WifiOffReason::AssociateTimeout);
+}
+
+// Negative: one that goes through after a refusal keeps no reason.
+TEST(WifiLifecycle, NegativeAPasswordTakenOnTheSecondGoIsNotAFault) {
+  Sim s;
+  s.in.wanted = true;
+  s.tick();
+  s.in.join_refused = s.in.password_refused = true;
+  s.advance(1000);
+  s.in.associated = true;
+  EXPECT_EQ(s.tick(), WifiAction::Connected);
+  EXPECT_EQ(s.life.reason, WifiOffReason::None);
+}
+
 TEST(WifiLifecycle, DropIsAFullTeardown) {
   Sim s;
   s.bringUp();
@@ -763,6 +806,18 @@ TEST(WifiJob, ANetworkThatDoesntAnswerFailsOnceWithTheDriversReason) {
     EXPECT_EQ(s.starts, 1);
     EXPECT_EQ(s.life.state, WifiState::Off);
   }
+}
+
+TEST(WifiJob, ARefusedPasswordFailsItOnce) {
+  JobSim s;
+  s.ap = false;
+  s.refusal = 15;
+  s.in.password_refused = true;
+  s.job.begin();
+  s.go(kWifiAssociateTimeoutMs + 5 * kWifiRetryMs);
+  EXPECT_EQ(s.job.state, WifiJobState::Failed);
+  EXPECT_EQ(s.job.fail, WifiJoinFail::Password);
+  EXPECT_EQ(s.starts, 1);
 }
 
 TEST(WifiJob, WithTheSwitchOnItsFailureLeavesTheSwitchRetrying) {
