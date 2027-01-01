@@ -67,7 +67,9 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
   temporary identity, is named `Storage error` plus four characters, and saves nothing until
   you erase it yourself. See
   [Power and recovery](docs/user/guides/power-and-recovery.md).
-- **A setting that didn't save now answers with an error on nRF52**, instead of OK.
+- **On nRF52, a command no longer answers OK for a setting that didn't save.** It answers
+  with an error. Offband's own companion settings, such as the display mode and tunes, don't
+  report this yet.
 
 ## [2.0.0] - 2026-12-28
 

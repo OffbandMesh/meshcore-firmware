@@ -91,11 +91,14 @@ Found in that test: while the settings storage is unreadable, a computer that pa
 
 - **Power loss between erasing a page and writing it back.** Both superblock copies share the first page, so this can still lose the storage. Task 4 stops the data that is left from being erased. Low-voltage writes are #591.
 - **Repairing storage that is already damaged.** Restoring from a backup is separate work.
+- **Companion settings that answer with a value instead of OK.** Offband's own frames (0xC5 device settings and the receive amplifier switch) reply with the value now in use, so a failed save isn't reported to the client. It still shows in the log. Reporting it needs a new error code that the client understands.
 
 ## Delivery
 
 One Epic, one branch, one PR. Tasks 1 and 2 are separate commits. Tasks 3 and 4 share one, because they change the same functions and were built and tested together. Each flash of a board is its own approval.
 
-## Owner decision (2026-12-31)
+## Owner decisions
 
-A board whose storage holds data it can't read starts with a temporary identity and saves nothing. The alternative, keeping the radio off, was not chosen: it would take a remote repeater off the air until someone visits it.
+- **2026-12-31:** a board whose storage holds data it can't read starts with a temporary identity and saves nothing. The alternative, keeping the radio off, was not chosen: it would take a remote repeater off the air until someone visits it.
+- **2027-01-01:** the same rule covers data left by other firmware. The board refuses to save over it until someone erases it. Some boards moving to Offband will need that erase first.
+- **2027-01-01:** the wording is approved: the node name `Storage error` plus four characters, and the startup screen's `STORAGE ERROR`, `Temporary identity` or `Contacts unreadable`, and `Changes not saved`.

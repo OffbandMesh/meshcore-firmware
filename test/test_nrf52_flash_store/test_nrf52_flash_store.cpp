@@ -469,6 +469,24 @@ TEST(Nrf52Storage, DeliberateEraseThenRestartStartsClean) {
   });
 }
 
+TEST(Nrf52Storage, ErasingOnlyTheIdentityLeavesTheLogRightAboutBoth) {
+  fillStorage();
+  blankPage(kPageA);
+  blankPage(kPageB);
+  Board b;
+  run([&] {
+    b.start();
+    offband::allowStorageErase();
+    EXPECT_TRUE(b.internal.format());
+    EXPECT_FALSE(b.internal.write("/_main.id", pattern('t', 96)));
+    flash_nrf5x_flush();
+  });
+  logged.clear();
+  offband::storageLogTick(3000000);
+  EXPECT_NE(std::string::npos, logged.find("contacts and channels are unreadable and left as found")) << logged;
+  EXPECT_EQ(std::string::npos, logged.find("identity and settings are")) << logged;
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

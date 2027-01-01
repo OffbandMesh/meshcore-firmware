@@ -88,10 +88,14 @@ storage they couldn't read and started as a new node without saying so.
 
 A node named `Storage error` followed by four characters found data in its settings
 storage that it couldn't read. It left that data alone and is running on a temporary
-identity with default settings. **Nothing you change is saved**, so commands that save a
-setting answer with an error. A companion with a screen also shows `STORAGE ERROR` at
+identity with default settings. **Nothing you change is saved.** Most commands that save a
+setting answer with an error, but Offband's own companion settings, such as the display mode
+and tunes, don't yet say so. A companion with a screen also shows `STORAGE ERROR` at
 startup, for at least five seconds. Bluetooth pairings aren't saved either, so you may
 have to remove the radio from your phone and pair again each time you connect.
+
+This can also happen when you first install Offband over other firmware, if that firmware
+left data Offband can't read. Erase it only if you don't need it.
 
 If the startup screen says `Contacts unreadable`, the identity and settings are fine.
 Only contacts and channels are affected, and changes to them aren't saved.
