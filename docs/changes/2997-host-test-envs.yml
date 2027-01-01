@@ -1,0 +1,20 @@
+schema_version: 1
+issue: 2997
+impact: none
+reason: >-
+  Task D1 of the public status dashboard (#2994 / #2737) changes how a
+  repository tool labels environment names, and changes nothing a radio does or
+  a user sees. scripts/build_status_dataset.py now resolves the capitalized,
+  abbreviated and compound role suffixes that previously published with no
+  board at all (Ebyte_EoRa-S3_Repeater, Generic_ESPNOW_repeatr,
+  *_repeater_bridge_espnow, and the two ThinkNode roles that were simply absent
+  from the list), and it no longer treats the platform = native host unit-test
+  environments as boards. No firmware source, env, partition table or
+  user-visible string is touched; the only consumer of the file it produces is
+  a Hugo template in the offband-site repository. The dashboard's published
+  figures do change -- 670 firmware environments and 67 failures rather than
+  687 and 84, with the link error class falling from 29 to 12 -- but that is
+  the public page correcting what it says about the fleet, not the fleet
+  changing, and the firmware manual documents neither. The underlying survey
+  bug that reports host test environments as failing builds is #3007, filed
+  under #2524 and not fixed here.
