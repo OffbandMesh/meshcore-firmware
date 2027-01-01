@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <driver/sdspi_host.h>
+#include <esp_log.h>
 #include <esp_vfs_fat.h>
 #include <ff.h>
 #include <sdmmc_cmd.h>
@@ -50,6 +51,12 @@ void parkCs() {
   gpio_set_level(cs, 1);
 }
 
+// ESP-IDF logs an error for every mount that fails, and CrashLog keeps ESP-IDF's
+// messages: an empty slot, asked every 3 s, filled the saved crash log in about
+// 3.5 minutes (#3012). So its messages are off while the slot is empty, after the first,
+// and on for anything else. Our own [sd] mount line logs every try either way.
+void driverErrors(bool on) { esp_log_level_set("vfs_fat_sdmmc", on ? ESP_LOG_INFO : ESP_LOG_NONE); }
+
 }  // namespace
 
 static const char* readFsType(sdmmc_card_t* card);
@@ -64,6 +71,7 @@ MountOutcome SdCard::mount() {
   cfg.allocation_unit_size = 16 * 1024;
   const esp_err_t e = esp_vfs_fat_sdspi_mount(kMount, &host, &dev, &cfg, &_card);
   if (e == ESP_OK) {
+    driverErrors(true);
     _fs_type = readFsType(_card);
     return MountOutcome::Ok;
   }
@@ -77,11 +85,13 @@ MountOutcome SdCard::mount() {
     case ESP_ERR_INVALID_CRC:
     case ESP_ERR_NOT_FOUND:
     case ESP_ERR_NOT_SUPPORTED:
+      driverErrors(false);
       return MountOutcome::NoCard;
     // ESP_FAIL: a card answered but its volume won't mount. Anything else
     // (out of memory, a driver in the wrong state) isn't an empty slot either,
     // and must back off rather than be retried every few seconds.
     default:
+      driverErrors(true);
       return MountOutcome::Unreadable;
   }
 }
