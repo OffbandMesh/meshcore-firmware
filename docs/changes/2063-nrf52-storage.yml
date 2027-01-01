@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 2063
+impact: updated
+guides:
+  - docs/user/guides/power-and-recovery.md
+reason: >-
+  An nRF52 radio that finds storage it can't read no longer erases it. It starts with a
+  temporary identity, shows STORAGE ERROR and saves nothing until someone erases it. The
+  power and recovery guide explains what the message means, what isn't saved meanwhile,
+  how to erase the storage, and that it can also happen when Offband is first installed
+  over other firmware.
