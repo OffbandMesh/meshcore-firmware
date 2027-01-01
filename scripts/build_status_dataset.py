@@ -195,6 +195,135 @@ ENV_MODIFIERS = ("testdiag", "diag", "gui", "bridge_espnow", "bridge_rs232")
 # enforced against the real config rather than trusted.
 HOST_TEST_PREFIX = "native"
 
+# ─── Who makes the board (#2998) ──────────────────────────────────────────────
+#
+# The owner asked for release downloads broken down by manufacturer: "for Heltec how
+# many companion boards, how many repeater boards". Nothing in this repository records
+# who makes a board -- not HARDWARE.md, not the variant headers -- so the mapping is
+# curated here, and it is curated rather than derived for one reason: a brand guessed
+# from a string is a false claim about a real company, published.
+#
+# Two tables. `..._EXACT` is for boards whose names do not carry their maker and is
+# checked first; `..._PREFIXES` covers the families whose env names begin with the
+# vendor. Longest prefix wins, matching is case-insensitive (`Heltec_v3` and
+# `heltec_v4` are one manufacturer), and anything unmatched becomes
+# MANUFACTURER_UNCLASSIFIED rather than a guess. A board in the dataset with no entry
+# FAILS A TEST, so a newly supported board cannot quietly shrink a vendor's count.
+MANUFACTURER_UNCLASSIFIED = "unclassified"
+# "Generic" is the owner's word for these (2027-01-01) and says the true thing: the
+# board is an off-the-shelf module nobody brands. It is NOT the same as
+# `unclassified`, which means the maker is unknown -- and the page must keep them
+# apart, because "we know this has no maker" and "we do not know its maker" are
+# different facts about the fleet.
+MANUFACTURER_UNBRANDED = "Generic"
+
+BOARD_MANUFACTURER_EXACT = {
+    # Seeed's own brands: the board names say XIAO, SenseCAP, Wio or T1000 and never
+    # say Seeed.
+    "t1000e": "Seeed Studio",
+    "wio-e5-mini": "Seeed Studio",
+    "PicoW": "Raspberry Pi",
+    # T-Beam is LilyGo's, and these two env names are the only LilyGo boards that do
+    # not start with `LilyGo`.
+    "Tbeam_SX1262": "LilyGo",
+    "Tbeam_SX1276": "LilyGo",
+    # A customized build is not a manufactured board. Owner ruling, 2027-01-01:
+    # "Neither Offband, nor QCC, nor OKI manufacture a board." Both of these are
+    # off-the-shelf ProMicro modules carrying a heavily customized firmware build --
+    # the badge even uses a stock CardKB. Crediting ourselves, or OKI-Mesh, as their
+    # manufacturer would put us in a vendor list beside Heltec and Seeed on the
+    # strength of work that is not manufacturing.
+    "QCC_Badge": MANUFACTURER_UNBRANDED,
+    "OKIMesh_Solar": MANUFACTURER_UNBRANDED,
+    "ProMicro": MANUFACTURER_UNBRANDED,
+    # Our own variant settles this one: variants/mesh_pocket/platformio.ini sets
+    # `board = heltec_mesh_pocket` and `-D HELTEC_MESH_POCKET`. There is also a RAK
+    # WisMesh Pocket on the market, so the name alone does not decide it.
+    "Mesh_pocket": "Heltec",
+    # Owner attribution, 2027-01-01. No independent source found for the maker; his
+    # word is the best evidence there is, and he said "I think", so treat a
+    # contradicting first-hand source as reason to revisit rather than to argue.
+    "KeepteenLT1": "Keepteen",
+    # variants/muziworks_r1_neo/ -- the directory name is the only record of the maker
+    # anywhere in this repository.
+    "R1Neo": "MuziWorks",
+    # Seeed's SenseCAP MeshTracker X1; the env name says neither.
+    "MeshTracker_X1": "Seeed Studio",
+    "wio_wm1110": "Seeed Studio",
+    "T_Beam_S3_Supreme_SX1262": "LilyGo",
+}
+
+# Boards whose maker was LOOKED FOR and not established, as distinct from a board
+# nobody has got to yet. Both render as unclassified on the page; the difference is
+# that a board in neither table fails `test_every_dataset_board_is_mapped`, so a newly
+# supported board cannot quietly land in the unclassified bucket.
+#
+# Do not fill these in from a retailer listing alone. These names would be published
+# as claims about real companies, and "sold on AliExpress by mtoolstec" does not
+# establish who designed or makes a board. If you know the answer first-hand, move the
+# entry into BOARD_MANUFACTURER_EXACT with a comment saying how you know.
+BOARD_MANUFACTURER_UNKNOWN = frozenset({
+    # Nobody here has heard of it and no source was found. Owner, 2027-01-01:
+    # "Meshtiny never heard of."
+    "Meshtiny",
+})
+
+BOARD_MANUFACTURER_PREFIXES = {
+    "heltec": "Heltec",
+    "lilygo": "LilyGo",
+    "rak": "RAKwireless",
+    "xiao": "Seeed Studio",
+    "sensecap": "Seeed Studio",
+    "wiotracker": "Seeed Studio",
+    "ebyte": "Ebyte",
+    "m5stack": "M5Stack",
+    "waveshare": "Waveshare",
+    "tenstar": "Tenstar",
+    "minewsemi": "MinewSemi",
+    "meshsmith": "Meshsmith",
+    "meshadventurer": "Meshadventurer",
+    "thinknode": "Elecrow",
+    "nibble": "Retia",
+    "ikoka": "Ikoka",
+    "meshnology": "Meshnology",
+    # Owner attribution, 2027-01-01: "GAT562 is MTools." Sold through
+    # shop.mtoolstec.com, which spells the brand MTools Tec; one hobbyist wiki names
+    # Shenzhen GAT IoT Technology as the factory behind the boards, which is a
+    # different question from whose product they are.
+    "gat562": "MTools Tec",
+    # Neil Hao's Nano and Station series, credited in Meshtastic's own hardware docs.
+    "station_g": "B&Q Consulting",
+    "nano_g": "B&Q Consulting",
+    # Seeed again: everything Wio is theirs.
+    "wio": "Seeed Studio",
+    # Not a brand. A carrier board around somebody else's radio module, sold by nobody
+    # in particular -- `Generic_E22` is an Ebyte MODULE on an unbranded board, and
+    # crediting Ebyte with the board would overstate what is known.
+    "generic": MANUFACTURER_UNBRANDED,
+}
+
+_MANUFACTURER_PREFIXES_LONGEST_FIRST = tuple(sorted(
+    BOARD_MANUFACTURER_PREFIXES, key=len, reverse=True
+))
+
+
+def manufacturer_for(board: str | None) -> str | None:
+    """Who makes `board`, or MANUFACTURER_UNCLASSIFIED when this repo cannot say.
+
+    Returns None for no board at all -- a host test env, or an asset with no env --
+    which is not the same as a board whose maker is unknown, and the page shows them
+    differently.
+    """
+    if not isinstance(board, str) or not board:
+        return None
+    if board in BOARD_MANUFACTURER_EXACT:
+        return BOARD_MANUFACTURER_EXACT[board]
+    low = board.lower()
+    for prefix in _MANUFACTURER_PREFIXES_LONGEST_FIRST:
+        if low.startswith(prefix):
+            return BOARD_MANUFACTURER_PREFIXES[prefix]
+    return MANUFACTURER_UNCLASSIFIED
+
 
 def is_host_test_env(env: str | None) -> bool:
     """True for a host unit-test environment, which has no board and never ships."""
@@ -434,6 +563,7 @@ def build_health(survey: dict) -> dict:
             "error_class": row.get("error_class") or "unclassified",
             "release_eligible": bool(row.get("release_eligible")),
             "board": board,
+            "manufacturer": manufacturer_for(board),
             "role": role,
             "modifiers": mods,
         })
@@ -512,6 +642,7 @@ def _asset_view(asset: dict, asset_env, catalog) -> dict:
         "name": name,
         "env": env,
         "board": board,
+        "manufacturer": manufacturer_for(board),
         "role": role,
         "modifiers": mods,
         "downloads": count,

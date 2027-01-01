@@ -808,6 +808,101 @@ def test_health_excludes_host_tests() -> None:
         expect("a summary contradicting its rows is refused", False, "no raise")
 
 
+def test_manufacturer_map() -> None:
+    """#2998: every board has a maker, and an unknown one is never guessed at."""
+    cases = {
+        # Vendor-prefixed families, including the casing split that made Heltec look
+        # like two manufacturers.
+        "Heltec_v3": "Heltec",
+        "heltec_v4_r8_tft": "Heltec",
+        "Heltec_Wireless_Paper": "Heltec",
+        "RAK_4631": "RAKwireless",
+        "RAK_WisMesh_Tag": "RAKwireless",
+        "LilyGo_T-Echo": "LilyGo",
+        "ThinkNode_M7": "Elecrow",
+        "nibble_zero_connect": "Retia",
+        # Boards whose names do not carry their maker at all.
+        "Xiao_nrf52": "Seeed Studio",
+        "SenseCap_Solar": "Seeed Studio",
+        "WioTrackerL1": "Seeed Studio",
+        "t1000e": "Seeed Studio",
+        "wio-e5-mini": "Seeed Studio",
+        "Tbeam_SX1262": "LilyGo",
+        "PicoW": "Raspberry Pi",
+        "R1Neo": "MuziWorks",
+        "GAT562_Mesh_Watch13": "MTools Tec",
+        "KeepteenLT1": "Keepteen",
+        # Our own variant settles it: `board = heltec_mesh_pocket`. A RAK WisMesh
+        # Pocket also exists, so the name alone does not decide this.
+        "Mesh_pocket": "Heltec",
+        # A carrier board around somebody else's module is generic, not Ebyte's.
+        "Generic_E22_sx1262": gen.MANUFACTURER_UNBRANDED,
+        "Generic_ESPNOW": gen.MANUFACTURER_UNBRANDED,
+        # Customizing a build is not manufacturing a board (owner ruling 2027-01-01).
+        # All three are off-the-shelf ProMicro modules.
+        "QCC_Badge": gen.MANUFACTURER_UNBRANDED,
+        "OKIMesh_Solar": gen.MANUFACTURER_UNBRANDED,
+        "ProMicro": gen.MANUFACTURER_UNBRANDED,
+    }
+    for board, want in cases.items():
+        got = gen.manufacturer_for(board)
+        expect(f"manufacturer_for({board})", got == want, f"got {got!r}, want {want!r}")
+
+    expect("no board at all is not the same as an unknown maker",
+           gen.manufacturer_for(None) is None and gen.manufacturer_for("") is None)
+    # Three distinct states, and the page shows them differently: no board, a board
+    # known to be an unbranded module, and a board whose maker nobody has established.
+    # Collapsing the last two would say we know something we do not.
+    expect("generic and unclassified are not the same value",
+           gen.MANUFACTURER_UNBRANDED != gen.MANUFACTURER_UNCLASSIFIED)
+    expect("an unknown board is unclassified, not guessed from its leading token",
+           gen.manufacturer_for("Acme_Whizzo_9000") == gen.MANUFACTURER_UNCLASSIFIED,
+           f"got {gen.manufacturer_for('Acme_Whizzo_9000')!r}")
+
+    # Longest prefix wins, asserted behaviorally rather than by re-sorting the table.
+    for prefix, want in gen.BOARD_MANUFACTURER_PREFIXES.items():
+        got = gen.manufacturer_for(f"{prefix}_somethingnew")
+        expect(f"prefix {prefix} is not shadowed", got == want,
+               f"got {got!r}, want {want!r}")
+
+
+def test_every_dataset_board_is_mapped() -> None:
+    """A new board must break a test, not silently shrink a manufacturer's count.
+
+    Read from `.github/release-envs.txt`, the same source
+    `test_every_release_env_resolves` uses, so the two gates cannot drift apart: an env
+    that resolves to a board is an env whose board must have a maker.
+    """
+    path = REPO_ROOT / ".github" / "release-envs.txt"
+    if not path.is_file():
+        expect("release-envs.txt exists", False, str(path))
+        return
+    unmapped = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        env = line.strip()
+        if not env or env.startswith("#"):
+            continue
+        board, _role, _mods = gen.split_env(env)
+        if not board:
+            continue
+        if board in gen.BOARD_MANUFACTURER_UNKNOWN:
+            continue
+        if gen.manufacturer_for(board) == gen.MANUFACTURER_UNCLASSIFIED:
+            unmapped.add(board)
+    expect("every board in the release env set has a manufacturer",
+           not unmapped,
+           "add these to BOARD_MANUFACTURER_EXACT or _PREFIXES, or to "
+           "BOARD_MANUFACTURER_UNKNOWN if the maker genuinely cannot be "
+           "established: " + ", ".join(sorted(unmapped)))
+
+    # The unknown list is an admission, not a dumping ground: an entry that the
+    # tables now resolve is stale and should be removed, or it hides a real mapping.
+    stale = sorted(b for b in gen.BOARD_MANUFACTURER_UNKNOWN
+                   if gen.manufacturer_for(b) != gen.MANUFACTURER_UNCLASSIFIED)
+    expect("no board is listed as unknown and also mapped",
+           not stale, f"remove from BOARD_MANUFACTURER_UNKNOWN: {stale}")
+
+
 def test_every_release_env_resolves() -> None:
     """A naming change must break a test, not silently mislabel a board on the page."""
     path = REPO_ROOT / ".github" / "release-envs.txt"
@@ -851,6 +946,8 @@ def main() -> int:
     test_env_parsing()
     test_host_test_envs()
     test_health_excludes_host_tests()
+    test_manufacturer_map()
+    test_every_dataset_board_is_mapped()
     test_every_release_env_resolves()
 
     print(f"{PASSES} passed, {len(FAILURES)} failed")
