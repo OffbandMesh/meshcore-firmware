@@ -75,6 +75,11 @@ from pathlib import Path
 # own figures are carried verbatim under `build_health.survey`. A schema-1 consumer
 # reading schema 2 would show 67 failures where it used to show 84 and be right to,
 # but `release_eligible_pass` changed meaning, so the version moves.
+#
+# Also in 2: `manufacturer` on every record that carries a board (#2998); history rows
+# carry `run_id` and can be backfilled from retained nightly artifacts; and
+# `build_health.baseline` gives the figures as of the most recent tag of ANY channel,
+# or says why it has none (#2999). Additive, except for `release_eligible_pass`.
 SCHEMA = 2
 
 # Survey schemas this script knows how to read. An unknown version is refused rather
@@ -739,7 +744,8 @@ def history_date(survey: dict, generated: str) -> str:
     return generated[:10]
 
 
-def append_history(previous: dict | None, date: str, health: dict) -> list[dict]:
+def append_history(previous: dict | None, date: str, health: dict,
+                   run_id: str | None = None) -> list[dict]:
     """Yesterday's rows plus today's, with every earlier row left byte-identical.
 
     History is append-only BY CONSTRUCTION rather than by policy: rows are copied
@@ -761,9 +767,184 @@ def append_history(previous: dict | None, date: str, health: dict) -> list[dict]
         "total": health.get("total"),
         "pass": health.get("pass"),
         "fail": health.get("fail"),
+        # Same shape as a backfilled row, so a reader cannot tell -- and does not need
+        # to tell -- whether a given day was written on the day or recovered later.
+        "run_id": run_id,
     })
     rows.sort(key=lambda r: str(r.get("date")))
     return rows
+
+
+def merge_backfilled(rows: list[dict], extra: list[dict]) -> list[dict]:
+    """`rows` plus any `extra` row whose date is not already present.
+
+    Append-only is preserved exactly as `append_history` preserves it: a date the
+    published history already carries is NEVER recomputed, so once a row exists it
+    survives its artifact expiring at 90 days. The backfill can therefore run on every
+    publish without eroding what it seeded -- it fills gaps and nothing else.
+
+    That asymmetry is deliberate and is the whole safety property. If this ever
+    replaced an existing row, a later run whose artifact had expired would blank a day
+    that used to have figures, and the trend would quietly rewrite itself.
+    """
+    have = {r.get("date") for r in rows if isinstance(r, dict)}
+    merged = list(rows)
+    for row in extra:
+        if isinstance(row, dict) and row.get("date") not in have:
+            merged.append(row)
+            have.add(row.get("date"))
+    merged.sort(key=lambda r: str(r.get("date")))
+    return merged
+
+
+def backfill_history(known_dates: set, runs: list[dict], fetch) -> tuple[list, list]:
+    """`(rows, skipped)` for surveyed days the published history does not have.
+
+    `fetch(run)` puts that run's survey on disk and returns the path, or raises
+    `BadInput`. Validation is then the module's own `load_survey`, so a backfilled day
+    is held to exactly the same standard as the current one -- schema, summary shape, a
+    non-zero env total and the row/summary reconciliation. A looser check here would
+    let a day into the trend that would have been refused as today's figures.
+
+    > **The rule this whole feature exists to hold applies here too: run conclusion is
+    > NEVER consulted.** Every scheduled nightly since 2026-12-28 concludes `failure`,
+    > because a build chunk job fails when any env in it fails to compile and 84 of 687
+    > do -- which is the survey's whole point. Every one of those runs produced a
+    > complete, valid artifact. A conclusion filter here would not gather "only good
+    > days"; it would gather nothing and leave the page with no trend at all.
+
+    A run whose artifact has expired, is missing, or fails validation is RECORDED as
+    skipped rather than dropped in silence, and is never substituted with a
+    neighbouring day's figures. A trend built by quietly borrowing yesterday's numbers
+    for a day that was not surveyed is a fabricated measurement.
+
+    One row per date. Where several runs share a date the newest wins, because `runs`
+    is newest-first and a date already emitted is skipped -- a same-day re-run is the
+    more current answer for that day.
+    """
+    rows: list[dict] = []
+    skipped: list[dict] = []
+    seen = set(known_dates)
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        date = run.get("date")
+        if not date or date in seen:
+            continue
+        try:
+            health = build_health(load_survey(fetch(run)))
+        except BadInput as exc:
+            skipped.append({"date": date, "run_id": run.get("id"),
+                            "reason": str(exc)[:300]})
+            continue
+        seen.add(date)
+        rows.append({
+            "date": date,
+            "total": health["total"],
+            "pass": health["pass"],
+            "fail": health["fail"],
+            "run_id": run.get("id"),
+        })
+    return rows, skipped
+
+
+# ─── The trend baseline (#2999) ───────────────────────────────────────────────
+
+
+def latest_tag(releases: list[dict]) -> dict | None:
+    """The most recent release of ANY channel -- stable, `-rc` or `-beta`.
+
+    Owner ruling, asked and confirmed 2027-01-01: "Last tag of any channel is right."
+    Not last stable. A beta cut after the last stable IS the thing the fleet moved to,
+    so comparing against the older stable would understate what has changed since.
+
+    Sorted by `published` rather than trusting the API's order: the releases payload is
+    newest-first today, but a re-published or back-dated release would reorder it, and
+    a baseline silently anchored to the wrong tag is a trend that lies quietly.
+
+    `releases` here is already the dataset's own view, which excludes drafts and splits
+    the rolling `diag-builds` pre-release out into `rolling` -- so a rolling container
+    can never become the baseline tag.
+    """
+    dated = [r for r in releases
+             if isinstance(r, dict) and isinstance(r.get("published"), str)
+             and r.get("published") and isinstance(r.get("tag"), str)]
+    if not dated:
+        return None
+    return max(dated, key=lambda r: r["published"])
+
+
+def baseline_from_history(history: list[dict], tag: dict | None) -> dict:
+    """The health figures as of the last tag, or an explicit statement of why not.
+
+    The row chosen is the FIRST nightly on or after the tag's publish date: the first
+    survey that includes the tagged code. The nightly before a tag describes the tree
+    without it, which is a different question than "what changed since we shipped".
+
+    When no retained nightly covers the tag this returns `available: false` WITH A
+    REASON, and never figures equal to the current ones. That distinction is the point
+    of the whole task: the page renders equal figures as "no change", which would be a
+    false statement about the fleet rather than an absent one. A missing baseline must
+    look missing.
+    """
+    if not tag:
+        return {"available": False,
+                "reason": "no published release carries a date to anchor a baseline to"}
+    tag_date = str(tag.get("published", ""))[:10]
+    if len(tag_date) != 10:
+        return {"available": False,
+                "reason": f"release {tag.get('tag')!r} has no usable publish date"}
+    rows = sorted((r for r in history if isinstance(r, dict) and r.get("date")),
+                  key=lambda r: str(r["date"]))
+    # The tag must fall INSIDE the surveyed range, not merely before its end. With a
+    # freshly seeded history of one row, every tag ever cut is "before" that row, and
+    # returning it would label a day months after the release as the figures "as of"
+    # it. History has to reach back past the tag for us to know what the fleet looked
+    # like when it shipped.
+    if not rows or str(rows[0]["date"]) > tag_date:
+        return {
+            "available": False,
+            "tag": tag.get("tag"),
+            "tag_published": tag.get("published"),
+            # Deliberately states WHAT is missing without asserting WHY. Two different
+            # causes look identical from here -- the artifact expired at 90 days, or
+            # the nightly survey did not exist yet -- and on 2027-01-01 it is the
+            # second: the first nightly run is 2026-12-14, while offband-v1.7.1 was
+            # published 2026-11-10. Naming expiry as the cause would have been wrong.
+            "reason": (
+                f"history does not reach back to {tag_date}, when {tag.get('tag')} was "
+                f"published"
+                + (f"; the earliest surveyed day is {rows[0]['date']}" if rows
+                   else "; history is empty")
+                + ". A baseline will be available once a release is tagged within the "
+                  "surveyed range."
+            ),
+        }
+    for row in rows:
+        if str(row["date"]) >= tag_date:
+            return {
+                "available": True,
+                "tag": tag.get("tag"),
+                "tag_published": tag.get("published"),
+                "date": row.get("date"),
+                "total": row.get("total"),
+                "pass": row.get("pass"),
+                "fail": row.get("fail"),
+                "source_run": row.get("run_id"),
+            }
+    # History reaches back past the tag but has no day on or after it: the tag was
+    # published after the last survey. Normal for the hours between a release and the
+    # next nightly.
+    return {
+        "available": False,
+        "tag": tag.get("tag"),
+        "tag_published": tag.get("published"),
+        "reason": (
+            f"{tag.get('tag')} was published {tag_date}, after the most recent "
+            f"surveyed day ({rows[-1]['date']}). The next nightly will establish the "
+            "baseline."
+        ),
+    }
 
 
 # ─── The leak scan ────────────────────────────────────────────────────────────
@@ -955,6 +1136,79 @@ def _candidate_runs(repo: str, branch: str, limit: int, runner=subprocess.run) -
     return out
 
 
+def _runs_in_window(repo: str, branch: str, days: int, today: str,
+                    runner=subprocess.run) -> list[dict]:
+    """Completed nightly runs from the last `days`, newest first, each with its date.
+
+    Deliberately does NOT look up artifacts. That costs one API call per run, and the
+    backfill only needs an artifact for the handful of dates it is actually missing --
+    in the steady state, none. Listing is one paginated call, so a publish whose
+    history is already complete pays almost nothing.
+
+    `today` is passed in rather than read from the clock so the window is reproducible
+    and the test does not depend on what day it is run.
+
+    Conclusion is recorded and never filtered on; see `backfill_history`.
+    """
+    if days <= 0:
+        return []
+    try:
+        cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=days)).isoformat()
+    except ValueError as exc:
+        raise BadInput(f"backfill needs a YYYY-MM-DD date, got {today!r}") from exc
+    doc = _gh_json(runner=runner, args=[
+        "api", "--paginate", "-X", "GET",
+        f"repos/{repo}/actions/workflows/{NIGHTLY_WORKFLOW}/runs",
+        "-f", f"branch={branch}", "-f", "status=completed",
+        "-f", f"created=>={cutoff}", "-F", "per_page=100",
+    ])
+    runs = (doc or {}).get("workflow_runs") if isinstance(doc, dict) else None
+    out: list[dict] = []
+    for run in runs or []:
+        if not isinstance(run, dict):
+            continue
+        if run.get("event") not in ("schedule", "workflow_dispatch"):
+            continue
+        # `run_started_at` is when the survey actually measured the tree;
+        # `created_at` can precede it when a run sits queued across midnight.
+        stamp = run.get("run_started_at") or run.get("created_at") or ""
+        date = str(stamp)[:10]
+        if len(date) != 10:
+            continue
+        out.append({
+            "id": run.get("id"),
+            "date": date,
+            "conclusion": run.get("conclusion"),   # recorded, never filtered on
+            "html_url": run.get("html_url"),
+        })
+    out.sort(key=lambda r: (r["date"], r.get("id") or 0), reverse=True)
+    return out
+
+
+def _survey_fetcher(repo: str, workdir: Path, runner=subprocess.run):
+    """A `fetch(run)` for `backfill_history`: resolve the artifact, download, return it.
+
+    Raises `BadInput` when a run has no unexpired survey artifact, which the caller
+    records as a skipped day rather than treating as fatal. An expired artifact is the
+    expected outcome near the 90-day edge, not an error in the pipeline.
+    """
+    def fetch(run: dict) -> Path:
+        run_id = run.get("id")
+        arts = _gh_json([
+            "api", f"repos/{repo}/actions/runs/{run_id}/artifacts",
+        ], runner=runner)
+        names = {a.get("name"): a for a in (arts or {}).get("artifacts", [])
+                 if isinstance(a, dict) and not a.get("expired")}
+        art = names.get(SURVEY_ARTIFACT)
+        if not art or not art.get("id"):
+            raise BadInput(
+                f"run {run_id} has no unexpired {SURVEY_ARTIFACT} artifact"
+            )
+        dest = workdir / f"survey-{run_id}.json"
+        return _download_survey(repo, art["id"], dest, runner=runner)
+    return fetch
+
+
 def _download_survey(repo: str, artifact_id: int, dest: Path, runner=subprocess.run) -> Path:
     """The artifact zip, extracted to `dest`.
 
@@ -1009,10 +1263,26 @@ def fetch_from_github(repo: str, branch: str, workdir: Path, limit: int = 10,
 
 def build_document(survey: dict, releases: list, previous: dict | None,
                    generated: str, run_url: str | None = None,
-                   releases_api: str | None = None) -> dict:
+                   releases_api: str | None = None,
+                   backfilled: list[dict] | None = None,
+                   backfill_skipped: list[dict] | None = None) -> dict:
     catalog = _sibling("gen_flasher_catalog")
     rels, rolling = releases_view(releases, catalog.asset_env, catalog)
     health = build_health(survey)
+    history = merge_backfilled(
+        append_history(previous, history_date(survey, generated), health,
+                       run_id=str(survey.get("run_id")) if survey.get("run_id") else None),
+        backfilled or [],
+    )
+    # The baseline is resolved AFTER the backfill, because the backfill is what makes a
+    # day older than the published history available to anchor to in the first place.
+    health["baseline"] = baseline_from_history(history, latest_tag(rels))
+    if backfill_skipped:
+        # Published, not swallowed. A gap in the trend is a fact about the data, and a
+        # reader comparing two days that are not adjacent deserves to know why. Kept
+        # beside the baseline rather than inside it: a skipped day is a property of the
+        # history, and the baseline is one row chosen out of that history.
+        health["backfill"] = {"skipped_days": backfill_skipped}
     return {
         "schema": SCHEMA,
         "generated": generated,
@@ -1032,7 +1302,7 @@ def build_document(survey: dict, releases: list, previous: dict | None,
         "build_health": health,
         "releases": rels,
         "rolling": rolling,
-        "history": append_history(previous, history_date(survey, generated), health),
+        "history": history,
     }
 
 
@@ -1073,6 +1343,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", default="firmware-base",
                     help="branch whose nightly runs to read (--from-github)")
     ap.add_argument("--previous", help="the dataset already published, for history")
+    # 90 matches the nightly artifact retention, so the default reaches as far back as
+    # there is anything to reach. Only dates MISSING from the published history are
+    # fetched, so once history is seeded this costs one API call and no downloads --
+    # and a date already in history is never recomputed, so rows outlive their
+    # artifacts. Set 0 to skip the backfill entirely.
+    ap.add_argument("--backfill-days", type=int, default=90,
+                    help="how far back to fill gaps in history from nightly artifacts "
+                         "(--from-github only; 0 disables)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--generated", help="ISO timestamp to stamp (defaults to now, UTC)")
     args = ap.parse_args(argv)
@@ -1101,7 +1379,23 @@ def main(argv: list[str] | None = None) -> int:
 
         survey = load_survey(survey_path)
         previous = _read_optional(args.previous)
-        doc = build_document(survey, releases, previous, generated, run_url=run_url)
+
+        backfilled: list[dict] = []
+        skipped: list[dict] = []
+        if args.from_github and args.backfill_days > 0:
+            known = {r.get("date") for r in (previous or {}).get("history") or []
+                     if isinstance(r, dict)}
+            known.add(history_date(survey, generated))
+            runs = _runs_in_window(REPO, args.branch, args.backfill_days,
+                                   generated[:10])
+            backfilled, skipped = backfill_history(
+                known, runs, _survey_fetcher(REPO, out_parent))
+            if backfilled or skipped:
+                print(f"backfill: {len(backfilled)} day(s) recovered, "
+                      f"{len(skipped)} skipped", file=sys.stderr)
+
+        doc = build_document(survey, releases, previous, generated, run_url=run_url,
+                             backfilled=backfilled, backfill_skipped=skipped)
         text = render(doc)
     except BadInput as exc:
         print(f"REFUSING TO EMIT: {exc}", file=sys.stderr)

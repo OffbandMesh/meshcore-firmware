@@ -149,8 +149,20 @@ def test_golden(tmp: Path) -> None:
                for a in doc["releases"][0]["assets"]),
            str(doc["releases"][0]["assets"]))
     expect("golden: history has one row for today",
-           doc["history"] == [{"date": "2026-12-31", "total": 3, "pass": 1, "fail": 1}],
+           doc["history"] == [{"date": "2026-12-31", "total": 3, "pass": 1, "fail": 1,
+                               "run_id": "52990972427"}],
            str(doc["history"]))
+    # #2999: one history row dated after the only tag is NOT a baseline. The fixture's
+    # release was published 2026-11-10 and history starts 2026-12-31, so nothing here
+    # says what the fleet looked like when it shipped. Reporting that row as the
+    # baseline would label a day seven weeks later as the figures "as of" the release.
+    base = doc["build_health"]["baseline"]
+    expect("golden: a tag older than all history yields no baseline",
+           base.get("available") is False and base.get("tag") == "offband-v1.7.1",
+           str(base))
+    expect("golden: and says why, naming the tag date and where history starts",
+           "2026-11-10" in base.get("reason", "")
+           and "2026-12-31" in base.get("reason", ""), base.get("reason", ""))
 
 
 def test_survey_absent(tmp: Path) -> None:
@@ -808,6 +820,157 @@ def test_health_excludes_host_tests() -> None:
         expect("a summary contradicting its rows is refused", False, "no raise")
 
 
+def test_backfill_ignores_conclusion() -> None:
+    """#2999 / §1.1: a run's conclusion must never decide whether it is ingested.
+
+    Every scheduled nightly since 2026-12-28 concludes `failure` and every one carries
+    a valid artifact. If the backfill ever filters on conclusion, it gathers nothing
+    and the page shows no trend at all -- so this asserts the same days are recovered
+    with every conclusion set to `failure` as with every one set to `success`.
+    """
+    runs = [{"id": 3, "date": "2026-12-30", "conclusion": "failure"},
+            {"id": 2, "date": "2026-12-29", "conclusion": "failure"},
+            {"id": 1, "date": "2026-12-28", "conclusion": "failure"}]
+
+    def fetcher(tmpdir: Path):
+        def fetch(run):
+            p = tmpdir / f"s{run['id']}.json"
+            p.write_text(json.dumps(survey(results=[
+                {"env": "RAK_4631_repeater", "status": "pass", "release_eligible": True},
+                {"env": "Heltec_v3_repeater", "status": "fail", "release_eligible": True,
+                 "error_class": "compile"},
+            ], summary={"total": 2, "pass": 1, "fail": 1, "skipped": 0,
+                        "release_eligible_pass": 1,
+                        "by_error_class": {"compile": 1}})), encoding="utf-8")
+            return p
+        return fetch
+
+    with tempfile.TemporaryDirectory() as td:
+        tmpdir = Path(td)
+        rows, skipped = gen.backfill_history(set(), runs, fetcher(tmpdir))
+        expect("all-failure runs are still ingested",
+               [r["date"] for r in rows] == ["2026-12-30", "2026-12-29", "2026-12-28"],
+               f"rows={rows} skipped={skipped}")
+        expect("backfilled rows carry firmware figures",
+               all((r["total"], r["pass"], r["fail"]) == (2, 1, 1) for r in rows),
+               str(rows))
+        expect("backfilled rows name their run", [r["run_id"] for r in rows] == [3, 2, 1])
+
+        # Same runs, every conclusion flipped to success: identical result.
+        flipped = [dict(r, conclusion="success") for r in runs]
+        rows2, _ = gen.backfill_history(set(), flipped, fetcher(tmpdir))
+        expect("conclusion does not change what is ingested",
+               [r["date"] for r in rows] == [r["date"] for r in rows2])
+
+        # A date already in history is never recomputed, so a row outlives its
+        # artifact expiring.
+        rows3, _ = gen.backfill_history({"2026-12-29"}, runs, fetcher(tmpdir))
+        expect("a date already in history is not refetched",
+               [r["date"] for r in rows3] == ["2026-12-30", "2026-12-28"], str(rows3))
+
+
+def test_backfill_records_what_it_skipped() -> None:
+    """A day that cannot be recovered is recorded, never substituted."""
+    runs = [{"id": 9, "date": "2026-12-20", "conclusion": "failure"}]
+
+    def fetch(run):
+        raise gen.BadInput(f"run {run['id']} has no unexpired nightly-results artifact")
+
+    rows, skipped = gen.backfill_history(set(), runs, fetch)
+    expect("an unrecoverable day yields no row", rows == [], str(rows))
+    expect("the skipped day is recorded with its reason",
+           len(skipped) == 1 and skipped[0]["date"] == "2026-12-20"
+           and "unexpired" in skipped[0]["reason"], str(skipped))
+
+    # And it is never filled in from a neighbouring day.
+    merged = gen.merge_backfilled([{"date": "2026-12-19", "total": 5, "pass": 5,
+                                    "fail": 0, "run_id": 8}], rows)
+    expect("a skipped day is not borrowed from its neighbour",
+           [r["date"] for r in merged] == ["2026-12-19"], str(merged))
+
+
+def test_merge_backfilled_is_append_only() -> None:
+    """An existing row is never rewritten -- that is what makes rows outlive artifacts."""
+    existing = [{"date": "2026-12-30", "total": 687, "pass": 603, "fail": 84,
+                 "run_id": "A"}]
+    extra = [{"date": "2026-12-30", "total": 1, "pass": 1, "fail": 0, "run_id": "B"},
+             {"date": "2026-12-29", "total": 670, "pass": 600, "fail": 70, "run_id": "C"}]
+    merged = gen.merge_backfilled(existing, extra)
+    expect("the published row wins over a backfilled one for the same date",
+           merged[-1] == existing[0], str(merged))
+    expect("a genuinely new date is added", len(merged) == 2 and
+           merged[0]["date"] == "2026-12-29", str(merged))
+
+
+def test_baseline_is_last_tag_of_any_channel() -> None:
+    """#2999, owner ruling: "Last tag of any channel is right." NOT last stable.
+
+    This is the assertion most likely to regress to "last stable" unnoticed, because
+    that reading is the more conventional one and the tests would otherwise still pass.
+    """
+    releases = [
+        {"tag": "offband-v1.7.1", "published": "2026-11-10T08:09:29Z", "prerelease": False},
+        {"tag": "offband-v2.0.0-beta1", "published": "2026-12-20T10:00:00Z",
+         "prerelease": True},
+        {"tag": "offband-v1.6.0-beta1", "published": "2026-09-01T10:00:00Z",
+         "prerelease": True},
+    ]
+    tag = gen.latest_tag(releases)
+    expect("a beta newer than the last stable IS the baseline tag",
+           tag and tag["tag"] == "offband-v2.0.0-beta1", str(tag))
+
+    # Order in the payload must not decide it.
+    expect("the tag is chosen by date, not by payload order",
+           gen.latest_tag(list(reversed(releases)))["tag"] == "offband-v2.0.0-beta1")
+
+    history = [
+        {"date": "2026-12-19", "total": 690, "pass": 600, "fail": 90, "run_id": 1},
+        {"date": "2026-12-21", "total": 687, "pass": 610, "fail": 77, "run_id": 2},
+        {"date": "2026-12-31", "total": 670, "pass": 603, "fail": 67, "run_id": 3},
+    ]
+    base = gen.baseline_from_history(history, tag)
+    expect("the baseline is the first surveyed day ON OR AFTER the tag",
+           base.get("available") is True and base.get("date") == "2026-12-21"
+           and base.get("fail") == 77, str(base))
+    expect("the baseline names the tag it is anchored to",
+           base.get("tag") == "offband-v2.0.0-beta1"
+           and base.get("source_run") == 2, str(base))
+
+
+def test_baseline_absent_says_so() -> None:
+    """No baseline must LOOK like no baseline, never like "no change".
+
+    Emitting figures equal to the current ones would render as a flat trend, which is
+    a false statement about the fleet rather than a missing one.
+    """
+    tag = {"tag": "offband-v1.0.0", "published": "2026-01-01T00:00:00Z"}
+    history = [{"date": "2026-12-31", "total": 670, "pass": 603, "fail": 67}]
+    base = gen.baseline_from_history(history, tag)
+    expect("a tag older than all history yields no baseline",
+           base.get("available") is False, str(base))
+    expect("the reason names the tag, its date and where history starts",
+           "offband-v1.0.0" in base["reason"] and "2026-01-01" in base["reason"]
+           and "2026-12-31" in base["reason"], base.get("reason", ""))
+
+    # The other direction: history reaches back past the tag, but the tag is newer
+    # than the last surveyed day -- the hours between a release and the next nightly.
+    fresh = gen.baseline_from_history(
+        [{"date": "2026-12-30", "total": 670, "pass": 603, "fail": 67}],
+        {"tag": "offband-v2.0.0", "published": "2026-12-31T12:00:00Z"})
+    expect("a tag newer than the last survey yields no baseline yet",
+           fresh.get("available") is False, str(fresh))
+    expect("and says the next nightly will establish it",
+           "next nightly" in fresh.get("reason", ""), fresh.get("reason", ""))
+    for field in ("total", "pass", "fail"):
+        expect(f"an unavailable baseline carries no {field} figure",
+               field not in base, str(base))
+
+    expect("no releases at all yields no baseline",
+           gen.baseline_from_history(history, None).get("available") is False)
+    expect("empty history yields no baseline",
+           gen.baseline_from_history([], tag).get("available") is False)
+
+
 def test_manufacturer_map() -> None:
     """#2998: every board has a maker, and an unknown one is never guessed at."""
     cases = {
@@ -946,6 +1109,11 @@ def main() -> int:
     test_env_parsing()
     test_host_test_envs()
     test_health_excludes_host_tests()
+    test_backfill_ignores_conclusion()
+    test_backfill_records_what_it_skipped()
+    test_merge_backfilled_is_append_only()
+    test_baseline_is_last_tag_of_any_channel()
+    test_baseline_absent_says_so()
     test_manufacturer_map()
     test_every_dataset_board_is_mapped()
     test_every_release_env_resolves()
