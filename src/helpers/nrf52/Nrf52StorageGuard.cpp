@@ -126,10 +126,11 @@ void storageLogTick(uint32_t now_ms) {
       mesh_console_line(MLOG_ERROR,
                         "[storage] unreadable storage was erased; restart to start over, changes are not saved until then\n");
     } else {
+      const Slot* id = find(OFFBAND_IDENTITY_LFS);
+      const bool identity = id != nullptr && id->unreadable && !id->erased;
       mesh_console_line(MLOG_ERROR, "[storage] ERROR: %s unreadable and left as found; %s not saved\n",
-                        identityStorageUnreadable() ? "identity and settings are" : "contacts and channels are",
-                        identityStorageUnreadable() ? "running on a temporary identity, changes are"
-                                                    : "changes to them are");
+                        identity ? "identity and settings are" : "contacts and channels are",
+                        identity ? "running on a temporary identity, changes are" : "changes to them are");
     }
     unreadable_logged = true;
     unreadable_logged_at = now_ms;
