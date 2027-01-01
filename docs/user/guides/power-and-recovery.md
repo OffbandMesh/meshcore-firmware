@@ -89,8 +89,9 @@ storage they couldn't read and started as a new node without saying so.
 A node named `Storage error` followed by four characters found data in its settings
 storage that it couldn't read. It left that data alone and is running on a temporary
 identity with default settings. **Nothing you change is saved**, so commands that save a
-setting answer with an error. A companion with a screen also shows `STORAGE ERROR` for
-five seconds at startup.
+setting answer with an error. A companion with a screen also shows `STORAGE ERROR` at
+startup, for at least five seconds. Bluetooth pairings aren't saved either, so you may
+have to remove the radio from your phone and pair again each time you connect.
 
 If the startup screen says `Contacts unreadable`, the identity and settings are fine.
 Only contacts and channels are affected, and changes to them aren't saved.
@@ -98,8 +99,10 @@ Only contacts and channels are affected, and changes to them aren't saved.
 - To try to recover the old identity or settings, don't erase anything. Ask for support
   first and say what the radio was doing before it happened.
 - To start over, connect over USB, send the `erase` command and restart the radio. On a
-  companion the command is in CLI Rescue. This deletes the identity, settings, contacts,
-  channels and Bluetooth pairings, and others will see a new node.
+  companion the command is in CLI Rescue. To open it on a companion with a joystick, press
+  reset, push the joystick in when `STORAGE ERROR` appears, and hold it until the screen
+  says `Rescue mode: USB`. Erasing deletes the identity, settings, contacts, channels and
+  Bluetooth pairings, and others will see a new node.
 
 ## Check it worked
 
