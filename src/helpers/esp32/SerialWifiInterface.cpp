@@ -3,6 +3,18 @@
 #include <errno.h>
 #include <lwip/sockets.h>
 
+// Reads `n` bytes and drops them. False once a read fails: read() then returns -1 every
+// time, and a loop that took that off the count would never end.
+static bool skipBytes(WiFiClient& client, int n) {
+  uint8_t skip;
+  while (n > 0) {
+    const int got = client.read(&skip, 1);
+    if (got <= 0) return false;
+    n -= got;
+  }
+  return true;
+}
+
 void SerialWifiInterface::begin(int port) {
   // wifi setup is handled outside of this class, only starts the server
   server.begin(port);
@@ -169,11 +181,7 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
         // skip frames that are larger than MAX_FRAME_SIZE
         if(frame_length > MAX_FRAME_SIZE){
           WIFI_DEBUG_PRINTLN("Skipping frame: length=%d is larger than MAX_FRAME_SIZE=%d", frame_length, MAX_FRAME_SIZE);
-          while(frame_length > 0){
-            uint8_t skip[1];
-            int skipped = client.read(skip, 1);
-            frame_length -= skipped;
-          }
+          if (!skipBytes(client, frame_length)) dropClient();
           resetReceivedFrameHeader();
           return 0;
         }
@@ -182,11 +190,7 @@ size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {
         // '<' is 0x3c which indicates a frame sent from app to radio
         if(frame_type != '<'){
           WIFI_DEBUG_PRINTLN("Skipping frame: type=0x%x is unexpected", frame_type);
-          while(frame_length > 0){
-            uint8_t skip[1];
-            int skipped = client.read(skip, 1);
-            frame_length -= skipped;
-          }
+          if (!skipBytes(client, frame_length)) dropClient();
           resetReceivedFrameHeader();
           return 0;
         }

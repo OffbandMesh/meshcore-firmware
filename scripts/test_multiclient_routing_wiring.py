@@ -229,6 +229,11 @@ def wifi_client_failures(text):
         out.append("checkRecvFrame ends a client without dropClient, so its frames stay queued")
     if not re.search(r"return\s+deviceConnected\s*&&\s*send_queue_len\s*>=\s*FRAME_QUEUE_SIZE;", fns.get("isWriteBusy", "")):
         out.append("isWriteBusy does not say when the send queue is full")
+    skip = re.search(r"\bbool skipBytes\(.*?\n\}", strip_comments(text), re.S)
+    if not skip or not re.search(r"if\s*\(got\s*<=\s*0\)\s*return false;", skip.group(0)) or "client.read(" in recv:
+        out.append("skipping a bad frame never ends if a read fails")
+    if recv.count("if (!skipBytes(client, frame_length)) dropClient();") != 2:
+        out.append("a client whose bad frame can't be read is kept")
     return out
 
 
@@ -380,6 +385,14 @@ def test_negative_a_wifi_client_that_is_never_busy_is_caught():
     got = _broken("return deviceConnected && send_queue_len >= FRAME_QUEUE_SIZE;", "return false;", WIFI,
                   wifi_client_failures)
     assert any("send queue is full" in f for f in got), got
+
+
+def test_negative_a_failed_read_while_skipping_a_frame_is_caught():
+    got = _broken("    if (got <= 0) return false;\n", "", WIFI, wifi_client_failures)
+    assert any("never ends if a read fails" in f for f in got), got
+    got = _broken("if (!skipBytes(client, frame_length)) dropClient();", "skipBytes(client, frame_length);", WIFI,
+                  wifi_client_failures)
+    assert any("can't be read is kept" in f for f in got), got
 
 
 def test_negative_an_address_with_no_server_is_caught():

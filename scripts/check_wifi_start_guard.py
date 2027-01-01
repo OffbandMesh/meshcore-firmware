@@ -42,6 +42,8 @@ The rules
    `case WifiAction::Start:` lowers the malloc limit before its first start call, and
    `case WifiAction::Shutdown:` puts it back. The start limits were measured with it
    lowered, and a session takes about 25 KB more internal RAM without it (#2925).
+   `case WifiAction::BeginDrain:` stops a running scan, so none is left when the radio is
+   turned off.
    Every start also calls wifiStationLogJoining() first, and tick() calls
    wifiStationLogDrain(), so a join that fails logs the driver's reason (#1981).
    Every start sets balanced radio sharing with Bluetooth first, as the observer does.
@@ -238,6 +240,10 @@ def check_link(code, problems):
     if not off_case or code.find("heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL)",
                                  off_case.start(), off_end) < 0:
         problems.append("%s: `case WifiAction::Shutdown:` doesn't put the malloc limit back" % LINK_FILE)
+    drain_case = re.search(r"\bcase\s+WifiAction::BeginDrain\s*:", code)
+    drain_end = min([c for c in cases if drain_case and c > drain_case.start()] or [len(code)])
+    if not drain_case or code.find("esp_wifi_scan_stop()", drain_case.start(), drain_end) < 0:
+        problems.append("%s: `case WifiAction::BeginDrain:` doesn't stop a running scan" % LINK_FILE)
     scan_fn = re.search(r"\bWifiLink::scanTick\s*\(", code)
     scan_body = block_after(code, scan_fn.end()) if scan_fn else None
     scan_guarded = bool(scan_body) and re.match(
