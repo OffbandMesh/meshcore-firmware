@@ -11,12 +11,12 @@
       "evidence": "MEASURED, through its diag twin. Fixed 208,712 B at 91a556e; the same board and code as the diag env less 1,848 B of diag code, so the diag env's 54,708 B allowance applies: 208,712 + 54,708 = 263,420."
     },
     "heltec_v4_tft_companion_radio_ble_gui": {
-      "max_bytes": 207792,
-      "evidence": "RATCHET. Fixed 205,744 B at 91a556e + 2,048. WR2 (V4-R2, quad PSRAM) not yet measured with its tables in PSRAM (#2747)."
+      "max_bytes": 259504,
+      "evidence": "MEASURED, through its diag twin heltec_v4_tft_companion_radio_ble_gui_diag: WR2 (V4-R2, quad PSRAM) had 90,440 - 65,536 = 24,904 B to spare (setup:DONE, 2026-12-31, #2925) on 24206232. This env is 234,600 B fixed there: 234,600 + 24,904 = 259,504."
     },
     "heltec_v4_tft_companion_radio_ble_gui_diag": {
-      "max_bytes": 208480,
-      "evidence": "RATCHET. Fixed 206,432 B at 91a556e + 2,048. Not yet measured on a unit."
+      "max_bytes": 261392,
+      "evidence": "MEASURED. WR2 (V4-R2, quad PSRAM) booted with 90,440 B internal free (setup:DONE, 2026-12-31, #2925) on 24206232, 236,488 B fixed with Wi-Fi linked in: 236,488 + (90,440 - 65,536) = 261,392."
     },
     "LilyGo_TDeck_companion_radio_ble_gui": {
       "max_bytes": 260824,
@@ -27,8 +27,8 @@
       "evidence": "MEASURED. A T-Deck Plus booted with 111,896 B internal free (setup:DONE, 2026-12-30, #2864) on a bench image of 216,480 B fixed: #2861, #2862 and #2864 on b154351, caplog forced on. 216,480 + (111,896 - 65,536) = 262,840."
     },
     "LilyGo_TDeck_Pro_companion_radio_ble_gui_diag": {
-      "max_bytes": 295872,
-      "evidence": "MEASURED. A T-Deck Pro booted with 138,880 B internal free (setup:DONE, 2026-12-30) on 18f2424, 222,528 B fixed: 222,528 + (138,880 - 65,536) = 295,872."
+      "max_bytes": 290064,
+      "evidence": "MEASURED. A T-Deck Pro booted with 115,056 B internal free (setup:DONE, 2026-12-31, #2925) on 24206232, 240,544 B fixed with Wi-Fi linked in: 240,544 + (115,056 - 65,536) = 290,064."
     },
     "wr8_wifi_link_cycle": {
       "max_bytes": 265268,
