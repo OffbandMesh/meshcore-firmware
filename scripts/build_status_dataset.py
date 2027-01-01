@@ -367,6 +367,14 @@ def split_env(env: str) -> tuple[str | None, str | None, list[str]]:
     # returned is always the canonical lower-case one, so the dashboard never shows
     # `Repeater` and `repeater` as two roles, and the board keeps its own casing.
     low = stem.lower()
+    # The matches below slice `stem` by the length of a lowercase spelling, which only
+    # lines up while lowering preserves length. It does for ASCII, and PlatformIO env
+    # names are ASCII -- but `"İ".lower()` is two characters, so a non-ASCII name would
+    # slice the board name off by one silently. Compare the unlowered stem instead:
+    # the match then simply fails and the env reports an unresolved board, which is the
+    # honest outcome and is already surfaced.
+    if len(low) != len(stem):
+        low = stem
     for spelling in ROLE_LOOKUPS:
         role = ROLE_ALIASES.get(spelling, spelling)
         if low == spelling:
@@ -554,6 +562,25 @@ def build_health(survey: dict) -> dict:
             raise BadInput(
                 f"survey summary reports {field}={reported} but its rows carry "
                 f"{counted} (firmware + host test). Refusing to publish figures the "
+                "rows do not support."
+            )
+
+    # `release_eligible_pass` belongs in that reconciliation too, and was left out of
+    # it at first -- the loop above covers the status fields only, while the docstring
+    # claimed the partitions add back up to the survey's figures, full stop. It is the
+    # one figure whose MEANING changed in schema 2 (firmware-only), so an unchecked
+    # disagreement between the rows' flags and the survey's count is exactly the kind
+    # of unsupported number the rest of this function refuses to publish.
+    reported_eligible = summary.get("release_eligible_pass")
+    if reported_eligible is not None:
+        counted_eligible = sum(
+            1 for r in rows
+            if r.get("status") == "pass" and bool(r.get("release_eligible"))
+        )
+        if reported_eligible != counted_eligible:
+            raise BadInput(
+                f"survey summary reports release_eligible_pass={reported_eligible} but "
+                f"its rows carry {counted_eligible}. Refusing to publish figures the "
                 "rows do not support."
             )
 
@@ -745,7 +772,7 @@ def history_date(survey: dict, generated: str) -> str:
 
 
 def append_history(previous: dict | None, date: str, health: dict,
-                   run_id: str | None = None) -> list[dict]:
+                   run_id: str | None = None, timestamp: str | None = None) -> list[dict]:
     """Yesterday's rows plus today's, with every earlier row left byte-identical.
 
     History is append-only BY CONSTRUCTION rather than by policy: rows are copied
@@ -770,6 +797,10 @@ def append_history(previous: dict | None, date: str, health: dict,
         # Same shape as a backfilled row, so a reader cannot tell -- and does not need
         # to tell -- whether a given day was written on the day or recovered later.
         "run_id": run_id,
+        # When the survey measured the tree, not when this ran. The baseline needs the
+        # instant, not the day: a tag cut late on a day the nightly ran early is a real
+        # case, and a date-only comparison picks the survey from before the tag.
+        "timestamp": timestamp,
     })
     rows.sort(key=lambda r: str(r.get("date")))
     return rows
@@ -832,14 +863,24 @@ def backfill_history(known_dates: set, runs: list[dict], fetch) -> tuple[list, l
         if not date or date in seen:
             continue
         try:
-            health = build_health(load_survey(fetch(run)))
-        except BadInput as exc:
+            doc = load_survey(fetch(run))
+            health = build_health(doc)
+        # Deliberately broad. The backfill is an ENHANCEMENT to a publish that has
+        # already succeeded: today's figures are in hand by the time this runs. A disk
+        # error, a truncated zip, a network fault or a bug in here must cost at most
+        # the one day it was reaching for -- never the publish. `BadInput` alone is not
+        # enough, because `fetch` does file IO and unzips attacker-irrelevant but
+        # fallible bytes, and those raise OSError and BadZipFile, not BadInput.
+        except Exception as exc:  # noqa: BLE001 -- see above
             skipped.append({"date": date, "run_id": run.get("id"),
-                            "reason": str(exc)[:300]})
+                            "reason": f"{type(exc).__name__}: {exc}"[:300]})
             continue
         seen.add(date)
         rows.append({
             "date": date,
+            # The survey's own stamp when it has one, else the run's start. Both say
+            # when the tree was measured, which is what the baseline compares against.
+            "timestamp": doc.get("timestamp") or run.get("started"),
             "total": health["total"],
             "pass": health["pass"],
             "fail": health["fail"],
@@ -872,6 +913,47 @@ def latest_tag(releases: list[dict]) -> dict | None:
     if not dated:
         return None
     return max(dated, key=lambda r: r["published"])
+
+
+def _row_is_after(row: dict, tag_date: str, tag_published: str) -> bool:
+    """Did this survey measure the tree AFTER the tag was cut?
+
+    Comparing dates alone is not enough, and getting this wrong is silent. A tag
+    published 2026-12-31T23:30Z and a nightly that ran 2026-12-31T01:00Z share a date,
+    so a date-only `>=` picks a survey that measured the tree 22 hours BEFORE the
+    tagged code existed -- and then labels it "as of" that release. Found by review,
+    not by a test: every fixture happened to have the tag on an earlier day.
+
+    So: when the row carries the timestamp the survey was taken at, compare instants.
+    When it does not -- rows published before this field existed -- fall back to
+    STRICTLY LATER BY DATE. That can pass over a same-day survey that genuinely ran
+    after the tag, costing one day of precision on old rows; it can never pick one
+    that ran before it. Losing a day is recoverable, publishing the wrong day's
+    figures under a release's name is not.
+    """
+    date = str(row.get("date") or "")
+    measured = _instant(row.get("timestamp"))
+    cut = _instant(tag_published)
+    if measured is not None and cut is not None:
+        return measured >= cut
+    return date > tag_date
+
+
+def _instant(value) -> dt.datetime | None:
+    """An ISO-8601 timestamp as an aware datetime, or None if it is not one.
+
+    Parsed rather than string-compared: the survey writes `...Z` and GitHub writes
+    `...Z` today, but `2026-12-31T23:30:00Z` and `2026-12-31T23:30:00+00:00` are the
+    same instant and do NOT compare equal as strings. A naive timestamp is read as UTC,
+    which is what both producers mean.
+    """
+    if not isinstance(value, str) or len(value) < 19:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)
 
 
 def baseline_from_history(history: list[dict], tag: dict | None) -> dict:
@@ -920,18 +1002,21 @@ def baseline_from_history(history: list[dict], tag: dict | None) -> dict:
                   "surveyed range."
             ),
         }
+    published = str(tag.get("published") or "")
     for row in rows:
-        if str(row["date"]) >= tag_date:
-            return {
-                "available": True,
-                "tag": tag.get("tag"),
-                "tag_published": tag.get("published"),
-                "date": row.get("date"),
-                "total": row.get("total"),
-                "pass": row.get("pass"),
-                "fail": row.get("fail"),
-                "source_run": row.get("run_id"),
-            }
+        if not _row_is_after(row, tag_date, published):
+            continue
+        return {
+            "available": True,
+            "tag": tag.get("tag"),
+            "tag_published": tag.get("published"),
+            "date": row.get("date"),
+            "measured": row.get("timestamp"),
+            "total": row.get("total"),
+            "pass": row.get("pass"),
+            "fail": row.get("fail"),
+            "source_run": row.get("run_id"),
+        }
     # History reaches back past the tag but has no day on or after it: the tag was
     # published after the last survey. Normal for the hours between a release and the
     # next nightly.
@@ -1153,7 +1238,13 @@ def _runs_in_window(repo: str, branch: str, days: int, today: str,
     if days <= 0:
         return []
     try:
-        cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=days)).isoformat()
+        # One day wider than asked for. GitHub's `created` filter reads `created_at`,
+        # while the date comes from `run_started_at`: a run queued at 23:58 and started
+        # after midnight is created outside the window and started inside it, and would
+        # be dropped at the API before we ever saw it. The extra day is filtered out
+        # below by date, so asking wide costs nothing and losing a day is silent.
+        cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=days + 1)).isoformat()
+        earliest = (dt.date.fromisoformat(today) - dt.timedelta(days=days)).isoformat()
     except ValueError as exc:
         raise BadInput(f"backfill needs a YYYY-MM-DD date, got {today!r}") from exc
     doc = _gh_json(runner=runner, args=[
@@ -1173,11 +1264,12 @@ def _runs_in_window(repo: str, branch: str, days: int, today: str,
         # `created_at` can precede it when a run sits queued across midnight.
         stamp = run.get("run_started_at") or run.get("created_at") or ""
         date = str(stamp)[:10]
-        if len(date) != 10:
+        if len(date) != 10 or date < earliest:
             continue
         out.append({
             "id": run.get("id"),
             "date": date,
+            "started": str(stamp) or None,
             "conclusion": run.get("conclusion"),   # recorded, never filtered on
             "html_url": run.get("html_url"),
         })
@@ -1271,7 +1363,8 @@ def build_document(survey: dict, releases: list, previous: dict | None,
     health = build_health(survey)
     history = merge_backfilled(
         append_history(previous, history_date(survey, generated), health,
-                       run_id=str(survey.get("run_id")) if survey.get("run_id") else None),
+                       run_id=str(survey.get("run_id")) if survey.get("run_id") else None,
+                       timestamp=survey.get("timestamp")),
         backfilled or [],
     )
     # The baseline is resolved AFTER the backfill, because the backfill is what makes a

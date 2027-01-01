@@ -150,7 +150,8 @@ def test_golden(tmp: Path) -> None:
            str(doc["releases"][0]["assets"]))
     expect("golden: history has one row for today",
            doc["history"] == [{"date": "2026-12-31", "total": 3, "pass": 1, "fail": 1,
-                               "run_id": "52990972427"}],
+                               "run_id": "52990972427",
+                               "timestamp": "2026-12-31T16:27:32+00:00"}],
            str(doc["history"]))
     # #2999: one history row dated after the only tag is NOT a baseline. The fixture's
     # release was published 2026-11-10 and history starts 2026-12-31, so nothing here
@@ -706,15 +707,19 @@ def _declared_envs() -> dict[str, bool]:
             if flat == "platform=native":
                 own[current] = True
             elif flat.startswith("extends=env:"):
-                parent[current] = flat[len("extends=env:"):]
+                # PlatformIO allows `extends = env:a, env:b`. The tree does not use it
+                # today (checked), but reading it as one parent named "a,env:b"
+                # resolves to nothing and would silently call a native env firmware --
+                # the same class of silent miss this parser exists to catch.
+                parent[current] = [p[len("env:"):] if p.startswith("env:") else p
+                                   for p in flat[len("extends="):].split(",") if p]
 
     def resolve(env: str, seen: frozenset[str] = frozenset()) -> bool:
         if own.get(env):
             return True
-        up = parent.get(env)
-        if not up or up in seen:
-            return False
-        return resolve(up, seen | {env})
+        # Native via ANY parent: one native base is enough to make the env a host test.
+        return any(up not in seen and resolve(up, seen | {env})
+                   for up in parent.get(env) or [])
 
     return {env: resolve(env) for env in own}
 
@@ -937,6 +942,46 @@ def test_baseline_is_last_tag_of_any_channel() -> None:
            and base.get("source_run") == 2, str(base))
 
 
+def test_baseline_respects_time_of_day() -> None:
+    """A survey that ran BEFORE the tag was cut is never the baseline for it.
+
+    Found by adversarial review, not by a fixture: every fixture happened to put the
+    tag on an earlier day than the history rows, so a date-only comparison looked
+    right. A release cut late on a day the nightly ran early is an ordinary case.
+    """
+    tag = {"tag": "offband-v2.0.0", "published": "2026-12-31T23:30:00Z"}
+    # Same date as the tag, but measured 22.5 hours before it.
+    before = {"date": "2026-12-31", "timestamp": "2026-12-31T01:00:00Z",
+              "total": 670, "pass": 600, "fail": 70, "run_id": 1}
+    after = {"date": "2027-01-01", "timestamp": "2027-01-01T01:00:00Z",
+             "total": 670, "pass": 610, "fail": 60, "run_id": 2}
+    reach = {"date": "2026-12-01", "timestamp": "2026-12-01T01:00:00Z",
+             "total": 650, "pass": 580, "fail": 70, "run_id": 0}
+
+    base = gen.baseline_from_history([reach, before, after], tag)
+    expect("the same-day survey taken before the tag is skipped",
+           base.get("available") is True and base.get("source_run") == 2, str(base))
+
+    # The mirror case: same date, measured after the tag, IS the baseline.
+    late = dict(before, timestamp="2026-12-31T23:45:00Z", run_id=3)
+    base2 = gen.baseline_from_history([reach, late], tag)
+    expect("a same-day survey taken after the tag is the baseline",
+           base2.get("available") is True and base2.get("source_run") == 3, str(base2))
+
+    # A row with no timestamp (published before the field existed) falls back to
+    # STRICTLY LATER BY DATE -- it may lose a day, never pick one before the tag.
+    bare = {"date": "2026-12-31", "total": 670, "pass": 600, "fail": 70, "run_id": 4}
+    base3 = gen.baseline_from_history([reach, bare], tag)
+    expect("a timestampless same-day row is not used",
+           base3.get("available") is False, str(base3))
+
+    # Offset spelling must not decide it: these are the same instant.
+    expect("Z and +00:00 compare as the same instant",
+           gen.baseline_from_history(
+               [reach, late], dict(tag, published="2026-12-31T23:30:00+00:00")
+           ).get("source_run") == 3)
+
+
 def test_baseline_absent_says_so() -> None:
     """No baseline must LOOK like no baseline, never like "no change".
 
@@ -1113,6 +1158,7 @@ def main() -> int:
     test_backfill_records_what_it_skipped()
     test_merge_backfilled_is_append_only()
     test_baseline_is_last_tag_of_any_channel()
+    test_baseline_respects_time_of_day()
     test_baseline_absent_says_so()
     test_manufacturer_map()
     test_every_dataset_board_is_mapped()
