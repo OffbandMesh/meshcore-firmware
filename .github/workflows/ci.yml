@@ -1071,6 +1071,22 @@ jobs:
       # mislabeling boards on a public page.
       - name: Status dataset generator self-test
         run: python scripts/test_build_status_dataset.py
+
+      # #2985 (Epic B of #2737). status-publish.yml holds a write credential to
+      # offband-site and is the only thing carrying the dashboard's data across the
+      # boundary, so its invariants are checked mechanically rather than by comment.
+      #
+      # Every rule it has describes a failure that LOOKS FINE. The worst is a
+      # conclusion filter: every nightly since 2026-12-28 concludes `failure` while
+      # uploading a complete artifact, so `if: ...workflow_run.conclusion == 'success'`
+      # publishes nothing, forever, and the page renders as a healthy empty fleet. A
+      # reviewer adding that line would believe they were hardening the workflow and
+      # nothing would go red. The guard also pins the credential to one
+      # environment-scoped job and refuses `|| true` or continue-on-error on the push.
+      #
+      # The guard runs inside the test, so the single step covers both halves.
+      - name: Status publish workflow invariants
+        run: python scripts/test_status_publish_workflow.py
   # #712: the googletest suites existed but NOTHING ran them in CI, so every invariant they
   # encode was unenforced on PRs. That is how #711 (a regression of #450) reached the field:
   # the frame-size ceiling had no mechanical guard, only a comment.
