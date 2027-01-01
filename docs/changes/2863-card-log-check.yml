@@ -1,0 +1,8 @@
+schema_version: 1
+issue: 2863
+impact: none
+reason: >-
+  A CI check only; no firmware changes. Every diagnostic build for a board with
+  an SD card must write its log to the card, and no release build may. The three
+  builds with a card (T-Deck, T-Deck Pro and Heltec V4 R8 touchscreen) already
+  do. The check covers any board added later.
