@@ -28,6 +28,10 @@ void wifiStationLogDrain();
 // asked for isn't one. Filled in by wifiStationLogDrain().
 uint8_t wifiStationLastRefusal();
 
+// The network turned this station away or dropped it and hasn't taken it back since (#1891).
+// WiFi.status() can go on saying connected for two minutes after some drops.
+bool wifiStationDown();
+
 }  // namespace offband
 
 #endif

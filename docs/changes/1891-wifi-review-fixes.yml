@@ -1,0 +1,11 @@
+schema_version: 1
+issue: 1891
+impact: updated
+guides:
+  - docs/user/guides/touchscreen-wifi.md
+reason: >-
+  Fixes from the review of the Wi-Fi branch. One of them changes what a person reads: when
+  the saved network refuses the password, Settings › Connectivity now says "Couldn't join.
+  Check the password." where it said "Network not found", so the guide's troubleshooting row
+  covers that place too. The rest change no wording or steps. What they change for client
+  developers is in docs/companion_protocol.md.

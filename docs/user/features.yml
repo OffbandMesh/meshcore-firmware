@@ -430,10 +430,11 @@ features:
       phone connected; and reconnecting after a restart, with no phone. Turning Bluetooth
       off and on again ran 40 times on that board on 2026-12-31, with Wi-Fi on and off;
       the paired phone reconnected each time it had been connected. When Bluetooth may
-      start, and the switch's messages, are checked in test_ble_start_guard. A hidden network
-      and changing from one saved network to another have NOT been run on any board yet,
-      and the other three boards have NOT been checked with Wi-Fi and a phone. Not in any
-      release.
+      start, and the switch's messages, are checked in test_ble_start_guard. A T-Deck Plus, a
+      T-Deck Pro and a Heltec V4 TFT each joined a saved network with a phone connected on
+      2026-12-31; turning Wi-Fi off and on again, and an app over Wi-Fi, have NOT been checked
+      on those three. A hidden network and changing from one saved network to another have NOT
+      been run on any board yet. Not in any release.
     evidence:
       - path: examples/companion_radio/ui-gui/WifiScreens.cpp
         contains: ['"Couldn''t join. Check the password."', '"At least 8 characters"', '"Leave empty if it has no password"', '"This radio sees 2.4 GHz networks only."', '"Connected, not saved"', '"Couldn''t erase it. It''s still saved."', '"Save anyway"']

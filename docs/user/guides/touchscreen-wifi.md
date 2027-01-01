@@ -77,7 +77,7 @@ connect over TCP. In portrait, the Wi-Fi row also says **Connected**.
 
 | On the screen | What to do |
 |---|---|
-| Couldn't join. Check the password. | The network refused the password. What you typed is still there: tap **Show**, correct it and join again. |
+| Couldn't join. Check the password. | The network refused the password. What you typed is still there: tap **Show**, correct it and join again. Under **Wi-Fi** in Settings › Connectivity, it's about the saved network: change its password as above. |
 | Network not found | It's out of range, off, 5 GHz only, or its name was typed differently. |
 | Couldn't join | The network turned the radio away without saying why. Try again closer to it. |
 | Not enough memory, or Not enough memory to look | The radio is short of memory for Wi-Fi just now. Restart it and try again. |

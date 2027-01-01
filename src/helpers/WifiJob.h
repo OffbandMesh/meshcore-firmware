@@ -59,7 +59,7 @@ struct WifiJob {
     // Judged on the step that decided it: a reason kept from before this job isn't its own.
     const bool refused = step.action == WifiAction::Refuse && why == WifiOffReason::NoMemory;
     const bool timed_out = (step.action == WifiAction::BeginDrain || step.action == WifiAction::Leave) &&
-                           why == WifiOffReason::AssociateTimeout;
+                           (why == WifiOffReason::AssociateTimeout || why == WifiOffReason::BadPassword);
     if (refused || timed_out) stop(wifiJoinFail(why, refusal));
   }
 };

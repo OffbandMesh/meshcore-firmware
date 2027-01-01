@@ -96,6 +96,9 @@ private:
   WifiJob _job;
   const char* _job_name = "";
   bool _serving = false;          // the TCP server is listening
+  bool _serve_failed = false;     // it couldn't open at _serve_ms
+  uint32_t _serve_ms = 0;
+  static constexpr uint32_t kServeRetryMs = 5000;
   WifiLife _life;
   uint32_t _phase_ms = 0;
   bool _start_failed = false;

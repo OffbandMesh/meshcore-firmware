@@ -59,6 +59,7 @@ inline const char* wifiHint(bool on, bool job, WifiState state, WifiOffReason re
       case WifiOffReason::NoMemory: s = "Not enough memory"; break;
       case WifiOffReason::StartFailed: s = "Couldn't start, turn off and on"; break;
       case WifiOffReason::AssociateTimeout: s = "Network not found"; break;
+      case WifiOffReason::BadPassword: s = "Couldn't join. Check the password."; break;
       case WifiOffReason::Dropped: s = "Network dropped"; break;
       case WifiOffReason::None:
       default:

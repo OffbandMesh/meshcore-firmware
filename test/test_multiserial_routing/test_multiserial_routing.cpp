@@ -20,6 +20,7 @@ public:
   bool isEnabled() const override { return enabled; }
   bool isConnected() const override { return enabled && connected; }
   bool isWriteBusy() const override { return busy; }
+  size_t maxFrameSize() const override { return frame; }
 
   size_t writeFrame(const uint8_t src[], size_t len) override {
     sent.emplace_back(src, src + len);
@@ -38,6 +39,7 @@ public:
   bool connected = true;
   bool refuse = false;
   bool busy = false;
+  size_t frame = MAX_FRAME_SIZE;
   std::vector<std::vector<uint8_t>> sent;
   std::deque<std::vector<uint8_t>> inbox;
 };
@@ -240,6 +242,86 @@ TEST(MultiSerialRouting, NegativeAFrameForAMissingClientGoesNowhere) {
   EXPECT_EQ(0u, r.multi.writeFrameTo(BaseSerialInterface::kAllSources, f, 2));   // nobody in particular
   EXPECT_TRUE(r.ble.sent.empty());
   EXPECT_TRUE(r.tcp.sent.empty());
+}
+
+// #1891: a transport with nobody on it refuses every frame. That isn't a failed push.
+TEST(MultiSerialRouting, AnIdleTransportDoesntFailAPush) {
+  Rig r;
+  r.tcp.connected = false;   // Wi-Fi's slot: enabled, no PC
+  r.tcp.refuse = true;
+  EXPECT_EQ(2u, r.write(kPushAdvert));   // the phone has it, so it isn't sent again
+  EXPECT_EQ(1u, r.ble.sent.size());
+}
+
+TEST(MultiSerialRouting, NegativeAPushAConnectedClientRefusedFails) {
+  Rig r;
+  r.tcp.refuse = true;
+  EXPECT_EQ(0u, r.write(kPushAdvert));
+}
+
+TEST(MultiSerialRouting, NegativeAPushNobodyTookFails) {
+  Rig r;
+  r.ble.connected = r.tcp.connected = false;
+  r.ble.refuse = r.tcp.refuse = true;
+  EXPECT_EQ(0u, r.write(kPushAdvert));
+  r.ble.disable();
+  r.tcp.disable();
+  EXPECT_EQ(0u, r.write(kPushAdvert));   // nobody was even offered it
+}
+
+constexpr size_t kBleIdle = 20;   // Bluetooth with no phone: the smallest MTU there is
+
+TEST(MultiSerialRouting, BluetoothWithNoPhoneDoesntShrinkWhatAPcGets) {
+  Rig r;
+  r.ble.connected = false;
+  r.ble.frame = kBleIdle;
+  EXPECT_EQ(size_t(MAX_FRAME_SIZE), r.multi.maxPushFrameSize());
+  EXPECT_EQ(size_t(MAX_FRAME_SIZE - 3), r.multi.maxPushFramePayload(3));
+  r.receiveFrom(r.tcp);
+  EXPECT_EQ(size_t(MAX_FRAME_SIZE), r.multi.maxFrameSize());
+}
+
+TEST(MultiSerialRouting, AReplyIsSizedForItsOwnClientAndAPushForAll) {
+  Rig r;
+  r.ble.frame = 100;
+  r.receiveFrom(r.tcp);
+  EXPECT_EQ(size_t(MAX_FRAME_SIZE), r.multi.maxFrameSize());
+  EXPECT_EQ(100u, r.multi.maxPushFrameSize());
+  r.receiveFrom(r.ble);
+  EXPECT_EQ(100u, r.multi.maxFrameSize());
+  EXPECT_EQ(100u, r.multi.maxPushFrameSize());
+}
+
+// Negative: no client and no target still gives the smallest of all, and a payload
+// smaller than its header is none rather than a huge number.
+TEST(MultiSerialRouting, NegativeWithNobodyConnectedTheSmallestStillCounts) {
+  Rig r;
+  r.ble.connected = r.tcp.connected = false;
+  r.ble.frame = kBleIdle;
+  EXPECT_EQ(kBleIdle, r.multi.maxPushFrameSize());
+  EXPECT_EQ(kBleIdle, r.multi.maxFrameSize());
+  EXPECT_EQ(0u, r.multi.maxPushFramePayload(kBleIdle + 1));
+}
+
+// #1891: the Phone row and the Bluetooth icon.
+TEST(MultiSerialRouting, OnlyAPhoneCountsAsBluetoothConnected) {
+  Rig r;
+  EXPECT_TRUE(r.multi.isBluetoothConnected());
+  r.ble.connected = false;
+  EXPECT_TRUE(r.multi.isConnected());             // the PC
+  EXPECT_FALSE(r.multi.isBluetoothConnected());   // isn't a phone
+  r.ble.connected = true;
+  r.multi.disable();
+  EXPECT_FALSE(r.multi.isBluetoothConnected());
+}
+
+TEST(MultiSerialRouting, NegativeWithNoBluetoothThereIsNoPhone) {
+  FakeTransport tcp;
+  MultiSerialInterface multi;
+  multi.addInterface(InterfaceType::WiFi, &tcp);
+  multi.enable();
+  EXPECT_TRUE(multi.isConnected());
+  EXPECT_FALSE(multi.isBluetoothConnected());
 }
 
 int main(int argc, char** argv) {

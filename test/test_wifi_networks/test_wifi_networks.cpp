@@ -16,7 +16,14 @@ struct Nvs {
   std::map<std::string, std::string> str;
   std::map<std::string, bool> flag;
   bool opens = true, writes = true, erases = true;
+  std::string bad_key;        // writing or erasing this one fails
+  int writes_left = -1;       // then none works; -1 is no limit
   int open_handles = 0;
+  bool mayWrite(const char* k) {
+    if (!writes || bad_key == k || writes_left == 0) return false;
+    if (writes_left > 0) writes_left--;
+    return true;
+  }
 } nvs;
 
 struct FakePrefs {
@@ -27,7 +34,7 @@ struct FakePrefs {
   }
   void end() { nvs.open_handles--; }
   size_t putString(const char* k, const char* v) {
-    if (!nvs.writes) return 0;
+    if (!nvs.mayWrite(k)) return 0;
     nvs.str[k] = v;
     return strlen(v);
   }
@@ -38,7 +45,7 @@ struct FakePrefs {
   }
   bool getBool(const char* k, bool d) { return nvs.flag.count(k) ? nvs.flag[k] : d; }
   bool isKey(const char* k) { return nvs.str.count(k) != 0; }
-  bool remove(const char* k) { return nvs.erases && nvs.str.erase(k) != 0; }
+  bool remove(const char* k) { return nvs.erases && nvs.bad_key != k && nvs.str.erase(k) != 0; }
 };
 
 std::string prefStr(FakePrefs&, const char* k) { return nvs.str.count(k) ? nvs.str[k] : std::string(); }
@@ -108,6 +115,37 @@ TEST_F(WifiStoreTest, AnOldPasswordThatWontEraseFailsAnOpenNetworkAndKeepsTheOld
   EXPECT_STREQ(pwd, "correct horse");
 }
 
+// #1891: the password is written before the name, so a name that won't write must not leave
+// the old network with the new password.
+TEST_F(WifiStoreTest, ANameThatWontWriteLeavesTheOldNetworkWhole) {
+  Store::putNetwork("Home", "correct horse");
+  nvs.bad_key = "ssid";
+  EXPECT_EQ(Store::putNetwork("Cafe", "other password"), WifiStoreResult::Failed);
+  EXPECT_TRUE(load());
+  EXPECT_STREQ(ssid, "Home");
+  EXPECT_STREQ(pwd, "correct horse");
+  EXPECT_EQ(Store::putNetwork("Cafe", ""), WifiStoreResult::Failed);   // and an open one the same
+  EXPECT_TRUE(load());
+  EXPECT_STREQ(ssid, "Home");
+  EXPECT_STREQ(pwd, "correct horse");
+}
+
+TEST_F(WifiStoreTest, ANameThatWontWriteLeavesAnOldOpenNetworkOpen) {
+  Store::putNetwork("Cafe", "");
+  nvs.bad_key = "ssid";
+  EXPECT_EQ(Store::putNetwork("Home", "correct horse"), WifiStoreResult::Failed);
+  EXPECT_TRUE(load());
+  EXPECT_STREQ(ssid, "Cafe");
+  EXPECT_STREQ(pwd, "");
+}
+
+TEST_F(WifiStoreTest, NegativeAPasswordThatCantBePutBackLeavesNoNetwork) {
+  Store::putNetwork("Home", "correct horse");
+  nvs.writes_left = 1;   // the new password, and nothing after it
+  EXPECT_EQ(Store::putNetwork("Cafe", "other password"), WifiStoreResult::Failed);
+  EXPECT_FALSE(load()) << "Home was left with Cafe's password";
+}
+
 TEST_F(WifiStoreTest, AStoreThatWontOpenIsReported) {
   nvs.opens = false;
   EXPECT_EQ(Store::putNetwork("Home", "correct horse"), WifiStoreResult::NoStore);
@@ -151,6 +189,28 @@ TEST_F(WifiStoreTest, AFailedEraseSaysWhatIsStillStored) {
   EXPECT_TRUE(r.pwd_kept);
   EXPECT_TRUE(r.ssid_kept);
   EXPECT_FALSE(Store::erase(false).ssid_kept);   // not asked for
+}
+
+// #1891: a network that is still saved still has the password it needs.
+TEST_F(WifiStoreTest, AForgetThatCantEraseTheNameKeepsThePassword) {
+  Store::putNetwork("Home", "correct horse");
+  nvs.bad_key = "ssid";
+  const WifiEraseResult r = Store::erase(true);
+  EXPECT_TRUE(r.ssid_kept);
+  EXPECT_TRUE(r.pwd_kept);
+  EXPECT_TRUE(load());
+  EXPECT_STREQ(ssid, "Home");
+  EXPECT_STREQ(pwd, "correct horse");
+}
+
+TEST_F(WifiStoreTest, NegativeAForgetThatCantEraseThePasswordSaysSo) {
+  Store::putNetwork("Home", "correct horse");
+  nvs.bad_key = "pwd";
+  const WifiEraseResult r = Store::erase(true);
+  EXPECT_FALSE(r.ok());
+  EXPECT_FALSE(r.ssid_kept);
+  EXPECT_TRUE(r.pwd_kept);
+  EXPECT_FALSE(load());
 }
 
 TEST_F(WifiStoreTest, ANameTooLongForTheRadioIsNotCutShort) {

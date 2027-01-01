@@ -241,6 +241,10 @@ namespace offband { MqttBrokerPool& wifiObserverPool(); }
 // aborted. Trading silent data loss for a wedged stream would be no bargain.
 #define STREAM_STALL_ABORT_MS         15000UL
 
+// #1891: a signing session keeps other clients out only while its owner is still sending.
+// A client sends the data back to back, and USB never reports that its client has gone.
+#define SIGN_IDLE_MS                  30000UL
+
 // Stats sub-types for CMD_GET_STATS
 #define STATS_TYPE_CORE               0
 #define STATS_TYPE_RADIO              1
@@ -601,12 +605,13 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
   // #1621: this frame goes STRAIGHT to writeFrame() and only while connected, so the
   // live transport cap is both available and the right question -- the #453 pattern,
-  // as used by caplogDrain() and the CLI builders. Against MAX_FRAME_SIZE instead,
+  // as used by caplogDrain() and the CLI builders. This one goes to every client, so it
+  // is the push size (#1891). Against MAX_FRAME_SIZE instead,
   // a 174-176 byte raw-RX frame was emitted and then silently clipped by the link
   // (ESP32 BLE delivers 173). Dropping it, which this gate already did for larger
   // packets, beats handing the client a truncated packet it cannot tell from a short
   // one. The 3 is the header written below: code, SNR, RSSI.
-  if (_serial->isConnected() && (size_t)len <= _serial->maxFramePayload(3)) {
+  if (_serial->isConnected() && (size_t)len <= _serial->maxPushFramePayload(3)) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_LOG_RX_DATA;
     out_frame[i++] = (int8_t)(snr * 4);
@@ -3316,6 +3321,7 @@ void MyMesh::handleOffbandConfigCmd(size_t len) {
     _ob_off = 0;
     _ob_stream = OB_STREAM_VIEW;
     _ob_owner = _cmd_src;   // #1917: the drain replies to this client
+    _ob_cut.clear();
     _ob_last_progress = millis();   // #1283 (D1): the stall abort's clock
     return;
   }
@@ -3335,6 +3341,7 @@ void MyMesh::handleOffbandConfigCmd(size_t len) {
     _ob_off    = 0;
     _ob_stream = OB_STREAM_BROKERS;
     _ob_owner = _cmd_src;   // #1917
+    _ob_cut.clear();
     _ob_last_progress = millis();   // #1283 (D1): the stall abort's clock
     return;
   }
@@ -3598,6 +3605,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       _caplog_off = 0;
       _caplog_streaming = true;
       _caplog_owner = _cmd_src;   // #1917: the drain replies to this client
+      _caplog_cut.clear();
       _caplog_last_progress = millis();   // #718: stall clock starts now
       return;
     }
@@ -3641,6 +3649,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       _blk_list_i = 0;
       _blk_listing = true;
       _blk_owner = _cmd_src;   // #1917: the drain replies to this client
+      _blk_cut.clear();
       _blk_last_progress = millis();   // #1283 (D1): the stall abort's clock
     } else {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -4808,7 +4817,8 @@ void MyMesh::handleCmdFrame(size_t len) {
     // paths (END_OF_CONTACTS line ~2593, VIEW_END/BROKERS_END in offbandStreamDrain).
     // #1917: only the connecting client's own streams. Another client connecting
     // must not cut off a sync that belongs to someone else.
-    if (_iter_started && ownedByCaller(_iter_owner)) {
+    // #1891: a stream stopped when this client left moments ago is owed its end too.
+    if (ownedByCaller(_iter_owner) && (_iter_started || _iter_cut.take(millis(), STREAM_STALL_ABORT_MS))) {
       uint8_t end[5];
       end[0] = RESP_CODE_END_OF_CONTACTS;
       memcpy(&end[1], &_most_recent_lastmod, 4);
@@ -4816,21 +4826,24 @@ void MyMesh::handleCmdFrame(size_t len) {
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent END_OF_CONTACTS terminator (#178)");
       _iter_started = false; // stop any left-over ContactsIterator
     }
-    if (_blk_listing && ownedByCaller(_blk_owner)) {    // #241: terminate an in-flight block-LIST for the (re)connecting client (#178 pattern)
+    // #241: terminate an in-flight block-LIST for the (re)connecting client (#178 pattern)
+    if (ownedByCaller(_blk_owner) && (_blk_listing || _blk_cut.take(millis(), STREAM_STALL_ABORT_MS))) {
       uint8_t h[3] = { offband::RESP_CODE_OFFBAND_BLOCK, offband::OFFBAND_BLOCK_LIST, 0xFE };
       _serial->writeFrame(h, 3);
       _blk_listing = false;
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent block-LIST END terminator (#241)");
     }
-    if (_caplog_streaming && ownedByCaller(_caplog_owner)) {  // #396: terminate an in-flight caplog download for the (re)connecting client
+    // #396: terminate an in-flight caplog download for the (re)connecting client
+    if (ownedByCaller(_caplog_owner) && (_caplog_streaming || _caplog_cut.take(millis(), STREAM_STALL_ABORT_MS))) {
       uint8_t h[2] = { RESP_CODE_OFFBAND_CAPLOG, CAPLOG_SUB_END };
       _serial->writeFrame(h, 2);
+      if (_caplog_streaming) meshLogSetEnabled(_caplog_resume);   // resume capture if it was on
       _caplog_streaming = false;
-      meshLogSetEnabled(_caplog_resume);   // resume capture if it was on
       MESH_DEBUG_PRINTLN("APP_START mid-stream: sent caplog END terminator (#396)");
     }
 #ifdef OFFBAND_OBSERVER
     if (ownedByCaller(_ob_owner)) {
+      if (_ob_cut.take(millis(), STREAM_STALL_ABORT_MS)) _ob_stream = _ob_cut_stream;
       if (_ob_stream == OB_STREAM_VIEW) {
         uint8_t h[2] = { offband::RESP_CODE_OFFBAND_CONFIG, offband::OCFG_R_VIEW_END };
         _serial->writeFrame(h, 2);
@@ -4843,6 +4856,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       _ob_stream = OB_STREAM_NONE; // F8 (#169): drop any in-flight config-response stream
     }
 #endif
+    // #1891: a client that connects again has given up on what it was signing.
+    if (sign_data && ownedByCaller(_sign_owner)) {
+      free(sign_data);
+      sign_data = NULL;
+    }
     int i = 0;
     out_frame[i++] = RESP_CODE_SELF_INFO;
     out_frame[i++] = ADV_TYPE_CHAT; // what this node Advert identifies as (maybe node's pronouns too?? :-)
@@ -5014,6 +5032,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       _iter = startContactsIterator();
       _iter_started = true;
       _iter_owner = _cmd_src;   // #1917: the drain replies to this client
+      _iter_cut.clear();
       _most_recent_lastmod = 0;
       _has_pending_contact = false;          // #1283 (D1): no carry-over between syncs
       _contacts_last_progress = millis();    // the clock the stall abort measures from
@@ -5527,15 +5546,18 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
     }
   } else if (cmd_frame[0] == CMD_SIGN_START && sign_data && !ownedByCaller(_sign_owner)
-             && _serial->isSourceConnected(_sign_owner)) {
+             && _serial->isSourceConnected(_sign_owner)
+             && (uint32_t)(millis() - _sign_last_ms) < SIGN_IDLE_MS) {
     // #1917: another client is mid-signature. Taking over would sign a mix of
-    // its data and this client's, so refuse until it finishes or disconnects.
+    // its data and this client's, so refuse until it finishes, disconnects or
+    // goes quiet (#1891).
     writeErrFrame(ERR_CODE_BAD_STATE);
   } else if ((cmd_frame[0] == CMD_SIGN_DATA || cmd_frame[0] == CMD_SIGN_FINISH) && sign_data
              && !ownedByCaller(_sign_owner)) {
     writeErrFrame(ERR_CODE_BAD_STATE);   // #1917: not this client's session
   } else if (cmd_frame[0] == CMD_SIGN_START) {
     _sign_owner = _cmd_src;   // #1917: only this client may add to or finish it
+    _sign_last_ms = millis();
     out_frame[0] = RESP_CODE_SIGN_START;
     out_frame[1] = 0; // reserved
     uint32_t len = MAX_SIGN_DATA_LEN;
@@ -5548,6 +5570,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     sign_data = (uint8_t *)malloc(MAX_SIGN_DATA_LEN);
     sign_data_len = 0;
   } else if (cmd_frame[0] == CMD_SIGN_DATA && len > 1) {
+    _sign_last_ms = millis();
     if (sign_data == NULL || sign_data_len + (len - 1) > MAX_SIGN_DATA_LEN) {
       writeErrFrame(sign_data == NULL ? ERR_CODE_BAD_STATE : ERR_CODE_TABLE_FULL); // error: too long
     } else {
@@ -6410,8 +6433,42 @@ void MyMesh::checkObserverSerialCli() {
 }
 #endif
 
+// #1891: a stream whose client has gone ends now. Left running, it would refuse the other
+// client's own request until the stall abort. The client that left gets the end of its
+// stream if it is back soon (CMD_APP_START).
+void MyMesh::endStreamsOfClientsThatLeft() {
+  const uint32_t now = millis();
+  if (_iter_started && !_serial->isSourceConnected(_iter_owner)) {
+    _iter_started = false;
+    _has_pending_contact = false;
+    _iter_cut.mark(now);
+    reportStreamAbandoned("contacts", "client-left", now - _contacts_last_progress,
+                          _contacts_sent, " contacts", contactsEligible());
+  }
+  if (_blk_listing && !_serial->isSourceConnected(_blk_owner)) {
+    _blk_listing = false;
+    _blk_cut.mark(now);
+    reportStreamAbandoned("blocklist", "client-left", now - _blk_last_progress, _blk_list_i, " slot", 0);
+  }
+  if (_caplog_streaming && !_serial->isSourceConnected(_caplog_owner)) {
+    _caplog_streaming = false;
+    meshLogSetEnabled(_caplog_resume);   // first, so a resumed capture has the line below
+    _caplog_cut.mark(now);
+    reportStreamAbandoned("caplog", "client-left", now - _caplog_last_progress, _caplog_off, " bytes", 0);
+  }
+#ifdef OFFBAND_OBSERVER
+  if (_ob_stream != OB_STREAM_NONE && !_serial->isSourceConnected(_ob_owner)) {
+    _ob_cut_stream = _ob_stream;
+    _ob_stream = OB_STREAM_NONE;
+    _ob_cut.mark(now);
+    reportStreamAbandoned("obconfig", "client-left", now - _ob_last_progress, _ob_off, " bytes", 0);
+  }
+#endif
+}
+
 void MyMesh::loop() {
   BaseChatMesh::loop();
+  if (_serial != nullptr) endStreamsOfClientsThatLeft();
   // #2490: the 0xC5 0x1F opt-in belongs to a connection. Without this, a notice queued after
   // an Offband client dropped (an expiry, say) went to the next client before its APP_START,
   // and that client may be a stock one. USB never reports a disconnect, so there it ends at

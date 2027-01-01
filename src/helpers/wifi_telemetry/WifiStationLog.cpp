@@ -21,6 +21,7 @@ namespace {
 
 WifiEventTrack s_wtrack;
 uint8_t s_refusal = 0;   // loopTask only
+bool s_down = false;     // loopTask only
 
 void wifiEventLine(WifiEv ev, uint8_t reason, int rssi) {
     wifiEventQueue().push(wifiEventCapture(s_wtrack, ev, millis(), reason, rssi));
@@ -50,9 +51,12 @@ void wifiStationLogJoining() {
     }
     s_wtrack.begin_ms = millis();
     s_refusal = 0;
+    s_down = false;
 }
 
 uint8_t wifiStationLastRefusal() { return s_refusal; }
+
+bool wifiStationDown() { return s_down; }
 
 void wifiStationLogLeaving() {
     s_wtrack.end_ms = millis();
@@ -66,6 +70,7 @@ void wifiStationLogDrain() {
     const uint32_t now = millis();
     for (size_t i = 0; i < kWifiEventQueueDepth && q.pop(r); ++i) {
         if (const uint8_t why = wifiRefusalOf(r, s_wtrack.begin_ms)) s_refusal = why;
+        s_down = wifiStationDownAfter(s_down, r, s_wtrack.begin_ms);
         if (formatWifiEventRecord(line, sizeof(line), r) <= 0) continue;
         const uint8_t level = (r.ev == WifiEv::Disconnected || r.ev == WifiEv::LostIp)
                                   ? MLOG_ERROR : MLOG_DEBUG;

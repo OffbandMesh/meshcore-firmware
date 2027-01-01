@@ -229,7 +229,7 @@ void WifiLink::tick(uint32_t now_ms) {
   in.phase_elapsed_ms = now_ms - _phase_ms;
   in.start_failed = _start_failed;
   in.started_before = _started_before;
-  in.associated = _life.state != WifiState::Off && WiFi.status() == WL_CONNECTED;
+  in.associated = _life.state != WifiState::Off && WiFi.status() == WL_CONNECTED && !wifiStationDown();
   in.looking = _found != nullptr;
   in.scan_busy = _scan_wanted || _scanning;
   in.trying = _trying;
@@ -237,6 +237,8 @@ void WifiLink::tick(uint32_t now_ms) {
   const uint8_t refusal = wifiStationLastRefusal();
   in.join_refused = _life.state == WifiState::Associating && refusal != 0;
   if (in.join_refused && _on_other) _refusal = refusal;
+  in.password_refused = in.join_refused && !_on_other && _password[0] != 0 &&
+                        wifiJoinFail(WifiOffReason::None, refusal) == WifiJoinFail::Password;
   in.joins = _joins;
   // Walking the heap costs time, so only when the machine will decide on it.
   if (wifiNeedsMemoryReading(_life, in)) {
@@ -261,10 +263,17 @@ void WifiLink::tick(uint32_t now_ms) {
 
 // The switch can turn on while a job already has Wi-Fi up, so this follows both.
 void WifiLink::serveApps(bool on) {
+  if (!on) _serve_failed = false;
   if (on == _serving) return;
-  _serving = on;
-  if (!on) return _iface.stop();
-  _iface.start(_port);
+  if (!on) {
+    _serving = false;
+    return _iface.stop();
+  }
+  if (_serve_failed && millis() - _serve_ms < kServeRetryMs) return;
+  _serve_ms = millis();
+  _serving = _iface.start(_port);   // address() shows nothing until it is
+  _serve_failed = !_serving;
+  if (!_serving) return log("listen-failed", _port);
   mesh_log_line(MLOG_BOOT, "[wifi] listening port=%u rssi=%d\n", (unsigned)_port, (int)WiFi.RSSI());
 }
 

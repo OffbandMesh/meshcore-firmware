@@ -73,6 +73,7 @@
 #include <helpers/IdentityStore.h>
 #include <helpers/BlockStore.h>   // #241: portable pubkey block list (receive-side)
 #include <helpers/ClientSet.h>    // #2924: which clients opted in to introduction notices
+#include <helpers/CutStream.h>    // #1891: a stream stopped because its client left
 #include <helpers/IntroHold.h>    // #2330: held single-key DM introductions
 #include <helpers/IntroOffer.h>   // #2493: when and how a held sender is offered to the client
 #include <helpers/SimpleMeshTables.h>
@@ -779,6 +780,11 @@ private:
            _cmd_src == BaseSerialInterface::kAllSources;
   }
 
+  // #1891: streams stopped because their client left. See CutStream.h.
+  offband::CutStream _iter_cut, _blk_cut, _caplog_cut;
+  void endStreamsOfClientsThatLeft();
+  uint32_t _sign_last_ms = 0;   // the signing owner's last command
+
   ContactsIterator _iter;
   uint32_t _iter_filter_since;
   uint32_t _most_recent_lastmod;
@@ -897,6 +903,8 @@ private:
   // (mirroring ContactsIterator) so it never floods the 4-deep BLE send queue.
   enum : uint8_t { OB_STREAM_NONE = 0, OB_STREAM_BROKERS, OB_STREAM_VIEW };
   uint8_t _ob_stream;     // OB_STREAM_* ; constructor-init to NONE
+  offband::CutStream _ob_cut;                  // #1891: as _iter_cut, for the stream named next
+  uint8_t _ob_cut_stream = OB_STREAM_NONE;
   int     _ob_slot;       // BROKERS: slot whose rendered lines are in _ob_buf
   size_t  _ob_off;        // next line (BROKERS) / chunk (VIEW) offset into _ob_buf
   uint32_t _ob_last_progress;  // #1283 (D1): last ACCEPTED frame, for the stall abort
