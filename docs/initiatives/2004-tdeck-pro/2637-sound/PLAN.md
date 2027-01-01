@@ -4,7 +4,7 @@
 |---|---|
 | **Feature** | [#2637](https://github.com/OffbandMesh/meshcore-firmware/issues/2637) |
 | **Serves** | Initiative [#2004](https://github.com/OffbandMesh/meshcore-firmware/issues/2004), LilyGo T-Deck Pro e-paper device support. It builds on the shared speaker work, Epic [#2720](https://github.com/OffbandMesh/meshcore-firmware/issues/2720). |
-| **Status** | Draft, 2027-01-01. The §9 choices are open. Approved when this plan's PR merges. |
+| **Status** | For the owner's approval by merge. All five §9 choices ruled 2027-01-01. |
 | **Owner** | @Strycher |
 | **Last updated** | 2027-01-01 |
 
@@ -106,14 +106,14 @@ Nothing below has been measured on a T-Deck Pro yet. Epic A does that.
 
 Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR.
 
-### Epic P: PLAN OF RECORD
+### Epic P: PLAN OF RECORD ([#2992](https://github.com/OffbandMesh/meshcore-firmware/issues/2992))
 
 | Task | Pts |
 |---|---|
-| **P1 · Write the plan:** this document, reviewed, with the owner's §9 choices written in. | 3 |
-| **P2 · Push, PR and merge.** Merging is the owner's approval. | 1 |
+| **P1 · Write the plan** ([#2993](https://github.com/OffbandMesh/meshcore-firmware/issues/2993)): this document, reviewed, with the owner's §9 choices written in. | 3 |
+| **P2 · Push, PR and merge** ([#3006](https://github.com/OffbandMesh/meshcore-firmware/issues/3006)). Merging is the owner's approval. | 1 |
 
-### Epic A: THE MODEM — safe power, and the bench answers
+### Epic A: THE MODEM — safe power, and the bench answers ([#3002](https://github.com/OffbandMesh/meshcore-firmware/issues/3002))
 
 | Task | Pts |
 |---|---|
@@ -143,7 +143,7 @@ Tasks are 3 to 4 points. Each Epic ends with a verification task and gets one PR
 
 **What the owner does in A4:** listen to the numbered sounds, which repeat once a minute for the first ten minutes; press RST once; and leave the board unplugged for about 25 minutes for the current readings, because the gauge can't measure them on USB.
 
-### Epic B: THE SOUND — tunes through the modem
+### Epic B: THE SOUND — tunes through the modem ([#3003](https://github.com/OffbandMesh/meshcore-firmware/issues/3003))
 
 Starts once #2720 is on `firmware-base`.
 
@@ -151,11 +151,11 @@ Starts once #2720 is on `firmware-base`.
 |---|---|
 | **B1 · Tune to file:** #2720's synth output as a WAV file in the format A4 picked, with the fingerprint name. Tested for length, header, volume steps, and that the same tune always gives the same name. | 3 |
 | **B2 · Keeping the files in step:** which files should be there, which to send, which to delete. Tested for a full modem, a failed copy, a changed tune and a changed volume, and that a file without our prefix is never deleted. | 4 |
-| **B3 · The modem behind `genericBuzzer`:** `OFFBAND_SPEAKER_MODEM`, with the same play, stop, mute and priority rules. `isPlaying()` follows the modem's own reports, with a time limit so a lost report can't block the next tune. A failed play is reported as a failure, never as played. | 4 |
+| **B3 · The modem behind `genericBuzzer`:** `OFFBAND_SPEAKER_MODEM`, with the same play, stop, mute and priority rules. `isPlaying()` follows the modem's own reports, with a time limit so a lost report can't block the next tune. A failed play is reported as a failure, never as played. No startup chirp on this board; the shutdown chirp stays (§9 choice 5). | 4 |
 | **B4 · Switch it on in the GUI build:** the flags, and `check_sound_switch.py` and `check_tone_engine_wired.py` taught about the third kind of output, with failing examples. Settings › Sounds is checked on the e-paper screen against #2720's approved mockups. | 3 |
 | **B5 · Epic verification on `tdeck-pro-1`:** one flash. Everything in §8's list that can be heard or seen. | 2 |
 
-### Epic C: INTEGRATION — battery, guide and sign-off
+### Epic C: INTEGRATION — battery, guide and sign-off ([#3005](https://github.com/OffbandMesh/meshcore-firmware/issues/3005))
 
 | Task | Pts |
 |---|---|
@@ -189,7 +189,7 @@ Starts once #2720 is on `firmware-base`.
 
 ```grant-terms
 {
-  "epic_chain": [],
+  "epic_chain": [3002, 3003, 3005],
   "chain": true,
   "verification": { "mode": "owner" },
   "merge": { "budget": 3, "basis": "One PR each for Epic A (safe modem power and the bench answers), Epic B (tunes through the modem) and Epic C (battery, guide and sign-off). This plan's own PR merges as the approval and uses no budget." },
@@ -198,8 +198,6 @@ Starts once #2720 is on `firmware-base`.
   "expires_after_hours": 168
 }
 ```
-
-The Epic numbers go in once the §9 choices are made and the Epics are filed, before this plan is pushed. Until then the block can't be used.
 
 ## 6. Can't-tell branches
 
@@ -242,11 +240,11 @@ The last row proceeds after its time limit, and so does a shutdown where the pow
 
 | # | Question | Option A | Option B | Rec. | Your choice |
 |---|---|---|---|---|---|
-| 1 | **When is the modem powered?** | **Asleep between sounds** while sound is on, and fully off while muted. About 2 mA, and sounds play promptly. | **Off between sounds.** Saves about 2 mA, but every sound comes about 8 s late. | ⭐ A | |
-| 2 | **What can it play?** | **The same tunes as our other boards**, including custom ones. | **Sound files as well**, such as your own WAV or MP3. It needs a way to send them from the client, which doesn't exist on any board. | ⭐ A. It can be added later without undoing anything. | |
-| 3 | **The audio version of the T-Deck Pro?** | **4G model only for now.** The audio version stays silent. | **Both.** #2720's speaker code would mostly fit it, but we have no unit to test on, and its three audio pins are the modem's reset and control pins on your model, so a wrong guess would drive those. | ⭐ A | |
-| 4 | **Epic B needs the shared speaker work (#2720), which is paused.** | **Finish #2720 first,** as one PR, then build B on it. | **Merge its first three parts on their own now.** B starts sooner, but that Epic becomes two PRs, and the volume setting arrives with no screen for it. | ⭐ A. Epic A doesn't wait either way. | |
-| 5 | **The startup chirp.** The modem isn't ready until about 10 s after power-on. | **No startup chirp on this board.** Ten seconds late, it would sound like a message. The shutdown chirp stays. | **Play it late.** | ⭐ A | |
+| 1 | **When is the modem powered?** | **Asleep between sounds** while sound is on, and fully off while muted. About 2 mA, and sounds play promptly. | **Off between sounds.** Saves about 2 mA, but every sound comes about 8 s late. | ⭐ A | **A** (2027-01-01) |
+| 2 | **What can it play?** | **The same tunes as our other boards**, including custom ones. | **Sound files as well**, such as your own WAV or MP3. It needs a way to send them from the client, which doesn't exist on any board. | ⭐ A. It can be added later without undoing anything. | **A** (2027-01-01) |
+| 3 | **The audio version of the T-Deck Pro?** | **4G model only for now.** The audio version stays silent. | **Both.** #2720's speaker code would mostly fit it, but we have no unit to test on, and its three audio pins are the modem's reset and control pins on your model, so a wrong guess would drive those. | ⭐ A | **A** (2027-01-01) |
+| 4 | **Epic B needs the shared speaker work (#2720), which is paused.** | **Finish #2720 first,** as one PR, then build B on it. | **Merge its first three parts on their own now.** B starts sooner, but that Epic becomes two PRs, and the volume setting arrives with no screen for it. | ⭐ A. Epic A doesn't wait either way. | **A** (2027-01-01) |
+| 5 | **The startup chirp.** The modem isn't ready until about 10 s after power-on. | **No startup chirp on this board.** Ten seconds late, it would sound like a message. The shutdown chirp stays. | **Play it late.** | ⭐ A | **A** (2027-01-01) |
 
 ## 10. Carried-in work
 
@@ -257,7 +255,7 @@ The last row proceeds after its time limit, and so does a shutdown where the pow
 | #2720's note that a third kind of output can be added later | Epic B |
 | The guide draft's line that 4G and audio are not used (`2005-bringup/GUIDE-DRAFT.md`) | C3 |
 
-Epics A to C are filed once the §9 choices are made. Each Task gets its issue when its Epic starts.
+Epics A to C were filed 2027-01-01, after the §9 rulings. Each Task gets its issue when its Epic starts.
 
 ## 11. Review
 
