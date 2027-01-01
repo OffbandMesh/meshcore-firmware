@@ -343,6 +343,7 @@ void WifiLink::perform(WifiAction action, uint32_t now_ms) {
 
     case WifiAction::BeginDrain:
       if (_scanning) {
+        esp_wifi_scan_stop();   // or it could still be running when the radio is turned off
         WiFi.scanDelete();
         _scanning = false;
       }

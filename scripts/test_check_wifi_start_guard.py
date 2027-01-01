@@ -67,6 +67,9 @@ void WifiLink::perform(WifiAction action) {
     case WifiAction::Join:
       beginJoin();
       return;
+    case WifiAction::BeginDrain:
+      esp_wifi_scan_stop();
+      return;
     case WifiAction::Shutdown:
       WiFi.mode(WIFI_OFF);
       heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
@@ -258,6 +261,9 @@ def main():
     link = LINK.replace("      heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);\n", "")
     p = run({"src/helpers/esp32/WifiLink.cpp": link})
     expect(has(p, "doesn't put the malloc limit back"), "a shutdown that leaves the malloc limit lowered fails")
+
+    p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace("      esp_wifi_scan_stop();\n", "")})
+    expect(has(p, "doesn't stop a running scan"), "a teardown that leaves a scan running fails")
 
     joining = "      wifiStationLogJoining();\n"
     p = run({"src/helpers/esp32/WifiLink.cpp": LINK.replace(joining, "")})

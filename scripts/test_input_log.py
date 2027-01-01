@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIRS = ["examples/companion_radio/ui-gui", "src/helpers/gui"]
 UITASK = "examples/companion_radio/ui-gui/UITask.cpp"
+TOUCH = "src/helpers/gui/hw/Gt911Touch.cpp"
 
 # What a position looks like in a log format: an x,y pair, or a key's row and column.
 POSITION = re.compile(r'mesh_log_line\(\s*\w+,\s*"\[gui\][^"]*(?:raw=%u,%u|%u,%u ->|last=%u,%u|row=%u col=%u|net=%d,%d)')
@@ -35,6 +36,11 @@ def failures(files):
                 line = code.count("\n", 0, m.start()) + 1
                 out.append("%s:%d logs a tap or key position without checking inputLogQuiet(): a password "
                            "typed then can be read back from the log" % (name, line))
+    # The last position is logged every 30 s, which can be after the password's sheet closed.
+    touch = _uncommented(files.get(TOUCH, ""))
+    for m in re.finditer(r"_stats\.last_x\s*=\s*p->x;", touch):
+        if "if (!offband::gui::inputLogQuiet())" not in "\n".join(touch[: m.start()].split("\n")[-2:]):
+            out.append("%s keeps a tap's position without checking inputLogQuiet(), so it is logged later" % TOUCH)
     task = _uncommented(files.get(UITASK, ""))
     loop = task[task.find("void UITask::loop()"):]
     for reads in ("pollKeys(now);", "lvglLoop();"):
@@ -84,6 +90,11 @@ def test_negative_a_tap_during_a_refresh_logged_unchecked_is_caught():
 
 def test_negative_a_key_logged_unchecked_is_caught():
     assert _with(KEYS, "s_logged >= 100 || inputLogQuiet()", "s_logged >= 100")
+
+
+def test_negative_a_tap_kept_for_a_later_line_is_caught():
+    got = _with(TOUCH, "if (!offband::gui::inputLogQuiet()) {", "{")
+    assert any("it is logged later" in f for f in got), got
 
 
 def test_negative_a_loop_that_never_sets_it_is_caught():

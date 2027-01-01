@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "InputLog.h"
+
 using offband::gui::TouchPoint;
 
 bool Gt911Touch::begin(int sda, int scl, int rst) {
@@ -69,8 +71,12 @@ bool Gt911Touch::read(TouchPoint* p) {
   }
   if (any && p->pressed) {
     _stats.presses++;
-    _stats.last_x = p->x;
-    _stats.last_y = p->y;
+    // Not kept while a password is typed: the line that logs it can come after the
+    // password's sheet has closed.
+    if (!offband::gui::inputLogQuiet()) {
+      _stats.last_x = p->x;
+      _stats.last_y = p->y;
+    }
   }
   return true;
 }
