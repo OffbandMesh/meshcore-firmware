@@ -25,6 +25,9 @@ What it checks
    __start_noinit >= __bss_end__ (and so >= __bss_start__), and __stop_noinit <= __HeapBase,
    so malloc can't hand the section out either. This is the ground truth; rule 2 is what CI
    can check without building.
+4. With `--envs`, every nRF52 env in the resolved PlatformIO config names one of the
+   boards/nrf52*.ld scripts. An env that names none silently gets the core's script, which
+   has the defect, and rules 1-2 never see it.
 
 Limits
 ------
@@ -33,8 +36,11 @@ by brace depth. It does not run the linker. A script that places .noinit some ot
 example with an explicit address, is reported as unrecognized and fails rather than passing.
 """
 
+import argparse
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -91,6 +97,9 @@ def check_ld(text):
                  % len(defs)) for d in defs]
     at = defs[0].start()
     line = line_of(clean, at)
+    if "NOLOAD" not in (defs[0].group(1) or ""):
+        return [(line, ".noinit is not (NOLOAD); it would get flash contents and a load "
+                       "address, and the image would carry it (#378)")]
     for start, end, insert in sections_blocks(clean):
         if not start <= at < end:
             continue
@@ -114,6 +123,8 @@ def check_symbols(sym):
     if missing:
         return ["image lacks symbol(s): %s" % ", ".join(missing)]
     out = []
+    if sym.get("__noinit_contents"):
+        out.append(".noinit has CONTENTS/LOAD in the image: it is not NOLOAD")
     if sym["__start_noinit"] < sym["__bss_end__"]:
         out.append(".noinit starts at 0x%08x, before __bss_end__ 0x%08x: inside a startup loop"
                    % (sym["__start_noinit"], sym["__bss_end__"]))
@@ -130,9 +141,8 @@ def read_symbols(elf):
     references them, and nothing does. The section table always has .noinit, so its start and
     end come from objdump -h instead.
     """
-    nm = os.environ.get("ARM_NM", "arm-none-eabi-nm")
-    objdump = os.environ.get("ARM_OBJDUMP", nm[:-2] + "objdump" if nm.endswith("nm") else
-                             "arm-none-eabi-objdump")
+    nm = os.environ.get("ARM_NM") or pio_tool("arm-none-eabi-nm")
+    objdump = os.environ.get("ARM_OBJDUMP") or pio_tool("arm-none-eabi-objdump")
     sym = {}
     out = subprocess.run([nm, elf], capture_output=True, text=True, check=True).stdout
     for row in out.splitlines():
@@ -147,14 +157,30 @@ def read_symbols(elf):
     return sym
 
 
+def pio_tool(name):
+    """A toolchain binary: on PATH if it is there, else PlatformIO's ARM toolchain."""
+    found = shutil.which(name)
+    if found:
+        return found
+    core = os.environ.get("PLATFORMIO_CORE_DIR") or os.path.join(os.path.expanduser("~"),
+                                                                  ".platformio")
+    return os.path.join(core, "packages", "toolchain-gccarmnoneeabi", "bin", name)
+
+
 def noinit_bounds(objdump_h):
-    """{__start_noinit, __stop_noinit} from `objdump -h` text, or {} if there's no .noinit."""
-    for row in objdump_h.splitlines():
+    """.noinit's bounds and flags from `objdump -h` text, or {} if there's no .noinit.
+
+    Each section is two lines: `Idx Name Size VMA LMA File-off Algn`, then its flags. A NOLOAD
+    section's flags are `ALLOC` alone; `CONTENTS` means the image carries it.
+    """
+    rows = objdump_h.splitlines()
+    for i, row in enumerate(rows):
         parts = row.split()
-        # Idx Name Size VMA LMA File-off Algn
         if len(parts) >= 4 and parts[1] == ".noinit":
             size, vma = int(parts[2], 16), int(parts[3], 16)
-            return {"__start_noinit": vma, "__stop_noinit": vma + size}
+            flags = rows[i + 1] if i + 1 < len(rows) else ""
+            return {"__start_noinit": vma, "__stop_noinit": vma + size,
+                    "__noinit_contents": int("CONTENTS" in flags)}
     return {}
 
 
@@ -170,13 +196,77 @@ def referenced_scripts(root):
     return found
 
 
+def unscripted_envs(config, own):
+    """nRF52 envs whose resolved board_build.ldscript is not one of the repo's own scripts.
+
+    `config` is `pio project config --json-output`: a list of [section, [[key, value], ...]].
+    An env that names no script gets the one its board JSON names, resolved against the
+    core's linker directory. That core script has .noinit after .data, inside the copy loop,
+    so those envs keep the #378 defect while every script in boards/ passes rule 2. 42 envs
+    were in that state when this rule was added.
+    """
+    out = []
+    for section, options in config:
+        if not section.startswith("env:"):
+            continue
+        opts = dict(options)
+        if "nordicnrf52" not in str(opts.get("platform", "")):
+            continue
+        script = str(opts.get("board_build.ldscript") or "").replace("\\", "/")
+        if script not in own:
+            out.append((section[4:], script or None))
+    return out
+
+
+def env_platform(config, env):
+    """The resolved platform of `env`, or None if the config has no such env."""
+    for section, options in config:
+        if section == "env:" + env:
+            return str(dict(options).get("platform", ""))
+    return None
+
+
+def read_config(root):
+    """The resolved PlatformIO config of the project at `root`, or None.
+
+    On failure the subprocess output is NOT echoed: it is the fully interpolated config,
+    gitignored secrets sections included (#638).
+    """
+    try:
+        raw = subprocess.check_output(["pio", "project", "config", "--json-output"],
+                                      stderr=subprocess.DEVNULL, cwd=root)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        print("ERROR: could not read the PlatformIO config (%s). Output withheld (#638)."
+              % type(exc).__name__, file=sys.stderr)
+        return None
+    return json.loads(raw.decode("utf-8", "replace"))
+
+
 def main(argv):
-    root = ROOT
-    if "--root" in argv:
-        root = os.path.abspath(argv[argv.index("--root") + 1])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--root", default=ROOT, help="project root (default: this repo)")
+    ap.add_argument("--elf", help="also check this built image's section placement")
+    ap.add_argument("--env", help="check .pio/build/<env>/firmware.elf; a non-nRF52 env passes")
+    ap.add_argument("--envs", action="store_true",
+                    help="also require every nRF52 env to name a boards/nrf52*.ld script")
+    args = ap.parse_args(argv)
+    root = os.path.abspath(args.root)
     findings = []
-    if "--elf" in argv:
-        elf = argv[argv.index("--elf") + 1]
+    config = None
+    elf = args.elf
+    if args.env:
+        config = read_config(root)
+        if config is None:
+            return 2
+        platform = env_platform(config, args.env)
+        if platform is None:
+            print("check_nrf52_noinit_placement: no env %r in the config" % args.env)
+            return 1
+        if "nordicnrf52" not in platform:
+            print("check_nrf52_noinit_placement: %s is not nRF52; nothing to check." % args.env)
+            return 0
+        elf = os.path.join(root, ".pio", "build", args.env, "firmware.elf")
+    if elf:
         for msg in check_symbols(read_symbols(elf)):
             findings.append("%s: %s" % (elf, msg))
     refs = referenced_scripts(root)
@@ -196,6 +286,14 @@ def main(argv):
         with open(full, encoding="utf-8", errors="replace") as fh:
             for line, msg in check_ld(fh.read()):
                 findings.append("%s:%d: %s" % (rel, line, msg))
+    if args.envs:
+        config = config or read_config(root)
+        if config is None:
+            return 2
+        for env, script in unscripted_envs(config, own):
+            findings.append("env:%s: board_build.ldscript is %s, not a boards/nrf52*.ld script; "
+                            "the core's script places .noinit inside the startup copy loop "
+                            "(#378)" % (env, script or "unset"))
     for f in findings:
         print(f)
     if findings:

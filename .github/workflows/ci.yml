@@ -874,12 +874,13 @@ jobs:
       # #378. CrashLog and ResetTrace keep their records in .noinit so they survive a reset.
       # #361 placed it after .data, inside Reset_Handler's flash-to-RAM copy loop, so every reset
       # filled it from erased flash and no nRF52 record ever survived. It must sit after .bss,
-      # outside both startup loops. Self-test first. Both BLOCK.
+      # outside both startup loops, and every nRF52 env must name one of the repo's scripts:
+      # the core's own script has the defect. Self-test first. Both BLOCK.
       - name: nRF52 retained-section placement guard self-test
         run: python scripts/test_check_nrf52_noinit_placement.py
 
       - name: The nRF52 retained section sits outside the startup copy and zero loops
-        run: python scripts/check_nrf52_noinit_placement.py
+        run: python scripts/check_nrf52_noinit_placement.py --envs
 
       # #2855 (plan #2854). The X1 vibrated on every channel message with the scope on Self:
       # newMsg() triggered the motor for every stored message, around the notify decision.
@@ -1493,6 +1494,12 @@ jobs:
       # already attached to the run, so the ELF can be read instead of reproduced.
       - name: Offband capabilities are linked into ${{ matrix.env }}
         run: python scripts/check_symbol_presence.py --env ${{ matrix.env }} --verbose
+
+      # #378: the linker-script text check in config-lint can't see what the linker actually
+      # did. This reads the ELF just built: .noinit must be NOLOAD, after __bss_end__ and
+      # before __HeapBase. A non-nRF52 leg passes with nothing to check. BLOCKS.
+      - name: The retained section in ${{ matrix.env }} sits outside the startup loops
+        run: python scripts/check_nrf52_noinit_placement.py --env ${{ matrix.env }}
 
   # #477: single required-status aggregation point. Branch protection on
   # firmware-base requires ONLY this check -- so matrix edits can never
