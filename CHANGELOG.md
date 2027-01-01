@@ -59,6 +59,10 @@ Plan-3 web UI, v0.10.x observer multi-broker pipeline, v0.5.0 initial backfill).
 
 ### Fixed
 
+- **An ESP32 companion keeps sending over Bluetooth after 49.7 days without a restart**
+  ([#3010](https://github.com/OffbandMesh/meshcore-firmware/issues/3010)). Its clock goes
+  back to 0 at that point, and the radio then stopped answering the phone until it was
+  restarted.
 - **nRF52 radios no longer lose their identity and settings when two saves overlap**
   ([#2063](https://github.com/OffbandMesh/meshcore-firmware/issues/2063)). Pairing a phone
   while contacts were being saved could overwrite the settings storage. All writes to the

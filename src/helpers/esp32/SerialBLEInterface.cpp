@@ -1,6 +1,7 @@
 #include "SerialBLEInterface.h"
 #include "esp_mac.h"
 #include "../BleReasonStrings.h"   // #1070: shared disconnect-reason decode
+#include "../BleTiming.h"          // #3010: send spacing and advertising restart
 #include "../../MeshLog.h"
 #include "../diagnostics/ResetTrace.h"   // #2263
 #ifdef OFFBAND_BLE_FULL_OFF
@@ -30,8 +31,6 @@ static void blePeer(const NimBLEConnInfo& connInfo, char* out, size_t cap) {
 #define SERVICE_UUID           "6E400001-B5A3-F393-E0A9-E50E24DCCA9E" // UART service UUID
 #define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
-
-#define ADVERT_RESTART_DELAY  1000   // millis
 
 #ifdef OFFBAND_BLE_TRACE
 // #1830: a trace of the NimBLE stack itself, for the diag GUI builds, to find
@@ -457,7 +456,7 @@ void SerialBLEInterface::onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& con
   }
   _att_mtu = 23;   // #453: drop stale MTU; next connection re-negotiates
   if (_isEnabled) {
-    adv_restart_time = millis() + ADVERT_RESTART_DELAY;
+    adv_restart_time = offband::bleAdvRestartAt(millis());
     // loop() will detect this on next loop, and set deviceConnected to false
   }
 }
@@ -516,7 +515,7 @@ void SerialBLEInterface::onAuthenticationComplete(NimBLEConnInfo& connInfo) {
     mesh_log_line(MLOG_BOOT, "[ble] local-disconnect cause=auth-failed handle=%u\n",
                   (unsigned)connInfo.getConnHandle());
     pServer->disconnect(connInfo.getConnHandle());
-    adv_restart_time = millis() + ADVERT_RESTART_DELAY;
+    adv_restart_time = offband::bleAdvRestartAt(millis());
   }
 }
 
@@ -646,10 +645,8 @@ size_t SerialBLEInterface::writeFrame(const uint8_t src[], size_t len) {
   return 0;
 }
 
-#define  BLE_WRITE_MIN_INTERVAL   60
-
 bool SerialBLEInterface::isWriteBusy() const {
-  return millis() < _last_write + BLE_WRITE_MIN_INTERVAL;   // still too soon to start another write?
+  return offband::bleWriteTooSoon(millis(), _last_write);   // still too soon to start another write?
 }
 
 size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
@@ -658,7 +655,7 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
   traceAdvState();   // first: the returns below skip the rest while frames flow
 #endif
   if (send_queue_len > 0   // first, check send queue
-    && millis() >= _last_write + BLE_WRITE_MIN_INTERVAL    // space the writes apart
+    && !offband::bleWriteTooSoon(millis(), _last_write)    // space the writes apart
   ) {
     _last_write = millis();
     {
@@ -699,7 +696,7 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
       //NimBLEDevice::getAdvertising()->setMinInterval(500);
       //NimBLEDevice::getAdvertising()->setMaxInterval(1000);
 
-      adv_restart_time = millis() + ADVERT_RESTART_DELAY;
+      adv_restart_time = offband::bleAdvRestartAt(millis());
     } else {
       BLE_DEBUG_PRINTLN("SerialBLEInterface -> stopping advertising");
       BLE_DEBUG_PRINTLN("SerialBLEInterface -> connecting...");
@@ -712,7 +709,7 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
     oldDeviceConnected = deviceConnected;
   }
 
-  if (adv_restart_time && millis() >= adv_restart_time) {
+  if (offband::bleAdvRestartDue(millis(), adv_restart_time)) {
     if (pServer->getConnectedCount() == 0) {
       BLE_DEBUG_PRINTLN("SerialBLEInterface -> re-starting advertising");
       bool adv_ok = NimBLEDevice::getAdvertising()->start();  // re-Start advertising

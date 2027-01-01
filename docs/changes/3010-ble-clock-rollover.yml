@@ -1,0 +1,9 @@
+schema_version: 1
+issue: 3010
+impact: none
+reason: >-
+  A bug fix with no new setting, command, wording or step. An ESP32 companion stopped
+  sending over Bluetooth once its millisecond clock went back to 0, after 49.7 days without
+  a restart, until it was restarted. It now keeps sending, and restarts its advertising on
+  time. Send spacing and the restart delay keep their values. No guide describes this
+  behavior or a workaround for it, so none changes. The CHANGELOG entry tells owners.
