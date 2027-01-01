@@ -1,0 +1,21 @@
+schema_version: 1
+issue: 2999
+impact: none
+reason: >-
+  Task D3 of the public status dashboard (#2994 / #2737) adds history backfill
+  and a trend baseline to a repository tool, and changes nothing a radio does
+  or a user sees. scripts/build_status_dataset.py now fills gaps in its own
+  published history from the retained nightly artifacts, and records the build
+  figures as of the most recent release tag of any channel so the dashboard can
+  show whether each number moved up, down or not at all since the last release.
+  No firmware source, env, partition table or user-visible string is touched.
+  Backfill is additive only -- a date already in the published history is never
+  recomputed, so a row outlives the 90-day artifact it came from -- and a day
+  that cannot be recovered is recorded as skipped rather than filled in from a
+  neighbouring day, because a trend built by borrowing adjacent figures is a
+  fabricated measurement. When no retained nightly covers the last tag the
+  dataset says the baseline is unavailable and why, never figures equal to the
+  current ones, since the page would render those as "no change" and state
+  something false about the fleet. The firmware manual has nothing to say about
+  this: the only consumer is a Hugo template in the offband-site repository,
+  and the trend indicators reach a reader when Epic E (#2995) renders them.
