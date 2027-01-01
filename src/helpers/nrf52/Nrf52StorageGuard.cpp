@@ -26,6 +26,7 @@ struct Slot {
   const lfs_t* fs;
   bool mounted;
   bool unreadable;
+  bool erased;  // unreadable, then erased on purpose; stays unusable until a restart
 };
 
 Slot _slots[4];  // a board has at most InternalFS and one more
@@ -43,7 +44,7 @@ Slot& slotFor(const lfs_t* fs) {
   if (Slot* s = find(fs)) return *s;
   Slot& s = _slots[_next_slot];
   _next_slot = (_next_slot + 1) % 4;
-  s = {fs, false, false};
+  s = {fs, false, false, false};
   return s;
 }
 
@@ -55,6 +56,16 @@ bool usable(const lfs_t* fs) {
 // With a temporary identity nothing is saved anywhere, so contacts and channels that are
 // still good stay as the real identity left them.
 bool writable(const lfs_t* fs) { return usable(fs) && !offband::identityStorageUnreadable(); }
+
+// True once everything that was unreadable has been erased.
+bool waitingForRestart() {
+  bool any = false;
+  for (const Slot& s : _slots) {
+    if (s.unreadable && !s.erased) return false;
+    any |= s.unreadable;
+  }
+  return any;
+}
 
 bool isBlank(const lfs_config* cfg) {
   uint8_t buf[256];
@@ -111,10 +122,15 @@ void storageLogTick(uint32_t now_ms) {
 
   // Repeated, because a console opened after boot would miss a single line.
   if (storageUnreadable() && (!unreadable_logged || now_ms - unreadable_logged_at >= 60000)) {
-    mesh_console_line(MLOG_ERROR, "[storage] ERROR: %s unreadable and left as found; %s not saved\n",
-                      identityStorageUnreadable() ? "identity and settings are" : "contacts and channels are",
-                      identityStorageUnreadable() ? "running on a temporary identity, changes are"
-                                                  : "changes to them are");
+    if (waitingForRestart()) {
+      mesh_console_line(MLOG_ERROR,
+                        "[storage] unreadable storage was erased; restart to start over, changes are not saved until then\n");
+    } else {
+      mesh_console_line(MLOG_ERROR, "[storage] ERROR: %s unreadable and left as found; %s not saved\n",
+                        identityStorageUnreadable() ? "identity and settings are" : "contacts and channels are",
+                        identityStorageUnreadable() ? "running on a temporary identity, changes are"
+                                                    : "changes to them are");
+    }
     unreadable_logged = true;
     unreadable_logged_at = now_ms;
   }
@@ -129,6 +145,7 @@ int __wrap_lfs_mount(lfs_t* lfs, const struct lfs_config* cfg) {
   Slot& s = slotFor(lfs);
   s.mounted = (err == 0);
   s.unreadable = (err != 0) && !isBlank(cfg);
+  s.erased = false;
   return err;
 }
 
@@ -143,7 +160,9 @@ int __wrap_lfs_format(lfs_t* lfs, const struct lfs_config* cfg) {
   Slot& s = slotFor(lfs);
   if (s.unreadable && !_erase_allowed) return LFS_ERR_CORRUPT;
   s.mounted = false;
-  return __real_lfs_format(lfs, cfg);
+  const int err = __real_lfs_format(lfs, cfg);
+  s.erased = s.unreadable && err == 0;
+  return err;
 }
 
 int __wrap_lfs_stat(lfs_t* lfs, const char* path, struct lfs_info* info) {

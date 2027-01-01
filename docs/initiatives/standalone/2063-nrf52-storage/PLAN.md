@@ -85,7 +85,7 @@ Forced failure on the 30S, 2026-12-31 and 2027-01-01: the first page of the sett
 
 Found in that test: while the settings storage is unreadable, a computer that paired could not reconnect once the first connection ended. The likely reason is that the board can't save the pairing key.
 
-`erase` in CLI Rescue then cleared it. The board kept refusing saves until it was restarted, and came up with no storage error and a new identity. A new pairing, a saved PIN and that identity all survived another restart. Between the erase and the restart, the log still says the storage is "left as found", which is no longer true at that point.
+`erase` in CLI Rescue then cleared it. The board kept refusing saves until it was restarted, and came up with no storage error and a new identity. A new pairing, a saved PIN and that identity all survived another restart. Between the erase and the restart, the log still said the storage was "left as found". That was corrected after this run: it now says the storage was erased and asks for a restart. A PC-side test covers the new line; it hasn't been seen on a board.
 
 ## Not covered
 
