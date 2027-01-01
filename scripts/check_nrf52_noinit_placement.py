@@ -37,11 +37,10 @@ example with an explicit address, is reported as unrecognized and fails rather t
 """
 
 import argparse
-import glob
 import json
 import os
 import re
-import shutil
+import struct
 import subprocess
 import sys
 
@@ -125,7 +124,7 @@ def check_symbols(sym):
         return ["image lacks symbol(s): %s" % ", ".join(missing)]
     out = []
     if sym.get("__noinit_contents"):
-        out.append(".noinit has CONTENTS in the image: it is not NOLOAD")
+        out.append(".noinit is not SHT_NOBITS in the image: it is not NOLOAD")
     if sym.get("__noinit_extra"):
         out.append("the image has %d other .noinit* output section(s); an orphan the script "
                    "didn't collect lands wherever the linker puts it" % sym["__noinit_extra"])
@@ -138,64 +137,88 @@ def check_symbols(sym):
     return out
 
 
+SHT_SYMTAB, SHT_NOBITS = 2, 8
+
+
+class ElfError(Exception):
+    pass
+
+
+def read_elf32(path):
+    """(sections, symbols) of a little-endian ELF32 image, read in pure Python.
+
+    sections: list of (name, sh_type, addr, size). symbols: {name: value}.
+    No toolchain is needed: the CI build leg has none on PATH (#378), and nm/objdump from
+    the wrong architecture would misread the file. Raises ElfError for anything unreadable.
+    """
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        raise ElfError("cannot read %s: %s" % (path, exc))
+    if len(data) < 52 or data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
+        raise ElfError("%s is not a little-endian ELF32 image" % path)
+
+    def u(fmt, off):
+        size = struct.calcsize(fmt)
+        if off < 0 or off + size > len(data):
+            raise ElfError("truncated ELF at 0x%x" % off)
+        return struct.unpack_from("<" + fmt, data, off)
+
+    shoff, = u("I", 0x20)
+    shentsize, shnum, shstrndx = u("HHH", 0x2E)
+    if not shoff or not shnum or shstrndx >= shnum:
+        raise ElfError("%s has no usable section table" % path)
+    raw = [u("IIIIIIIIII", shoff + i * shentsize) for i in range(shnum)]
+
+    def cstr(base, off):
+        end = data.find(b"\x00", base + off)
+        if end < 0:
+            raise ElfError("unterminated string at 0x%x" % (base + off))
+        return data[base + off:end].decode("utf-8", "replace")
+
+    names_at = raw[shstrndx][4]
+    sections = [(cstr(names_at, s[0]), s[1], s[3], s[5]) for s in raw]
+    symbols = {}
+    for s in raw:
+        if s[1] != SHT_SYMTAB or not s[9]:
+            continue
+        if s[6] >= shnum:
+            raise ElfError("symtab links to missing section %d" % s[6])
+        strtab = raw[s[6]][4]
+        for i in range(s[5] // s[9]):
+            st_name, st_value = u("II", s[4] + i * s[9])
+            if st_name:
+                symbols[cstr(strtab, st_name)] = st_value
+    return sections, symbols
+
+
 def read_symbols(elf):
-    """Symbol addresses from nm, plus .noinit's bounds from the section table.
+    """Symbol values plus .noinit's bounds and type, from the image itself.
 
     __start_noinit / __stop_noinit are PROVIDEd, so the linker only defines them when code
-    references them, and nothing does. The section table always has .noinit, so its start and
-    end come from objdump -h instead.
+    references them, and nothing does. The section table always has .noinit, so its bounds
+    come from there.
     """
-    nm = os.environ.get("ARM_NM") or pio_tool("arm-none-eabi-nm")
-    objdump = os.environ.get("ARM_OBJDUMP") or pio_tool("arm-none-eabi-objdump")
-    sym = {}
-    out = subprocess.run([nm, elf], capture_output=True, text=True, check=True).stdout
-    for row in out.splitlines():
-        parts = row.split()
-        if len(parts) == 3:
-            try:
-                sym[parts[2]] = int(parts[0], 16)
-            except ValueError:
-                pass
-    out = subprocess.run([objdump, "-h", elf], capture_output=True, text=True, check=True).stdout
-    sym.update(noinit_bounds(out))
+    sections, sym = read_elf32(elf)
+    sym.update(noinit_bounds(sections))
     return sym
 
 
-def pio_tool(name):
-    """A toolchain binary: on PATH if it is there, else PlatformIO's ARM toolchain."""
-    found = shutil.which(name)
-    if found:
-        return found
-    core = os.environ.get("PLATFORMIO_CORE_DIR") or os.path.join(os.path.expanduser("~"),
-                                                                  ".platformio")
-    # PlatformIO suffixes the directory (@version) when more than one version is installed.
-    for pkg in sorted(glob.glob(os.path.join(core, "packages", "toolchain-gccarmnoneeabi*"))):
-        for cand in (name, name + ".exe"):
-            path = os.path.join(pkg, "bin", cand)
-            if os.path.isfile(path):
-                return path
-    return name
+def noinit_bounds(sections):
+    """.noinit's bounds from (name, type, addr, size) rows, or {} if there's no .noinit.
 
-
-def noinit_bounds(objdump_h):
-    """.noinit's bounds and flags from `objdump -h` text, or {} if there's no .noinit.
-
-    Each section is two lines: `Idx Name Size VMA LMA File-off Algn`, then its flags. A NOLOAD
-    section's flags are `ALLOC` alone; `CONTENTS` means the image carries it.
+    A NOLOAD section is SHT_NOBITS; anything else means the image carries its contents.
     """
-    rows = objdump_h.splitlines()
     found, extra = {}, 0
-    for i, row in enumerate(rows):
-        parts = row.split()
-        if len(parts) < 4 or not parts[1].startswith(".noinit"):
+    for name, sh_type, addr, size in sections:
+        if not name.startswith(".noinit"):
             continue
-        if parts[1] != ".noinit" or found:
+        if name != ".noinit" or found:
             extra += 1
             continue
-        size, vma = int(parts[2], 16), int(parts[3], 16)
-        flags = rows[i + 1] if i + 1 < len(rows) else ""
-        found = {"__start_noinit": vma, "__stop_noinit": vma + size,
-                 "__noinit_contents": int("CONTENTS" in flags)}
+        found = {"__start_noinit": addr, "__stop_noinit": addr + size,
+                 "__noinit_contents": int(sh_type != SHT_NOBITS)}
     if found and extra:
         found["__noinit_extra"] = extra
     return found
@@ -291,7 +314,7 @@ def main(argv):
             return 2
         try:
             sym = read_symbols(elf)
-        except (subprocess.CalledProcessError, OSError) as exc:
+        except ElfError as exc:
             print("check_nrf52_noinit_placement: could not read %s (%s)" % (elf, exc))
             return 2
         for msg in check_symbols(sym):

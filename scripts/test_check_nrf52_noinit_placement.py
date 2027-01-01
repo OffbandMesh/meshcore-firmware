@@ -3,12 +3,43 @@
 
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_nrf52_noinit_placement as c  # noqa: E402
+
+
+def make_elf32(sections, symbols):
+    """A minimal little-endian ELF32: the given (name, type, addr, size) sections plus
+    .shstrtab, .symtab and .strtab, so read_elf32 is tested on real bytes."""
+    shstr = b"\x00"
+    names = []
+    for n in [s[0] for s in sections] + [".shstrtab", ".symtab", ".strtab"]:
+        names.append(len(shstr))
+        shstr += n.encode() + b"\x00"
+    strtab, syms = b"\x00", struct.pack("<IIIBBH", 0, 0, 0, 0, 0, 0)
+    for n, v in symbols.items():
+        syms += struct.pack("<IIIBBH", len(strtab), v, 0, 0, 0, 0)
+        strtab += n.encode() + b"\x00"
+    body = shstr + syms + strtab
+    off_shstr, off_sym, off_str = 52, 52 + len(shstr), 52 + len(shstr) + len(syms)
+    shoff = 52 + len(body)
+    n_user = len(sections)
+    hdr = bytearray(52)
+    hdr[0:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<I", hdr, 0x20, shoff)
+    struct.pack_into("<HHH", hdr, 0x2E, 40, n_user + 4, n_user + 1)
+    table = bytes(40)  # the null section
+    for (name, typ, addr, size), idx in zip(sections, names):
+        table += struct.pack("<IIIIIIIIII", idx, typ, 3, addr, 0, size, 0, 0, 4, 0)
+    table += struct.pack("<IIIIIIIIII", names[n_user], 3, 0, 0, off_shstr, len(shstr), 0, 0, 1, 0)
+    table += struct.pack("<IIIIIIIIII", names[n_user + 1], c.SHT_SYMTAB, 0, 0, off_sym,
+                         len(syms), n_user + 3, 0, 4, 16)
+    table += struct.pack("<IIIIIIIIII", names[n_user + 2], 3, 0, 0, off_str, len(strtab), 0, 0, 1, 0)
+    return bytes(hdr) + body + table
 
 GOOD = """
 SECTIONS
@@ -98,20 +129,17 @@ class Symbols(unittest.TestCase):
         self.assertIn("heap overlaps", c.check_symbols(s)[0])
 
     def test_noinit_bounds_from_section_table(self):
-        h = ("  3 .bss          0002a020  20006444  000909b0  00076444  2**3\n"
-             "                  ALLOC\n"
-             "  4 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
-             "                  ALLOC\n")
-        self.assertEqual(c.noinit_bounds(h),
+        rows = [(".bss", c.SHT_NOBITS, 0x20006444, 0x2a020),
+                (".noinit", c.SHT_NOBITS, 0x20030464, 0x102c)]
+        self.assertEqual(c.noinit_bounds(rows),
                          {"__start_noinit": 0x20030464, "__stop_noinit": 0x20031490,
                           "__noinit_contents": 0})
 
     def test_loaded_noinit_in_image_fails(self):
-        # Placed after .bss but without NOLOAD: the image carries it.
-        h = ("  4 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
-             "                  CONTENTS, ALLOC, LOAD, DATA\n")
+        # Placed after .bss but without NOLOAD: PROGBITS, the image carries it.
+        rows = [(".noinit", 1, 0x20030464, 0x102c)]
         s = {"__bss_start__": 0x20006444, "__bss_end__": 0x20030464, "__HeapBase": 0x20031490}
-        s.update(c.noinit_bounds(h))
+        s.update(c.noinit_bounds(rows))
         self.assertIn("not NOLOAD", c.check_symbols(s)[0])
 
     def test_script_without_noload_fails(self):
@@ -125,37 +153,50 @@ class Symbols(unittest.TestCase):
         self.assertIn("NOLOAD", out[0][1])
 
     def test_orphan_noinit_section_fails(self):
-        h = ("  3 .noinit.foo   00000010  200065b8  000865b8  000865b8  2**2\n"
-             "                  CONTENTS, ALLOC, LOAD, DATA\n"
-             "  5 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
-             "                  ALLOC\n")
+        rows = [(".noinit.foo", 1, 0x200065b8, 0x10),
+                (".noinit", c.SHT_NOBITS, 0x20030464, 0x102c)]
         s = {"__bss_start__": 0x20006444, "__bss_end__": 0x20030464, "__HeapBase": 0x20031490}
-        s.update(c.noinit_bounds(h))
+        s.update(c.noinit_bounds(rows))
         self.assertTrue(any("other .noinit" in m for m in c.check_symbols(s)))
 
-    def test_pio_tool_finds_a_versioned_toolchain(self):
-        core = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, core)
-        bindir = os.path.join(core, "packages", "toolchain-gccarmnoneeabi@1.90301.0", "bin")
-        os.makedirs(bindir)
-        tool = os.path.join(bindir, "offband-test-nm")
-        open(tool, "w").close()
-        old = os.environ.get("PLATFORMIO_CORE_DIR")
-        os.environ["PLATFORMIO_CORE_DIR"] = core
-        try:
-            self.assertEqual(c.pio_tool("offband-test-nm"), tool)
-        finally:
-            if old is None:
-                del os.environ["PLATFORMIO_CORE_DIR"]
-            else:
-                os.environ["PLATFORMIO_CORE_DIR"] = old
+    def elf(self, noinit_addr, noinit_type=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "firmware.elf")
+        with open(path, "wb") as fh:
+            fh.write(make_elf32(
+                [(".bss", c.SHT_NOBITS, 0x20006444, 0x2a020),
+                 (".noinit", noinit_type or c.SHT_NOBITS, noinit_addr, 0x102c)],
+                {"__bss_start__": 0x20006444, "__bss_end__": 0x20030464,
+                 "__HeapBase": 0x20031490}))
+        return path
+
+    def test_real_elf_reader_fixed_layout_passes(self):
+        sections, sym = c.read_elf32(self.elf(0x20030464))
+        self.assertIn((".noinit", c.SHT_NOBITS, 0x20030464, 0x102c), sections)
+        self.assertEqual(sym["__bss_end__"], 0x20030464)
+        self.assertEqual(c.check_symbols(c.read_symbols(self.elf(0x20030464))), [])
+
+    def test_real_elf_reader_old_layout_fails(self):
+        msgs = c.check_symbols(c.read_symbols(self.elf(0x20006444, noinit_type=1)))
+        self.assertTrue(any("not NOLOAD" in m for m in msgs))
+        self.assertTrue(any("inside a startup loop" in m for m in msgs))
+
+    def test_not_an_elf_is_an_error(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "x.elf")
+        with open(path, "wb") as fh:
+            fh.write(b"not an elf at all, just bytes" * 4)
+        with self.assertRaises(c.ElfError):
+            c.read_elf32(path)
 
     def test_argparse_rejects_typo(self):
         with self.assertRaises(SystemExit):
             c.main(["--envs-check"])
 
     def test_no_noinit_in_section_table(self):
-        self.assertEqual(c.noinit_bounds("  3 .bss  0002a020  20006444  000909b0\n"), {})
+        self.assertEqual(c.noinit_bounds([(".bss", c.SHT_NOBITS, 0x20006444, 0x2a020)]), {})
 
     def test_missing_symbol_fails(self):
         s = dict(self.AFTER)
