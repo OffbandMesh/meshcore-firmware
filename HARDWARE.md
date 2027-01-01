@@ -80,19 +80,21 @@ measured by us.**
 | LoRa chip | Semtech LR2021 (`variants/meshtracker_x1`) | Semtech LR1110 (`variants/t1000-e`) |
 | Offband power setting | `LORA_TX_POWER=22` | `LORA_TX_POWER=22` |
 | Amplifier Offband uses | Sub-GHz amplifier, range −9 to +22 dBm | High-power amplifier: RadioLib picks it for any setting above 14 (range −9 to +22 dBm); the low-power one (−17 to +14 dBm) only at 14 or below |
-| 2.4 GHz LoRa | The chip has a separate 2.4 GHz amplifier (−19 to +12 dBm). Seeed markets the board as 863–928 MHz LoRa and describes no 2.4 GHz LoRa path. Whether the chip's 2.4 GHz output reaches an antenna is **unverified**: the schematic is confidential, and the grant's 2402–2480 MHz line doesn't say which radio it covers (Bluetooth is also there) | Not in the chip |
+| 2.4 GHz LoRa | The chip has a separate 2.4 GHz amplifier (−19 to +12 dBm). Seeed markets the board as 863–928 MHz LoRa and describes no 2.4 GHz LoRa path. The FCC filing has two antenna exhibits: one sub-GHz LoRa antenna, and one 2.4 GHz chip antenna listed for 2.4 GHz ISM and Bluetooth. No second 2.4 GHz antenna is filed. Whether the chip's 2.4 GHz output is wired anywhere, including to that chip antenna, is still **unverified** (the schematic, block diagram, parts list and operational description are all confidential) | Not in the chip |
 | FCC ID | Z4T-TRACKER-X1 (granted 2026-12-03) | Z4T-T1000-E (granted 2024-09-19) |
 | FCC conducted output, 902–928 MHz | 0.0122 W (902.3–914.9 and 902.5–926.5 MHz), 0.012 W (902.2–927.8), 0.0121 W and 0.01 W (903.0–914.2). **10.0 to 10.9 dBm** | 0.12 W (902.5–926.5 MHz), 0.11 W (902.2–927.8). **20.4 to 20.8 dBm** |
 | FCC conducted output, 2402–2480 MHz | 0.0015 W (about 1.8 dBm); the grant doesn't name the radio | 0.0047 W (about 6.7 dBm); the grant doesn't name the radio |
-| LoRa antenna | Internal; type and gain **not published** | PCB antenna, max gain **−0.45 dBi** at 920–928 MHz (Seeed's TELEC filing) |
-| 2.4 GHz antenna | Internal; type and gain **not published** | Ceramic antenna, max gain **2.09 dBi** (TELEC filing) |
+| LoRa antenna | Aboosty M04-0106730R0A on-board PCB antenna, 51 × 35 × 0.8 mm, rated 860–930 MHz. Stated peak gain **−0.37 dBi**, max efficiency 54.31 %, max VSWR 2.5:1. The exhibit's test-condition photo shows the opened X1 case with the battery. Its gain chart reads about −0.25 to +0.2 dBi across 902–928 MHz and dips to about −1.6 dBi near 870 MHz. Matching: a 0 Ω resistor and a 5.6 nH inductor (FCC exhibit "ANT Test Report 2") | PCB antenna, max gain **−0.45 dBi** at 920–928 MHz (Seeed's TELEC filing) |
+| 2.4 GHz antenna | Walsin RFECA3216060A1T ceramic chip antenna, 3.2 × 1.6 × 0.6 mm, listed for 2.4 GHz ISM and Bluetooth. Gain was not read from the exhibit. FCC exhibit "ANT Test Report 1" is the maker's generic Aug. 2018 approval sheet, not a test of the X1 | Ceramic antenna, max gain **2.09 dBi** (TELEC filing) |
 | Seeed's sensitivity claim | "up to −141 dBm" (no SF or bandwidth given) | Not published |
 | Battery | 1100 mAh | Not checked |
 | Schematic | Confidential in the FCC filing; not published | Confidential in the FCC filing; not published |
 
 The dBm figures are our conversions of the grants' watt figures. Both grants say the power listed
 is conducted. The T1000-E's antenna gain comes from its Japanese filing, which covers 920–928 MHz,
-the nearest band with a published figure.
+the nearest band with a published figure. The X1's antenna exhibit contradicts itself: its table
+states a −0.37 dBi peak gain, but its own chart reaches about +0.2 dBi near 910 MHz. The in-band
+ranges above are read off that chart by eye, so treat them as approximate.
 
 **What the table does and doesn't settle:**
 
@@ -105,19 +107,26 @@ the nearest band with a published figure.
 - **Both chips' sub-GHz amplifiers are rated to +22 dBm,** so at the same setting, a difference in
   real output between the boards would come from the board around the chip: the amplifier supply,
   the matching circuit and the antenna.
+- **The LoRa antennas are in the same range:** the X1's is −0.37 dBi stated peak (about +0.2 dBi
+  on its chart), the T1000-E's −0.45 dBi at 920–928 MHz, from different filings and bands. The
+  antenna can't explain the ~10 dB gap in the grants: conducted power is measured at the antenna
+  port, so the antenna isn't in it. In the EU band the X1's antenna is weaker: its chart reads
+  about −0.7 to −1.6 dBi between 863 and 872 MHz, against about −0.25 to +0.2 dBi in the US band.
 - **The LR2021 is newer, not better at everything.** It adds 2.4 GHz, FLRC and more modulations; the
   LR1110 has a GNSS and Wi-Fi scanner the LR2021 lacks. For sub-GHz LoRa at 22 dBm, the two chips
   are rated the same.
 
 **Still unknown, and where it would come from:**
 
-- The X1's antenna type and gain: its FCC exhibits "ANT Test Report 1" and "ANT Test Report 2"
-  (fccid.io refused automated reads on 2026-12-31; open them in a browser).
 - The setting behind each grant's power figure: the FCC test reports.
 - Over-the-air output of each board: a side-by-side radiated comparison on the bench, same
   position and distance for both. That gives a relative figure, not absolute output.
+- Whether the LR2021's 2.4 GHz pins are wired on the X1: the schematic, block diagram, parts list
+  and operational description that could show it are all confidential.
 
 Sources: [FCC Z4T-TRACKER-X1](https://fccid.io/Z4T-TRACKER-X1) ·
+[X1 ANT Test Report 1](https://fccid.io/Z4T-TRACKER-X1/Test-Report/ANT-Test-Report-1-9867639) ·
+[X1 ANT Test Report 2](https://fccid.io/Z4T-TRACKER-X1/Test-Report/ANT-Test-Report-2-9867645) ·
 [FCC Z4T-T1000-E](https://fccid.io/Z4T-T1000-E) ·
 [T1000-E TELEC filing](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/114993369-TELEC.pdf) ·
 [X1 wiki](https://wiki.seeedstudio.com/meshtracker_x1_intro/) ·
