@@ -610,6 +610,35 @@ def test_env_parsing() -> None:
         "heltec_rc32_companion_radio_ble_testdiag":
             ("heltec_rc32", "companion_radio_ble", ["testdiag"]),
         "heltec_rc32_repeater_testdiag": ("heltec_rc32", "repeater", ["testdiag"]),
+
+        # ── #2997: the forms that published with no board at all ──────────────
+        # Capitalized role. Only the match is case-blind; the role comes back
+        # canonical, so the dashboard never shows `Repeater` and `repeater` as two.
+        "Ebyte_EoRa-S3_Repeater": ("Ebyte_EoRa-S3", "repeater", []),
+        "ThinkNode_M5_Repeater": ("ThinkNode_M5", "repeater", []),
+        # Roles that were simply absent from the list.
+        "ThinkNode_M5_companion_radio_serial":
+            ("ThinkNode_M5", "companion_radio_serial", []),
+        "ThinkNode_M7_companion_radio_ethernet":
+            ("ThinkNode_M7", "companion_radio_ethernet", []),
+        # Alias spellings resolve to the canonical role, NOT to a role of their own.
+        "Generic_ESPNOW_repeatr": ("Generic_ESPNOW", "repeater", []),
+        "Generic_ESPNOW_room_svr": ("Generic_ESPNOW", "room_server", []),
+        # A bridge is a modifier on a repeater, not a role. This is the case most
+        # likely to regress: read as a role it would scatter 13 repeaters across
+        # three pivot rows, which is exactly what #2995's pivot exists to avoid.
+        "Heltec_ct62_repeater_bridge_espnow":
+            ("Heltec_ct62", "repeater", ["bridge_espnow"]),
+        "RAK_11310_repeater_bridge_rs232":
+            ("RAK_11310", "repeater", ["bridge_rs232"]),
+        "LilyGo_T3S3_sx1262_repeater_bridge_espnow":
+            ("LilyGo_T3S3_sx1262", "repeater", ["bridge_espnow"]),
+        # Capitalized role AND a bridge, with a trailing underscore elsewhere in the
+        # family. Both transformations have to compose.
+        "ThinkNode_M5_Repeater_bridge_espnow":
+            ("ThinkNode_M5", "repeater", ["bridge_espnow"]),
+        "nibble_zero_connect_repeater_bridge_espnow_":
+            ("nibble_zero_connect", "repeater", ["bridge_espnow"]),
     }
     for env, want in cases.items():
         got = gen.split_env(env)
@@ -627,6 +656,156 @@ def test_env_parsing() -> None:
 
     expect("an unrecognized env yields no role rather than a wrong one",
            gen.split_env("some_future_board_teleporter") == (None, None, []))
+
+
+def _declared_envs() -> dict[str, bool]:
+    """`{env_name: is_platform_native}` read from the real platformio.ini tree.
+
+    Regex rather than configparser: platformio.ini uses `${section.key}` and
+    `${sysenv.VAR}` interpolation that configparser refuses, and two of its
+    `extra_configs` entries are host-local paths that do not exist in CI. Board envs
+    live in `variants/*/platformio.ini`.
+
+    `extends` is followed. Four native envs -- `native_gui_bench_opt`,
+    `native_gui_lock_lit`, `native_gui_shell_lit`, `native_heltec_v4_r8_gui` --
+    declare no `platform` of their own and inherit it from the env they extend. A
+    first version of this helper read only each section's own lines and reported them
+    as firmware, which is precisely the mistake the test below exists to catch.
+    """
+    own: dict[str, bool] = {}
+    parent: dict[str, str] = {}
+    files = [REPO_ROOT / "platformio.ini"]
+    files += sorted(REPO_ROOT.glob("variants/*/platformio.ini"))
+    for path in files:
+        if not path.is_file():
+            continue
+        current: str | None = None
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped[1:-1]
+                current = section[4:] if section.startswith("env:") else None
+                if current:
+                    own.setdefault(current, False)
+                continue
+            if not current:
+                continue
+            flat = stripped.replace(" ", "")
+            if flat == "platform=native":
+                own[current] = True
+            elif flat.startswith("extends=env:"):
+                parent[current] = flat[len("extends=env:"):]
+
+    def resolve(env: str, seen: frozenset[str] = frozenset()) -> bool:
+        if own.get(env):
+            return True
+        up = parent.get(env)
+        if not up or up in seen:
+            return False
+        return resolve(up, seen | {env})
+
+    return {env: resolve(env) for env in own}
+
+
+def test_host_test_envs() -> None:
+    """#2997: host unit-test envs are not boards, and the convention is enforced.
+
+    `is_host_test_env` is name-based so the generator still works against an archived
+    survey whose env set no longer matches this checkout. That is only safe if the
+    name convention actually holds, so this asserts it against the real config rather
+    than trusting it -- in both directions. The dangerous direction is a BOARD whose
+    name begins `native`: it would be silently dropped from the fleet figures.
+    """
+    declared = _declared_envs()
+    expect("platformio.ini declares envs at all", len(declared) > 100,
+           f"found {len(declared)}")
+
+    native = {e for e, is_native in declared.items() if is_native}
+    expect("platform = native envs exist to be excluded", len(native) >= 15,
+           f"found {len(native)}")
+
+    missed = sorted(e for e in native if not gen.is_host_test_env(e))
+    expect("every platform = native env is recognized as a host test env",
+           not missed, f"not recognized: {missed}")
+
+    wrong = sorted(e for e, is_native in declared.items()
+                   if not is_native and gen.is_host_test_env(e))
+    expect("no firmware env is mistaken for a host test env",
+           not wrong, f"would be silently dropped from the fleet figures: {wrong}")
+
+    # Before #2997 this resolved to a board literally called `native`.
+    expect("native_kiss_modem is not a board called native",
+           gen.split_env("native_kiss_modem") == (None, None, []),
+           f"got {gen.split_env('native_kiss_modem')}")
+    expect("the bare native env is not a board",
+           gen.split_env("native") == (None, None, []))
+    # A board whose name merely STARTS with the letters is not a host test env.
+    expect("a board named nativeboard_repeater is still a board",
+           gen.split_env("nativeboard_repeater") == ("nativeboard", "repeater", []),
+           f"got {gen.split_env('nativeboard_repeater')}")
+
+
+def test_health_excludes_host_tests() -> None:
+    """#2997: the headline figures are firmware-only, and the rest is visible."""
+    rows = [
+        {"env": "RAK_4631_repeater", "status": "pass", "release_eligible": True},
+        {"env": "Heltec_v3_repeater", "status": "fail", "release_eligible": True,
+         "error_class": "compile"},
+        # Host tests: one passing, one "failing" only because the nightly builds it
+        # with `pio run` (#3007).
+        {"env": "native", "status": "pass", "release_eligible": True},
+        {"env": "native_lvgl", "status": "fail", "release_eligible": True,
+         "error_class": "link"},
+    ]
+    doc = survey(results=rows, summary={
+        "total": 4, "pass": 2, "fail": 2, "skipped": 0,
+        "release_eligible_pass": 2,
+        "by_error_class": {"compile": 1, "link": 1},
+    })
+    health = gen.build_health(doc)
+
+    expect("total counts firmware only", health["total"] == 2, f"{health['total']}")
+    expect("pass counts firmware only", health["pass"] == 1, f"{health['pass']}")
+    expect("fail counts firmware only", health["fail"] == 1, f"{health['fail']}")
+    # The survey called both passing envs release-eligible, because that flag is
+    # `not env.endswith("_diag")` and a host test env passes it.
+    expect("release-eligible pass is recomputed firmware-only",
+           health["release_eligible_pass"] == 1,
+           f"{health['release_eligible_pass']}")
+    expect("the link class was entirely host tests",
+           health["by_error_class"] == {"compile": 1},
+           f"{health['by_error_class']}")
+    expect("no host test env appears among the failures",
+           all(not gen.is_host_test_env(r["env"]) for r in health["failing"]))
+    expect("every failing firmware env has a board",
+           all(r["board"] for r in health["failing"]),
+           f"{[r for r in health['failing'] if not r['board']]}")
+
+    host = health["host_tests"]
+    expect("host tests are set aside, not dropped",
+           (host["total"], host["pass"], host["fail"]) == (2, 1, 1),
+           f"{host}")
+    expect("host test failures keep their error class",
+           host["by_error_class"] == {"link": 1}, f"{host['by_error_class']}")
+    expect("the exclusion says why", "#3007" in host["excluded_because"])
+
+    expect("the survey's own figures are carried verbatim",
+           health["survey"]["fail"] == 2 and health["survey"]["total"] == 4,
+           f"{health['survey']}")
+
+    # A summary that disagrees with its own rows must stop the run, not publish one of
+    # two numbers that contradict each other.
+    bad = survey(results=rows, summary={
+        "total": 4, "pass": 2, "fail": 3, "skipped": 0,
+        "release_eligible_pass": 2, "by_error_class": {"compile": 1, "link": 1},
+    })
+    try:
+        gen.build_health(bad)
+    except gen.BadInput as exc:
+        expect("a summary contradicting its rows is refused", "fail=3" in str(exc),
+               str(exc))
+    else:
+        expect("a summary contradicting its rows is refused", False, "no raise")
 
 
 def test_every_release_env_resolves() -> None:
@@ -670,6 +849,8 @@ def main() -> int:
     test_releases_args_paginate()
     test_gh_layer_failures()
     test_env_parsing()
+    test_host_test_envs()
+    test_health_excludes_host_tests()
     test_every_release_env_resolves()
 
     print(f"{PASSES} passed, {len(FAILURES)} failed")

@@ -70,7 +70,12 @@ from pathlib import Path
 
 # ─── The schema this script emits ─────────────────────────────────────────────
 
-SCHEMA = 1
+# 2 (#2997): `build_health` figures are firmware-only. Host unit-test environments
+# moved out of the headline counts into `build_health.host_tests`, and the survey's
+# own figures are carried verbatim under `build_health.survey`. A schema-1 consumer
+# reading schema 2 would show 67 failures where it used to show 84 and be right to,
+# but `release_eligible_pass` changed meaning, so the version moves.
+SCHEMA = 2
 
 # Survey schemas this script knows how to read. An unknown version is refused rather
 # than guessed at: a survey that grew a field is harmless, but one that CHANGED the
@@ -120,8 +125,13 @@ class BadInput(Exception):
 # `companion_radio_ble` is never read as `companion_ble`. Sorted by length at import
 # rather than trusted to the order written here, because a future editor adding a role
 # in the wrong place would otherwise mislabel silently.
+#
+# #2997: `companion_radio_serial` and `companion_radio_ethernet` were simply absent,
+# so ThinkNode_M5 and M7 published with no board and no role at all.
 ROLE_SUFFIXES = tuple(sorted((
     "companion_observer_wifi",
+    "companion_radio_ethernet",
+    "companion_radio_serial",
     "companion_radio_ble",
     "companion_radio_usb",
     "companion_radio_wifi",
@@ -135,6 +145,24 @@ ROLE_SUFFIXES = tuple(sorted((
     "terminal_chat",
 ), key=len, reverse=True))
 
+# Spellings of a role that are not the canonical one (#2997). These are real env
+# names, not typos to be fixed at the source: renaming an env breaks every release
+# asset already published under the old name. Mapping them here keeps the dashboard
+# showing ONE role per role -- `Generic_ESPNOW_repeatr` belongs in the same pivot row
+# as every other repeater, not in a row of its own called `repeatr`.
+#
+# Matched by the same longest-wins search as the canonical names, so an alias never
+# shadows a longer real suffix.
+ROLE_ALIASES = {
+    "repeatr": "repeater",
+    "room_svr": "room_server",
+}
+
+# Every spelling the search looks for, canonical and alias alike.
+ROLE_LOOKUPS = tuple(sorted(
+    set(ROLE_SUFFIXES) | set(ROLE_ALIASES), key=len, reverse=True
+))
+
 # Build-flavour suffixes that sit AFTER the role, in either order, and sometimes both.
 # `heltec_rcc6_companion_observer_wifi_diag` and `..._companion_radio_ble_gui_diag`
 # are both real env names.
@@ -143,7 +171,36 @@ ROLE_SUFFIXES = tuple(sorted((
 # `heltec_rc32_*_testdiag-*` assets, and those releases are still in the dataset. Found
 # by running this against live sources, not by reading the env list -- the current
 # `.github/release-envs.txt` has no trace of it.
-ENV_MODIFIERS = ("testdiag", "diag", "gui")
+#
+# #2997: `bridge_espnow` and `bridge_rs232` are modifiers, not roles. A repeater with
+# an ESP-NOW or RS-232 bridge is still a repeater, and reading the bridge as a role of
+# its own would scatter 13 repeaters across three pivot rows -- which is exactly what
+# the board x role pivot in #2995 exists to avoid. Recorded as a decision, not assumed:
+# see #2997 for the reasoning.
+ENV_MODIFIERS = ("testdiag", "diag", "gui", "bridge_espnow", "bridge_rs232")
+
+# Host unit-test environments. `platform = native` in platformio.ini, built and run
+# with `pio test`, no `main()` of their own.
+#
+# They are not boards and must never enter the board dimension of this dataset: owner
+# ruling, 2027-01-01, after the live page showed 17 of them among its 84 "failures".
+# They appear as failures at all only because nightly-build.yml surveys every env with
+# `pio run`, which cannot link a test env -- the survey bug is #3007, filed under
+# #2524, and is NOT fixed here. This dataset simply refuses to call them boards.
+#
+# Name-based rather than read from platformio.ini, so the generator stays usable
+# against an archived survey whose env set no longer matches this checkout.
+# `test_build_status_dataset.py` asserts this predicate matches exactly the
+# `platform = native` envs in platformio.ini and nothing else, so the convention is
+# enforced against the real config rather than trusted.
+HOST_TEST_PREFIX = "native"
+
+
+def is_host_test_env(env: str | None) -> bool:
+    """True for a host unit-test environment, which has no board and never ships."""
+    if not isinstance(env, str) or not env:
+        return False
+    return env == HOST_TEST_PREFIX or env.startswith(HOST_TEST_PREFIX + "_")
 
 
 def split_env(env: str) -> tuple[str | None, str | None, list[str]]:
@@ -156,6 +213,10 @@ def split_env(env: str) -> tuple[str | None, str | None, list[str]]:
     """
     if not isinstance(env, str) or not env:
         return None, None, []
+    # A host unit-test env has no board, and saying so is the whole point: before
+    # #2997, `native_kiss_modem` resolved to a board literally called `native`.
+    if is_host_test_env(env):
+        return None, None, []
     # Some envs carry a trailing underscore (`Xiao_C6_repeater_`). It is not a role.
     stem = env.rstrip("_")
     mods: list[str] = []
@@ -163,15 +224,21 @@ def split_env(env: str) -> tuple[str | None, str | None, list[str]]:
     while stripping:
         stripping = False
         for mod in ENV_MODIFIERS:
-            if stem.endswith("_" + mod):
+            if stem.lower().endswith("_" + mod):
                 mods.append(mod)
                 stem = stem[: -len(mod) - 1].rstrip("_")
                 stripping = True
-    for role in ROLE_SUFFIXES:
-        if stem == role:
+    # Case-insensitive, because `Ebyte_EoRa-S3_Repeater` and `ThinkNode_M5_Repeater`
+    # capitalize the role (#2997). Only the MATCH is case-blind -- the role value
+    # returned is always the canonical lower-case one, so the dashboard never shows
+    # `Repeater` and `repeater` as two roles, and the board keeps its own casing.
+    low = stem.lower()
+    for spelling in ROLE_LOOKUPS:
+        role = ROLE_ALIASES.get(spelling, spelling)
+        if low == spelling:
             return "", role, sorted(set(mods))
-        if stem.endswith("_" + role):
-            return stem[: -len(role) - 1].rstrip("_"), role, sorted(set(mods))
+        if low.endswith("_" + spelling):
+            return stem[: -len(spelling) - 1].rstrip("_"), role, sorted(set(mods))
     return None, None, sorted(set(mods))
 
 
@@ -296,17 +363,69 @@ def _check_survey_consistency(doc: dict, summary: dict, results: list, total: in
 
 
 def build_health(survey: dict) -> dict:
-    """The build-health panel, straight from the survey's own summary.
+    """The build-health panel: firmware figures, with host test envs counted apart.
 
-    The totals are the survey's, not recomputed from `results`: `nightly_collect.py`
-    already reconciles reported rows against expected envs and turns every gap into an
-    explicit `skipped` row. Recounting here would be a second, divergent opinion on the
-    same question.
+    The headline figures used to be the survey's own summary, untouched, on the
+    principle that `nightly_collect.py` already reconciles reported rows against
+    expected envs and a second count here would be a divergent opinion on the same
+    question. That principle still holds for the survey's numbers -- which is why they
+    are carried through verbatim under `survey` rather than discarded.
+
+    What changed (#2997, owner ruling 2027-01-01) is that the survey answers a
+    different question than this panel does. It reports every environment it built,
+    and 18 of those are `platform = native` host unit-test environments that are not
+    firmware, have no board, and ship to nobody. On the live page they were 17 of the
+    84 "failures" and 17 of the 29 `link`-class failures -- not because anything is
+    broken, but because nightly-build.yml builds every env with `pio run`, which
+    cannot link a test env (#3007, filed under #2524, not fixed here).
+
+    So the headline figures are firmware-only, counted from `results`, and the host
+    test figures sit beside them under `host_tests`. They are published rather than
+    dropped: a reader must be able to see that 17 environments were set aside, not
+    find a number that silently shrank.
+
+    Recounting is safe here only because it is checked. `reconcile_survey()` has
+    already asserted `summary.total == len(results)`, and this function asserts that
+    its own two partitions add back up to the survey's figures. A divergence raises
+    rather than publishing two numbers that disagree.
     """
     summary = survey["summary"]
+    rows = [r for r in survey["results"] if isinstance(r, dict)]
+    firmware = [r for r in rows if not is_host_test_env(r.get("env"))]
+    host = [r for r in rows if is_host_test_env(r.get("env"))]
+
+    def _count(subset: list[dict], status: str) -> int:
+        return sum(1 for r in subset if r.get("status") == status)
+
+    def _classes(subset: list[dict]) -> dict:
+        tally: dict[str, int] = {}
+        for r in subset:
+            if r.get("status") != "fail":
+                continue
+            key = r.get("error_class") or "unclassified"
+            tally[key] = tally.get(key, 0) + 1
+        return dict(sorted(tally.items()))
+
+    # Every partition must add back up to what the survey reported. A mismatch means
+    # the survey's summary and its rows disagree, and publishing either one would be
+    # publishing a number nothing supports.
+    for field, status in (("total", None), ("pass", "pass"), ("fail", "fail"),
+                          ("skipped", "skipped")):
+        reported = summary.get(field)
+        if reported is None:
+            continue
+        counted = (len(rows) if status is None
+                   else _count(firmware, status) + _count(host, status))
+        if reported != counted:
+            raise BadInput(
+                f"survey summary reports {field}={reported} but its rows carry "
+                f"{counted} (firmware + host test). Refusing to publish figures the "
+                "rows do not support."
+            )
+
     failing = []
-    for row in survey["results"]:
-        if not isinstance(row, dict) or row.get("status") != "fail":
+    for row in firmware:
+        if row.get("status") != "fail":
             continue
         env = row.get("env")
         board, role, mods = split_env(env)
@@ -320,13 +439,51 @@ def build_health(survey: dict) -> dict:
         })
     failing.sort(key=lambda r: (r["error_class"], r["env"] or ""))
     return {
-        "total": summary.get("total"),
-        "pass": summary.get("pass"),
-        "fail": summary.get("fail"),
-        "skipped": summary.get("skipped"),
-        "release_eligible_pass": summary.get("release_eligible_pass"),
-        "by_error_class": dict(summary.get("by_error_class") or {}),
+        "total": len(firmware),
+        "pass": _count(firmware, "pass"),
+        "fail": _count(firmware, "fail"),
+        "skipped": _count(firmware, "skipped"),
+        # Recomputed firmware-only, because the survey's own figure counts a host test
+        # env as release-eligible: that flag is `not env.endswith("_diag")` and a test
+        # env passes it.
+        #
+        # As of 2027-01-01 this changes nothing -- all 17 surveyed host test envs
+        # FAIL, so none of them reached a pass count, and the firmware figure and the
+        # survey's are both 562. It is recomputed anyway because the equality is a
+        # coincidence of #3007: the moment that survey bug is fixed and those envs
+        # build, the survey's figure would start counting unit tests as shippable
+        # firmware images. Do not simplify this back to `summary.get(...)`.
+        "release_eligible_pass": sum(
+            1 for r in firmware
+            if r.get("status") == "pass" and bool(r.get("release_eligible"))
+        ),
+        "by_error_class": _classes(firmware),
         "failing": failing,
+        # Set aside, not hidden. `fail` here is an artefact of #3007, not a defect in
+        # the tests themselves: the native suite passes under `pio test`.
+        "host_tests": {
+            "total": len(host),
+            "pass": _count(host, "pass"),
+            "fail": _count(host, "fail"),
+            "skipped": _count(host, "skipped"),
+            "by_error_class": _classes(host),
+            "excluded_because": (
+                "platform = native host unit-test environments: not firmware, no "
+                "board, never shipped. Reported as failing by the nightly only "
+                "because it builds every env with `pio run`, which cannot link a "
+                "test env -- see #3007."
+            ),
+        },
+        # The survey's own figures, verbatim, so the firmware figures above can always
+        # be reconciled against their source without refetching the artifact.
+        "survey": {
+            "total": summary.get("total"),
+            "pass": summary.get("pass"),
+            "fail": summary.get("fail"),
+            "skipped": summary.get("skipped"),
+            "release_eligible_pass": summary.get("release_eligible_pass"),
+            "by_error_class": dict(summary.get("by_error_class") or {}),
+        },
     }
 
 
