@@ -1,0 +1,201 @@
+name: Publish the status dataset
+
+# Epic B of Feature #2737 (#2974 / task #2985). Generates the public status
+# dataset with scripts/build_status_dataset.py and pushes it to offband-site at
+# data/firmware_status.json, where Hugo picks it up (`data/` is read
+# automatically and the filename becomes the template key) and the site's own
+# deploy-cloudflare.yml publishes it. That workflow is `on: push: branches:
+# [main]` with NO path filter, so a data/ commit does fire a deploy -- checked
+# against the live site repo, not assumed.
+#
+# ══════════════════════════════════════════════════════════════════════════
+# THE RULE THIS FILE EXISTS TO HOLD: NEVER FILTER ON THE NIGHTLY'S CONCLUSION.
+# ══════════════════════════════════════════════════════════════════════════
+#
+# There is no `if: github.event.workflow_run.conclusion == 'success'` below,
+# and adding one would break the feature completely and silently.
+#
+# EVERY scheduled nightly since 2026-12-28 concludes `failure`. A build chunk
+# job fails when any env in it fails to compile, and 84 of 687 envs do -- that
+# is the survey's whole point, not a malfunction. Every one of those runs still
+# produced a complete, valid `nightly-results` artifact.
+#
+# So a conclusion filter here does not publish "only good data". It publishes
+# NOTHING, forever, and the page renders a blank document that reads as a
+# healthy empty fleet. That is worse than no page.
+#
+# The generator enforces the same rule on the other side: pick_survey_run()
+# keys off artifact presence and schema validity, never conclusion, and
+# scripts/test_build_status_dataset.py flips every conclusion in a run list and
+# asserts the same run is chosen. nightly-build.yml's own "Fetch the previous
+# run's survey" step (#2736) got this right first; this is the same rule.
+#
+# scripts/check_status_publish_workflow.py parses THIS FILE and fails CI if a
+# conclusion condition appears. Do not work around it -- read the above first.
+
+on:
+  # The nightly is the data source, so publish when it finishes. `completed`
+  # fires whatever the conclusion was; see the block above.
+  workflow_run:
+    workflows: ["Nightly wide build"]
+    types: [completed]
+  # Download counts and the release list change the moment a release goes out,
+  # and waiting until 02:23 the next morning to show it is a day of staleness
+  # for the one number people look at after a release.
+  release:
+    types: [published]
+
+# No workflow_dispatch, for the reason docs-notify.yml (#2046) already gives:
+# it would run a branch's own copy of this file with the PAT. To republish by
+# hand, re-run this workflow from the Actions tab on firmware-base.
+#
+# No pull_request either. A forked PR cannot read secrets, so it could only
+# ever fail -- and a PR-triggered job holding a write token to another
+# repository is the wrong shape whether or not it would work.
+
+permissions:
+  # Reading the nightly artifact needs actions:read even though this repo is
+  # public: artifacts are not publicly fetchable. `contents: read` is for this
+  # repo's own checkout. Neither grants anything on offband-site; that is what
+  # PROJECT_PAT is for, and it is used by one step only.
+  contents: read
+  actions: read
+
+concurrency:
+  # A nightly completion and a release publish can land together. Two jobs
+  # pushing to the same branch would make one fail on a non-fast-forward, and
+  # a failed push is a failed job by design -- so serialize instead of
+  # generating a red run out of a race. Never cancel-in-progress: the cancelled
+  # one may already have committed.
+  group: status-dataset-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Only ever from firmware-base. workflow_run's file is always taken from
+    # the default branch, but the run that triggered it can be on any branch,
+    # and a feature branch's nightly is not the fleet's status.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.head_branch == 'firmware-base'
+    runs-on: ubuntu-latest
+    # The one job that sees PROJECT_PAT. Scoping it to an environment is the
+    # point: the token's scope is unchanged, but the number of jobs holding it
+    # stays at one, and an environment makes that reviewable in the repo
+    # settings rather than only in YAML.
+    environment: status-dataset
+    steps:
+      - name: Check out the firmware repo (for the generator)
+        uses: actions/checkout@v7
+        with:
+          # This checkout is only a source of scripts. Nothing is pushed here,
+          # so it must not carry credentials.
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Check out offband-site
+        uses: actions/checkout@v7
+        with:
+          repository: OffbandMesh/offband-site
+          path: site
+          token: ${{ secrets.PROJECT_PAT }}
+          # Credentials ARE persisted here, deliberately: this is the checkout
+          # we push from. The alternative -- a token embedded in the remote URL
+          # -- can surface in git's own error output, while the header form
+          # actions/checkout writes is masked in logs.
+          persist-credentials: true
+
+      - name: Generate the dataset
+        env:
+          # The artifact and releases reads are on THIS repo, so they use the
+          # job's own GITHUB_TOKEN. The PAT deliberately does not appear here:
+          # it is needed for offband-site and nothing else.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          # --previous is the site's published copy, so `history` is appended to
+          # rather than recomputed. Nightly artifacts expire at 90 days, so a
+          # recompute would silently truncate the trend line.
+          #
+          # --out writes OUTSIDE the site checkout on purpose. --from-github
+          # downloads the survey next to --out, and a site commit must never
+          # pick up nightly-results.json or a previous/ directory.
+          python scripts/build_status_dataset.py \
+            --from-github \
+            --branch firmware-base \
+            --previous site/data/firmware_status.json \
+            --out build/firmware_status.json
+
+      - name: Put it in place
+        run: |
+          set -euo pipefail
+          mkdir -p site/data
+          cp build/firmware_status.json site/data/firmware_status.json
+
+      - name: Commit and push to offband-site
+        env:
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || github.run_id }}
+          SOURCE_RUN_URL: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          SOURCE_EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          cd site
+          git config user.name "offband-status-bot"
+          git config user.email "noreply@offband.org"
+          git add data/firmware_status.json
+          # `generated` changes every run, so there is normally always a diff.
+          # An identical tree means the same second was generated twice (a
+          # re-run); that is not a failure and must not be dressed up as a
+          # commit, but it also must not be confused with a push that failed.
+          if git diff --cached --quiet; then
+            echo "::notice::dataset byte-identical to the published copy; nothing to push"
+            exit 0
+          fi
+          git commit -m "data: firmware status from ${SOURCE_EVENT} run ${SOURCE_RUN_ID}" \
+                     -m "Source: ${SOURCE_RUN_URL}" \
+                     -m "Generated by OffbandMesh/meshcore-firmware .github/workflows/status-publish.yml"
+
+          # Anyone pushing to offband-site between this job's checkout and this
+          # line makes the push a non-fast-forward. The `concurrency` group
+          # serializes this workflow against itself, but it cannot serialize a
+          # human editing the site, and that is the common case: the site is
+          # worked on by hand and this runs nightly.
+          #
+          # So rebase and retry rather than fail on a benign race. Rebase, not
+          # merge: `firmware-base` requires linear history and the site should
+          # keep the same shape, and a merge commit here would bury the one-line
+          # data change in a two-parent node.
+          #
+          # This is NOT a softening of "a failed push is a failed job". Nothing
+          # is swallowed. ANY failure of the fetch or the rebase -- a conflict,
+          # a network error, a lock -- aborts the script under `set -e`, and
+          # exhausting the attempts is a hard failure with no push. The retry
+          # exists to stop a race looking like a defect, not to stop a defect
+          # looking like a failure.
+          #
+          # The conflict case is the one worth calling out, because it is the
+          # only one where pushing anyway would destroy work: a conflict here
+          # means a human hand-edited data/firmware_status.json, and a red run
+          # asking someone to look is the correct outcome.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "::notice::pushed on attempt ${attempt}"
+              exit 0
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              break
+            fi
+            echo "::warning::push rejected on attempt ${attempt}; rebasing onto origin/main"
+            git fetch origin main
+            # --empty=drop is the default for a non-interactive rebase on modern
+            # git, and is stated anyway: if the identical document were already
+            # upstream our commit would become empty, and a halt there would be
+            # reported as a conflict when nothing conflicts.
+            git rebase --empty=drop origin/main
+          done
+          echo "::error::could not push to offband-site after 3 attempts"
+          exit 1

@@ -1,0 +1,14 @@
+schema_version: 1
+issue: 2985
+impact: none
+reason: >-
+  Epic B of the public status dashboard (#2737) adds one GitHub Actions
+  workflow, a guard that checks its invariants, and that guard's self-test. It
+  changes nothing a radio does and nothing a user sees. No firmware source, env,
+  partition table, default or user-visible string is touched; the only runtime
+  effect is that the dataset Epic A (#2973) already knew how to generate now
+  gets committed to the offband-site repository at data/firmware_status.json
+  after each nightly and each release publish. Nothing renders it yet -- the
+  page is Epic C (#2975), in offband-site, and the firmware manual has no
+  section that a CI publish path belongs in. The audience for what this workflow
+  writes is a Hugo template.
