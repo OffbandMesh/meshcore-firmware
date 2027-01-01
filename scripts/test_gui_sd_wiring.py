@@ -10,6 +10,13 @@ forever, with every test still green. So:
     MyMesh's loop drives GuiSd (_gui_sd.loop), and its begin() tags it (_gui_sd.begin)
     both are inside #ifdef PIN_SD_CS, so boards without a card compile none of it
 
+And for the log on the card (#2863), over every env in every variant, so a new board
+can't miss it:
+
+    a diag env with a card sets OFFBAND_SD_DIAG_LOG, or a tester with no computer
+    hands over a card with no log on it
+    no other env with a card sets it
+
 Source assertions, not behavior: the bench (#1679) is what shows a card catching up.
 
 Run: python scripts/test_gui_sd_wiring.py
@@ -17,6 +24,10 @@ Run: python scripts/test_gui_sd_wiring.py
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_symbol_presence import effective_value, load_pio_sections  # noqa: E402
+from test_r8_tft_gui_env import flag, undefines  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MYMESH = ROOT / "examples" / "companion_radio" / "MyMesh.cpp"
@@ -71,6 +82,38 @@ def failures(mymesh, uitask):
                    "empty, the disk would show nothing instead of red")
     if not re.search(r"gui\.sd_used\s*=\s*1", ui):
         out.append("UITask never records that a card has worked: the remembered flag would never be set")
+    return out
+
+
+def sets(sections, env, name):
+    """True if `env` builds with NAME defined, its inherited flags included."""
+    flags = effective_value(sections, env, "build_flags")
+    removed = effective_value(sections, env, "build_unflags")
+    return flag(flags, name) is not None and not undefines(flags, name) and flag(removed, name) is None
+
+
+def is_diag(sections, env):
+    """A diag env by its name, or by the boot beacon only diag builds may carry."""
+    return "_diag" in env or sets(sections, env, "OFFBAND_BOOT_BEACON")
+
+
+def card_log_failures(sections):
+    out, diag_cards = [], 0
+    for env in sorted(s for s in sections if s.startswith("env:")):
+        if not sets(sections, env, "PIN_SD_CS"):
+            continue
+        logs = sets(sections, env, "OFFBAND_SD_DIAG_LOG")
+        if not is_diag(sections, env):
+            if logs:
+                out.append("[%s] must not set OFFBAND_SD_DIAG_LOG: only a diag build writes its "
+                           "log to the card" % env)
+            continue
+        diag_cards += 1
+        if not logs:
+            out.append("[%s] has a card (PIN_SD_CS) and must set OFFBAND_SD_DIAG_LOG: a tester "
+                       "hands the log over on the card" % env)
+    if not diag_cards:
+        out.append("no diag env with a card found: this check can't see what it protects")
     return out
 
 
@@ -134,6 +177,79 @@ def test_negative_never_setting_the_flag_is_caught():
 
 def test_negative_a_hook_named_in_a_comment_does_not_count():
     assert unhooked("store.setDelivery(1, x);\n// then guiStoreChanged(1)\n") == [1]
+
+
+T_DECK = "env:LilyGo_TDeck_companion_radio_ble_gui_diag"
+CARD_DIAGS = (T_DECK, "env:LilyGo_TDeck_Pro_companion_radio_ble_gui_diag",
+              "env:heltec_v4_r8_tft_companion_radio_ble_gui_diag")
+
+
+def _sections(**envs):
+    """Made-up sections: a board with a card, and the envs given as build_flags."""
+    out = {"board": {"build_flags": "-D PIN_SD_CS=39"}}
+    for name, flags in envs.items():
+        out["env:" + name] = {"extends": "board", "build_flags": "${board.build_flags}\n" + flags}
+    return out
+
+
+def test_every_real_card_diag_env_writes_its_log_to_the_card():
+    sections = load_pio_sections(str(ROOT))
+    got = card_log_failures(sections)
+    assert not got, "\n".join(got)
+    for env in CARD_DIAGS:   # the three there are: the check must see each one
+        assert is_diag(sections, env) and sets(sections, env, "PIN_SD_CS"), "%s not seen" % env
+
+
+def test_negative_each_real_card_diag_env_without_the_log_is_caught():
+    for env in CARD_DIAGS:
+        sections = load_pio_sections(str(ROOT))
+        flags = sections[env]["build_flags"]
+        sections[env]["build_flags"] = flags.replace("-D OFFBAND_SD_DIAG_LOG", "")
+        assert sections[env]["build_flags"] != flags, "sanity: %s must set the flag itself" % env
+        got = card_log_failures(sections)
+        assert len(got) == 1 and "[%s] has a card" % env in got[0], got
+
+
+def test_a_diag_env_with_the_log_passes():
+    assert card_log_failures(_sections(new_diag="-D OFFBAND_SD_DIAG_LOG")) == []
+
+
+def test_negative_a_new_board_with_an_inherited_card_is_caught():
+    got = card_log_failures(_sections(new_diag=""))
+    assert len(got) == 1 and "[env:new_diag] has a card" in got[0], got
+
+
+def test_negative_a_diag_env_known_only_by_its_beacon_is_caught():
+    got = card_log_failures(_sections(bench="-D OFFBAND_BOOT_BEACON"))
+    assert len(got) == 1 and "[env:bench] has a card" in got[0], got
+
+
+def test_negative_the_log_in_a_comment_does_not_count():
+    got = card_log_failures(_sections(new_diag="-D X=1 ; -D OFFBAND_SD_DIAG_LOG"))
+    assert len(got) == 1 and "[env:new_diag] has a card" in got[0], got
+
+
+def test_negative_the_log_removed_by_unflags_is_caught():
+    sections = _sections(new_diag="-D OFFBAND_SD_DIAG_LOG")
+    sections["env:new_diag"]["build_unflags"] = "-D OFFBAND_SD_DIAG_LOG"
+    got = card_log_failures(sections)
+    assert len(got) == 1 and "[env:new_diag] has a card" in got[0], got
+
+
+def test_negative_a_release_env_writing_its_log_to_the_card_is_caught():
+    got = card_log_failures(_sections(ok_diag="-D OFFBAND_SD_DIAG_LOG", release="-D OFFBAND_SD_DIAG_LOG"))
+    assert len(got) == 1 and "[env:release] must not set" in got[0], got
+
+
+def test_a_diag_env_without_a_card_is_left_alone():
+    sections = _sections(ok_diag="-D OFFBAND_SD_DIAG_LOG")
+    sections["env:cardless_diag"] = {"build_flags": "-D OFFBAND_BOOT_BEACON"}
+    assert card_log_failures(sections) == []
+
+
+def test_negative_finding_no_card_diag_env_is_not_a_silent_pass():
+    got = card_log_failures({"env:x_diag": {"build_flags": "-D X"}})
+    assert len(got) == 1 and "can't see what it protects" in got[0], got
 
 
 if __name__ == "__main__":
