@@ -119,6 +119,37 @@ class Symbols(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("NOLOAD", out[0][1])
 
+    def test_noload_lookalike_fails(self):
+        # (expr) without the NOLOAD keyword is a VMA address: the section loads.
+        out = c.check_ld("SECTIONS\n{\n  .noinit (NOLOAD_ADDR) : { } > RAM\n} INSERT AFTER .bss;\n")
+        self.assertIn("NOLOAD", out[0][1])
+
+    def test_orphan_noinit_section_fails(self):
+        h = ("  3 .noinit.foo   00000010  200065b8  000865b8  000865b8  2**2\n"
+             "                  CONTENTS, ALLOC, LOAD, DATA\n"
+             "  5 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
+             "                  ALLOC\n")
+        s = {"__bss_start__": 0x20006444, "__bss_end__": 0x20030464, "__HeapBase": 0x20031490}
+        s.update(c.noinit_bounds(h))
+        self.assertTrue(any("other .noinit" in m for m in c.check_symbols(s)))
+
+    def test_pio_tool_finds_a_versioned_toolchain(self):
+        core = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, core)
+        bindir = os.path.join(core, "packages", "toolchain-gccarmnoneeabi@1.90301.0", "bin")
+        os.makedirs(bindir)
+        tool = os.path.join(bindir, "offband-test-nm")
+        open(tool, "w").close()
+        old = os.environ.get("PLATFORMIO_CORE_DIR")
+        os.environ["PLATFORMIO_CORE_DIR"] = core
+        try:
+            self.assertEqual(c.pio_tool("offband-test-nm"), tool)
+        finally:
+            if old is None:
+                del os.environ["PLATFORMIO_CORE_DIR"]
+            else:
+                os.environ["PLATFORMIO_CORE_DIR"] = old
+
     def test_argparse_rejects_typo(self):
         with self.assertRaises(SystemExit):
             c.main(["--envs-check"])
@@ -161,6 +192,26 @@ class Tree(unittest.TestCase):
 
     def test_empty_tree_fails(self):
         self.assertEqual(c.main(["--root", self.root]), 1)
+
+    def with_config(self, cfg):
+        real = c.read_config
+        c.read_config = lambda root: cfg
+        self.addCleanup(setattr, c, "read_config", real)
+
+    def test_env_non_nrf52_still_checks_scripts(self):
+        self.write("boards/nrf52840_a.ld", OLD)
+        self.with_config([["env:esp", [["platform", "espressif32"]]]])
+        self.assertEqual(c.main(["--root", self.root, "--env", "esp"]), 1)
+
+    def test_env_nrf52_without_image_fails(self):
+        self.write("boards/nrf52840_a.ld", GOOD)
+        self.with_config([["env:rak", [["platform", NRF]]]])
+        self.assertEqual(c.main(["--root", self.root, "--env", "rak"]), 2)
+
+    def test_env_unknown_fails(self):
+        self.write("boards/nrf52840_a.ld", GOOD)
+        self.with_config([])
+        self.assertEqual(c.main(["--root", self.root, "--env", "nope"]), 1)
 
 
 OWN = {"boards/nrf52840_s140_v6.ld", "boards/nrf52840_s140_v7_extrafs.ld"}

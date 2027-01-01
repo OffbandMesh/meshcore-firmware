@@ -37,6 +37,7 @@ example with an explicit address, is reported as unrecognized and fails rather t
 """
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -97,7 +98,7 @@ def check_ld(text):
                  % len(defs)) for d in defs]
     at = defs[0].start()
     line = line_of(clean, at)
-    if "NOLOAD" not in (defs[0].group(1) or ""):
+    if re.sub(r"\s+", "", defs[0].group(1) or "") != "(NOLOAD)":
         return [(line, ".noinit is not (NOLOAD); it would get flash contents and a load "
                        "address, and the image would carry it (#378)")]
     for start, end, insert in sections_blocks(clean):
@@ -124,7 +125,10 @@ def check_symbols(sym):
         return ["image lacks symbol(s): %s" % ", ".join(missing)]
     out = []
     if sym.get("__noinit_contents"):
-        out.append(".noinit has CONTENTS/LOAD in the image: it is not NOLOAD")
+        out.append(".noinit has CONTENTS in the image: it is not NOLOAD")
+    if sym.get("__noinit_extra"):
+        out.append("the image has %d other .noinit* output section(s); an orphan the script "
+                   "didn't collect lands wherever the linker puts it" % sym["__noinit_extra"])
     if sym["__start_noinit"] < sym["__bss_end__"]:
         out.append(".noinit starts at 0x%08x, before __bss_end__ 0x%08x: inside a startup loop"
                    % (sym["__start_noinit"], sym["__bss_end__"]))
@@ -164,7 +168,13 @@ def pio_tool(name):
         return found
     core = os.environ.get("PLATFORMIO_CORE_DIR") or os.path.join(os.path.expanduser("~"),
                                                                   ".platformio")
-    return os.path.join(core, "packages", "toolchain-gccarmnoneeabi", "bin", name)
+    # PlatformIO suffixes the directory (@version) when more than one version is installed.
+    for pkg in sorted(glob.glob(os.path.join(core, "packages", "toolchain-gccarmnoneeabi*"))):
+        for cand in (name, name + ".exe"):
+            path = os.path.join(pkg, "bin", cand)
+            if os.path.isfile(path):
+                return path
+    return name
 
 
 def noinit_bounds(objdump_h):
@@ -174,14 +184,21 @@ def noinit_bounds(objdump_h):
     section's flags are `ALLOC` alone; `CONTENTS` means the image carries it.
     """
     rows = objdump_h.splitlines()
+    found, extra = {}, 0
     for i, row in enumerate(rows):
         parts = row.split()
-        if len(parts) >= 4 and parts[1] == ".noinit":
-            size, vma = int(parts[2], 16), int(parts[3], 16)
-            flags = rows[i + 1] if i + 1 < len(rows) else ""
-            return {"__start_noinit": vma, "__stop_noinit": vma + size,
-                    "__noinit_contents": int("CONTENTS" in flags)}
-    return {}
+        if len(parts) < 4 or not parts[1].startswith(".noinit"):
+            continue
+        if parts[1] != ".noinit" or found:
+            extra += 1
+            continue
+        size, vma = int(parts[2], 16), int(parts[3], 16)
+        flags = rows[i + 1] if i + 1 < len(rows) else ""
+        found = {"__start_noinit": vma, "__stop_noinit": vma + size,
+                 "__noinit_contents": int("CONTENTS" in flags)}
+    if found and extra:
+        found["__noinit_extra"] = extra
+    return found
 
 
 def referenced_scripts(root):
@@ -263,11 +280,21 @@ def main(argv):
             print("check_nrf52_noinit_placement: no env %r in the config" % args.env)
             return 1
         if "nordicnrf52" not in platform:
-            print("check_nrf52_noinit_placement: %s is not nRF52; nothing to check." % args.env)
-            return 0
-        elf = os.path.join(root, ".pio", "build", args.env, "firmware.elf")
+            print("check_nrf52_noinit_placement: %s is not nRF52; no image to check." % args.env)
+        elif elf:
+            ap.error("--env and --elf name two images; pass one")
+        else:
+            elf = os.path.join(root, ".pio", "build", args.env, "firmware.elf")
     if elf:
-        for msg in check_symbols(read_symbols(elf)):
+        if not os.path.isfile(elf):
+            print("check_nrf52_noinit_placement: no image at %s" % elf)
+            return 2
+        try:
+            sym = read_symbols(elf)
+        except (subprocess.CalledProcessError, OSError) as exc:
+            print("check_nrf52_noinit_placement: could not read %s (%s)" % (elf, exc))
+            return 2
+        for msg in check_symbols(sym):
             findings.append("%s: %s" % (elf, msg))
     refs = referenced_scripts(root)
     bdir = os.path.join(root, BOARDS)
