@@ -74,12 +74,18 @@ Result, 2026-12-31: all 6 storage tests pass. The rule sits on the LittleFS call
 - [x] Back up the kit first
 - [x] Repeated pairings while contacts are being saved, with no storage errors
 - [x] The pairing and the PIN both survive a restart
-- [ ] A forced mount failure leaves the storage untouched
+- [x] A forced mount failure leaves the storage untouched
 - [x] The same pairing check on one other nRF52 board (SenseCAP T1000-E)
 
 Result so far, 2026-12-31: 10 of 10 pairings worked, each timed to finish near a contacts save (1.31 s before to 0.52 s after). No storage error was logged, and the pairing, PIN, node name and last contact change survived a restart. The firmware doesn't log when a save starts, so the overlap is inferred from the timing.
 
 On the T1000-E, 20 of 20 pairings worked, and all 350 contacts survived both restarts. One save of 350 contacts holds the main loop for 5.6 to 5.8 s with the fix and 5.8 to 6.0 s without it, so the fix doesn't slow it down. Once, during a pairing, a heartbeat came about 11 s late; the cause isn't known. Shortening contacts saves is separate work (#2323).
+
+Forced failure on the 30S, 2026-12-31 and 2027-01-01: the first page of the settings storage was erased, which leaves it unmountable with data in a later page. The fix then started the board with a temporary identity, showed the error on the screen and logged it. Each restart gave a new temporary identity. A new PIN was refused with an error. After several restarts, one pairing and that refused save, the settings storage (0xED000 to 0xF4000) and the contacts storage (0xD4000 to 0xED000) were byte for byte the same as right after the damage.
+
+Found in that test: while the settings storage is unreadable, a computer that paired could not reconnect once the first connection ended. The likely reason is that the board can't save the pairing key.
+
+`erase` in CLI Rescue then cleared it. The board kept refusing saves until it was restarted, and came up with no storage error and a new identity. A new pairing, a saved PIN and that identity all survived another restart. Between the erase and the restart, the log still says the storage is "left as found", which is no longer true at that point.
 
 ## Not covered
 
