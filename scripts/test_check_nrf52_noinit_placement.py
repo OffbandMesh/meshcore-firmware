@@ -99,9 +99,29 @@ class Symbols(unittest.TestCase):
 
     def test_noinit_bounds_from_section_table(self):
         h = ("  3 .bss          0002a020  20006444  000909b0  00076444  2**3\n"
-             "  4 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n")
+             "                  ALLOC\n"
+             "  4 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
+             "                  ALLOC\n")
         self.assertEqual(c.noinit_bounds(h),
-                         {"__start_noinit": 0x20030464, "__stop_noinit": 0x20031490})
+                         {"__start_noinit": 0x20030464, "__stop_noinit": 0x20031490,
+                          "__noinit_contents": 0})
+
+    def test_loaded_noinit_in_image_fails(self):
+        # Placed after .bss but without NOLOAD: the image carries it.
+        h = ("  4 .noinit       0000102c  20030464  000ba9d0  00076444  2**2\n"
+             "                  CONTENTS, ALLOC, LOAD, DATA\n")
+        s = {"__bss_start__": 0x20006444, "__bss_end__": 0x20030464, "__HeapBase": 0x20031490}
+        s.update(c.noinit_bounds(h))
+        self.assertIn("not NOLOAD", c.check_symbols(s)[0])
+
+    def test_script_without_noload_fails(self):
+        out = c.check_ld("SECTIONS\n{\n  .noinit : ALIGN(4) { } > RAM\n} INSERT AFTER .bss;\n")
+        self.assertEqual(len(out), 1)
+        self.assertIn("NOLOAD", out[0][1])
+
+    def test_argparse_rejects_typo(self):
+        with self.assertRaises(SystemExit):
+            c.main(["--envs-check"])
 
     def test_no_noinit_in_section_table(self):
         self.assertEqual(c.noinit_bounds("  3 .bss  0002a020  20006444  000909b0\n"), {})
@@ -141,6 +161,42 @@ class Tree(unittest.TestCase):
 
     def test_empty_tree_fails(self):
         self.assertEqual(c.main(["--root", self.root]), 1)
+
+
+OWN = {"boards/nrf52840_s140_v6.ld", "boards/nrf52840_s140_v7_extrafs.ld"}
+NRF = "nordicnrf52@10.0.0"
+
+
+class UnscriptedEnvs(unittest.TestCase):
+    """Rule 4: an nRF52 env that names no repo-local script gets the core's broken one."""
+
+    def test_repo_script_passes(self):
+        cfg = [["env:a", [["platform", NRF], ["board_build.ldscript", "boards/nrf52840_s140_v6.ld"]]]]
+        self.assertEqual(c.unscripted_envs(cfg, OWN), [])
+
+    def test_unset_script_fails(self):
+        # The live case: RAK_4631_repeater named none and linked .noinit after .data.
+        cfg = [["env:RAK_4631_repeater", [["platform", NRF], ["board", "rak4631"]]]]
+        self.assertEqual(c.unscripted_envs(cfg, OWN), [("RAK_4631_repeater", None)])
+
+    def test_foreign_script_fails(self):
+        cfg = [["env:a", [["platform", NRF], ["board_build.ldscript", "nrf52840_s140_v6.ld"]]]]
+        self.assertEqual(c.unscripted_envs(cfg, OWN), [("a", "nrf52840_s140_v6.ld")])
+
+    def test_windows_separators_pass(self):
+        cfg = [["env:a", [["platform", NRF], ["board_build.ldscript", "boards\\nrf52840_s140_v6.ld"]]]]
+        self.assertEqual(c.unscripted_envs(cfg, OWN), [])
+
+    def test_env_platform_lookup(self):
+        cfg = [["env:a", [["platform", NRF]]], ["env:esp", [["platform", "espressif32"]]]]
+        self.assertEqual(c.env_platform(cfg, "a"), NRF)
+        self.assertEqual(c.env_platform(cfg, "esp"), "espressif32")
+        self.assertIsNone(c.env_platform(cfg, "missing"))
+
+    def test_non_nrf52_and_non_env_ignored(self):
+        cfg = [["env:esp", [["platform", "espressif32"]]],
+               ["nrf52_base", [["platform", NRF]]]]
+        self.assertEqual(c.unscripted_envs(cfg, OWN), [])
 
 
 if __name__ == "__main__":
