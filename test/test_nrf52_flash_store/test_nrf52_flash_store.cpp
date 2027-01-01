@@ -398,6 +398,7 @@ TEST(Nrf52Storage, DamagedIdentityStorageIsLeftAsFoundAndNothingIsSaved) {
   logged.clear();
   offband::storageLogTick(1000000);
   EXPECT_NE(std::string::npos, logged.find("temporary identity"));
+  EXPECT_NE(std::string::npos, logged.find("left as found"));
 
   const uint8_t key[2] = {0xA1, 0xB2};
   char name[32] = "previous";
@@ -454,6 +455,11 @@ TEST(Nrf52Storage, DeliberateEraseThenRestartStartsClean) {
       EXPECT_FALSE(b.internal.write("/_main.id", pattern('t', 96))) << "not before the restart";
       flash_nrf5x_flush();
     });
+    // #2950: the repeated log line must stop saying the data was left alone.
+    logged.clear();
+    offband::storageLogTick(2000000);
+    EXPECT_NE(std::string::npos, logged.find("restart")) << logged;
+    EXPECT_EQ(std::string::npos, logged.find("left as found")) << logged;
   }
   Board b;
   run([&] {
