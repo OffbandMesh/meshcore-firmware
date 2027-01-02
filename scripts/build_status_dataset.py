@@ -80,6 +80,12 @@ from pathlib import Path
 # carry `run_id` and can be backfilled from retained nightly artifacts; and
 # `build_health.baseline` gives the figures as of the most recent tag of ANY channel,
 # or says why it has none (#2999). Additive, except for `release_eligible_pass`.
+#
+# And, still in 2 because schema 2 has not been published yet: every history row carries
+# `basis` (see `COUNTING_BASIS`), and `build_health.backfill.corrected_days` names any
+# day whose published figures this run restated, with the old figures and the new
+# (#3020). `basis` is the only field here a consumer MUST NOT ignore when comparing two
+# rows -- that is the whole point of it.
 SCHEMA = 2
 
 # Survey schemas this script knows how to read. An unknown version is refused rather
@@ -198,7 +204,40 @@ ENV_MODIFIERS = ("testdiag", "diag", "gui", "bridge_espnow", "bridge_rs232")
 # `test_build_status_dataset.py` asserts this predicate matches exactly the
 # `platform = native` envs in platformio.ini and nothing else, so the convention is
 # enforced against the real config rather than trusted.
+#
+# ⚠ CHANGING WHAT IS COUNTED? BUMP `COUNTING_BASIS` BELOW. Excluding these envs is
+# exactly the change that stranded one published history row on an older basis (#3020).
 HOST_TEST_PREFIX = "native"
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WHICH ENVS THE HEADLINE FIGURES COUNT. BUMP THIS WHEN THAT SET CHANGES.
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Stamped into every history row, and the ONLY thing that makes a row comparable with
+# its neighbours. A trend is a series of measurements of the same thing; change what is
+# measured without saying so and the series silently becomes a chart of two things.
+#
+# That is not hypothetical. #2997 stopped counting the 17 `native*` host unit-test envs,
+# and the already-published `2026-12-31` row kept reporting 687/603/84 where the same
+# artifact recomputes to 670/603/67. The series then read 84 -> 84 -> 67 and credited
+# the FOLLOWING day with a 17-failure improvement that had happened the day before
+# (#3020). Nothing in the document said so, and nothing could have.
+#
+# `merge_backfilled` recomputes any row whose basis is not this one, from the retained
+# nightly artifact, so a bump repairs the series instead of splicing two different
+# measurements together. Bumping therefore costs one recompute pass over the retention
+# window and nothing else.
+#
+# Bump it for anything that changes WHICH ENVS ARE COUNTED in total/pass/fail:
+#   - excluding or re-including a class of env (this is what #2997 did)
+#   - moving envs between the headline counts and `host_tests`
+#   - changing how `skipped` envs are reconciled into the totals
+# Do NOT bump it for anything that only adds fields, changes the board/role/manufacturer
+# dimensions, or changes presentation: those do not make two days incomparable.
+#
+# 1: every surveyed env, host tests included. Published through 2026-12-31.
+# 2: host unit-test envs excluded from the headline figures (#2997).
+COUNTING_BASIS = 2
 
 # ─── Who makes the board (#2998) ──────────────────────────────────────────────
 #
@@ -801,31 +840,114 @@ def append_history(previous: dict | None, date: str, health: dict,
         # instant, not the day: a tag cut late on a day the nightly ran early is a real
         # case, and a date-only comparison picks the survey from before the tag.
         "timestamp": timestamp,
+        # What these figures count, so a later generator can tell whether this row is
+        # comparable with its own rather than assuming it is (#3020).
+        "basis": COUNTING_BASIS,
     })
     rows.sort(key=lambda r: str(r.get("date")))
     return rows
 
 
-def merge_backfilled(rows: list[dict], extra: list[dict]) -> list[dict]:
-    """`rows` plus any `extra` row whose date is not already present.
+def _row_is_comparable(row) -> bool:
+    """Does this history row count what today's figures count? See `COUNTING_BASIS`.
 
-    Append-only is preserved exactly as `append_history` preserves it: a date the
-    published history already carries is NEVER recomputed, so once a row exists it
-    survives its artifact expiring at 90 days. The backfill can therefore run on every
-    publish without eroding what it seeded -- it fills gaps and nothing else.
+    Keyed on the row's own stamped basis, NOT on whether it happens to carry a `run_id`.
+    An earlier draft of this fix used `run_id` presence, on the reasoning that only a
+    pre-schema-2 generator omits one. That is true and it does identify the one stranded
+    row -- but it answers the wrong question. It asks "is this row old?" when the
+    question is "does this row count the same things?", so it would lock in every row
+    written between #2997 and the NEXT change to the counted set, and the next such
+    change would strand its own rows exactly as #2997 stranded `2026-12-31`, with no
+    mechanism to notice. Found by the adversarial review of #3020, which called the
+    run_id proxy "an ad-hoc hack coupling an identifier's existence to schema
+    semantics" and was right.
 
-    That asymmetry is deliberate and is the whole safety property. If this ever
-    replaced an existing row, a later run whose artifact had expired would blank a day
-    that used to have figures, and the trend would quietly rewrite itself.
+    A row with no basis is pre-#3020 and therefore basis 1 at best; it is not assumed
+    to be 1, because an unstamped row is exactly the case that cannot be shown to be
+    anything. It is recomputed if it can be.
     """
-    have = {r.get("date") for r in rows if isinstance(r, dict)}
-    merged = list(rows)
+    return isinstance(row, dict) and row.get("basis") == COUNTING_BASIS
+
+
+def dates_not_needing_recompute(previous: dict | None, today: str) -> set:
+    """Which surveyed days the backfill can skip: today's, plus every comparable row.
+
+    A row on an older basis is deliberately NOT here, so the backfill fetches that day
+    again and `merge_backfilled` can put the recomputed figures in its place (#3020).
+
+    Its own function, rather than a set comprehension inline in `main`, purely so a test
+    can reach it. The #3020 review pointed out that the equivalent inline expression was
+    untestable and untested -- it could have filtered on the wrong predicate, or on
+    nothing, and every test in the suite would still have passed.
+    """
+    rows = (previous or {}).get("history") or []
+    known = {r.get("date") for r in rows if _row_is_comparable(r)}
+    # Today's row is written by `append_history` from the survey in hand, so it is on
+    # the current basis by definition and must never be fetched.
+    known.add(today)
+    return known
+
+
+def merge_backfilled(rows: list[dict], extra: list[dict]) -> tuple[list, list]:
+    """`rows`, plus any `extra` row for a date they do not have -- and, for a published
+    row that cannot be shown to be on the current basis, the recomputed row in place of
+    it.
+
+    Append-only remains the default and remains the safety property: once a row carries
+    a `run_id` it is NEVER recomputed, so it survives its artifact expiring at 90 days
+    and the backfill can run on every publish without eroding what it seeded. If this
+    freely replaced existing rows, a later run whose artifact had expired would blank a
+    day that used to have figures, and the trend would quietly rewrite itself.
+
+    The single exception is a row whose basis is not the current one -- see
+    `_row_is_comparable`. Such a row reports a different thing from its neighbours, and
+    no reader of the page could tell. It is replaced when, and only when, a recomputed
+    row for that day is in hand; with no replacement available the old row is KEPT,
+    because losing a real surveyed day outright is worse than carrying one that is
+    merely on an older basis.
+
+    Returns `(merged, corrected)`, where `corrected` names every day whose figures this
+    changed and what they were before. A publish that quietly restates yesterday's
+    numbers is not acceptable even when the new ones are right, so the caller records
+    them in the document.
+    """
+    replacement: dict = {}
     for row in extra:
-        if isinstance(row, dict) and row.get("date") not in have:
+        if isinstance(row, dict):
+            replacement.setdefault(row.get("date"), row)
+
+    merged: list = []
+    corrected: list = []
+    used = set()
+    have = set()
+    for row in rows:
+        date = row.get("date")
+        recomputed = replacement.get(date)
+        # `date not in used` keeps the substitution to the FIRST row of a duplicated
+        # date. `append_history` dedupes only today's date, so a duplicate inherited
+        # from a corrupted earlier publish can reach here; replacing both would put the
+        # same object in the series twice and turn one bad row into two.
+        if recomputed is not None and date not in used and not _row_is_comparable(row):
+            merged.append(recomputed)
+            corrected.append({
+                "date": date,
+                "was": {k: row.get(k) for k in ("total", "pass", "fail")},
+                "now": {k: recomputed.get(k) for k in ("total", "pass", "fail")},
+                "basis_was": row.get("basis"),
+                "basis_now": recomputed.get("basis"),
+            })
+            used.add(date)
+        else:
             merged.append(row)
-            have.add(row.get("date"))
+        have.add(date)
+
+    for date, row in replacement.items():
+        if date not in have:
+            merged.append(row)
+            have.add(date)
+
     merged.sort(key=lambda r: str(r.get("date")))
-    return merged
+    return merged, corrected
 
 
 def backfill_history(known_dates: set, runs: list[dict], fetch) -> tuple[list, list]:
@@ -885,6 +1007,9 @@ def backfill_history(known_dates: set, runs: list[dict], fetch) -> tuple[list, l
             "pass": health["pass"],
             "fail": health["fail"],
             "run_id": run.get("id"),
+            # Recomputed here and now, so it counts what today counts by definition --
+            # which is the whole point of recomputing rather than carrying forward.
+            "basis": COUNTING_BASIS,
         })
     return rows, skipped
 
@@ -1361,7 +1486,7 @@ def build_document(survey: dict, releases: list, previous: dict | None,
     catalog = _sibling("gen_flasher_catalog")
     rels, rolling = releases_view(releases, catalog.asset_env, catalog)
     health = build_health(survey)
-    history = merge_backfilled(
+    history, corrected = merge_backfilled(
         append_history(previous, history_date(survey, generated), health,
                        run_id=str(survey.get("run_id")) if survey.get("run_id") else None,
                        timestamp=survey.get("timestamp")),
@@ -1370,12 +1495,24 @@ def build_document(survey: dict, releases: list, previous: dict | None,
     # The baseline is resolved AFTER the backfill, because the backfill is what makes a
     # day older than the published history available to anchor to in the first place.
     health["baseline"] = baseline_from_history(history, latest_tag(rels))
-    if backfill_skipped:
-        # Published, not swallowed. A gap in the trend is a fact about the data, and a
-        # reader comparing two days that are not adjacent deserves to know why. Kept
-        # beside the baseline rather than inside it: a skipped day is a property of the
-        # history, and the baseline is one row chosen out of that history.
-        health["backfill"] = {"skipped_days": backfill_skipped}
+    if backfill_skipped or corrected:
+        # Published, not swallowed.
+        #
+        # A gap in the trend is a fact about the data, and a reader comparing two days
+        # that are not adjacent deserves to know why. Kept beside the baseline rather
+        # than inside it: a skipped day is a property of the history, and the baseline
+        # is one row chosen out of that history.
+        #
+        # `corrected_days` is here because restating a published figure with no notice
+        # is not acceptable even when the new figure is the right one -- someone who
+        # read the page yesterday sees a different number today and has nothing to tell
+        # them a correction happened rather than a regression. Raised by the #3020
+        # review, which called the silent rewrite out directly.
+        health["backfill"] = {}
+        if backfill_skipped:
+            health["backfill"]["skipped_days"] = backfill_skipped
+        if corrected:
+            health["backfill"]["corrected_days"] = corrected
     return {
         "schema": SCHEMA,
         "generated": generated,
@@ -1476,9 +1613,17 @@ def main(argv: list[str] | None = None) -> int:
         backfilled: list[dict] = []
         skipped: list[dict] = []
         if args.from_github and args.backfill_days > 0:
-            known = {r.get("date") for r in (previous or {}).get("history") or []
-                     if isinstance(r, dict)}
-            known.add(history_date(survey, generated))
+            # The retry is not free and is not one-shot. A run still inside the window
+            # whose artifact has been deleted early fails to fetch, leaves the row on
+            # its old basis, and is therefore tried again tomorrow -- one `gh` artifact
+            # call per such day per publish, with a `skipped_days` entry naming it,
+            # until the run falls out of the window. The review flagged this as
+            # unbounded; it is bounded by the window, and the cost is accepted because
+            # the alternative -- remembering a failure and never retrying -- lets one
+            # transient network fault freeze a wrong figure on the page permanently.
+            # A skip entry that says a day could not be verified is the honest output.
+            known = dates_not_needing_recompute(
+                previous, history_date(survey, generated))
             runs = _runs_in_window(REPO, args.branch, args.backfill_days,
                                    generated[:10])
             backfilled, skipped = backfill_history(

@@ -151,7 +151,10 @@ def test_golden(tmp: Path) -> None:
     expect("golden: history has one row for today",
            doc["history"] == [{"date": "2026-12-31", "total": 3, "pass": 1, "fail": 1,
                                "run_id": "52990972427",
-                               "timestamp": "2026-12-31T16:27:32+00:00"}],
+                               "timestamp": "2026-12-31T16:27:32+00:00",
+                               # #3020: what these figures count, so a later generator
+                               # can tell whether the row is comparable with its own.
+                               "basis": gen.COUNTING_BASIS}],
            str(doc["history"]))
     # #2999: one history row dated after the only tag is NOT a baseline. The fixture's
     # release was published 2026-11-10 and history starts 2026-12-31, so nothing here
@@ -888,23 +891,225 @@ def test_backfill_records_what_it_skipped() -> None:
            and "unexpired" in skipped[0]["reason"], str(skipped))
 
     # And it is never filled in from a neighbouring day.
-    merged = gen.merge_backfilled([{"date": "2026-12-19", "total": 5, "pass": 5,
-                                    "fail": 0, "run_id": 8}], rows)
+    merged, _ = gen.merge_backfilled([{"date": "2026-12-19", "total": 5, "pass": 5,
+                                       "fail": 0, "run_id": 8,
+                                       "basis": gen.COUNTING_BASIS}], rows)
     expect("a skipped day is not borrowed from its neighbour",
            [r["date"] for r in merged] == ["2026-12-19"], str(merged))
 
 
 def test_merge_backfilled_is_append_only() -> None:
-    """An existing row is never rewritten -- that is what makes rows outlive artifacts."""
+    """An existing row is never rewritten -- that is what makes rows outlive artifacts.
+
+    This is the REGRESSION GUARD for #3020's exception. #3020 lets a row on an OLDER
+    basis be superseded; if that ever widens to rows on the current basis, a run whose
+    artifact had expired would blank a day that used to have figures and the trend would
+    rewrite itself silently. The row below is on the current basis, so it must win even
+    though the backfill offers wildly different figures for the same date.
+    """
     existing = [{"date": "2026-12-30", "total": 687, "pass": 603, "fail": 84,
-                 "run_id": "A"}]
-    extra = [{"date": "2026-12-30", "total": 1, "pass": 1, "fail": 0, "run_id": "B"},
-             {"date": "2026-12-29", "total": 670, "pass": 600, "fail": 70, "run_id": "C"}]
-    merged = gen.merge_backfilled(existing, extra)
+                 "run_id": "A", "basis": gen.COUNTING_BASIS}]
+    extra = [{"date": "2026-12-30", "total": 1, "pass": 1, "fail": 0, "run_id": "B",
+              "basis": gen.COUNTING_BASIS},
+             {"date": "2026-12-29", "total": 670, "pass": 600, "fail": 70, "run_id": "C",
+              "basis": gen.COUNTING_BASIS}]
+    merged, corrected = gen.merge_backfilled(existing, extra)
     expect("the published row wins over a backfilled one for the same date",
            merged[-1] == existing[0], str(merged))
     expect("a genuinely new date is added", len(merged) == 2 and
            merged[0]["date"] == "2026-12-29", str(merged))
+    expect("nothing is reported as corrected", corrected == [], str(corrected))
+
+
+def test_a_row_on_an_older_basis_is_recomputed() -> None:
+    """#3020: a published row that counts something else is replaced, and said so.
+
+    The live case, with the real figures. `2026-12-31` was published as 687/603/84
+    before #2997 stopped counting the `native*` host-test envs; the same artifact
+    recomputes to 670/603/67. Carried forward, the series reads 84 -> 84 -> 67 and
+    credits the next day with a 17-failure improvement that happened the day before.
+    """
+    published = [
+        {"date": "2026-12-30", "total": 670, "pass": 586, "fail": 84, "run_id": "30",
+         "basis": gen.COUNTING_BASIS},
+        {"date": "2026-12-31", "total": 687, "pass": 603, "fail": 84},  # no basis
+    ]
+    recomputed = [{"date": "2026-12-31", "total": 670, "pass": 603, "fail": 67,
+                   "run_id": "31", "timestamp": "2026-12-31T16:27:32+00:00",
+                   "basis": gen.COUNTING_BASIS}]
+    merged, corrected = gen.merge_backfilled(published, recomputed)
+
+    expect("the row on the older basis is superseded",
+           len(merged) == 2 and merged[1]["fail"] == 67 and merged[1]["total"] == 670,
+           str(merged))
+    expect("the recomputed row is on the current basis, so it is final hereafter",
+           gen._row_is_comparable(merged[1]), str(merged[1]))
+    expect("its comparable neighbour is untouched", merged[0] == published[0],
+           str(merged[0]))
+
+    # The correction is REPORTED. Rewriting a published figure with no record of
+    # having done so is the thing the review objected to, and it was right: a reader
+    # cannot otherwise tell a correction from a regression.
+    expect("exactly the corrected day is reported",
+           len(corrected) == 1 and corrected[0]["date"] == "2026-12-31",
+           str(corrected))
+    expect("the report carries the old figures and the new",
+           corrected[0]["was"] == {"total": 687, "pass": 603, "fail": 84}
+           and corrected[0]["now"] == {"total": 670, "pass": 603, "fail": 67},
+           str(corrected))
+    expect("and names both bases, the old one being absent",
+           corrected[0]["basis_was"] is None
+           and corrected[0]["basis_now"] == gen.COUNTING_BASIS, str(corrected))
+
+    # Idempotent: having been corrected once, the day is never recomputed again --
+    # which is what bounds this to a one-time correction per basis change rather than
+    # a standing licence to rewrite published figures.
+    again, again_corrected = gen.merge_backfilled(
+        merged, [dict(recomputed[0], fail=999)])
+    expect("a second pass does not touch the now-comparable row",
+           again[1]["fail"] == 67, str(again))
+    expect("and reports no correction", again_corrected == [], str(again_corrected))
+
+
+def test_a_stale_row_survives_an_unavailable_artifact() -> None:
+    """#3020, the negative case: no replacement in hand means KEEP, never drop.
+
+    A day whose artifact has expired cannot be recomputed. Blanking it would lose a
+    real surveyed day from the trend to fix a smaller problem, so the stale row stays.
+    The figures then remain as published -- the honest outcome, since nothing better
+    exists -- and no correction is claimed.
+    """
+    published = [{"date": "2026-10-01", "total": 600, "pass": 520, "fail": 80}]
+    merged, corrected = gen.merge_backfilled(published, [])
+    expect("an unreplaceable row on an old basis is kept, not dropped",
+           merged == published, str(merged))
+    expect("and no correction is reported for it", corrected == [], str(corrected))
+
+    # And a replacement for some OTHER day must not be mistaken for this one's.
+    merged, corrected = gen.merge_backfilled(
+        published, [{"date": "2026-10-02", "total": 601, "pass": 521, "fail": 80,
+                     "run_id": "X", "basis": gen.COUNTING_BASIS}])
+    expect("the stale row is kept and the other day is appended",
+           len(merged) == 2 and merged[0] == published[0]
+           and merged[1]["date"] == "2026-10-02", str(merged))
+    expect("appending a new day is not a correction", corrected == [], str(corrected))
+
+
+def test_a_duplicated_date_is_replaced_once() -> None:
+    """A duplicate inherited from a corrupted publish must not become two.
+
+    `append_history` dedupes only TODAY's date, so a duplicate in the published file
+    reaches here. Replacing every occurrence would put one object in the series twice
+    and turn one bad row into two. Raised by the #3020 review.
+    """
+    published = [{"date": "2026-12-31", "total": 687, "pass": 603, "fail": 84},
+                 {"date": "2026-12-31", "total": 687, "pass": 603, "fail": 84}]
+    recomputed = [{"date": "2026-12-31", "total": 670, "pass": 603, "fail": 67,
+                   "run_id": "31", "basis": gen.COUNTING_BASIS}]
+    merged, corrected = gen.merge_backfilled(published, recomputed)
+    expect("the row count does not grow", len(merged) == 2, str(merged))
+    expect("the recomputed row appears exactly once",
+           sum(1 for r in merged if r.get("run_id") == "31") == 1, str(merged))
+    expect("one correction is reported, not two", len(corrected) == 1, str(corrected))
+
+
+def test_comparable_is_the_stamped_basis_not_the_run_id() -> None:
+    """A row is comparable iff its stamped basis equals `COUNTING_BASIS`.
+
+    Asserted directly because the first version of this fix keyed on `run_id`
+    presence. That identifies the one stranded row today and answers the wrong
+    question: it asks whether a row is old, not whether it counts the same things, so
+    the NEXT change to the counted set would strand its own rows undetected. A row
+    with a run_id and the wrong basis must NOT be comparable -- that case is the whole
+    difference between the two designs.
+    """
+    expect("the current basis makes it comparable",
+           gen._row_is_comparable({"date": "d", "basis": gen.COUNTING_BASIS}))
+    expect("an older basis does not",
+           not gen._row_is_comparable({"date": "d", "basis": gen.COUNTING_BASIS - 1}))
+    expect("a newer basis does not either -- it is equally incomparable",
+           not gen._row_is_comparable({"date": "d", "basis": gen.COUNTING_BASIS + 1}))
+    expect("no basis does not",
+           not gen._row_is_comparable({"date": "d"}))
+    expect("a run_id does NOT substitute for a basis",
+           not gen._row_is_comparable({"date": "d", "run_id": "52990972427"}))
+    expect("nor does a run_id plus a stale basis",
+           not gen._row_is_comparable({"date": "d", "run_id": "1", "basis": 1}))
+    expect("a timestamp alone does not",
+           not gen._row_is_comparable({"date": "d",
+                                       "timestamp": "2026-12-31T16:27:32+00:00"}))
+    expect("a string basis does not match the int",
+           not gen._row_is_comparable({"date": "d", "basis": str(gen.COUNTING_BASIS)}))
+    expect("a non-dict does not", not gen._row_is_comparable("2026-12-31"))
+
+
+def test_stale_days_are_offered_to_the_backfill() -> None:
+    """The gate that decides WHICH days get recomputed, asserted directly.
+
+    `merge_backfilled` can only replace a row if the backfill fetched that day, and the
+    backfill only fetches days absent from this set. Get this wrong -- filter on the
+    wrong predicate, or on nothing -- and the correction never runs, while every
+    assertion about `merge_backfilled` still passes. That gap is what the #3020 review
+    found, and it existed because the expression was inline in `main`.
+    """
+    previous = {"history": [
+        {"date": "2026-12-29", "total": 670, "pass": 586, "fail": 84, "run_id": "29",
+         "basis": gen.COUNTING_BASIS},
+        {"date": "2026-12-31", "total": 687, "pass": 603, "fail": 84},   # stale
+        {"date": "2026-11-02", "total": 600, "pass": 520, "fail": 80,
+         "run_id": "x", "basis": gen.COUNTING_BASIS - 1},                # stale too
+    ]}
+    known = gen.dates_not_needing_recompute(previous, "2027-01-01")
+
+    expect("today is never fetched", "2027-01-01" in known, str(known))
+    expect("a comparable day is not fetched", "2026-12-29" in known, str(known))
+    expect("a day with no basis IS offered to the backfill",
+           "2026-12-31" not in known, str(known))
+    expect("so is a day stamped with an older basis",
+           "2026-11-02" not in known, str(known))
+
+    expect("no previous dataset leaves only today known",
+           gen.dates_not_needing_recompute(None, "2027-01-01") == {"2027-01-01"})
+    expect("a previous dataset with no history behaves the same",
+           gen.dates_not_needing_recompute({}, "2027-01-01") == {"2027-01-01"})
+    expect("a malformed history does not crash the publish",
+           gen.dates_not_needing_recompute({"history": "not a list"},
+                                           "2027-01-01") == {"2027-01-01"})
+
+
+def test_every_row_this_generator_writes_carries_the_basis() -> None:
+    """Both writers stamp it. If either stops, the correction fires forever.
+
+    `append_history` writes today's row and `backfill_history` writes recovered ones.
+    A row from either that lacked a basis would be judged incomparable on the next
+    publish and recomputed again -- every single day, burning an artifact fetch per
+    day and republishing a "correction" that changes nothing.
+    """
+    health = {"total": 3, "pass": 2, "fail": 1}
+    today = gen.append_history(None, "2027-01-02", health, run_id="7",
+                               timestamp="2027-01-02T07:30:00+00:00")
+    expect("append_history stamps the basis",
+           today[-1].get("basis") == gen.COUNTING_BASIS, str(today))
+    expect("and its row is therefore comparable on the next run",
+           gen._row_is_comparable(today[-1]), str(today[-1]))
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+
+        def fetch(run):
+            p = tmp / f"s{run['id']}.json"
+            p.write_text(json.dumps(survey(results=[
+                {"env": "RAK_4631_repeater", "status": "pass", "release_eligible": True},
+            ], summary={"total": 1, "pass": 1, "fail": 0, "skipped": 0,
+                        "release_eligible_pass": 1, "by_error_class": {}})),
+                encoding="utf-8")
+            return p
+
+        rows, skipped = gen.backfill_history(
+            set(), [{"id": 9, "date": "2027-01-01", "conclusion": "failure"}], fetch)
+    expect("backfill_history stamps the basis too",
+           len(rows) == 1 and rows[0].get("basis") == gen.COUNTING_BASIS, str(rows))
+    expect("nothing was skipped", skipped == [], str(skipped))
 
 
 def test_baseline_is_last_tag_of_any_channel() -> None:
@@ -1157,6 +1362,12 @@ def main() -> int:
     test_backfill_ignores_conclusion()
     test_backfill_records_what_it_skipped()
     test_merge_backfilled_is_append_only()
+    test_a_row_on_an_older_basis_is_recomputed()
+    test_a_stale_row_survives_an_unavailable_artifact()
+    test_a_duplicated_date_is_replaced_once()
+    test_comparable_is_the_stamped_basis_not_the_run_id()
+    test_stale_days_are_offered_to_the_backfill()
+    test_every_row_this_generator_writes_carries_the_basis()
     test_baseline_is_last_tag_of_any_channel()
     test_baseline_respects_time_of_day()
     test_baseline_absent_says_so()
