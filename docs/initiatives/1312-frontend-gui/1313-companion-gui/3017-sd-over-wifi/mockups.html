@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SD card files over Wi-Fi: mockups</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Offband theme tokens, copied from the Epic W mockups. Static markup, made-up names and addresses. */
+:root{
+  --bg:#0F1412; --bg2:#161C19; --line:#34403A; --line2:#232C28;
+  --ink:#EFF3E8; --ink2:#BAC4B5; --dim:#7C8B82; --sig:#7BEFA8; --sigInk:#0F1412;
+  --wash:rgba(123,239,168,.09); --warn:#FFA552; --bad:#FF7A6E; --ok:#7BEFA8;
+  --sans:'Barlow Condensed',sans-serif; --mono:'JetBrains Mono',monospace;
+  --page:#0a0d0c; --pageInk:#cfd6cc;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--pageInk);font-family:var(--sans);padding:24px 16px 48px}
+h1{font-size:26px;font-weight:600;color:var(--ink)}
+.lede{font-size:16px;color:var(--dim);margin:6px 0 22px;max-width:960px}
+.grid{display:flex;flex-wrap:wrap;gap:28px}
+.card{width:300px}
+.card.wide{width:400px}
+.card h2{font-size:18px;font-weight:600;color:var(--ink)}
+.card .n{font-family:var(--mono);font-size:12px;color:var(--sig);margin-right:6px}
+.card p{font-size:15px;color:var(--ink2);margin:4px 0 10px;line-height:1.3;min-height:58px}
+.dev{width:300px;height:400px;border:1px solid #2a332f;border-radius:10px;overflow:hidden;background:#000}
+.scr{width:240px;height:320px;transform:scale(1.25);transform-origin:0 0;background:var(--bg);color:var(--ink);overflow:hidden;display:flex;flex-direction:column}
+.wide .dev{width:400px;height:300px}
+.wide .scr{width:320px;height:240px}
+.sb{height:20px;flex:none;background:var(--bg2);border-bottom:1px solid var(--line2);display:flex;align-items:center;padding:0 6px;font-family:var(--mono);font-size:10px;color:var(--ink2)}
+.sb .clk{color:var(--ink);font-weight:600}
+.sb .right{margin-left:auto}
+.sh{display:flex;align-items:center;gap:6px;height:32px;flex:none;padding:0 8px;border-bottom:1px solid var(--line)}
+.sh .bk{font-size:16px;color:var(--sig)} .sh .t{font-size:15px;font-weight:600}
+.body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.sec{padding:6px 8px 2px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);flex:none}
+.row{display:flex;align-items:center;gap:6px;min-height:30px;flex:none;padding:0 8px;border-bottom:1px solid var(--line2)}
+.row.focus{background:var(--wash);box-shadow:inset 3px 0 var(--sig)}
+.row .kk{flex:1;min-width:0} .row .k{font-size:12px;white-space:nowrap}
+.row .hint{font-size:9px;color:var(--dim);white-space:nowrap}
+.row .hint.warn{color:var(--warn)}
+.row .v{font-size:11px;color:var(--ink2);white-space:nowrap}
+.row .v.ok{color:var(--ok)}
+.row .k.bad{color:var(--bad)}
+.tog{width:28px;height:16px;flex:none;display:flex;align-items:center;padding:0 2px;border-radius:999px;border:1.5px solid var(--line)}
+.tog i{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.tog.on{background:var(--sig);border:none;justify-content:flex-end} .tog.on i{width:12px;height:12px;background:var(--sigInk)}
+.cols{display:flex;flex:none} .cols>div{flex:1;min-width:0}
+.web{width:400px;min-height:300px;background:#fff;color:#111;border-radius:8px;overflow:hidden;font-family:system-ui,sans-serif}
+.web .bar{background:#e6e8ea;padding:7px 10px;font-size:12px;color:#333}
+.web .pg{padding:14px 16px;font-size:14px}
+.web h3{font-size:16px;margin-bottom:8px}
+.web table{border-collapse:collapse;width:100%}
+.web td{padding:4px 0;border-bottom:1px solid #eee}
+.web td:last-child{text-align:right;color:#555}
+.web a{color:#0b57d0}
+</style></head><body>
+<h1>SD card files over Wi-Fi</h1>
+<p class="lede">One new row in Settings › SD card, above Format card, and a plain page in the browser. Nothing else on the radio changes. The space bar and the Total row stay; they're left out of 1 to 3 to fit. Names and addresses here are made up.</p>
+
+<div class="grid">
+
+<div class="card"><h2><span class="n">1</span>Off</h2><p>How it starts. The switch is remembered once it's turned on.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">09:12</span><span class="right">87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">SD card</span></div><div class="body">
+<div class="row"><div class="kk"><div class="k">Status</div></div><span class="v ok">Working</span></div>
+<div class="row"><div class="kk"><div class="k">Card</div></div><span class="v">32 GB · FAT32</span></div>
+<div class="row"><div class="kk"><div class="k">Messages on card</div></div><span class="v">1,204</span></div>
+<div class="sec">Space</div>
+<div class="row"><div class="kk"><div class="k">Used</div></div><span class="v">412 MB</span></div>
+<div class="row"><div class="kk"><div class="k">Free</div></div><span class="v">29.3 GB</span></div>
+<div class="row focus"><div class="kk"><div class="k">Files over Wi-Fi</div><div class="hint">Off</div></div><span class="tog"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k bad">Format card</div></div></div>
+</div></div></div></div>
+
+<div class="card"><h2><span class="n">2</span>On, and ready</h2><p>The line under it is what to type in a browser. It asks for the same PIN as Bluetooth.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">SD card</span></div><div class="body">
+<div class="row"><div class="kk"><div class="k">Status</div></div><span class="v ok">Working</span></div>
+<div class="row"><div class="kk"><div class="k">Card</div></div><span class="v">32 GB · FAT32</span></div>
+<div class="row"><div class="kk"><div class="k">Messages on card</div></div><span class="v">1,204</span></div>
+<div class="sec">Space</div>
+<div class="row"><div class="kk"><div class="k">Used</div></div><span class="v">412 MB</span></div>
+<div class="row"><div class="kk"><div class="k">Free</div></div><span class="v">29.3 GB</span></div>
+<div class="row focus"><div class="kk"><div class="k">Files over Wi-Fi</div><div class="hint">http://10.0.0.42 · asks for your PIN</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k bad">Format card</div></div></div>
+</div></div></div></div>
+
+<div class="card"><h2><span class="n">3</span>On, but not ready</h2><p>The line says why, in amber: "Wi-Fi is off", "Wi-Fi isn't connected" or "Couldn't start".</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">09:14</span><span class="right">87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">SD card</span></div><div class="body">
+<div class="row"><div class="kk"><div class="k">Status</div></div><span class="v ok">Working</span></div>
+<div class="row"><div class="kk"><div class="k">Card</div></div><span class="v">32 GB · FAT32</span></div>
+<div class="row"><div class="kk"><div class="k">Messages on card</div></div><span class="v">1,204</span></div>
+<div class="sec">Space</div>
+<div class="row"><div class="kk"><div class="k">Used</div></div><span class="v">412 MB</span></div>
+<div class="row"><div class="kk"><div class="k">Free</div></div><span class="v">29.3 GB</span></div>
+<div class="row focus"><div class="kk"><div class="k">Files over Wi-Fi</div><div class="hint warn">Wi-Fi is off</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k bad">Format card</div></div></div>
+</div></div></div></div>
+
+<div class="card wide"><h2><span class="n">4</span>The same on the T-Deck</h2><p>The wide screen keeps its two columns, with the new row under them.</p>
+<div class="dev"><div class="scr"><div class="sb"><span class="clk">09:13</span><span class="right">87%</span></div>
+<div class="sh"><span class="bk">‹</span><span class="t">SD card</span></div><div class="body">
+<div class="cols"><div>
+<div class="row"><div class="kk"><div class="k">Status</div></div><span class="v ok">Working</span></div>
+<div class="row"><div class="kk"><div class="k">Card</div></div><span class="v">32 GB · FAT32</span></div>
+<div class="row"><div class="kk"><div class="k">Messages</div></div><span class="v">1,204</span></div>
+</div><div>
+<div class="row"><div class="kk"><div class="k">Used</div></div><span class="v">412 MB</span></div>
+<div class="row"><div class="kk"><div class="k">Free</div></div><span class="v">29.3 GB</span></div>
+<div class="row"><div class="kk"><div class="k">Total</div></div><span class="v">29.7 GB</span></div>
+</div></div>
+<div class="row focus"><div class="kk"><div class="k">Files over Wi-Fi</div><div class="hint">http://10.0.0.42 · asks for your PIN</div></div><span class="tog on"><i></i></span></div>
+<div class="row"><div class="kk"><div class="k bad">Format card</div></div></div>
+</div></div></div></div>
+
+<div class="card wide"><h2><span class="n">5</span>In the browser</h2><p>After the PIN. Click a folder to open it, or a file to copy it. There is nothing to change or delete.</p>
+<div class="web"><div class="bar">http://10.0.0.42/</div><div class="pg">
+<h3>SD card</h3>
+<table>
+<tr><td><a>maps/</a></td><td></td></tr>
+<tr><td><a>offband/</a></td><td></td></tr>
+<tr><td><a>offband-diag.log</a></td><td>2.1 MB</td></tr>
+<tr><td><a>offband-diag.old.log</a></td><td>4.0 MB</td></tr>
+</table>
+</div></div></div>
+
+</div>
+</body></html>

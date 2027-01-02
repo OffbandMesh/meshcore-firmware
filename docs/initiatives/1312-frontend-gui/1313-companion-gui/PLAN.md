@@ -437,6 +437,10 @@ GUI builds are Bluetooth-only (decision 10, MVP). Epic W adds Wi-Fi that runs be
 
 **Merges:** one PR, on the owner's approval. O4f follows it.
 
+### Epic Files: read the SD card's files over Wi-Fi (#3017)
+
+Reading the log, the saved messages or the maps means pulling the card out. With Wi-Fi on, this Epic lets a browser or `curl` on the same network list the card and copy its files after giving the radio's PIN. It is read only. It runs in the main loop on Epic W's connection, with no second Wi-Fi stack. It has its own plan of record and grant: [3017-sd-over-wifi/PLAN.md](3017-sd-over-wifi/PLAN.md). Access point mode and writing to the card stay out.
+
 ## 4. Order and dependencies
 
 A → B → C → D → E → F → G → H → I → J → K, one at a time. Epic O (#1700) comes after Epic I's SD layer and Epic W (#1891). Its T-Deck Pro task also follows Feature #2674.
