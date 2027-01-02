@@ -1,0 +1,32 @@
+schema_version: 1
+issue: 3020
+impact: none
+reason: >-
+  A defect fix in a repository tool. No firmware source, env, partition table or
+  user-visible firmware string is touched, and the firmware manual has nothing to
+  say about it -- the only consumer is a Hugo template in the offband-site
+  repository. scripts/build_status_dataset.py carried one published history row
+  forward on the wrong basis: 2026-12-31 was published as 687/603/84 before #2997
+  stopped counting the native* host unit-test envs, which the nightly builds with
+  `pio run` and which can never link, so it reported seventeen phantom link
+  failures that its neighbouring days do not. The published series therefore
+  credited 2027-01-01 with a 17-failure improvement that had actually happened
+  the day before, and the trend indicators Epic E (#2995) is about to draw would
+  have stated that as fact. Every history row now carries a `basis` naming what
+  its figures count, and merge_backfilled recomputes from the retained nightly
+  artifact any row whose basis is not the current one. Keying on the basis rather
+  than on the row's age is the point: an earlier draft treated a missing `run_id`
+  as the signal, which identifies this one row but answers the wrong question and
+  would have stranded its own rows at the next change to the counted set, exactly
+  as #2997 stranded this one. The constant carries the instruction to bump it and
+  the list of changes that require it. Append-only remains the default and the
+  safety property: a row on the current basis is never recomputed, which is what
+  lets a row outlive the 90-day artifact it came from, and its regression test
+  now says explicitly that it guards that exception from widening. A stale row
+  whose artifact has expired is kept rather than blanked, because losing a real
+  surveyed day is worse than carrying one on an older basis. Restating a
+  published figure is never silent: build_health.backfill.corrected_days names
+  every day whose figures changed, with the old values, the new ones and both
+  bases, so a reader who saw the page yesterday can tell a correction from a
+  regression. Verified against the live published dataset: one day corrected, all
+  eighteen rows stamped, and a second pass fetches nothing and changes nothing.
