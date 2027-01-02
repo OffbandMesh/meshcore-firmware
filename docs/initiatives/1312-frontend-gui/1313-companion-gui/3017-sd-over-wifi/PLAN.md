@@ -5,8 +5,8 @@
 | **Epic** | [#3017](https://github.com/OffbandMesh/meshcore-firmware/issues/3017) · Citadel `Crosswire-oyv` |
 | **Serves** | Feature #1313, the on-device companion GUI ([its plan](../PLAN.md)), under Initiative #1312 |
 | **Plan task** | [#3018](https://github.com/OffbandMesh/meshcore-firmware/issues/3018) · Citadel `Crosswire-351` (this plan; outside the grant chain) |
-| **Build chain** | F0 → F1 → F2 → F3 → F4 → F5. Task issues are filed once the §9 choices are made, because they change what F2 and F3 contain. |
-| **Status** | Draft. The §9 choices and the mockups are open. Approval by merge. |
+| **Build chain** | F0 → F1 → F2 → F3 → F4 → F5. Task issues are filed when this plan merges. |
+| **Status** | All five choices are in and the mockups are approved (2027-01-02). Approval by merge. |
 | **Owner** | @Strycher |
 | **Last updated** | 2027-01-02 |
 
@@ -81,7 +81,9 @@ Tags: [read] means read in source; [verified] means observed on hardware; [unver
 
 Each build task leaves host tests in CI and gets a Gemini review, recorded on its issue, before it closes.
 
-**Order:** F0 → F1 → F2 → F3 → F4 → F5. F1 touches nothing that exists and can go first. F0 and F2 change `SdCard.cpp`, `GuiSd` and `SdDiagLog`, which the maps branch also changes, so they start from `firmware-base` after Epic O merges, or earlier if its agent agrees. Files are reserved and announced on Agent Mail before each edit.
+**Order:** F0 → F1 → F2 → F3 → F4 → F5. F1 touches nothing that exists and can go first. F0 and F2 change `SdCard.cpp`, `GuiSd` and `SdDiagLog`, which the maps branch also changes, so they start from `firmware-base` after Epic O merges, or earlier if its agent agrees.
+
+**rc1:** this Epic runs beside other work. Starting it doesn't wait for rc1, and rc1 doesn't wait for it (ruling 5). Files are reserved and announced on Agent Mail before each edit.
 
 ## 5. Grants and authorization
 
@@ -90,7 +92,7 @@ Each build task leaves host tests in CI and gets a Gemini review, recorded on it
 | **What merging this plan authorizes** | Running F0–F5 as written, in order, without a go per task | The autonomous chain after agreement |
 | **Merges** | 1: the Epic PR (F5) | One branch, one PR. This plan's own PR merges as the approval and uses no budget. |
 | **Epic verification** | The owner: the bench result in F4 | Hardware is his |
-| **Stops** | The mockups' yes, before F3; the bench, at F4 | Everything else runs back to back |
+| **Stops** | The bench, at F4. The mockups' yes is given (2027-01-02). | Everything else runs back to back |
 | **Flash** | Not in the grant: one go per flash, naming the device | Three boards, and a flash budget covers one |
 
 ```grant-terms
@@ -140,11 +142,11 @@ Each build task leaves host tests in CI and gets a Gemini review, recorded on it
 
 | # | Choice | A | B | Recommended | Owner |
 |---|---|---|---|---|---|
-| 1 | Which server | **Our own small one**, in the main loop | A ready-made one, with its own task and stack | ⭐ A | |
-| 2 | What it shows | **Everything on the card**, which includes saved messages | Only logs and maps | ⭐ A. The PIN guards it, and you asked to stop pulling the card. | |
-| 3 | The switch | **Its own, off until turned on**, then remembered | On whenever Wi-Fi is on | ⭐ A | |
-| 4 | Where the switch goes | **Settings › SD card** | Settings › Connectivity | ⭐ A. It's about the card, and Connectivity is already long. | |
-| 5 | When | **After rc1** | In rc1 | ⭐ A. It changes card code the maps branch is also changing, and it needs a bench on three boards. | |
+| 1 | Which server | **Our own small one**, in the main loop | A ready-made one, with its own task and stack | ⭐ A | **A** (2027-01-02) |
+| 2 | What it shows | **Everything on the card**, which includes saved messages | Only logs and maps | ⭐ A. The PIN guards it, and you asked to stop pulling the card. | **A** (2027-01-02) |
+| 3 | The switch | **Its own, off until turned on**, then remembered | On whenever Wi-Fi is on | ⭐ A | **A** (2027-01-02) |
+| 4 | Where the switch goes | **Settings › SD card** | Settings › Connectivity | ⭐ A. It's about the card, and Connectivity is already long. | **A** (2027-01-02) |
+| 5 | When | After rc1 | In rc1 | ⭐ A. It changes card code the maps branch is also changing, and it needs a bench on three boards. | **Neither gates the other** (2027-01-02). It can be worked on beside other work now, and rc1 doesn't wait for it. |
 
 ## 10. Review
 
